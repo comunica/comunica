@@ -37,6 +37,7 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
   public readonly forceGetIfUrlLengthBelow: number;
   public readonly sparqlServerSoftwarePatterns: RegExp[];
   public readonly countAvoidDuration: number;
+  public readonly resultPageMultiple: number;
   /**
    * For each endpoint of which a COUNT query failed or took too long,
    * the times until which no COUNT queries are sent to each endpoint.
@@ -59,6 +60,7 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
     this.cardinalityCountQueries = args.cardinalityCountQueries;
     this.cardinalityEstimateConstruction = args.cardinalityEstimateConstruction;
     this.forceGetIfUrlLengthBelow = args.forceGetIfUrlLengthBelow;
+    this.resultPageMultiple = args.resultPageMultiple;
     this.sparqlServerSoftwarePatterns = (
       args.sparqlServerSoftwarePatterns ?? []
     ).map(pattern => new RegExp(pattern, 'u'));
@@ -113,6 +115,7 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
       Boolean(action.context.get(KeysInitQuery.parseUnsupportedVersions)),
       action.metadata,
       this.createCountAvoidance(action.url, action.context),
+      this.resultPageMultiple,
     );
     return { source };
   }
@@ -225,6 +228,15 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
    * @default {3600000}
    */
   countAvoidDuration: number;
+  /**
+   * Endpoints may silently cap the number of results of a query, such as at 10,000.
+   * Results of which the number is a multiple of this number are continued with pages using OFFSET,
+   * until a page has fewer results, which costs one request without results if they were not capped.
+   * Set to 0 to not page results.
+   * @range {integer}
+   * @default {1000}
+   */
+  resultPageMultiple: number;
 }
 
 export type BindMethod = 'values' | 'union' | 'filter';
