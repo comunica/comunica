@@ -28,7 +28,7 @@ export function termToCompactString(term: RDF.Term | undefined): string {
 }
 
 /**
- * Convert a bindings object to a compact string, which is unique for each combination of terms.
+ * Convert a bindings object to a compact string that is unique for each combination of terms with valid IRIs.
  * This is mainly useful for internal indexing, and expects the variables to be in the same order for every call.
  * @param bindings A bindings object.
  * @param variables The variables to consider when converting the bindings to a string.

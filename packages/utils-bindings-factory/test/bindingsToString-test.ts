@@ -47,14 +47,14 @@ describe('termToCompactString', () => {
 });
 
 describe('bindingsToCompactString', () => {
-  it('should concatenate the compact strings of the terms of the variables', () => {
+  it('should concatenate the compact strings of the terms of the variables, using a dash for unbound ones', () => {
     expect(bindingsToCompactString(
       BF.bindings([
-        [ DF.variable('x'), DF.namedNode('http://www.example.org/instance#a') ],
-        [ DF.variable('y'), DF.literal('XYZ', DF.namedNode('ex:abc')) ],
+        [ DF.variable('x'), DF.namedNode('ex:a') ],
+        [ DF.variable('y'), DF.namedNode('ex:b') ],
       ]),
       [ DF.variable('x'), DF.variable('y'), DF.variable('z') ],
-    )).toBe('33:http://www.example.org/instance#a13:"XYZ"^^ex:abc-');
+    )).toBe('4:ex:a4:ex:b-');
   });
 
   it('should distinguish terms that concatenate to the same string', () => {

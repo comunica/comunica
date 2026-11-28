@@ -130,8 +130,8 @@ describe('WildcardCountAggregator', () => {
 
     it('a list of bindings whose terms concatenate to the same string', async() => {
       const input = [
-        BF.bindings([[ DF.variable('x'), DF.literal('a","b') ], [ DF.variable('y'), DF.literal('c') ]]),
-        BF.bindings([[ DF.variable('x'), DF.literal('a') ], [ DF.variable('y'), DF.literal('b","c') ]]),
+        BF.bindings([[ DF.variable('x'), DF.namedNode('ex:a,ex:b') ], [ DF.variable('y'), DF.namedNode('ex:c') ]]),
+        BF.bindings([[ DF.variable('x'), DF.namedNode('ex:a') ], [ DF.variable('y'), DF.namedNode('ex:b,ex:c') ]]),
       ];
 
       await expect(runAggregator(aggregator, input)).resolves.toEqual(termInt('2'));

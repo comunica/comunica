@@ -14,6 +14,7 @@ import type {
 } from '@comunica/types';
 import { Algebra, AlgebraFactory, isKnownOperation, TypesComunica } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { termToCompactString } from '@comunica/utils-bindings-factory';
 import { SeekableMappingIterator } from '@comunica/utils-iterator';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
@@ -479,30 +480,10 @@ export class QuerySourceRdfJs implements IQuerySource {
   public static getCardinalityCacheKey(...terms: (RDF.Term | undefined)[]): string | undefined {
     let key = '';
     for (const term of terms) {
-      if (!term) {
-        key += '?|';
-        continue;
+      if (term?.termType === 'Quad') {
+        return undefined;
       }
-      switch (term.termType) {
-        case 'NamedNode':
-          key += `n${term.value}|`;
-          break;
-        case 'BlankNode':
-          key += `b${term.value}|`;
-          break;
-        case 'Literal':
-          key += `l${term.language}^${term.datatype.value}^${term.value}|`;
-          break;
-        case 'DefaultGraph':
-          key += 'd|';
-          break;
-        case 'Variable':
-          key += `v${term.value}|`;
-          break;
-        default:
-          // Quoted triples are matched structurally, so patterns containing them are never cached.
-          return undefined;
-      }
+      key += termToCompactString(term);
     }
     return key;
   }

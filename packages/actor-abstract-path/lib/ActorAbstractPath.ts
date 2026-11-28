@@ -16,6 +16,7 @@ import type {
 import { Algebra, isKnownOperation } from '@comunica/utils-algebra';
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { termToCompactString } from '@comunica/utils-bindings-factory';
 import {
   assignOperationSource,
   getOperationSource,
@@ -312,7 +313,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     algebraFactory: AlgebraFactory,
     bindingsFactory: BindingsFactory,
   ): Promise<void> {
-    const termString = termToString(objectVal) + termToString(graph);
+    const termString = termToCompactString(objectVal) + termToCompactString(graph);
 
     // If this combination of subject and object already done, return nothing
     if (termHashesCurrentSubject[termString]) {
