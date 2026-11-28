@@ -11,7 +11,7 @@ const knownFailures = require('./xpath-known-failures');
 process.env.TZ = 'UTC';
 
 // The commit of the test suite to run, of which dist/ is published at TESTS_URL.
-// Check the known failures when changing it.
+// Renovate bumps it to the latest commit on main (see renovate.json): update the known failures along with it.
 const TESTS_REPOSITORY = 'https://github.com/comunica/sparql-manifest-xpath-tests.git';
 const TESTS_COMMIT = '9bae2e871b76309a0c738d7dec9a7c479fc0485a';
 const TESTS_URL = 'https://comunica.github.io/sparql-manifest-xpath-tests/';
