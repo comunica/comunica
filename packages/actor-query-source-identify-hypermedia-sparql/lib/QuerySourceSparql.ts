@@ -324,7 +324,7 @@ export class QuerySourceSparql implements IQuerySource {
     context: IActionContext,
     operationPromise: Promise<Algebra.Operation>,
   ): void {
-    // The cardinality may require a COUNT query, so it is only determined once the metadata is requested.
+    // This may require an expensive COUNT, so it is determined lazily once metadata is requested.
     onFirstMetadataRequest(target, () => this.determineMetadata(target, context, operationPromise));
   }
 
