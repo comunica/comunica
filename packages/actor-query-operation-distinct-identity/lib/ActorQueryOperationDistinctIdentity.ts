@@ -13,7 +13,7 @@ import type {
   IQueryOperationResultQuads,
 } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
-import { bindingsToCompactString, termToCompactString } from '@comunica/utils-bindings-factory';
+import { bindingsToCompactString, termsToCompactString } from '@comunica/utils-bindings-factory';
 import { setCardinalityType } from '@comunica/utils-metadata';
 import { getSafeBindings, getSafeQuads } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
@@ -87,8 +87,7 @@ export class ActorQueryOperationDistinctIdentity extends ActorQueryOperationType
   public async newIdentityFilterQuads(): Promise<(quad: RDF.Quad) => boolean> {
     const identities = new BigSet<string>();
     return (quad: RDF.Quad) => {
-      const identity = termToCompactString(quad.subject) + termToCompactString(quad.predicate) +
-        termToCompactString(quad.object) + termToCompactString(quad.graph);
+      const identity = termsToCompactString([ quad.subject, quad.predicate, quad.object, quad.graph ]);
       return !identities.has(identity) && Boolean(identities.add(identity));
     };
   }

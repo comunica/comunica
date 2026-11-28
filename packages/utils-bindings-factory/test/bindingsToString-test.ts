@@ -1,5 +1,5 @@
 import { DataFactory } from 'rdf-data-factory';
-import { bindingsToCompactString, bindingsToString, termToCompactString } from '../lib';
+import { bindingsToCompactString, bindingsToString, termsToCompactString } from '../lib';
 import { BindingsFactory } from '../lib/BindingsFactory';
 
 const DF = new DataFactory();
@@ -35,14 +35,9 @@ describe('bindingsToString', () => {
   });
 });
 
-describe('termToCompactString', () => {
-  it('should prefix a term with its length', () => {
-    expect(termToCompactString(DF.namedNode('ex:a'))).toBe('4:ex:a');
-    expect(termToCompactString(DF.literal('a b'))).toBe('5:"a b"');
-  });
-
-  it('should convert a missing term to a dash', () => {
-    expect(termToCompactString(undefined)).toBe('-');
+describe('termsToCompactString', () => {
+  it('should prefix each term with its length, using a dash for missing terms', () => {
+    expect(termsToCompactString([ DF.namedNode('ex:a'), undefined, DF.literal('a b') ])).toBe('4:ex:a-5:"a b"');
   });
 });
 

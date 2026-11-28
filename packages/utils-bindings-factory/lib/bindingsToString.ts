@@ -14,17 +14,20 @@ export function bindingsToString(bindings: RDF.Bindings): string {
 }
 
 /**
- * Convert a term to a compact string that stays unambiguous when concatenated with other such strings.
- * A term becomes its length followed by `:` and its string, and a missing term becomes `-`.
- * @param term A term, or undefined if unbound.
- * @return The compact string of the term.
+ * Convert a sequence of terms to a compact string that is unique for each sequence of terms with valid IRIs.
+ * Each term becomes its length, `:` and its string, and each missing term becomes `-`.
+ * @param terms The terms, where undefined represents an unbound term.
+ * @return The compact string of the terms.
  */
-export function termToCompactString(term: RDF.Term | undefined): string {
-  if (!term) {
-    return '-';
-  }
-  const termString = termToString(term);
-  return `${termString.length}:${termString}`;
+export function termsToCompactString(terms: (RDF.Term | undefined)[]): string {
+  // Joining creates a flat string, whereas concatenating would retain references to every term string.
+  return terms.map((term) => {
+    if (!term) {
+      return '-';
+    }
+    const termString = termToString(term);
+    return `${termString.length}:${termString}`;
+  }).join('');
 }
 
 /**
@@ -35,9 +38,5 @@ export function termToCompactString(term: RDF.Term | undefined): string {
  * @return The compact string of the bindings.
  */
 export function bindingsToCompactString(bindings: RDF.Bindings, variables: RDF.Variable[]): string {
-  let compactString = '';
-  for (const variable of variables) {
-    compactString += termToCompactString(bindings.get(variable));
-  }
-  return compactString;
+  return termsToCompactString(variables.map(variable => bindings.get(variable)));
 }
