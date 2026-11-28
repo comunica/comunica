@@ -47,7 +47,9 @@ export class BindingsToQuadsIterator extends MultiTransformIterator<Bindings, RD
    * @param {Bindings}     bindings A bindings object.
    * @param {RDF.BaseQuad} pattern  An RDF quad pattern.
    * @return {RDF.Quad}             The bound quad, or undefined if the pattern contains an unbound variable.
+   * @deprecated This is not used anymore, as bindTemplate binds and localizes each pattern in one pass.
    */
+  // TODO: remove in next major
   public static bindQuad(bindings: Bindings, pattern: RDF.BaseQuad): RDF.Quad | undefined {
     let hasUnboundVariable = false;
     const boundQuad = mapTermsNested(<RDF.Quad> pattern, (term) => {
@@ -83,7 +85,9 @@ export class BindingsToQuadsIterator extends MultiTransformIterator<Bindings, RD
    * @param            blankNodeCounter A counter value for the blank node.
    * @param {RDF.BaseQuad} pattern          The pattern that should be localized.
    * @return {RDF.BaseQuad}                 A quad.
+   * @deprecated This is not used anymore, as bindTemplate binds and localizes each pattern in one pass.
    */
+  // TODO: remove in next major
   public static localizeQuad(
     dataFactory: ComunicaDataFactory,
     blankNodeCounter: number,
