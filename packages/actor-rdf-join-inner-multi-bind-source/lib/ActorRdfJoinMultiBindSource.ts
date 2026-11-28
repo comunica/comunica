@@ -27,7 +27,7 @@ import {
 } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
-import { ArrayIterator, TransformIterator, UnionIterator } from 'asynciterator';
+import { UnionIterator } from 'asynciterator';
 
 /**
  * A comunica Inner Multi Bind Source RDF Join Actor.
@@ -60,42 +60,33 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
    */
   public queryTarget(
     target: IBindTarget,
-    bindings: RDF.Bindings[],
+    bindings: AsyncIterator<RDF.Bindings>,
     metadata: IJoinEntryWithMetadata['metadata'],
     context: IActionContext,
     dataFactory: ComunicaDataFactory,
   ): AsyncIterator<RDF.Bindings> {
     const variables = new Set(algebraUtils.inScopeVariables(target.operation).map(variable => variable.value));
+    // Filled while the source reads the bindings, so before it can produce results with these IRIs
     const blankNodes = new Map<string, RDF.Term>();
-    const joinBindings: RDF.Bindings[] = [];
-    for (const binding of bindings) {
-      const isBlankNodeBound = [ ...binding ]
-        .some(([ variable, term ]) => term.termType === 'BlankNode' && variables.has(variable.value));
-      if (!isBlankNodeBound) {
-        joinBindings.push(binding.map((term) => {
-          if (term.termType !== 'BlankNode') {
-            return term;
-          }
-          const iri = `${ActorRdfJoinMultiBindSource.BLANK_NODE_IRI_PREFIX}${blankNodes.size}`;
-          blankNodes.set(iri, term);
-          return dataFactory.namedNode(iri);
-        }));
-      }
-    }
-    if (joinBindings.length === 0) {
-      return new ArrayIterator<RDF.Bindings>([], { autoStart: false });
-    }
+    const joinBindings = bindings
+      .filter(binding => ![ ...binding ]
+        .some(([ variable, term ]) => term.termType === 'BlankNode' && variables.has(variable.value)))
+      .map(binding => binding.map((term) => {
+        if (term.termType !== 'BlankNode') {
+          return term;
+        }
+        const iri = `${ActorRdfJoinMultiBindSource.BLANK_NODE_IRI_PREFIX}${blankNodes.size}`;
+        blankNodes.set(iri, term);
+        return dataFactory.namedNode(iri);
+      }));
 
-    const results = target.sourceWrapper.source.queryBindings(
+    return target.sourceWrapper.source.queryBindings(
       target.operation,
       target.sourceWrapper.context ? context.merge(target.sourceWrapper.context) : context,
-      { joinBindings: { bindings: new ArrayIterator(joinBindings, { autoStart: false }), metadata }},
-    );
-    if (blankNodes.size === 0) {
-      return results;
-    }
-    return results.map(result => result
-      .map(term => (term.termType === 'NamedNode' ? blankNodes.get(term.value) : undefined) ?? term));
+      { joinBindings: { bindings: joinBindings, metadata }},
+    ).map(result => blankNodes.size === 0 ?
+      result :
+      result.map(term => (term.termType === 'NamedNode' ? blankNodes.get(term.value) : undefined) ?? term));
   }
 
   public async getOutput(
@@ -147,10 +138,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     // For each chunk, pass the query and the bindings to the source for execution
     const target: IBindTarget = { sourceWrapper, operation };
     const bindingsStream = new UnionIterator(
-      chunkedStreams.map<AsyncIterator<RDF.Bindings>>(chunk => new TransformIterator(
-        async() => this.queryTarget(target, await chunk.toArray(), smallestMetadata, action.context, dataFactory),
-        { autoStart: false },
-      )),
+      chunkedStreams.map(chunk => this.queryTarget(target, chunk, smallestMetadata, action.context, dataFactory)),
       { autoStart: false },
     );
 
