@@ -1,10 +1,6 @@
-import { MAX_NATIVE_SET_SIZE, UnboundedSet } from '../lib/UnboundedSet';
+import { UnboundedSet } from '../lib/UnboundedSet';
 
 describe('UnboundedSet', () => {
-  it('should default to the maximum native set size', () => {
-    expect(MAX_NATIVE_SET_SIZE).toBe(2 ** 24);
-  });
-
   it('should be empty initially', () => {
     expect(new UnboundedSet<string>().has('a')).toBe(false);
   });

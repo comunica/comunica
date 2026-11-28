@@ -71,8 +71,10 @@ export class ActorQueryOperationDistinctIdentity extends ActorQueryOperationType
     variables: RDF.Variable[],
   ): Promise<(bindings: Bindings) => boolean> {
     const identities = new UnboundedSet<string>();
-    return (bindings: Bindings) => identities
-      .add(variables.map(variable => RdfString.termToString(bindings.get(variable))).join('-'));
+    return (bindings: Bindings) => {
+      const identity = variables.map(variable => RdfString.termToString(bindings.get(variable))).join('-');
+      return identities.add(identity);
+    };
   }
 
   /**
@@ -82,7 +84,10 @@ export class ActorQueryOperationDistinctIdentity extends ActorQueryOperationType
    */
   public async newIdentityFilterQuads(): Promise<(quad: RDF.Quad) => boolean> {
     const identities = new UnboundedSet<string>();
-    return (quad: RDF.Quad) => identities.add(Object.values(RdfString.quadToStringQuad(quad)).join(' '));
+    return (quad: RDF.Quad) => {
+      const identity = Object.values(RdfString.quadToStringQuad(quad)).join(' ');
+      return identities.add(identity);
+    };
   }
 }
 
