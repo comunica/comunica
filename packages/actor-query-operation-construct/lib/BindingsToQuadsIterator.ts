@@ -134,6 +134,7 @@ export class BindingsToQuadsIterator extends MultiTransformIterator<Bindings, RD
   }
 
   public override _createTransformer(bindings: Bindings): AsyncIterator<RDF.Quad> {
-    return new ArrayIterator(this.bindTemplate(bindings, this.template), { autoStart: false });
+    // TODO(next major): stop passing the counter, which is only kept for subclasses overriding bindTemplate.
+    return new ArrayIterator(this.bindTemplate(bindings, this.template, this.blankNodeCounter++), { autoStart: false });
   }
 }
