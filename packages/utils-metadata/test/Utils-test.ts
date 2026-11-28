@@ -6,6 +6,7 @@ import {
   getMetadataBindings,
   getMetadataQuads,
   MetadataValidationState,
+  onFirstMetadataRequest,
 } from '../lib';
 
 describe('Utils', () => {
@@ -118,6 +119,25 @@ describe('Utils', () => {
       expect((await cached()).value).toBe(1);
       expect((await cached()).value).toBe(1);
       expect(cb).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('onFirstMetadataRequest', () => {
+    it('calls the function once, when metadata is first requested', async() => {
+      const it = new ArrayIterator<any>([], { autoStart: false });
+      const onRequest = jest.fn(() => it.setProperty('metadata', { a: 'b' }));
+      onFirstMetadataRequest(it, onRequest);
+      expect(onRequest).not.toHaveBeenCalled();
+
+      it.getProperty('other');
+      expect(onRequest).not.toHaveBeenCalled();
+
+      const metadata = new Promise(resolve => it.getProperty('metadata', resolve));
+      expect(onRequest).toHaveBeenCalledTimes(1);
+      await expect(metadata).resolves.toEqual({ a: 'b' });
+
+      expect(it.getProperty('metadata')).toEqual({ a: 'b' });
+      expect(onRequest).toHaveBeenCalledTimes(1);
     });
   });
 
