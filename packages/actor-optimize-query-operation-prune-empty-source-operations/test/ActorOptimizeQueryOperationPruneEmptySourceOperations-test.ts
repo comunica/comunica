@@ -1175,6 +1175,29 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
             .toThrow(`queryBindings error in ActorOptimizeQueryOperationPruneEmptySourceOperations`);
         });
 
+        it('should destroy the stream if reading its metadata fails', async() => {
+          const bindingsStream = new ArrayIterator<RDF.Bindings>([], { autoStart: false });
+          source1.source.queryBindings = () => {
+            queueMicrotask(() => bindingsStream.emit('error', new Error('metadata error')));
+            return bindingsStream;
+          };
+          await expect(actor.hasSourceResults(AF, source1, AF.createNop(), ctx)).rejects.toThrow('metadata error');
+          expect(bindingsStream.destroyed).toBe(true);
+        });
+
+        it('should destroy the stream before verifying an estimate via ASK', async() => {
+          const bindingsStream = new ArrayIterator<RDF.Bindings>([], { autoStart: false });
+          bindingsStream.setProperty('metadata', { cardinality: { type: 'estimate', value: 1 }});
+          sourceAsk.source.queryBindings = () => bindingsStream;
+          let destroyedBeforeAsk: boolean | undefined;
+          jest.spyOn(sourceAsk.source, 'queryBoolean').mockImplementation(async() => {
+            destroyedBeforeAsk = bindingsStream.destroyed;
+            return true;
+          });
+          await expect(actor.hasSourceResults(AF, sourceAsk, AF.createNop(), ctx)).resolves.toBeTruthy();
+          expect(destroyedBeforeAsk).toBe(true);
+        });
+
         it('should not wrap the operation', async() => {
           await actor.hasSourceResults(AF, source1, AF.createNop(), ctx);
           expect(source1.source.queryBindings).toHaveBeenCalledWith(AF.createNop(), ctx);

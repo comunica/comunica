@@ -247,61 +247,42 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
       return true;
     }
 
+    const askOperation = algebraFactory.createAsk(input);
+    const askSupported = doesShapeAcceptOperationInContext(
+      await source.source.getSelectorShape(mergedContext),
+      askOperation,
+      mergedContext,
+    );
+
     // Prefer ASK over COUNT when instructed to, and the source allows it
-    if (this.useAskIfSupported) {
-      const askResult = await this.queryAskIfSupported(algebraFactory, source, input, mergedContext);
-      if (askResult !== undefined) {
-        return askResult;
-      }
+    if (this.useAskIfSupported && askSupported) {
+      return this.queryAsk(source, askOperation, mergedContext);
     }
 
     // Fall back to sending the full operation, and extracting the cardinality from metadata
     const bindingsStream = source.source.queryBindings(input, mergedContext);
-    const cardinality = await new Promise<QueryResultCardinality>((resolve, reject) => {
-      bindingsStream.on('error', reject);
-      bindingsStream.getProperty('metadata', (metadata: MetadataBindings) => resolve(metadata.cardinality));
-    });
-
+    let cardinality: QueryResultCardinality;
     try {
-      if (cardinality.type === 'estimate') {
-        // Estimates may be wrong in either direction, so verify them using ASK, unless it was found unsupported above.
-        const askResult = this.useAskIfSupported ?
-          undefined :
-          await this.queryAskIfSupported(algebraFactory, source, input, mergedContext);
-        if (askResult !== undefined) {
-          return askResult;
-        }
-        // Without ASK, an estimated zero is verified by reading the first result.
-        if (cardinality.value === 0) {
-          return await readFirstItemAndRestream(bindingsStream) !== null;
-        }
-      }
+      cardinality = await new Promise<QueryResultCardinality>((resolve, reject) => {
+        bindingsStream.on('error', reject);
+        bindingsStream.getProperty('metadata', (metadata: MetadataBindings) => resolve(metadata.cardinality));
+      });
 
-      // Only an exact cardinality of zero proves that the source has no results.
-      return !isCardinalityExactlyEmpty(cardinality);
+      // Without ASK, an estimated zero is verified by reading the first result, as estimators may underestimate.
+      if (!askSupported && cardinality.type === 'estimate' && cardinality.value === 0) {
+        return await readFirstItemAndRestream(bindingsStream) !== null;
+      }
     } finally {
       bindingsStream.destroy();
     }
-  }
 
-  /**
-   * Execute an ASK query for the given operation, if the source accepts it.
-   * @param algebraFactory The algebra factory.
-   * @param source A query source.
-   * @param input A query operation.
-   * @param context The query context, merged with the source context.
-   * @return The ASK result, or undefined if the source does not accept ASK queries.
-   */
-  public async queryAskIfSupported(
-    algebraFactory: AlgebraFactory,
-    source: IQuerySourceWrapper,
-    input: Algebra.Operation,
-    context: IActionContext,
-  ): Promise<boolean | undefined> {
-    const askOperation = algebraFactory.createAsk(input);
-    if (doesShapeAcceptOperationInContext(await source.source.getSelectorShape(context), askOperation, context)) {
-      return this.queryAsk(source, askOperation, context);
+    // Estimates may be wrong in either direction, so verify them using ASK if the source supports it.
+    if (askSupported && cardinality.type === 'estimate') {
+      return this.queryAsk(source, askOperation, mergedContext);
     }
+
+    // Only an exact cardinality of zero proves that the source has no results.
+    return !isCardinalityExactlyEmpty(cardinality);
   }
 
   /**
