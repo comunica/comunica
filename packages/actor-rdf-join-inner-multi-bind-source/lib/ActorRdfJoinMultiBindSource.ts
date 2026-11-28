@@ -69,7 +69,6 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     dataFactory: ComunicaDataFactory,
   ): AsyncIterator<RDF.Bindings> {
     const variables = new Set(algebraUtils.inScopeVariables(target.operation).map(variable => variable.value));
-    // Filled while the source reads the bindings, so before it can produce results with these IRIs
     const blankNodes = new Map<string, RDF.Term>();
     const joinBindings = bindings
       .filter(binding => ![ ...binding ]
