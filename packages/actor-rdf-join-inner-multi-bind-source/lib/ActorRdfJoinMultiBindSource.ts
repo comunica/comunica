@@ -146,10 +146,13 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
 
     // For each chunk, pass the query and the bindings to the source for execution
     const target: IBindTarget = { sourceWrapper, operation };
-    const bindingsStream = new UnionIterator(chunkedStreams.map(chunk => new TransformIterator(
-      async() => this.queryTarget(target, await chunk.toArray(), smallestMetadata, action.context, dataFactory),
+    const bindingsStream = new UnionIterator(
+      chunkedStreams.map<AsyncIterator<RDF.Bindings>>(chunk => new TransformIterator(
+        async() => this.queryTarget(target, await chunk.toArray(), smallestMetadata, action.context, dataFactory),
+        { autoStart: false },
+      )),
       { autoStart: false },
-    )), { autoStart: false });
+    );
 
     return {
       result: {
