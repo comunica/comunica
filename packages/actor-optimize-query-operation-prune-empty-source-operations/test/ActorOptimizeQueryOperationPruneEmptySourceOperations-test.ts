@@ -2,9 +2,10 @@ import { KeysHttp, KeysInitQuery, KeysQueryOperation, KeysQuerySourceIdentify } 
 import { ActionContext, Bus } from '@comunica/core';
 import type { IQuerySourceWrapper } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
+import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { assignOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import { ArrayIterator } from 'asynciterator';
+import { ArrayIterator, TransformIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import {
   ActorOptimizeQueryOperationPruneEmptySourceOperations,
@@ -13,6 +14,7 @@ import '@comunica/utils-jest';
 
 const AF = new AlgebraFactory();
 const DF = new DataFactory();
+const BF = new BindingsFactory(DF);
 
 /**
  * Match a context that equals the given context, extended with an abort signal for ASK requests.
@@ -74,20 +76,23 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
           ],
         }),
         queryBindings: jest.fn((op) => {
-          const bindingsStream = new ArrayIterator([], { autoStart: false });
+          const bindingsStream = new ArrayIterator<any>(
+            op.predicate?.value === 'underestimated' ? [{}] : [],
+            { autoStart: false },
+          );
           let card = 0;
           switch (op.type) {
             case Algebra.Types.NOP:
               card = 10;
               break;
             case Algebra.Types.PATTERN:
-              card = [ 'empty', 'estimatedEmpty' ].includes(op.predicate.value) ? 0 : 10;
+              card = [ 'empty', 'estimatedEmpty', 'underestimated' ].includes(op.predicate.value) ? 0 : 10;
               break;
             case Algebra.Types.LINK:
               card = op.value === 'empty' ? 0 : 10;
               break;
           }
-          const type = op.predicate?.value === 'estimatedEmpty' ? 'estimate' : 'exact';
+          const type = [ 'estimatedEmpty', 'underestimated' ].includes(op.predicate?.value) ? 'estimate' : 'exact';
           bindingsStream.setProperty('metadata', { cardinality: { type, value: card }});
           return bindingsStream;
         }),
@@ -180,12 +185,24 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
           ]));
         });
 
-        it('should not prune children estimated to be empty on a source without ASK support', async() => {
+        it('should prune children estimated to be empty without results on a source without ASK support', async() => {
           const opIn = AF.createUnion([
             assignOperationSource(AF
               .createPattern(DF.namedNode('s'), DF.namedNode('p1'), DF.namedNode('o')), source1),
             assignOperationSource(AF
               .createPattern(DF.namedNode('s'), DF.namedNode('estimatedEmpty'), DF.namedNode('o')), source1),
+          ]);
+          const { operation: opOut } = await actor.run({ operation: opIn, context: ctx });
+          expect(opOut).toEqual(assignOperationSource(AF
+            .createPattern(DF.namedNode('s'), DF.namedNode('p1'), DF.namedNode('o')), source1));
+        });
+
+        it('should not prune children estimated to be empty with results on a source without ASK support', async() => {
+          const opIn = AF.createUnion([
+            assignOperationSource(AF
+              .createPattern(DF.namedNode('s'), DF.namedNode('p1'), DF.namedNode('o')), source1),
+            assignOperationSource(AF
+              .createPattern(DF.namedNode('s'), DF.namedNode('underestimated'), DF.namedNode('o')), source1),
           ]);
           const { operation: opOut } = await actor.run({ operation: opIn, context: ctx });
           expect(opOut).toEqual(opIn);
@@ -1120,13 +1137,32 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
           expect(sourceAsk.source.queryBoolean).toHaveBeenCalledTimes(1);
         });
 
-        it('should be true for an estimated cardinality of zero if the source does not support ASK', async() => {
+        it.each([
+          [ 'false', 'no results', []],
+          [ 'true', 'results', [ BF.bindings() ]],
+        ])('should be %s for an estimated cardinality of zero with %s without ASK support', async(
+          expected,
+          _description,
+          bindings,
+        ) => {
           source1.source.queryBindings = () => {
-            const bindingsStream = new ArrayIterator<RDF.Bindings>([], { autoStart: false });
+            const bindingsStream = new ArrayIterator<RDF.Bindings>(bindings, { autoStart: false });
             bindingsStream.setProperty('metadata', { cardinality: { type: 'estimate', value: 0 }});
             return bindingsStream;
           };
-          await expect(actor.hasSourceResults(AF, source1, AF.createNop(), ctx)).resolves.toBeTruthy();
+          await expect(actor.hasSourceResults(AF, source1, AF.createNop(), ctx)).resolves.toBe(expected === 'true');
+        });
+
+        it('should reject if reading an estimated cardinality of zero fails without ASK support', async() => {
+          source1.source.queryBindings = () => {
+            const bindingsStream = new TransformIterator<RDF.Bindings>(
+              Promise.reject(new Error('read failed')),
+              { autoStart: false },
+            );
+            bindingsStream.setProperty('metadata', { cardinality: { type: 'estimate', value: 0 }});
+            return bindingsStream;
+          };
+          await expect(actor.hasSourceResults(AF, source1, AF.createNop(), ctx)).rejects.toThrow('read failed');
         });
 
         it('should reject for an erroring query', async() => {
@@ -1217,7 +1253,7 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
             return bindingsStream;
           };
           jest.spyOn(source1.source, 'getSelectorShape');
-          await expect(actor.hasSourceResults(AF, source1, AF.createNop(), ctx)).resolves.toBeTruthy();
+          await expect(actor.hasSourceResults(AF, source1, AF.createNop(), ctx)).resolves.toBeFalsy();
           expect(source1.source.getSelectorShape).toHaveBeenCalledTimes(1);
         });
 

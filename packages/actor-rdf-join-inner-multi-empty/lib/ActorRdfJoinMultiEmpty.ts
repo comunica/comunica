@@ -17,9 +17,9 @@ import type {
   IPhysicalQueryPlanLogger,
   MetadataBindings,
 } from '@comunica/types';
+import { readFirstItemAndRestream } from '@comunica/utils-iterator';
 import { isCardinalityExactlyEmpty, MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
-import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator } from 'asynciterator';
 
 /**
@@ -53,70 +53,6 @@ export class ActorRdfJoinMultiEmpty extends ActorRdfJoin {
       .filter(index => !ActorRdfJoin.isOperationRequired(entries[index], metadatas[index]));
     return readableIndexes.find(index => isCardinalityExactlyEmpty(metadatas[index].cardinality)) ??
       readableIndexes.find(index => metadatas[index].cardinality.value === 0);
-  }
-
-  /**
-   * Read the first item of a stream, and restore it in a new stream that produces all items.
-   * @param stream A stream without listeners.
-   * @return A stream producing all items of the given stream, or null if it ended without items.
-   */
-  public static readFirstItemAndRestream<T>(stream: AsyncIterator<T>): Promise<AsyncIterator<T> | null> {
-    return new Promise((resolve, reject) => {
-      const removeListeners = (): void => {
-        stream.removeListener('readable', tryRead);
-        stream.removeListener('end', onEnd);
-        stream.removeListener('error', onError);
-      };
-      const tryRead = (): void => {
-        const item = stream.read();
-        if (item !== null) {
-          // Restream before removing the listeners, as reading ahead may already cause errors.
-          const restream = ActorRdfJoinMultiEmpty
-            .deferErrorsUntilListened(stream.transform<T>({ prepend: [ item ], autoStart: false }));
-          removeListeners();
-          resolve(restream);
-        } else if (stream.done) {
-          onEnd();
-        }
-      };
-      const onEnd = (): void => {
-        removeListeners();
-        resolve(null);
-      };
-      const onError = (error: Error): void => {
-        removeListeners();
-        reject(error);
-      };
-      stream.on('readable', tryRead);
-      stream.on('end', onEnd);
-      stream.on('error', onError);
-      tryRead();
-    });
-  }
-
-  /**
-   * Hold back the first error of a stream until an error listener is attached, instead of throwing it.
-   * @param stream A stream without error listeners.
-   * @return The given stream.
-   */
-  public static deferErrorsUntilListened<T>(stream: AsyncIterator<T>): AsyncIterator<T> {
-    let deferredError: Error | undefined;
-    const deferError = (error: Error): void => {
-      deferredError ??= error;
-    };
-    const onNewListener = (event: string): void => {
-      if (event === 'error') {
-        stream.removeListener('newListener', onNewListener);
-        stream.removeListener('error', deferError);
-        if (deferredError) {
-          // The new listener is only attached after this event
-          queueMicrotask(() => stream.emit('error', deferredError));
-        }
-      }
-    };
-    stream.on('error', deferError);
-    stream.on('newListener', onNewListener);
-    return stream;
   }
 
   /**
@@ -162,7 +98,7 @@ export class ActorRdfJoinMultiEmpty extends ActorRdfJoin {
     if (!isCardinalityExactlyEmpty(sideData.metadatas[emptyEntryIndex].cardinality)) {
       let restream: BindingsStream | null;
       try {
-        restream = await ActorRdfJoinMultiEmpty.readFirstItemAndRestream(emptyEntry.output.bindingsStream);
+        restream = await readFirstItemAndRestream(emptyEntry.output.bindingsStream);
       } catch (error: unknown) {
         ActorRdfJoinMultiEmpty.destroyEntries(action.entries);
         throw error;
@@ -211,6 +147,7 @@ export class ActorRdfJoinMultiEmpty extends ActorRdfJoin {
 export interface IActorRdfJoinMultiEmptyArgs extends IActorRdfJoinArgs {
   /**
    * The join mediator, used when an entry estimated to be empty turns out to produce results.
+   * @default {<urn:comunica:default:rdf-join/mediators#main>}
    */
   mediatorJoin: MediatorRdfJoin;
 }

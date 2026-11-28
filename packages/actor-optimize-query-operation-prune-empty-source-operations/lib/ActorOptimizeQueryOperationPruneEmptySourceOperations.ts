@@ -15,6 +15,7 @@ import type {
   QueryResultCardinality,
 } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, isKnownSubType } from '@comunica/utils-algebra';
+import { readFirstItemAndRestream } from '@comunica/utils-iterator';
 import { isCardinalityExactlyEmpty } from '@comunica/utils-metadata';
 import { doesShapeAcceptOperationInContext, getOperationSource } from '@comunica/utils-query-operation';
 
@@ -258,22 +259,29 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
     const bindingsStream = source.source.queryBindings(input, mergedContext);
     const cardinality = await new Promise<QueryResultCardinality>((resolve, reject) => {
       bindingsStream.on('error', reject);
-      bindingsStream.getProperty('metadata', (metadata: MetadataBindings) => {
-        bindingsStream.destroy();
-        resolve(metadata.cardinality);
-      });
+      bindingsStream.getProperty('metadata', (metadata: MetadataBindings) => resolve(metadata.cardinality));
     });
 
-    // Estimates may be wrong in either direction, so verify them using ASK, unless it was found unsupported above.
-    if (cardinality.type === 'estimate' && !this.useAskIfSupported) {
-      const askResult = await this.queryAskIfSupported(algebraFactory, source, input, mergedContext);
-      if (askResult !== undefined) {
-        return askResult;
+    try {
+      if (cardinality.type === 'estimate') {
+        // Estimates may be wrong in either direction, so verify them using ASK, unless it was found unsupported above.
+        const askResult = this.useAskIfSupported ?
+          undefined :
+          await this.queryAskIfSupported(algebraFactory, source, input, mergedContext);
+        if (askResult !== undefined) {
+          return askResult;
+        }
+        // Without ASK, an estimated zero is verified by reading the first result.
+        if (cardinality.value === 0) {
+          return await readFirstItemAndRestream(bindingsStream) !== null;
+        }
       }
-    }
 
-    // Only an exact cardinality of zero proves that the source has no results.
-    return !isCardinalityExactlyEmpty(cardinality);
+      // Only an exact cardinality of zero proves that the source has no results.
+      return !isCardinalityExactlyEmpty(cardinality);
+    } finally {
+      bindingsStream.destroy();
+    }
   }
 
   /**

@@ -30,8 +30,7 @@
     {
       "@id": "urn:comunica:default:rdf-join/actors#inner-multi-empty",
       "@type": "ActorRdfJoinMultiEmpty",
-      "mediatorJoinSelectivity": { "@id": "urn:comunica:default:rdf-join-selectivity/mediators#main" },
-      "mediatorJoin": { "@id": "urn:comunica:default:rdf-join/mediators#main" }
+      "mediatorJoinSelectivity": { "@id": "urn:comunica:default:rdf-join-selectivity/mediators#main" }
     },
     {
       "@id": "urn:comunica:default:rdf-join/actors#inner-multi-bind-source",
