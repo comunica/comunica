@@ -546,7 +546,7 @@ DF.blankNode('fresh_5'),
         const template = [ DF.quad(DF.blankNode('a'), DF.namedNode('p'), DF.blankNode('a1')) ];
         const blankNodeLabels = new Set<string>();
         for (let solution = 0; solution < 12; solution++) {
-          for (const quad of iterator.bindTemplate(BF.bindings(), template)) {
+          for (const quad of iterator.bindTemplate(BF.bindings(), template, solution)) {
             blankNodeLabels.add(quad.subject.value).add(quad.object.value);
           }
         }
