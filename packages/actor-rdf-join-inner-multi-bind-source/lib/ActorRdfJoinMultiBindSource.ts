@@ -17,8 +17,8 @@ import type {
   IActionContext,
   ComunicaDataFactory,
 } from '@comunica/types';
-import { AlgebraFactory } from '@comunica/utils-algebra';
 import type { Algebra } from '@comunica/utils-algebra';
+import { AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
 import { ChunkedIterator } from '@comunica/utils-iterator';
 import {
   doesShapeAcceptOperationInContext,
@@ -33,6 +33,8 @@ import { UnionIterator } from 'asynciterator';
  * A comunica Inner Multi Bind Source RDF Join Actor.
  */
 export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMultiBindSourceTestSideData> {
+  public static readonly BLANK_NODE_IRI_PREFIX = 'urn:comunica:bind-source:blank-node:';
+
   public readonly selectivityModifier: number;
   public readonly blockSize: number;
   public readonly mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
@@ -47,6 +49,46 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     this.selectivityModifier = args.selectivityModifier;
     this.blockSize = args.blockSize;
     this.mediatorJoinEntriesSort = args.mediatorJoinEntriesSort;
+  }
+
+  /**
+   * Send bindings to a target.
+   *
+   * Since blank nodes are scoped to sources,
+   * we don't send blank nodes bound to variables of the target operation.
+   * For blank nodes that are not bound to variables of the target operation,
+   * we will need to send them because we need to keep track of how they
+   * connect to the results on our end, even though the source won't need it,
+   * so we send dummy IRIs instead.
+   */
+  public queryTarget(
+    target: IBindTarget,
+    bindings: AsyncIterator<RDF.Bindings>,
+    metadata: IJoinEntryWithMetadata['metadata'],
+    context: IActionContext,
+    dataFactory: ComunicaDataFactory,
+  ): AsyncIterator<RDF.Bindings> {
+    const variables = new Set(algebraUtils.inScopeVariables(target.operation).map(variable => variable.value));
+    const blankNodes = new Map<string, RDF.Term>();
+    const joinBindings = bindings
+      .filter(binding => ![ ...binding ]
+        .some(([ variable, term ]) => term.termType === 'BlankNode' && variables.has(variable.value)))
+      .map(binding => binding.map((term) => {
+        if (term.termType !== 'BlankNode') {
+          return term;
+        }
+        const iri = `${ActorRdfJoinMultiBindSource.BLANK_NODE_IRI_PREFIX}${blankNodes.size}`;
+        blankNodes.set(iri, term);
+        return dataFactory.namedNode(iri);
+      }));
+
+    return target.sourceWrapper.source.queryBindings(
+      target.operation,
+      target.sourceWrapper.context ? context.merge(target.sourceWrapper.context) : context,
+      { joinBindings: { bindings: joinBindings, metadata }},
+    ).map(result => blankNodes.size === 0 ?
+      result :
+      result.map(term => (term.termType === 'NamedNode' ? blankNodes.get(term.value) : undefined) ?? term));
   }
 
   public async getOutput(
@@ -96,11 +138,11 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     );
 
     // For each chunk, pass the query and the bindings to the source for execution
-    const bindingsStream = new UnionIterator(chunkedStreams.map(chunk => sourceWrapper.source.queryBindings(
-      operation,
-      sourceWrapper.context ? action.context.merge(sourceWrapper.context) : action.context,
-      { joinBindings: { bindings: chunk, metadata: smallestMetadata }},
-    )), { autoStart: false });
+    const target: IBindTarget = { sourceWrapper, operation };
+    const bindingsStream = new UnionIterator(
+      chunkedStreams.map(chunk => this.queryTarget(target, chunk, smallestMetadata, action.context, dataFactory)),
+      { autoStart: false },
+    );
 
     return {
       result: {
@@ -232,6 +274,11 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    * The join entries sort mediator
    */
   mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
+}
+
+export interface IBindTarget {
+  sourceWrapper: IQuerySourceWrapper;
+  operation: Algebra.Operation;
 }
 
 export interface IActorRdfJoinMultiBindSourceTestSideData extends IActorRdfJoinTestSideData {
