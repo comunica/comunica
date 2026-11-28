@@ -17,8 +17,8 @@ import type {
   IActionContext,
   ComunicaDataFactory,
 } from '@comunica/types';
-import { AlgebraFactory } from '@comunica/utils-algebra';
 import type { Algebra } from '@comunica/utils-algebra';
+import { AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
 import { ChunkedIterator } from '@comunica/utils-iterator';
 import {
   doesShapeAcceptOperationInContext,
@@ -27,12 +27,14 @@ import {
 } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
-import { UnionIterator } from 'asynciterator';
+import { ArrayIterator, TransformIterator, UnionIterator } from 'asynciterator';
 
 /**
  * A comunica Inner Multi Bind Source RDF Join Actor.
  */
 export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMultiBindSourceTestSideData> {
+  public static readonly BLANK_NODE_IRI_PREFIX = 'urn:comunica:bind-source:blank-node:';
+
   public readonly selectivityModifier: number;
   public readonly blockSize: number;
   public readonly mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
@@ -47,6 +49,53 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     this.selectivityModifier = args.selectivityModifier;
     this.blockSize = args.blockSize;
     this.mediatorJoinEntriesSort = args.mediatorJoinEntriesSort;
+  }
+
+  /**
+   * Send bindings to a target.
+   *
+   * Blank nodes can not be passed to a source, as their labels are scoped to the result they came from.
+   * So bindings with a blank node for a variable of the target operation can not produce results, and are skipped.
+   * Blank nodes for other variables are passed as IRIs, and restored in the results.
+   */
+  public queryTarget(
+    target: IBindTarget,
+    bindings: RDF.Bindings[],
+    metadata: IJoinEntryWithMetadata['metadata'],
+    context: IActionContext,
+    dataFactory: ComunicaDataFactory,
+  ): AsyncIterator<RDF.Bindings> {
+    const variables = new Set(algebraUtils.inScopeVariables(target.operation).map(variable => variable.value));
+    const blankNodes = new Map<string, RDF.Term>();
+    const joinBindings: RDF.Bindings[] = [];
+    for (const binding of bindings) {
+      const isBlankNodeBound = [ ...binding ]
+        .some(([ variable, term ]) => term.termType === 'BlankNode' && variables.has(variable.value));
+      if (!isBlankNodeBound) {
+        joinBindings.push(binding.map((term) => {
+          if (term.termType !== 'BlankNode') {
+            return term;
+          }
+          const iri = `${ActorRdfJoinMultiBindSource.BLANK_NODE_IRI_PREFIX}${blankNodes.size}`;
+          blankNodes.set(iri, term);
+          return dataFactory.namedNode(iri);
+        }));
+      }
+    }
+    if (joinBindings.length === 0) {
+      return new ArrayIterator<RDF.Bindings>([], { autoStart: false });
+    }
+
+    const results = target.sourceWrapper.source.queryBindings(
+      target.operation,
+      target.sourceWrapper.context ? context.merge(target.sourceWrapper.context) : context,
+      { joinBindings: { bindings: new ArrayIterator(joinBindings, { autoStart: false }), metadata }},
+    );
+    if (blankNodes.size === 0) {
+      return results;
+    }
+    return results.map(result => result
+      .map(term => (term.termType === 'NamedNode' ? blankNodes.get(term.value) : undefined) ?? term));
   }
 
   public async getOutput(
@@ -96,10 +145,10 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     );
 
     // For each chunk, pass the query and the bindings to the source for execution
-    const bindingsStream = new UnionIterator(chunkedStreams.map(chunk => sourceWrapper.source.queryBindings(
-      operation,
-      sourceWrapper.context ? action.context.merge(sourceWrapper.context) : action.context,
-      { joinBindings: { bindings: chunk, metadata: smallestMetadata }},
+    const target: IBindTarget = { sourceWrapper, operation };
+    const bindingsStream = new UnionIterator(chunkedStreams.map(chunk => new TransformIterator(
+      async() => this.queryTarget(target, await chunk.toArray(), smallestMetadata, action.context, dataFactory),
+      { autoStart: false },
     )), { autoStart: false });
 
     return {
@@ -232,6 +281,11 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    * The join entries sort mediator
    */
   mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
+}
+
+export interface IBindTarget {
+  sourceWrapper: IQuerySourceWrapper;
+  operation: Algebra.Operation;
 }
 
 export interface IActorRdfJoinMultiBindSourceTestSideData extends IActorRdfJoinTestSideData {

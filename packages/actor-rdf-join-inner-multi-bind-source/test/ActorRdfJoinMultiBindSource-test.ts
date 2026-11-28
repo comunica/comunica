@@ -9,7 +9,7 @@ import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import { assignOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import { ArrayIterator, AsyncIterator } from 'asynciterator';
+import { ArrayIterator, AsyncIterator, TransformIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import type {
   IActorRdfJoinMultiBindSourceTestSideData,
@@ -213,7 +213,7 @@ describe('ActorRdfJoinMultiBindSource', () => {
             [ DF.variable('bound'), DF.namedNode('ex:bound') ],
             [ DF.variable('a'), DF.namedNode('ex:a3') ],
           ]),
-        ]);
+        ], true);
         await expect(result.metadata()).resolves.toEqual({
           state: expect.any(MetadataValidationState),
           cardinality: { type: 'estimate', value: 3 },
@@ -329,7 +329,7 @@ describe('ActorRdfJoinMultiBindSource', () => {
             [ DF.variable('bound'), DF.namedNode('ex:bound') ],
             [ DF.variable('a'), DF.namedNode('ex:a3') ],
           ]),
-        ]);
+        ], true);
         await expect(result.metadata()).resolves.toEqual({
           state: expect.any(MetadataValidationState),
           cardinality: { type: 'estimate', value: 3 },
@@ -674,6 +674,65 @@ describe('ActorRdfJoinMultiBindSource', () => {
       it('handles multiple entries by joining', () => {
         const op = AF.createNop();
         expect(actor.createOperationFromEntries(AF, [ <any>{ operation: op } ])).toBe(op);
+      });
+    });
+
+    describe('queryTarget', () => {
+      let calls: RDF.Bindings[][];
+      let sourceRecording: IQuerySourceWrapper;
+      const operation = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('c'));
+      const metadata: any = { variables: []};
+
+      beforeEach(() => {
+        calls = [];
+        sourceRecording = <IQuerySourceWrapper> <any> {
+          source: {
+            queryBindings: jest.fn((op: any, ctx: any, options: any) => new TransformIterator(async() => {
+              const bindings: RDF.Bindings[] = await options.joinBindings.bindings.toArray();
+              calls.push(bindings);
+              return new ArrayIterator(
+                bindings.map(binding => binding.set(DF.variable('c'), DF.literal('c'))),
+                { autoStart: false },
+              );
+            }, { autoStart: false })),
+          },
+        };
+      });
+
+      it('skips bindings with blank nodes for variables of the operation, and passes others as IRIs', async() => {
+        const bindings = [
+          BF.bindings([[ DF.variable('a'), DF.blankNode('a') ]]),
+          BF.bindings([
+            [ DF.variable('a'), DF.namedNode('ex:a1') ],
+            [ DF.variable('x'), DF.blankNode('x') ],
+          ]),
+          BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ]]),
+        ];
+        await expect(actor.queryTarget({ sourceWrapper: sourceRecording, operation }, bindings, metadata, context, DF))
+          .toEqualBindingsStream([
+            BF.bindings([
+              [ DF.variable('a'), DF.namedNode('ex:a1') ],
+              [ DF.variable('x'), DF.blankNode('x') ],
+              [ DF.variable('c'), DF.literal('c') ],
+            ]),
+            BF.bindings([
+              [ DF.variable('a'), DF.namedNode('ex:a2') ],
+              [ DF.variable('c'), DF.literal('c') ],
+            ]),
+          ]);
+        expect(calls).toHaveLength(1);
+        expect(calls[0]).toHaveLength(2);
+        expect(calls[0][0].get(DF.variable('x')))
+          .toEqual(DF.namedNode(`${ActorRdfJoinMultiBindSource.BLANK_NODE_IRI_PREFIX}0`));
+      });
+
+      it('does not query if all bindings have blank nodes for variables of the operation', async() => {
+        const bindings = [
+          BF.bindings([[ DF.variable('a'), DF.blankNode('a') ]]),
+        ];
+        await expect(actor.queryTarget({ sourceWrapper: sourceRecording, operation }, bindings, metadata, context, DF))
+          .toEqualBindingsStream([]);
+        expect(sourceRecording.source.queryBindings).not.toHaveBeenCalled();
       });
     });
   });
