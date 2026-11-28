@@ -37,14 +37,15 @@ module.exports = {
     const ask = toAlgebra(parser.parse(queryString), { quads: true, dataFactory: DF });
     const filter = ask.input;
     const extend = filter?.input;
-    if (ask.type !== 'ask' || filter.type !== 'filter' || extend.type !== 'extend' ||
-      extend.input.type !== 'bgp' || extend.input.patterns.length > 0) {
-      throw new Error(`Only queries of the form ASK { BIND(... AS ?result) FILTER(...) } are supported:\n${queryString}`);
+    if (ask.type === 'ask' && filter.type === 'filter' && extend.type === 'extend' &&
+      extend.input.type === 'bgp' && extend.input.patterns.length === 0) {
+      const bindEvaluator = await expressionEngine.createEvaluator(extend.expression);
+      const filterEvaluator = await expressionEngine.createEvaluator(filter.expression);
+      const result = await evaluateOrFallback(() => bindEvaluator.evaluate(BF.bindings()));
+      const bindings = result ? BF.bindings([[ extend.variable, result ]]) : BF.bindings();
+      return new QueryResultBoolean(await evaluateOrFallback(() => filterEvaluator.evaluateAsEBV(bindings), false));
     }
-    const bindEvaluator = await expressionEngine.createEvaluator(extend.expression);
-    const filterEvaluator = await expressionEngine.createEvaluator(filter.expression);
-    const result = await evaluateOrFallback(() => bindEvaluator.evaluate(BF.bindings()));
-    const bindings = result ? BF.bindings([[ extend.variable, result ]]) : BF.bindings();
-    return new QueryResultBoolean(await evaluateOrFallback(() => filterEvaluator.evaluateAsEBV(bindings), false));
+
+    throw new Error(`Only queries of the form ASK { BIND(... AS ?result) FILTER(...) } are supported:\n${queryString}`);
   },
 };

@@ -29,12 +29,15 @@ function checkOutTests() {
     return;
   }
   const repositoryPath = mkdtempSync(join(CACHE_PATH, 'sparql-manifest-xpath-tests-'));
-  const git = (...args) => execFileSync('git', args, { cwd: repositoryPath, stdio: 'inherit' });
-  git('init', '--quiet');
-  git('fetch', '--quiet', '--depth=1', TESTS_REPOSITORY, TESTS_COMMIT);
-  git('checkout', '--quiet', 'FETCH_HEAD', '--', 'dist');
-  renameSync(join(repositoryPath, 'dist'), TESTS_PATH);
-  rmSync(repositoryPath, { recursive: true, force: true });
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: repositoryPath, stdio: 'inherit' });
+    git('init', '--quiet');
+    git('fetch', '--quiet', '--depth=1', TESTS_REPOSITORY, TESTS_COMMIT);
+    git('checkout', '--quiet', 'FETCH_HEAD', '--', 'dist');
+    renameSync(join(repositoryPath, 'dist'), TESTS_PATH);
+  } finally {
+    rmSync(repositoryPath, { recursive: true, force: true });
+  }
 }
 
 /**
