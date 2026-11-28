@@ -14,7 +14,7 @@ import type {
 } from '@comunica/types';
 import { Algebra, AlgebraFactory, isKnownOperation, TypesComunica } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { termToCompactString } from '@comunica/utils-bindings-factory';
+import { termsToCompactString } from '@comunica/utils-bindings-factory';
 import { SeekableMappingIterator } from '@comunica/utils-iterator';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
@@ -478,14 +478,7 @@ export class QuerySourceRdfJs implements IQuerySource {
    * @param terms The quad pattern terms, where undefined represents a wildcard.
    */
   public static getCardinalityCacheKey(...terms: (RDF.Term | undefined)[]): string | undefined {
-    let key = '';
-    for (const term of terms) {
-      if (term?.termType === 'Quad') {
-        return undefined;
-      }
-      key += termToCompactString(term);
-    }
-    return key;
+    return terms.some(term => term?.termType === 'Quad') ? undefined : termsToCompactString(terms);
   }
 
   protected async setMetadata(

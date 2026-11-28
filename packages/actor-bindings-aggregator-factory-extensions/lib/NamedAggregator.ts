@@ -1,5 +1,5 @@
 import type { IBindingsAggregator, IExpressionEvaluator, IExtensionAggregator } from '@comunica/types';
-import { bindingsToString, termToCompactString } from '@comunica/utils-bindings-factory';
+import { bindingsToString, termsToCompactString } from '@comunica/utils-bindings-factory';
 import { UnboundVariableError } from '@comunica/utils-expression-evaluator';
 import { UnboundedSet } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
@@ -32,11 +32,8 @@ export class NamedAggregator implements IBindingsAggregator {
       if (this.errorOccurred) {
         return;
       }
-      if (this.distinct) {
-        const key = args.map(arg => termToCompactString(arg)).join('');
-        if (!this.putArguments.add(key)) {
-          return;
-        }
+      if (this.distinct && !this.putArguments.add(termsToCompactString(args))) {
+        return;
       }
       await this.aggregator.put(args);
     } catch (error: unknown) {
