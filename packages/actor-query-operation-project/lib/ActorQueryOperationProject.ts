@@ -17,6 +17,7 @@ import { Algebra } from '@comunica/utils-algebra';
 import { BlankNodeBindingsScoped, BlankNodeLocalizer } from '@comunica/utils-data-factory';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
+import { mapTermsNested, someTermsNested } from 'rdf-terms';
 
 /**
  * A comunica Project Query Operation Actor.
@@ -71,7 +72,11 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
         return bindings;
       }
       const blankNodeLocalizer = new BlankNodeLocalizer(dataFactory);
-      return bindings.map(term => term instanceof BlankNodeBindingsScoped ? blankNodeLocalizer.localize(term) : term);
+      const localizeScopedBlankNode = (term: RDF.Term): RDF.Term =>
+        term instanceof BlankNodeBindingsScoped ? blankNodeLocalizer.localize(term) : term;
+      return bindings.map(term => term.termType === 'Quad' ?
+        mapTermsNested(term, localizeScopedBlankNode, dataFactory) :
+        localizeScopedBlankNode(term));
     });
 
     return {
@@ -86,12 +91,14 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
   }
 
   /**
-   * Check if the given bindings contain a binding-scoped blank node.
+   * Check if the given bindings contain a binding-scoped blank node, also inside quoted triples.
    * @param bindings Bindings.
+   * @return If a binding-scoped blank node is present.
    */
   public static hasScopedBlankNodes(bindings: Bindings): boolean {
+    const isScopedBlankNode = (term: RDF.Term): boolean => term instanceof BlankNodeBindingsScoped;
     for (const term of bindings.values()) {
-      if (term instanceof BlankNodeBindingsScoped) {
+      if (isScopedBlankNode(term) || (term.termType === 'Quad' && someTermsNested(term, isScopedBlankNode))) {
         return true;
       }
     }
