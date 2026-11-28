@@ -383,8 +383,10 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    */
   mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
   /**
-   * An optional join mediator, to join the remaining operations that were not bound,
+   * The join mediator, to join the remaining operations that were not bound,
    * when these do not all have the same source.
+   * If not set, the remaining operations must all have the same source.
+   * @default {<urn:comunica:default:rdf-join/mediators#main>}
    */
   mediatorJoin?: MediatorRdfJoin;
 }
