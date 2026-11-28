@@ -1,6 +1,7 @@
 import { KeysExpressionEvaluator } from '@comunica/context-entries';
 import type { IExpressionEvaluator, ISuperTypeProvider } from '@comunica/types';
 import * as Eval from '@comunica/utils-expression-evaluator';
+import { UnboundedSet } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import * as RdfString from 'rdf-string';
 
@@ -16,7 +17,7 @@ import * as RdfString from 'rdf-string';
 export abstract class AggregateEvaluator {
   private errorOccurred = false;
 
-  protected readonly variableValues: Set<string>;
+  protected readonly variableValues: UnboundedSet<string>;
 
   protected readonly superTypeProvider: ISuperTypeProvider;
   protected readonly termTransformer: Eval.TermTransformer;
@@ -30,7 +31,7 @@ export abstract class AggregateEvaluator {
     this.superTypeProvider = evaluator.context.getSafe(KeysExpressionEvaluator.superTypeProvider);
     this.termTransformer = new Eval.TermTransformer(this.superTypeProvider);
 
-    this.variableValues = new Set();
+    this.variableValues = new UnboundedSet();
   }
 
   protected abstract putTerm(term: RDF.Term): void;
@@ -70,11 +71,8 @@ export abstract class AggregateEvaluator {
       }
 
       // Handle DISTINCT before putting the term
-      if (!this.distinct || !this.variableValues.has(RdfString.termToString(term))) {
+      if (!this.distinct || this.variableValues.add(RdfString.termToString(term))) {
         this.putTerm(term);
-        if (this.distinct) {
-          this.variableValues.add(RdfString.termToString(term));
-        }
       }
     } catch (error: unknown) {
       // Per SPARQL spec, aggregate functions ignore unbound variables.

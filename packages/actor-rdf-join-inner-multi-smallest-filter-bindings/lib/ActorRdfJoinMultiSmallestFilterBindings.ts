@@ -27,6 +27,7 @@ import {
   getOperationSource,
   getSafeBindings,
   getSourceSelectorShape,
+  UnboundedSet,
 } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
@@ -131,14 +132,11 @@ export class ActorRdfJoinMultiSmallestFilterBindings extends ActorRdfJoin {
     const commonVariables = first.metadata.variables
       .filter(variableFirst => secondIn.metadata.variables
         .some(variableSecond => variableFirst.variable.equals(variableSecond.variable)));
-    const hashes: Record<string, boolean> = {};
+    const hashes = new UnboundedSet<string>();
     const smallestStream1Projected: BindingsStream = smallestStream1.clone()
       .map(binding => binding.filter((value, key) =>
         commonVariables.some(commonVariable => commonVariable.variable.equals(key))))
-      .filter((binding) => {
-        const hash: string = bindingsToString(binding);
-        return !(hash in hashes) && (hashes[hash] = true);
-      });
+      .filter(binding => hashes.add(bindingsToString(binding)));
 
     // Slice the first stream into chunks according to the block size, so we avoid blocking too long.
     const chunkedStreams: AsyncIterator<AsyncIterator<RDF.Bindings>> = new ChunkedIterator(
