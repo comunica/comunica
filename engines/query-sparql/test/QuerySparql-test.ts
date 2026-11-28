@@ -2813,6 +2813,32 @@ WHERE { }
       });
     });
 
+    describe('blank nodes created per solution', () => {
+      it('should not merge CONSTRUCT template blank nodes whose labels end in digits', async() => {
+        const quads = await arrayifyStream(await engine.queryQuads(`
+          PREFIX : <http://example.org/>
+          CONSTRUCT { _:a :p ?o . _:a1 :q ?o }
+          WHERE { VALUES ?o { 0 1 2 3 4 5 6 7 8 9 10 11 } }
+        `, { sources: [ new Store() ]}));
+
+        expect(quads).toHaveLength(24);
+        expect(new Set(quads.map(quad => quad.subject.value)).size).toBe(24);
+      });
+
+      it('should not merge BNODE() results of different subqueries', async() => {
+        const bindings = await arrayifyStream(await engine.queryBindings(`
+          SELECT ?b WHERE {
+            { SELECT (BNODE("a") AS ?b) {} }
+            UNION
+            { SELECT (BNODE("a") AS ?b) {} }
+          }
+        `, { sources: [ new Store() ]}));
+
+        expect(bindings).toHaveLength(2);
+        expect(bindings[0].get(DF.variable('b'))).not.toEqual(bindings[1].get(DF.variable('b')));
+      });
+    });
+
     // Several of these cases mirror https://github.com/bergos/comunica-tests,
     // which checks the behaviour that shacl-engine (https://github.com/rdf-ext/shacl-engine)
     // relies on for SHACL pre-binding. Their names are referenced per test below.
