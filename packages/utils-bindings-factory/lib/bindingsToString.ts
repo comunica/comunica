@@ -15,7 +15,7 @@ export function bindingsToString(bindings: RDF.Bindings): string {
 
 /**
  * Convert a sequence of terms to a compact string that is unique for each sequence of terms with valid IRIs.
- * Each term becomes its length, `:` and its string, and each missing term becomes `-`.
+ * Each term becomes its type initial, length, `:` and string (nesting quoted triples), and a missing term becomes `-`.
  * @param terms The terms, where undefined represents an unbound term.
  * @return The compact string of the terms.
  */
@@ -25,8 +25,10 @@ export function termsToCompactString(terms: (RDF.Term | undefined)[]): string {
     if (!term) {
       return '-';
     }
-    const termString = termToString(term);
-    return `${termString.length}:${termString}`;
+    const termString = term.termType === 'Quad' ?
+      termsToCompactString([ term.subject, term.predicate, term.object, term.graph ]) :
+      termToString(term);
+    return `${term.termType[0]}${termString.length}:${termString}`;
   }).join('');
 }
 

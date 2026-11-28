@@ -36,8 +36,20 @@ describe('bindingsToString', () => {
 });
 
 describe('termsToCompactString', () => {
-  it('should prefix each term with its length, using a dash for missing terms', () => {
-    expect(termsToCompactString([ DF.namedNode('ex:a'), undefined, DF.literal('a b') ])).toBe('4:ex:a-5:"a b"');
+  it('should prefix each term with its type initial and length, using a dash for missing terms', () => {
+    expect(termsToCompactString([ DF.namedNode('ex:a'), undefined, DF.literal('a b') ])).toBe('N4:ex:a-L5:"a b"');
+  });
+
+  it('should distinguish terms of different types with the same string', () => {
+    expect(termsToCompactString([ DF.namedNode('') ])).not.toBe(termsToCompactString([ DF.defaultGraph() ]));
+  });
+
+  it('should distinguish quoted triples whose terms concatenate to the same string', () => {
+    const tripleWithLongObject = DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:b'), DF.literal('c">> ex:d "e'));
+    const tripleWithShortObject = DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:b'), DF.literal('c'));
+    expect(termsToCompactString([ DF.quad(tripleWithLongObject, DF.namedNode('ex:f'), DF.literal('g')) ])).not.toBe(
+      termsToCompactString([ DF.quad(tripleWithShortObject, DF.namedNode('ex:d'), DF.literal('e">> ex:f "g')) ]),
+    );
   });
 });
 
@@ -49,7 +61,7 @@ describe('bindingsToCompactString', () => {
         [ DF.variable('y'), DF.namedNode('ex:b') ],
       ]),
       [ DF.variable('x'), DF.variable('y'), DF.variable('z') ],
-    )).toBe('4:ex:a4:ex:b-');
+    )).toBe('N4:ex:aN4:ex:b-');
   });
 
   it('should distinguish terms that concatenate to the same string', () => {

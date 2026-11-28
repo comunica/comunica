@@ -32,7 +32,6 @@ import {
   TransformIterator,
   EmptyIterator,
 } from 'asynciterator';
-import { termToString } from 'rdf-string';
 import { PathVariableObjectIterator } from './PathVariableObjectIterator';
 
 /**
@@ -250,7 +249,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     it: BufferedIterator<RDF.Term>,
     counter: any,
   ): Promise<IPathResultStream['metadata'] | undefined> {
-    const termString = termToString(object);
+    const termString = termsToCompactString([ object ]);
     if (termHashes[termString] || it.done) {
       return;
     }
