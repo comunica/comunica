@@ -25,5 +25,7 @@ describe('UnboundedSet', () => {
       expect(set.add(value)).toBe(false);
     }
     expect(set.has(5)).toBe(false);
+    expect((<any>set).fullNativeSets.map((nativeSet: Set<number>) => nativeSet.size)).toEqual([ 2, 2 ]);
+    expect((<any>set).currentNativeSet.size).toBe(1);
   });
 });
