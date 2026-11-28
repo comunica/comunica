@@ -148,9 +148,8 @@ describe('ActorQueryOperationDistinctIdentity', () => {
 
     it('should create a filter that distinguishes quads whose terms concatenate to the same string', async() => {
       const filter = await actor.newIdentityFilterQuads();
-      expect(filter(DF.quad(DF.namedNode('s'), DF.namedNode('p'), DF.literal('o'), DF.namedNode('g h')))).toBe(true);
-      expect(filter(DF.quad(DF.namedNode('s p'), DF.namedNode('"o"'), DF.namedNode('g'), DF.namedNode('h'))))
-        .toBe(true);
+      expect(filter(DF.quad(DF.namedNode('a b'), DF.namedNode('c'), DF.namedNode('o')))).toBe(true);
+      expect(filter(DF.quad(DF.namedNode('a'), DF.namedNode('b c'), DF.namedNode('o')))).toBe(true);
     });
 
     it('should create a filters that are independent', async() => {
