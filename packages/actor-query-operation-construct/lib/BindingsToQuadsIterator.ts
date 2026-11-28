@@ -1,4 +1,5 @@
 import type { Bindings, BindingsStream, ComunicaDataFactory } from '@comunica/types';
+import { localizeBlankNodeLabel } from '@comunica/utils-data-factory';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator, MultiTransformIterator } from 'asynciterator';
@@ -78,7 +79,7 @@ export class BindingsToQuadsIterator extends MultiTransformIterator<Bindings, RD
     term: RDF.Term,
   ): RDF.Term {
     if (term.termType === 'BlankNode') {
-      return dataFactory.blankNode(`${term.value}${blankNodeCounter}`);
+      return dataFactory.blankNode(localizeBlankNodeLabel(term.value, blankNodeCounter));
     }
     return term;
   }

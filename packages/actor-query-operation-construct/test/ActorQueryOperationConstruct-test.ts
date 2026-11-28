@@ -145,8 +145,8 @@ describe('ActorQueryOperationConstruct', () => {
         .toEqual({ cardinality: { type: 'estimate', value: 2 }});
       expect(output.type).toBe('quads');
       await expect(arrayifyStream(output.quadStream)).resolves.toEqual([
-        DF.quad(DF.blankNode('s10'), DF.namedNode('p1'), DF.literal('o1')),
-        DF.quad(DF.blankNode('s20'), DF.namedNode('p2'), DF.literal('o2')),
+        DF.quad(DF.blankNode('s1_0'), DF.namedNode('p1'), DF.literal('o1')),
+        DF.quad(DF.blankNode('s2_0'), DF.namedNode('p2'), DF.literal('o2')),
       ]);
     });
 
@@ -160,14 +160,14 @@ describe('ActorQueryOperationConstruct', () => {
         .toEqual({ cardinality: { type: 'estimate', value: 6 }});
       expect(output.type).toBe('quads');
       await expect(arrayifyStream(output.quadStream)).resolves.toEqual([
-        DF.quad(DF.blankNode('s10'), <any>DF.literal('1'), DF.literal('o1')),
-        DF.quad(DF.blankNode('s20'), DF.namedNode('p2'), DF.literal('1'), <any>DF.literal('1')),
+        DF.quad(DF.blankNode('s1_0'), <any>DF.literal('1'), DF.literal('o1')),
+        DF.quad(DF.blankNode('s2_0'), DF.namedNode('p2'), DF.literal('1'), <any>DF.literal('1')),
 
-        DF.quad(DF.blankNode('s11'), <any>DF.literal('2'), DF.literal('o1')),
-        DF.quad(DF.blankNode('s21'), DF.namedNode('p2'), DF.literal('2'), <any>DF.literal('2')),
+        DF.quad(DF.blankNode('s1_1'), <any>DF.literal('2'), DF.literal('o1')),
+        DF.quad(DF.blankNode('s2_1'), DF.namedNode('p2'), DF.literal('2'), <any>DF.literal('2')),
 
-        DF.quad(DF.blankNode('s12'), <any>DF.literal('3'), DF.literal('o1')),
-        DF.quad(DF.blankNode('s22'), DF.namedNode('p2'), DF.literal('3'), <any>DF.literal('3')),
+        DF.quad(DF.blankNode('s1_2'), <any>DF.literal('3'), DF.literal('o1')),
+        DF.quad(DF.blankNode('s2_2'), DF.namedNode('p2'), DF.literal('3'), <any>DF.literal('3')),
       ]);
     });
   });

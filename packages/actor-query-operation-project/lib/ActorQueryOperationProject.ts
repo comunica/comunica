@@ -14,7 +14,7 @@ import type {
   TermsOrder,
 } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
-import { BlankNodeBindingsScoped } from '@comunica/utils-data-factory';
+import { BlankNodeBindingsScoped, localizeBlankNodeLabel } from '@comunica/utils-data-factory';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 
@@ -79,7 +79,7 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
         if (term instanceof BlankNodeBindingsScoped) {
           let scopedBlankNode = scopedBlankNodesCache.get(term.value);
           if (!scopedBlankNode) {
-            scopedBlankNode = dataFactory.blankNode(`${term.value}${blankNodeCounter}`);
+            scopedBlankNode = dataFactory.blankNode(localizeBlankNodeLabel(term.value, blankNodeCounter));
             scopedBlankNodesCache.set(term.value, scopedBlankNode);
           }
           return scopedBlankNode;

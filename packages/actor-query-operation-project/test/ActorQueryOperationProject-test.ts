@@ -329,15 +329,15 @@ describe('ActorQueryOperationProject', () => {
       expect(output.type).toBe('bindings');
       await expect(output.bindingsStream).toEqualBindingsStream([
         BF.bindings([
-          [ DF.variable('a'), DF.blankNode('a1') ],
+          [ DF.variable('a'), DF.blankNode('a_1') ],
           [ DF.variable('b'), DF.literal('b') ],
         ]),
         BF.bindings([
-          [ DF.variable('a'), DF.blankNode('a2') ],
+          [ DF.variable('a'), DF.blankNode('a_2') ],
           [ DF.variable('b'), DF.literal('b') ],
         ]),
         BF.bindings([
-          [ DF.variable('a'), DF.blankNode('a3') ],
+          [ DF.variable('a'), DF.blankNode('a_3') ],
           [ DF.variable('b'), DF.literal('b') ],
         ]),
       ]);
@@ -369,8 +369,8 @@ describe('ActorQueryOperationProject', () => {
       expect(output.type).toBe('bindings');
       await expect(output.bindingsStream).toEqualBindingsStream([
         BF.bindings([
-          [ DF.variable('a'), DF.blankNode('a1') ],
-          [ DF.variable('b'), DF.blankNode('a1') ],
+          [ DF.variable('a'), DF.blankNode('a_1') ],
+          [ DF.variable('b'), DF.blankNode('a_1') ],
         ]),
       ]);
     });
