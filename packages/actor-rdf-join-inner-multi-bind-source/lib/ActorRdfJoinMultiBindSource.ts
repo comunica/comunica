@@ -27,7 +27,7 @@ import {
 } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
-import { ArrayIterator, TransformIterator, UnionIterator } from 'asynciterator';
+import { UnionIterator } from 'asynciterator';
 
 /**
  * A comunica Inner Multi Bind Source RDF Join Actor.
@@ -87,17 +87,11 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     if (targets.length === 1) {
       return this.queryTarget(targets[0], chunk, metadata, context, dataFactory);
     }
-    // Each target reads all bindings of the chunk, so they are buffered
-    return new TransformIterator(async() => {
-      const bindings = await chunk.toArray();
-      return new UnionIterator(targets.map(target => this.queryTarget(
-        target,
-        new ArrayIterator(bindings, { autoStart: false }),
-        metadata,
-        context,
-        dataFactory,
-      )), { autoStart: false });
-    }, { autoStart: false });
+    // Each target reads all bindings of the chunk
+    return new UnionIterator(
+      targets.map(target => this.queryTarget(target, chunk.clone(), metadata, context, dataFactory)),
+      { autoStart: false },
+    );
   }
 
   /**
@@ -379,6 +373,7 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    * The join entries sort mediator
    */
   mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
+  // TODO: next/major - make this mandatory
   /**
    * The join mediator, to join the remaining operations that were not bound,
    * when these do not all have the same source.
