@@ -43,3 +43,4 @@ After installing, this package can be added to your engine's configuration as fo
 * `mediatorJoinSelectivity`: A mediator over the [RDF Join Selectivity bus](https://github.com/comunica/comunica/tree/master/packages/bus-rdf-join-selectivity).
 * `mediatorHashBindings`: A mediator over the [Hash Bindings bus](https://github.com/comunica/comunica/tree/master/packages/bus-hash-bindings).
 * `canHandleUndefs`: If this actor can handle undefined values. If false, performance will be slightly better.
+* `mediatorJoin`: A mediator over the [RDF Join bus](https://github.com/comunica/comunica/tree/master/packages/bus-rdf-join), to plan the join again if the build stream is smaller than estimated. _(defaults to `urn:comunica:default:rdf-join/mediators#main`)_

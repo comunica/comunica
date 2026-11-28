@@ -205,7 +205,9 @@ export interface IActorRdfJoinHashArgs extends IActorRdfJoinArgs<IActorRdfJoinHa
    */
   canHandleUndefs: boolean;
   /**
-   * An optional join mediator, to plan the join again if the build stream is smaller than estimated.
+   * The join mediator, to plan the join again if the build stream is smaller than estimated.
+   * If not set, the join is not planned again.
+   * @default {<urn:comunica:default:rdf-join/mediators#main>}
    */
   mediatorJoin?: MediatorRdfJoin;
 }
