@@ -86,6 +86,18 @@ describe('ActorQueryOperationDistinctIdentity', () => {
       expect(filter(BF.bindings([[ DF.variable('a'), DF.literal('b') ]]))).toBe(false);
     });
 
+    it('should create a filter that distinguishes bindings whose terms concatenate to the same string', async() => {
+      const filter = await actor.newIdentityFilter([ DF.variable('a'), DF.variable('b') ]);
+      expect(filter(BF.bindings([
+        [ DF.variable('a'), DF.namedNode('ex:a-ex:b') ],
+        [ DF.variable('b'), DF.namedNode('ex:c') ],
+      ]))).toBe(true);
+      expect(filter(BF.bindings([
+        [ DF.variable('a'), DF.namedNode('ex:a') ],
+        [ DF.variable('b'), DF.namedNode('ex:b-ex:c') ],
+      ]))).toBe(true);
+    });
+
     it('should create a filters that are independent', async() => {
       const filter1 = await actor.newIdentityFilter([ DF.variable('a') ]);
       const filter2 = await actor.newIdentityFilter([ DF.variable('a') ]);
@@ -129,6 +141,13 @@ describe('ActorQueryOperationDistinctIdentity', () => {
       expect(filter(DF.quad(DF.namedNode('s'), DF.namedNode('p'), DF.namedNode('o')))).toBe(false);
       expect(filter(DF.quad(DF.namedNode('s'), DF.namedNode('p'), DF.namedNode('o')))).toBe(false);
       expect(filter(DF.quad(DF.namedNode('s'), DF.namedNode('p'), DF.namedNode('o')))).toBe(false);
+    });
+
+    it('should create a filter that distinguishes quads whose terms concatenate to the same string', async() => {
+      const filter = await actor.newIdentityFilterQuads();
+      expect(filter(DF.quad(DF.namedNode('s'), DF.namedNode('p'), DF.literal('o'), DF.namedNode('g h')))).toBe(true);
+      expect(filter(DF.quad(DF.namedNode('s p'), DF.namedNode('"o"'), DF.namedNode('g'), DF.namedNode('h'))))
+        .toBe(true);
     });
 
     it('should create a filters that are independent', async() => {

@@ -13,10 +13,10 @@ import type {
   IQueryOperationResultQuads,
 } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
+import { bindingsToCompactString, termToCompactString } from '@comunica/utils-bindings-factory';
 import { getSafeBindings, getSafeQuads, UnboundedSet } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
-import * as RdfString from 'rdf-string';
 
 /**
  * A comunica Distinct Identity Query Operation Actor.
@@ -71,10 +71,7 @@ export class ActorQueryOperationDistinctIdentity extends ActorQueryOperationType
     variables: RDF.Variable[],
   ): Promise<(bindings: Bindings) => boolean> {
     const identities = new UnboundedSet<string>();
-    return (bindings: Bindings) => {
-      const identity = variables.map(variable => RdfString.termToString(bindings.get(variable))).join('-');
-      return identities.add(identity);
-    };
+    return (bindings: Bindings) => identities.add(bindingsToCompactString(bindings, variables));
   }
 
   /**
@@ -85,7 +82,8 @@ export class ActorQueryOperationDistinctIdentity extends ActorQueryOperationType
   public async newIdentityFilterQuads(): Promise<(quad: RDF.Quad) => boolean> {
     const identities = new UnboundedSet<string>();
     return (quad: RDF.Quad) => {
-      const identity = Object.values(RdfString.quadToStringQuad(quad)).join(' ');
+      const identity = termToCompactString(quad.subject) + termToCompactString(quad.predicate) +
+        termToCompactString(quad.object) + termToCompactString(quad.graph);
       return identities.add(identity);
     };
   }

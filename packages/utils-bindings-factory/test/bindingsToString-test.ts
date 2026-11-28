@@ -1,5 +1,5 @@
 import { DataFactory } from 'rdf-data-factory';
-import { bindingsToCompactString, bindingsToString } from '../lib';
+import { bindingsToCompactString, bindingsToString, termToCompactString } from '../lib';
 import { BindingsFactory } from '../lib/BindingsFactory';
 
 const DF = new DataFactory();
@@ -35,24 +35,42 @@ describe('bindingsToString', () => {
   });
 });
 
-describe('bindingsToCompactString', () => {
-  it('should hash to concatenation of values of variables', () => {
-    expect(bindingsToCompactString(
-      BF.bindings([
-        [ DF.variable('x'), DF.namedNode('http://www.example.org/instance#a') ],
-        [ DF.variable('y'), DF.literal('XYZ', DF.namedNode('ex:abc')) ],
-      ]),
-      [ DF.variable('x'), DF.variable('y') ],
-    )).toBe('http://www.example.org/instance#a"XYZ"^^ex:abc');
+describe('termToCompactString', () => {
+  it('should prefix a term with its length', () => {
+    expect(termToCompactString(DF.namedNode('ex:a'))).toBe('4:ex:a');
+    expect(termToCompactString(DF.literal('a b'))).toBe('5:"a b"');
   });
 
-  it('should not let hash being influenced by a variable that is not present in bindings', () => {
+  it('should convert a missing term to a dash', () => {
+    expect(termToCompactString(undefined)).toBe('-');
+  });
+});
+
+describe('bindingsToCompactString', () => {
+  it('should concatenate the compact strings of the terms of the variables', () => {
     expect(bindingsToCompactString(
       BF.bindings([
         [ DF.variable('x'), DF.namedNode('http://www.example.org/instance#a') ],
         [ DF.variable('y'), DF.literal('XYZ', DF.namedNode('ex:abc')) ],
       ]),
       [ DF.variable('x'), DF.variable('y'), DF.variable('z') ],
-    )).toBe('http://www.example.org/instance#a"XYZ"^^ex:abc');
+    )).toBe('33:http://www.example.org/instance#a13:"XYZ"^^ex:abc-');
+  });
+
+  it('should distinguish terms that concatenate to the same string', () => {
+    const variables = [ DF.variable('x'), DF.variable('y') ];
+    expect(bindingsToCompactString(BF.bindings([
+      [ DF.variable('x'), DF.namedNode('ex:ab') ],
+      [ DF.variable('y'), DF.namedNode('ex:c') ],
+    ]), variables)).not.toBe(bindingsToCompactString(BF.bindings([
+      [ DF.variable('x'), DF.namedNode('ex:a') ],
+      [ DF.variable('y'), DF.namedNode('bex:c') ],
+    ]), variables));
+  });
+
+  it('should distinguish the positions of unbound variables', () => {
+    const variables = [ DF.variable('x'), DF.variable('y') ];
+    expect(bindingsToCompactString(BF.bindings([[ DF.variable('x'), DF.namedNode('ex:a') ]]), variables))
+      .not.toBe(bindingsToCompactString(BF.bindings([[ DF.variable('y'), DF.namedNode('ex:a') ]]), variables));
   });
 });

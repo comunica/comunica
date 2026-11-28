@@ -128,6 +128,15 @@ describe('WildcardCountAggregator', () => {
       await expect(runAggregator(aggregator, input)).resolves.toEqual(termInt('4'));
     });
 
+    it('a list of bindings whose terms concatenate to the same string', async() => {
+      const input = [
+        BF.bindings([[ DF.variable('x'), DF.literal('a","b') ], [ DF.variable('y'), DF.literal('c') ]]),
+        BF.bindings([[ DF.variable('x'), DF.literal('a') ], [ DF.variable('y'), DF.literal('b","c') ]]),
+      ];
+
+      await expect(runAggregator(aggregator, input)).resolves.toEqual(termInt('2'));
+    });
+
     it('with respect to empty input', async() => {
       await expect(runAggregator(aggregator, [])).resolves.toEqual(termInt('0'));
     });

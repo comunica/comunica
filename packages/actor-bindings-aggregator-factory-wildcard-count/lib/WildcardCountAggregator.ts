@@ -1,10 +1,10 @@
 import type { IBindingsAggregator } from '@comunica/bus-bindings-aggregator-factory';
 import { AggregateEvaluator } from '@comunica/bus-bindings-aggregator-factory';
 import type { IExpressionEvaluator } from '@comunica/types';
+import { bindingsToCompactString } from '@comunica/utils-bindings-factory';
 import { typedLiteral, TypeURL } from '@comunica/utils-expression-evaluator';
 import { UnboundedSet } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import * as RdfString from 'rdf-string';
 
 export class WildcardCountAggregator extends AggregateEvaluator implements IBindingsAggregator {
   private readonly bindingValues: Map<string, UnboundedSet<string>> = new Map();
@@ -45,17 +45,15 @@ export class WildcardCountAggregator extends AggregateEvaluator implements IBind
    */
   private handleDistinct(bindings: RDF.Bindings): boolean {
     if (this.distinct) {
-      const bindingList: [RDF.Variable, RDF.Term][] = [ ...bindings ];
-      bindingList.sort((first, snd) => first[0].value.localeCompare(snd[0].value));
-      const variables = bindingList.map(([ variable ]) => variable.value).join(',');
-      const terms = bindingList.map(([ , term ]) => RdfString.termToString(term)).join(',');
+      const variables = [ ...bindings.keys() ].sort((first, second) => first.value.localeCompare(second.value));
+      const variablesKey = variables.map(variable => variable.value).join(',');
 
-      let termsSet = this.bindingValues.get(variables);
+      let termsSet = this.bindingValues.get(variablesKey);
       if (!termsSet) {
         termsSet = new UnboundedSet();
-        this.bindingValues.set(variables, termsSet);
+        this.bindingValues.set(variablesKey, termsSet);
       }
-      return !termsSet.add(terms);
+      return !termsSet.add(bindingsToCompactString(bindings, variables));
     }
     return false;
   }
