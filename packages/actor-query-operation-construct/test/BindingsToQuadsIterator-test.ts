@@ -291,38 +291,33 @@ describe('BindingsToQuadsIterator', () => {
 
     it('should localize a blank node with a different counter', () => {
       expect(BindingsToQuadsIterator.localizeBlankNode(DF, 0, DF.blankNode('abc')))
-        .toEqual(DF.blankNode('abc_0'));
+        .toEqual(DF.blankNode('abc0'));
       expect(BindingsToQuadsIterator.localizeBlankNode(DF, 1, DF.blankNode('abc')))
-        .toEqual(DF.blankNode('abc_1'));
+        .toEqual(DF.blankNode('abc1'));
     });
 
     it('should localize a blank node with the same counter', () => {
       expect(BindingsToQuadsIterator.localizeBlankNode(DF, 0, DF.blankNode('abc')))
-        .toEqual(DF.blankNode('abc_0'));
+        .toEqual(DF.blankNode('abc0'));
       expect(BindingsToQuadsIterator.localizeBlankNode(DF, 0, DF.blankNode('abc')))
-        .toEqual(DF.blankNode('abc_0'));
+        .toEqual(DF.blankNode('abc0'));
     });
 
     it('should localize a blank node with mixed counters', () => {
       expect(BindingsToQuadsIterator.localizeBlankNode(DF, 0, DF.blankNode('abc')))
-        .toEqual(DF.blankNode('abc_0'));
+        .toEqual(DF.blankNode('abc0'));
       expect(BindingsToQuadsIterator.localizeBlankNode(DF, 0, DF.blankNode('abc')))
-        .toEqual(DF.blankNode('abc_0'));
+        .toEqual(DF.blankNode('abc0'));
 
       expect(BindingsToQuadsIterator.localizeBlankNode(DF, 1, DF.blankNode('abc')))
-        .toEqual(DF.blankNode('abc_1'));
+        .toEqual(DF.blankNode('abc1'));
       expect(BindingsToQuadsIterator.localizeBlankNode(DF, 1, DF.blankNode('abc')))
-        .toEqual(DF.blankNode('abc_1'));
-    });
-
-    it('should distinguish labels and counters that concatenate to the same string', () => {
-      expect(BindingsToQuadsIterator.localizeBlankNode(DF, 11, DF.blankNode('a')))
-        .not.toEqual(BindingsToQuadsIterator.localizeBlankNode(DF, 1, DF.blankNode('a1')));
+        .toEqual(DF.blankNode('abc1'));
     });
 
     it('should localize a blank node scoped to a single set of bindings', () => {
       expect(BindingsToQuadsIterator.localizeBlankNode(DF, 0, new BlankNodeBindingsScoped('abc')))
-        .toEqual(DF.blankNode('abc_0'));
+        .toEqual(DF.blankNode('abc0'));
     });
   });
 
@@ -348,7 +343,7 @@ describe('BindingsToQuadsIterator', () => {
         DF.literal('o'),
         DF.defaultGraph(),
       ))).toEqual(DF.quad(
-        DF.blankNode('s_0'),
+        DF.blankNode('s0'),
         DF.namedNode('p'),
         DF.literal('o'),
         DF.defaultGraph(),
@@ -363,7 +358,7 @@ describe('BindingsToQuadsIterator', () => {
         DF.defaultGraph(),
       ))).toEqual(DF.quad(
         DF.variable('s'),
-        <any> DF.blankNode('p_0'),
+        <any> DF.blankNode('p0'),
         DF.literal('o'),
         DF.defaultGraph(),
       ));
@@ -378,7 +373,7 @@ describe('BindingsToQuadsIterator', () => {
       ))).toEqual(DF.quad(
         DF.variable('s'),
         DF.namedNode('p'),
-        DF.blankNode('o_0'),
+        DF.blankNode('o0'),
         DF.defaultGraph(),
       ));
     });
@@ -393,7 +388,7 @@ describe('BindingsToQuadsIterator', () => {
         DF.variable('s'),
         DF.namedNode('p'),
         DF.literal('o'),
-        DF.blankNode('g_0'),
+        DF.blankNode('g0'),
       ));
     });
 
@@ -404,10 +399,10 @@ describe('BindingsToQuadsIterator', () => {
         DF.blankNode('o'),
         DF.blankNode('g'),
       ))).toEqual(DF.quad(
-        DF.blankNode('s_0'),
-        <any> DF.blankNode('p_0'),
-        DF.blankNode('o_0'),
-        DF.blankNode('g_0'),
+        DF.blankNode('s0'),
+        <any> DF.blankNode('p0'),
+        DF.blankNode('o0'),
+        DF.blankNode('g0'),
       ));
     });
 
@@ -418,10 +413,10 @@ describe('BindingsToQuadsIterator', () => {
         DF.blankNode('a'),
         DF.blankNode('a'),
       ))).toEqual(DF.quad(
-        DF.blankNode('a_0'),
-        <any> DF.blankNode('a_0'),
-        DF.blankNode('a_0'),
-        DF.blankNode('a_0'),
+        DF.blankNode('a0'),
+        <any> DF.blankNode('a0'),
+        DF.blankNode('a0'),
+        DF.blankNode('a0'),
       ));
     });
 
@@ -437,13 +432,13 @@ describe('BindingsToQuadsIterator', () => {
         DF.blankNode('a'),
       ))).toEqual(DF.quad(
         DF.quad(
-          DF.blankNode('a_0'),
-          <any> DF.blankNode('a_0'),
-          DF.blankNode('a_0'),
+          DF.blankNode('a0'),
+          <any> DF.blankNode('a0'),
+          DF.blankNode('a0'),
         ),
-        <any> DF.blankNode('a_0'),
-        DF.blankNode('a_0'),
-        DF.blankNode('a_0'),
+        <any> DF.blankNode('a0'),
+        DF.blankNode('a0'),
+        DF.blankNode('a0'),
       ));
     });
 
@@ -454,10 +449,10 @@ describe('BindingsToQuadsIterator', () => {
         DF.blankNode('o'),
         DF.blankNode('g'),
       ))).toEqual(DF.quad(
-        DF.blankNode('s_0'),
-        <any> DF.blankNode('p_0'),
-        DF.blankNode('o_0'),
-        DF.blankNode('g_0'),
+        DF.blankNode('s0'),
+        <any> DF.blankNode('p0'),
+        DF.blankNode('o0'),
+        DF.blankNode('g0'),
       ));
 
       expect(BindingsToQuadsIterator.localizeQuad(DF, 1, DF.quad(
@@ -466,10 +461,10 @@ describe('BindingsToQuadsIterator', () => {
         DF.blankNode('o'),
         DF.blankNode('g'),
       ))).toEqual(DF.quad(
-        DF.blankNode('s_1'),
-        <any> DF.blankNode('p_1'),
-        DF.blankNode('o_1'),
-        DF.blankNode('g_1'),
+        DF.blankNode('s1'),
+        <any> DF.blankNode('p1'),
+        DF.blankNode('o1'),
+        DF.blankNode('g1'),
       ));
 
       expect(BindingsToQuadsIterator.localizeQuad(DF, 2, DF.quad(
@@ -478,10 +473,10 @@ describe('BindingsToQuadsIterator', () => {
         DF.blankNode('o'),
         DF.blankNode('g'),
       ))).toEqual(DF.quad(
-        DF.blankNode('s_2'),
-        <any> DF.blankNode('p_2'),
-        DF.blankNode('o_2'),
-        DF.blankNode('g_2'),
+        DF.blankNode('s2'),
+        <any> DF.blankNode('p2'),
+        DF.blankNode('o2'),
+        DF.blankNode('g2'),
       ));
     });
   });
@@ -489,7 +484,7 @@ describe('BindingsToQuadsIterator', () => {
   describe('instantiated for a template', () => {
     let iterator: BindingsToQuadsIterator;
     beforeEach(() => {
-      iterator = new BindingsToQuadsIterator(DF, [
+      iterator = new BindingsToQuadsIterator(new DataFactory({ blankNodePrefix: 'fresh_' }), [
         DF.quad(DF.variable('a'), DF.namedNode('p1'), DF.namedNode('o1')),
         DF.quad(DF.blankNode('bnode'), DF.variable('b'), DF.blankNode('bnode')),
         DF.quad(DF.blankNode('bnode'), DF.variable('a'), DF.variable('b')),
@@ -517,36 +512,50 @@ describe('BindingsToQuadsIterator', () => {
     it('should be transformed to a valid triple stream', async() => {
       await expect(arrayifyStream(iterator)).resolves.toEqual([
         DF.quad(DF.namedNode('a1'), DF.namedNode('p1'), DF.namedNode('o1')),
-        DF.quad(DF.blankNode('bnode_0'), DF.namedNode('b1'), DF.blankNode('bnode_0')),
-        DF.quad(DF.blankNode('bnode_0'), DF.namedNode('a1'), DF.namedNode('b1')),
+        DF.quad(DF.blankNode('fresh_0'), DF.namedNode('b1'), DF.blankNode('fresh_0')),
+        DF.quad(DF.blankNode('fresh_0'), DF.namedNode('a1'), DF.namedNode('b1')),
         DF.quad(
-          DF.blankNode('bnode_0'),
-<any> DF.blankNode('otherbnode_0'),
-DF.blankNode('otherbnode_0'),
-DF.blankNode('otherbnode_0'),
+          DF.blankNode('fresh_0'),
+<any> DF.blankNode('fresh_1'),
+DF.blankNode('fresh_1'),
+DF.blankNode('fresh_1'),
         ),
 
         DF.quad(DF.namedNode('a2'), DF.namedNode('p1'), DF.namedNode('o1')),
-        DF.quad(DF.blankNode('bnode_1'), DF.namedNode('b2'), DF.blankNode('bnode_1')),
-        DF.quad(DF.blankNode('bnode_1'), DF.namedNode('a2'), DF.namedNode('b2')),
+        DF.quad(DF.blankNode('fresh_2'), DF.namedNode('b2'), DF.blankNode('fresh_2')),
+        DF.quad(DF.blankNode('fresh_2'), DF.namedNode('a2'), DF.namedNode('b2')),
         DF.quad(
-          DF.blankNode('bnode_1'),
-<any> DF.blankNode('otherbnode_1'),
-DF.blankNode('otherbnode_1'),
-DF.blankNode('otherbnode_1'),
+          DF.blankNode('fresh_2'),
+<any> DF.blankNode('fresh_3'),
+DF.blankNode('fresh_3'),
+DF.blankNode('fresh_3'),
         ),
 
         DF.quad(DF.namedNode('a3'), DF.namedNode('p1'), DF.namedNode('o1')),
         DF.quad(
-          DF.blankNode('bnode_2'),
-<any> DF.blankNode('otherbnode_2'),
-DF.blankNode('otherbnode_2'),
-DF.blankNode('otherbnode_2'),
+          DF.blankNode('fresh_4'),
+<any> DF.blankNode('fresh_5'),
+DF.blankNode('fresh_5'),
+DF.blankNode('fresh_5'),
         ),
       ]);
     });
 
     describe('#bindTemplate', () => {
+      it('should create distinct blank nodes for each solution, even when labels end in digits', async() => {
+        const template = [ DF.quad(DF.blankNode('a'), DF.namedNode('p'), DF.blankNode('a1')) ];
+        const blankNodeLabels = new Set<string>();
+        for (let solution = 0; solution < 12; solution++) {
+          for (const quad of iterator.bindTemplate(BF.bindings(), template)) {
+            blankNodeLabels.add(quad.subject.value).add(quad.object.value);
+          }
+        }
+        expect(blankNodeLabels.size).toBe(24);
+
+        // Consume the iterator
+        await expect(iterator.toArray()).resolves.toHaveLength(10);
+      });
+
       it('should bind an empty template without variables, blank nodes and bindings', async() => {
         expect(iterator.bindTemplate(BF.bindings(), [], 0))
           .toEqual([]);
@@ -617,8 +626,8 @@ DF.blankNode('otherbnode_2'),
         ], 0))
           .toEqual([
             DF.quad(DF.namedNode('a'), DF.namedNode('p1'), DF.namedNode('o1')),
-            DF.quad(DF.blankNode('bnode_0'), DF.namedNode('b'), DF.blankNode('bnode_0')),
-            DF.quad(DF.blankNode('bnode_0'), DF.namedNode('a'), DF.namedNode('b')),
+            DF.quad(DF.blankNode('fresh_0'), DF.namedNode('b'), DF.blankNode('fresh_0')),
+            DF.quad(DF.blankNode('fresh_0'), DF.namedNode('a'), DF.namedNode('b')),
           ]);
 
         // Consume the iterator

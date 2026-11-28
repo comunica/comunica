@@ -22,6 +22,10 @@ export class ActorQueryOperationUpdateDeleteInsert extends ActorQueryOperationTy
   public readonly mediatorUpdateQuads: MediatorRdfUpdateQuads;
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
 
+  /**
+   * @deprecated Blank nodes are localized with fresh blank nodes by {@link BindingsToQuadsIterator}.
+   * TODO(next major): remove.
+   */
   protected blankNodeCounter = 0;
 
   public constructor(args: IActorQueryOperationUpdateDeleteInsertArgs) {
@@ -51,22 +55,10 @@ export class ActorQueryOperationUpdateDeleteInsert extends ActorQueryOperationTy
     let quadStreamInsert: AsyncIterator<RDF.Quad> | undefined;
     let quadStreamDelete: AsyncIterator<RDF.Quad> | undefined;
     if (operation.insert) {
-      // Localize blank nodes in pattern, to avoid clashes across different INSERT/DELETE calls
-      quadStreamInsert = new BindingsToQuadsIterator(
-        dataFactory,
-        operation.insert.map(BindingsToQuadsIterator.localizeQuad.bind(null, dataFactory, this.blankNodeCounter)),
-        whereBindings.clone(),
-      );
-      this.blankNodeCounter++;
+      quadStreamInsert = new BindingsToQuadsIterator(dataFactory, operation.insert, whereBindings.clone());
     }
     if (operation.delete) {
-      // Localize blank nodes in pattern, to avoid clashes across different INSERT/DELETE calls
-      quadStreamDelete = new BindingsToQuadsIterator(
-        dataFactory,
-        operation.delete.map(BindingsToQuadsIterator.localizeQuad.bind(null, dataFactory, this.blankNodeCounter)),
-        whereBindings.clone(),
-      );
-      this.blankNodeCounter++;
+      quadStreamDelete = new BindingsToQuadsIterator(dataFactory, operation.delete, whereBindings.clone());
     }
 
     // Evaluate the required modifications

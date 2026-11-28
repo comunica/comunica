@@ -14,7 +14,7 @@ import type {
   TermsOrder,
 } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
-import { BlankNodeBindingsScoped, localizeBlankNodeLabel } from '@comunica/utils-data-factory';
+import { BlankNodeBindingsScoped, BlankNodeLocalizer } from '@comunica/utils-data-factory';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 
@@ -59,10 +59,7 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
     }));
 
     const deleteVariableNames = new Set(deleteVariables.map(variable => variable.variable.value));
-    let blankNodeCounter = 0;
     const bindingsStream: BindingsStream = output.bindingsStream.map((bindings: Bindings) => {
-      blankNodeCounter++;
-
       // Make sure the project variables are the only variables that are present in the bindings.
       if (deleteVariableNames.size > 0) {
         bindings = bindings.filter((_value, variable) => !deleteVariableNames.has(variable.value));
@@ -70,22 +67,11 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
 
       // Make sure that blank nodes with same labels are not reused over different bindings, as required by SPARQL 1.1.
       // Required for the BNODE() function: https://www.w3.org/TR/sparql11-query/#func-bnode
-      // When we have a scoped blank node, make sure the skolemized value is maintained.
       if (!ActorQueryOperationProject.hasScopedBlankNodes(bindings)) {
         return bindings;
       }
-      const scopedBlankNodesCache = new Map<string, RDF.BlankNode>();
-      return bindings.map((term) => {
-        if (term instanceof BlankNodeBindingsScoped) {
-          let scopedBlankNode = scopedBlankNodesCache.get(term.value);
-          if (!scopedBlankNode) {
-            scopedBlankNode = dataFactory.blankNode(localizeBlankNodeLabel(term.value, blankNodeCounter));
-            scopedBlankNodesCache.set(term.value, scopedBlankNode);
-          }
-          return scopedBlankNode;
-        }
-        return term;
-      });
+      const blankNodeLocalizer = new BlankNodeLocalizer(dataFactory);
+      return bindings.map(term => term instanceof BlankNodeBindingsScoped ? blankNodeLocalizer.localize(term) : term);
     });
 
     return {
