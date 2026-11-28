@@ -103,9 +103,12 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
   /**
    * Send bindings to a target.
    *
-   * Blank nodes can not be passed to a source, as their labels are scoped to the result they came from.
-   * So bindings with a blank node for a variable of the target operation can not produce results, and are skipped.
-   * Blank nodes for other variables are passed as IRIs, and restored in the results.
+   * Since blank nodes are scoped to sources,
+   * we don't send blank nodes bound to variables of the target operation.
+   * For blank nodes that are not bound to variables of the target operation,
+   * we will need to send them because we need to keep track of how they
+   * connect to the results on our end, even though the source won't need it,
+   * so we send dummy IRIs instead.
    */
   public queryTarget(
     target: IBindTarget,
@@ -115,7 +118,6 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     dataFactory: ComunicaDataFactory,
   ): AsyncIterator<RDF.Bindings> {
     const variables = new Set(algebraUtils.inScopeVariables(target.operation).map(variable => variable.value));
-    // Filled while the source reads the bindings, so before it can produce results with these IRIs
     const blankNodes = new Map<string, RDF.Term>();
     const joinBindings = bindings
       .filter(binding => ![ ...binding ]
