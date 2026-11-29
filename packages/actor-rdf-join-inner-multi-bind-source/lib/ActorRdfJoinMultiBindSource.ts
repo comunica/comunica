@@ -27,7 +27,7 @@ import {
 } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
-import { ArrayIterator, TransformIterator, UnionIterator } from 'asynciterator';
+import { UnionIterator } from 'asynciterator';
 
 /**
  * A comunica Inner Multi Bind Source RDF Join Actor.
@@ -56,8 +56,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
   }
 
   /**
-   * The operations to send bindings to: the operation itself if it has a source,
-   * or each input of a union of operations that each have a source.
+   * Determine the sources to which the operation will be sent.
    * @param operation An operation.
    */
   public static getBindTargets(operation: Algebra.Operation): IBindTarget[] | undefined {
@@ -84,63 +83,54 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     context: IActionContext,
     dataFactory: ComunicaDataFactory,
   ): AsyncIterator<RDF.Bindings> {
-    return new TransformIterator(async() => {
-      const bindings = await chunk.toArray();
-      if (targets.length === 1) {
-        return this.queryTarget(targets[0], bindings, metadata, context, dataFactory);
-      }
-      return new UnionIterator(
-        targets.map(target => this.queryTarget(target, bindings, metadata, context, dataFactory)),
-        { autoStart: false },
-      );
-    }, { autoStart: false });
+    if (targets.length === 1) {
+      return this.queryTarget(targets[0], chunk, metadata, context, dataFactory);
+    }
+    // Each target reads all bindings of the chunk
+    return new UnionIterator(
+      targets.map(target => this.queryTarget(target, chunk.clone(), metadata, context, dataFactory)),
+      { autoStart: false },
+    );
   }
 
   /**
    * Send bindings to a target.
    *
-   * Blank nodes can not be passed to a source, as their labels are scoped to the result they came from.
-   * So bindings with a blank node for a variable of the target operation can not produce results, and are skipped.
-   * Blank nodes for other variables are passed as IRIs, and restored in the results.
+   * Since blank nodes are scoped to sources,
+   * we don't send blank nodes bound to variables of the target operation.
+   * For blank nodes that are not bound to variables of the target operation,
+   * we will need to send them because we need to keep track of how they
+   * connect to the results on our end, even though the source won't need it,
+   * so we send dummy IRIs instead.
    */
   public queryTarget(
     target: IBindTarget,
-    bindings: RDF.Bindings[],
+    bindings: AsyncIterator<RDF.Bindings>,
     metadata: IJoinEntryWithMetadata['metadata'],
     context: IActionContext,
     dataFactory: ComunicaDataFactory,
   ): AsyncIterator<RDF.Bindings> {
     const variables = new Set(algebraUtils.inScopeVariables(target.operation).map(variable => variable.value));
     const blankNodes = new Map<string, RDF.Term>();
-    const joinBindings: RDF.Bindings[] = [];
-    for (const binding of bindings) {
-      const isBlankNodeBound = [ ...binding ]
-        .some(([ variable, term ]) => term.termType === 'BlankNode' && variables.has(variable.value));
-      if (!isBlankNodeBound) {
-        joinBindings.push(binding.map((term) => {
-          if (term.termType !== 'BlankNode') {
-            return term;
-          }
-          const iri = `${ActorRdfJoinMultiBindSource.BLANK_NODE_IRI_PREFIX}${blankNodes.size}`;
-          blankNodes.set(iri, term);
-          return dataFactory.namedNode(iri);
-        }));
-      }
-    }
-    if (joinBindings.length === 0) {
-      return new ArrayIterator<RDF.Bindings>([], { autoStart: false });
-    }
+    const joinBindings = bindings
+      .filter(binding => ![ ...binding ]
+        .some(([ variable, term ]) => term.termType === 'BlankNode' && variables.has(variable.value)))
+      .map(binding => binding.map((term) => {
+        if (term.termType !== 'BlankNode') {
+          return term;
+        }
+        const iri = `${ActorRdfJoinMultiBindSource.BLANK_NODE_IRI_PREFIX}${blankNodes.size}`;
+        blankNodes.set(iri, term);
+        return dataFactory.namedNode(iri);
+      }));
 
-    const results = target.sourceWrapper.source.queryBindings(
+    return target.sourceWrapper.source.queryBindings(
       target.operation,
       target.sourceWrapper.context ? context.merge(target.sourceWrapper.context) : context,
-      { joinBindings: { bindings: new ArrayIterator(joinBindings, { autoStart: false }), metadata }},
-    );
-    if (blankNodes.size === 0) {
-      return results;
-    }
-    return results.map(result => result
-      .map(term => (term.termType === 'NamedNode' ? blankNodes.get(term.value) : undefined) ?? term));
+      { joinBindings: { bindings: joinBindings, metadata }},
+    ).map(result => blankNodes.size === 0 ?
+      result :
+      result.map(term => (term.termType === 'NamedNode' ? blankNodes.get(term.value) : undefined) ?? term));
   }
 
   public async getOutput(
@@ -382,6 +372,7 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    * The join entries sort mediator
    */
   mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
+  // TODO: next/major - make this mandatory
   /**
    * The join mediator, to join the remaining operations that were not bound,
    * when these do not all have the same source.

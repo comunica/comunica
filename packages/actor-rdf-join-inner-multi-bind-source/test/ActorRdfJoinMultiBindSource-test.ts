@@ -213,7 +213,7 @@ describe('ActorRdfJoinMultiBindSource', () => {
             [ DF.variable('bound'), DF.namedNode('ex:bound') ],
             [ DF.variable('a'), DF.namedNode('ex:a3') ],
           ]),
-        ], true);
+        ]);
         await expect(result.metadata()).resolves.toEqual({
           state: expect.any(MetadataValidationState),
           cardinality: { type: 'estimate', value: 3 },
@@ -329,7 +329,7 @@ describe('ActorRdfJoinMultiBindSource', () => {
             [ DF.variable('bound'), DF.namedNode('ex:bound') ],
             [ DF.variable('a'), DF.namedNode('ex:a3') ],
           ]),
-        ], true);
+        ]);
         await expect(result.metadata()).resolves.toEqual({
           state: expect.any(MetadataValidationState),
           cardinality: { type: 'estimate', value: 3 },
@@ -721,31 +721,41 @@ describe('ActorRdfJoinMultiBindSource', () => {
           ]),
           BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ]]),
         ];
-        await expect(actor.queryTarget({ sourceWrapper: sourceRecording, operation }, bindings, metadata, context, DF))
-          .toEqualBindingsStream([
-            BF.bindings([
-              [ DF.variable('a'), DF.namedNode('ex:a1') ],
-              [ DF.variable('x'), DF.blankNode('x') ],
-              [ DF.variable('c'), DF.literal('c') ],
-            ]),
-            BF.bindings([
-              [ DF.variable('a'), DF.namedNode('ex:a2') ],
-              [ DF.variable('c'), DF.literal('c') ],
-            ]),
-          ]);
+        await expect(actor.queryTarget(
+          { sourceWrapper: sourceRecording, operation },
+          new ArrayIterator<RDF.Bindings>(bindings, { autoStart: false }),
+          metadata,
+          context,
+          DF,
+        )).toEqualBindingsStream([
+          BF.bindings([
+            [ DF.variable('a'), DF.namedNode('ex:a1') ],
+            [ DF.variable('x'), DF.blankNode('x') ],
+            [ DF.variable('c'), DF.literal('c') ],
+          ]),
+          BF.bindings([
+            [ DF.variable('a'), DF.namedNode('ex:a2') ],
+            [ DF.variable('c'), DF.literal('c') ],
+          ]),
+        ]);
         expect(calls).toHaveLength(1);
         expect(calls[0]).toHaveLength(2);
         expect(calls[0][0].get(DF.variable('x')))
           .toEqual(DF.namedNode(`${ActorRdfJoinMultiBindSource.BLANK_NODE_IRI_PREFIX}0`));
       });
 
-      it('does not query if all bindings have blank nodes for variables of the operation', async() => {
+      it('passes no bindings if all bindings have blank nodes for variables of the operation', async() => {
         const bindings = [
           BF.bindings([[ DF.variable('a'), DF.blankNode('a') ]]),
         ];
-        await expect(actor.queryTarget({ sourceWrapper: sourceRecording, operation }, bindings, metadata, context, DF))
-          .toEqualBindingsStream([]);
-        expect(sourceRecording.source.queryBindings).not.toHaveBeenCalled();
+        await expect(actor.queryTarget(
+          { sourceWrapper: sourceRecording, operation },
+          new ArrayIterator<RDF.Bindings>(bindings, { autoStart: false }),
+          metadata,
+          context,
+          DF,
+        )).toEqualBindingsStream([]);
+        expect(calls).toEqual([[]]);
       });
     });
 
