@@ -99,7 +99,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     if (bindingsMax <= 0 || bindingsTotalMax <= 0) {
       return operationBinder;
     }
-    // Bindings that agree on all variables of the operations produce the same bound operations
+    // Intermediary results with equal variables produce the same bound operations
     const variables = ActorRdfJoinMultiBind.getOperationVariableNames(operations);
     const reusableBindings = new Map<string, Bindings[]>();
     let reusableBindingsTotal = 0;
