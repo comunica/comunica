@@ -70,6 +70,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
 
   /**
    * Determine the names of all variables that occur in the given operations.
+   * We can't use `inScopeVariables` here, as we really need ALL variables, not just in-scope ones.
    * @param operations Operations.
    */
   public static getOperationVariableNames(operations: Algebra.Operation[]): Set<string> {
@@ -86,10 +87,8 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
    * Wrap an operation binder so it avoids duplicate identical requests.
    * @param operations The operations that are bound.
    * @param operationBinder A callback to retrieve the bindings stream of bound operations.
-   * @param bindingsMax The maximum number of bindings of a single bound operation to keep for reuse,
-   *                    or 0 to disable reuse.
-   * @param bindingsTotalMax The maximum number of bindings to keep for reuse, over all bound operations,
-   *                         or 0 to disable reuse.
+   * @param bindingsMax The max bindings of a bound operation to keep, or 0 to disable reuse.
+   * @param bindingsTotalMax The max bindings to keep over all bound operations of a join, or 0 to disable reuse.
    */
   public static createReusingOperationBinder(
     operations: Algebra.Operation[],
@@ -111,8 +110,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
         return new ArrayIterator(reused, { autoStart: false });
       }
 
-      // Record the bindings, and keep them if all of them were produced.
-      // That is known from the end of the source, as the returned stream also ends if it is closed early.
+      // Record bindings
       let recorded: Bindings[] | undefined = [];
       const keepRecorded = (): void => {
         if (recorded && !reusableBindings.has(key)) {
@@ -148,10 +146,8 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
    * @param optional If the original bindings should be emitted when the resulting bindings stream is empty.
    * @param algebraFactory The algebra factory.
    * @param bindingsFactory The bindings factory.
-   * @param reuseBindingsMax The maximum number of bindings of a single bound operation to keep for reuse,
-   *                         or 0 to disable reuse.
-   * @param reuseBindingsTotalMax The maximum number of bindings to keep for reuse, over all bound operations,
-   *                              or 0 to disable reuse.
+   * @param reuseBindingsMax The max bindings of a bound operation to keep, or 0 to disable reuse.
+   * @param reuseBindingsTotalMax The max bindings to keep over all bound operations of a join, or 0 to disable reuse.
    * @return {BindingsStream}
    */
   public static createBindStream(
@@ -533,8 +529,7 @@ export interface IActorRdfJoinMultiBindArgs extends IActorRdfJoinArgs<IActorRdfJ
   lookupCost?: number;
   // TODO: in next major, make mandatory.
   /**
-   * The bindings of a bound operation are kept for reuse by later bindings with the same values for the variables
-   * of the bound operations, unless the bound operation produces more bindings than this maximum.
+   * The max bindings of a bound operation to keep.
    * Set to 0 to disable reuse.
    * @range {integer}
    * @default {1000}
@@ -542,8 +537,7 @@ export interface IActorRdfJoinMultiBindArgs extends IActorRdfJoinArgs<IActorRdfJ
   reuseBindingsMax?: number;
   // TODO: in next major, make mandatory.
   /**
-   * The maximum number of bindings kept for reuse over all bound operations of a join, which limits its memory use.
-   * If keeping the bindings of another bound operation would exceed it, all kept bindings are dropped.
+   * The max bindings to keep over all bound operations of a join.
    * Set to 0 to disable reuse.
    * @range {integer}
    * @default {10000}
