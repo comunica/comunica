@@ -6,6 +6,7 @@ import type { AlgebraTransformer } from '../lib/utils';
 import {
   algebraTransformer,
   getSubOperations,
+  getVariableNames,
   hasOperationType,
   inScopeVariables,
   transformer,
@@ -230,6 +231,27 @@ describe('getSubOperations', () => {
     operation.metadata = { hidden: AF.createNop() };
 
     expect(getSubOperations(operation)).toEqual([ pattern ]);
+  });
+});
+
+describe('getVariableNames', () => {
+  it('returns the variables of operations, expressions and EXISTS, but not of metadata', () => {
+    const pattern = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b'));
+    (<any> pattern).metadata = { variable: DF.variable('m') };
+    const filter = AF.createFilter(pattern, AF.createOperatorExpression('&&', [
+      AF.createOperatorExpression('=', [
+        AF.createTermExpression(DF.variable('b')),
+        AF.createTermExpression(DF.variable('c')),
+      ]),
+      AF.createExistenceExpression(false, AF.createPattern(DF.variable('d'), DF.namedNode('ex:p'), DF.variable('a'))),
+    ]));
+    const minus = AF.createMinus(pattern, AF.createPattern(DF.variable('e'), DF.namedNode('ex:q'), DF.variable('f')));
+    expect([ ...getVariableNames([ filter, minus, pattern ]) ].sort()).toEqual([ 'a', 'b', 'c', 'd', 'e', 'f' ]);
+  });
+
+  it('returns no variables for a value without them', () => {
+    expect(getVariableNames(AF.createPattern(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o'))))
+      .toEqual(new Set());
   });
 });
 

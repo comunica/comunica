@@ -2825,17 +2825,6 @@ describe('QuerySourceSparql', () => {
     });
   });
 
-  describe('getVariableNames', () => {
-    it('should return the variables of an expression, but not of metadata', () => {
-      const expression = AF.createOperatorExpression('=', [
-        AF.createTermExpression(DF.variable('a')),
-        AF.createExistenceExpression(false, AF.createPattern(DF.variable('b'), DF.namedNode('p'), DF.variable('a'))),
-      ]);
-      (<any> expression).metadata = { variable: DF.variable('m') };
-      expect([ ...QuerySourceSparql.getVariableNames(expression) ].sort()).toEqual([ 'a', 'b' ]);
-    });
-  });
-
   describe('getOperationUndefs', () => {
     it('should be empty for a triple pattern', () => {
       expect(QuerySourceSparql.getOperationUndefs(

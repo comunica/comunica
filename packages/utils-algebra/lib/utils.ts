@@ -471,6 +471,25 @@ export const inScopeVariables: typeof algebraUtils.inScopeVariables =
     algebraUtils.inScopeVariables(op, (startObject, nodeCallBacks) =>
       visitor(startObject, ignoreDefaultKeys(nodeCallBacks)));
 
+/**
+ * Determine the names of all variables that occur in the given value, such as operations or expressions,
+ * including the variables of expressions and of the operations of EXISTS expressions.
+ * Unlike {@link inScopeVariables}, this includes variables that are not in scope,
+ * such as variables that only occur in the expression of a filter.
+ * Metadata is not traversed.
+ * @param value A value, such as an operation, an expression, or an array of these.
+ * @return The names of the variables.
+ */
+export function getVariableNames(value: object): Set<string> {
+  const names = new Set<string>();
+  transformer.visitObject(value, (child: any) => {
+    if (child.termType === 'Variable') {
+      names.add(child.value);
+    }
+  });
+  return names;
+}
+
 type VisitCallBacks = Parameters<typeof algebraUtils.visitOperation>[1];
 
 /**
