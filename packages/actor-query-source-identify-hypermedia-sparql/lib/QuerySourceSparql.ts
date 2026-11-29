@@ -562,8 +562,6 @@ export class QuerySourceSparql implements IQuerySource {
 
   /**
    * Join values with an operation.
-   * The values are joined inside filters, BINDs, and joins with filtered entries if this does not change the results,
-   * so that they end up in the same group as the patterns of the operation.
    * @param algebraFactory The algebra factory.
    * @param values The values.
    * @param operation The operation to join with.
