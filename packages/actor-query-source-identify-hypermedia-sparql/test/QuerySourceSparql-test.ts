@@ -2854,6 +2854,19 @@ describe('QuerySourceSparql', () => {
         ),
       )).toEqual([ DF.variable('p2'), DF.variable('x') ]);
     });
+
+    it('should handle extend in the left input of a left join', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createLeftJoin(
+          AF.createExtend(
+            AF.createPattern(iriS, DF.variable('p1'), iriO),
+            DF.variable('x'),
+            AF.createOperatorExpression('str', [ AF.createTermExpression(DF.variable('p1')) ]),
+          ),
+          AF.createPattern(iriS, DF.variable('p2'), iriO),
+        ),
+      )).toEqual([ DF.variable('x'), DF.variable('p2') ]);
+    });
   });
 
   describe('estimateOperationCardinality', () => {

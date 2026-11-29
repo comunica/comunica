@@ -655,6 +655,7 @@ export class QuerySourceSparql implements IQuerySource {
         return { continue: false };
       } },
       [Algebra.Types.LEFT_JOIN]: { preVisitor: (subOperation) => {
+        variables.push(...QuerySourceSparql.getOperationUndefs(subOperation.input[0]));
         const left = algebraUtils.inScopeVariables(subOperation.input[0]);
         const right = algebraUtils.inScopeVariables(subOperation.input[1]);
         for (const varRight of right) {
