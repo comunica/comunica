@@ -91,17 +91,18 @@ export class ActorQueryOperationExtend extends ActorQueryOperationTypedMediated<
    * Determine if evaluating the given expression may error, which leaves the extended variable unbound.
    * @param expression The expression whose result is bound by the extend operation.
    * @param inputVariables The variables of the extend operation's input.
-   * @return False for constant terms and for input variables that are always bound, true otherwise.
+   * @return False for constant non-quoted terms and for input variables that are always bound, true otherwise.
    */
   public static canExpressionBeUndef(expression: Algebra.Expression, inputVariables: MetadataVariable[]): boolean {
     if (!isKnownSubType(expression, Algebra.ExpressionTypes.TERM)) {
       return true;
     }
     const { term } = expression;
-    if (term.termType !== 'Variable') {
-      return false;
+    if (term.termType === 'Variable') {
+      return inputVariables.find(inputVariable => inputVariable.variable.equals(term))?.canBeUndef ?? true;
     }
-    return inputVariables.find(inputVariable => inputVariable.variable.equals(term))?.canBeUndef ?? true;
+    // Quoted triples may contain variables, whose evaluation can fail.
+    return term.termType === 'Quad';
   }
 }
 

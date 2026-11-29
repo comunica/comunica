@@ -227,6 +227,7 @@ describe('ActorQueryOperationExtend', () => {
 
     it.each([
       [ 'constant terms', DF.literal('constant'), false ],
+      [ 'quoted triples', DF.quad(DF.variable('bound'), DF.namedNode('p'), DF.literal('o')), true ],
       [ 'always bound input variables', DF.variable('bound'), false ],
       [ 'possibly undef input variables', DF.variable('optional'), true ],
       [ 'variables absent from the input', DF.variable('absent'), true ],
