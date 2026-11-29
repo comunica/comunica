@@ -70,10 +70,8 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
     const metadataInner = await output.metadata();
     const variablesInner = metadataInner.variables.map(v => v.variable);
 
-    // A count of all bindings of a pattern without grouping is the cardinality of the pattern, if that is exact,
-    // so the pattern does not have to be consumed, as for patterns over an in-memory store.
-    // This only applies to patterns, as other operations, such as joins and filters, may report an exact cardinality
-    // that is not their own.
+    // If a count-star without grouping was requested,
+    // we use the metadata's cardinality if it is exact, which is much cheaper.
     if (ActorQueryOperationGroup.isCountAll(operation) && operation.input.type === Algebra.Types.PATTERN &&
       metadataInner.cardinality.type === 'exact') {
       output.bindingsStream.destroy();
