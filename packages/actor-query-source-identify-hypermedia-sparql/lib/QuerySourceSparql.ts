@@ -678,8 +678,7 @@ export class QuerySourceSparql implements IQuerySource {
     // Index undef variables
     const undefVariablesSet = new Set(undefVariables.map(v => v.value));
 
-    // Abort the request if its results are not read until the end, e.g., when a LIMIT is reached.
-    // Otherwise, the response is only paused, and the endpoint keeps evaluating the query until it times out.
+    // Abort request if its results are not fully consumed (e.g., with a LIMIT)
     const abortController = new AbortController();
     const rawStream = await this.endpointFetcher.fetchBindings(
       endpoint,
@@ -692,9 +691,8 @@ export class QuerySourceSparql implements IQuerySource {
     });
     rawStream.on('close', () => {
       if (!ended) {
-        // The aborted response emits an error, which is forwarded to the results that nobody reads anymore
         rawStream.on('error', () => {
-          // Ignore errors after aborting
+          // Do nothing
         });
         abortController.abort();
       }
