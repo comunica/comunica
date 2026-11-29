@@ -63,6 +63,8 @@ export class ActorQueryOperationExtend extends ActorQueryOperationTypedMediated<
           );
         } else {
           bindingsStream.emit('error', error);
+          // Closing stops the evaluation of further bindings, while still ending the stream normally.
+          bindingsStream.close();
         }
       }
       next();

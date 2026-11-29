@@ -175,21 +175,26 @@ describe('ActorQueryOperationExtend', () => {
         ]});
     });
 
-    it('should emit error when evaluation code returns a hard error', async() => {
+    it('should emit a single error and end when evaluation code returns a hard error', async() => {
       const warn = jest.fn();
       jest.spyOn(Actor, 'getContextLogger').mockImplementation(() => (<any>{ warn, isLevelEnabled: () => true }));
 
       Object.defineProperty(sparqlee, 'isExpressionError', { writable: true });
-      // eslint-disable-next-line jest/prefer-spy-on
-      (<any> sparqlee).isExpressionError = jest.fn(() => false);
+      const isExpressionError = jest.fn(() => false);
+      (<any> sparqlee).isExpressionError = isExpressionError;
 
       const op: any = { operation: example(faultyExpression), context };
       const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
-      await new Promise<void>((resolve, reject) => {
-        output.bindingsStream.on('error', () => resolve());
-        output.bindingsStream.on('data', reject);
-      });
-      expect(warn).toHaveBeenCalledTimes(0);
+      const onData = jest.fn();
+      const onError = jest.fn();
+      output.bindingsStream.on('data', onData);
+      output.bindingsStream.on('error', onError);
+      await new Promise(resolve => output.bindingsStream.once('end', resolve));
+
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(isExpressionError).toHaveBeenCalledTimes(1);
+      expect(onData).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
     });
 
     it('throws ia a variable was already bound', async() => {

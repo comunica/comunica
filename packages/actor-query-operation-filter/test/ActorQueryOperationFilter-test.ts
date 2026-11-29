@@ -206,19 +206,24 @@ describe('ActorQueryOperationFilter', () => {
       }
     });
 
-    it('should emit an error for a hard erroring filter', async() => {
+    it('should emit a single error and end for a hard erroring filter', async() => {
       Object.defineProperty(sparqlee, 'isExpressionError', { writable: true });
-      // eslint-disable-next-line jest/prefer-spy-on
-      (<any> sparqlee).isExpressionError = jest.fn(() => false);
+      const isExpressionError = jest.fn(() => false);
+      (<any> sparqlee).isExpressionError = isExpressionError;
       const op = {
         operation: AF.createFilter(AF.createBgp([]), erroringExpression),
         context,
       };
       const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
-      output.bindingsStream.on('data', () => {
-        // This is here to force the stream to start.
-      });
-      await new Promise<void>(resolve => output.bindingsStream.on('error', () => resolve()));
+      const onData = jest.fn();
+      const onError = jest.fn();
+      output.bindingsStream.on('data', onData);
+      output.bindingsStream.on('error', onError);
+      await new Promise(resolve => output.bindingsStream.once('end', resolve));
+
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(isExpressionError).toHaveBeenCalledTimes(1);
+      expect(onData).not.toHaveBeenCalled();
     });
 
     it('should use and respect the baseIRI from the expression context', async() => {

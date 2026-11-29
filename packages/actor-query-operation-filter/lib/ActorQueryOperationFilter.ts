@@ -55,6 +55,8 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
           this.logWarn(context, 'Error occurred while filtering.', () => ({ error, bindings: bindingsToString(item) }));
         } else {
           bindingsStream.emit('error', error);
+          // Closing stops the evaluation of further bindings, while still ending the stream normally.
+          bindingsStream.close();
         }
       }
       next();
