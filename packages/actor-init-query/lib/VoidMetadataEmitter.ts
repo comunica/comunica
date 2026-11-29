@@ -5,6 +5,7 @@ import type * as RDF from '@rdfjs/types';
 
 import { termToString } from 'rdf-string';
 import type { QueryEngineBase } from '..';
+import { DistinctCounter } from './DistinctCounter';
 
 const quad = require('rdf-quad');
 
@@ -32,6 +33,7 @@ export class VoidMetadataEmitter {
 
   public readonly context: any;
   public cachedStatistics: RDF.Quad[] = [];
+  private cachedStatisticsPromise: Promise<RDF.Quad[]> | undefined;
 
   public constructor(
     context: any,
@@ -41,6 +43,7 @@ export class VoidMetadataEmitter {
 
   public invalidateCache(): void {
     this.cachedStatistics = [];
+    this.cachedStatisticsPromise = undefined;
   }
 
   /**
@@ -88,9 +91,25 @@ export class VoidMetadataEmitter {
     quads.push(quad(dataset, `${sd}defaultGraph`, graph));
     quads.push(quad(graph, rdfType, `${sd}Graph`));
 
-    if (this.cachedStatistics.length === 0) {
+    let statistics = this.cachedStatistics;
+    if (statistics.length === 0) {
       try {
-        await this.fetchVoIDStatistics(engine);
+        // Concurrent requests share one computation, as it can take long for large datasets
+        if (!this.cachedStatisticsPromise) {
+          const promise = this.fetchVoIDStatistics(engine);
+          this.cachedStatisticsPromise = promise;
+          promise.catch(() => {
+            if (this.cachedStatisticsPromise === promise) {
+              this.cachedStatisticsPromise = undefined;
+            }
+          });
+        }
+        const promise = this.cachedStatisticsPromise;
+        statistics = await promise;
+        // Don't cache statistics from before the cache was invalidated
+        if (this.cachedStatisticsPromise === promise) {
+          this.cachedStatistics = statistics;
+        }
       } catch (error: any) {
         stdout.write(`[500] Server error in results: ${error.message} \n`);
         response.end('An internal server error occurred.\n');
@@ -98,7 +117,7 @@ export class VoidMetadataEmitter {
       }
     }
 
-    for (const q of this.cachedStatistics) {
+    for (const q of statistics) {
       quads.push(q);
     }
 
@@ -119,13 +138,13 @@ export class VoidMetadataEmitter {
   }
 
   /**
-   * Fetches the necessary VoID statistics quads and assigns them to this.cachedStatistics
+   * Fetches the necessary VoID statistics quads.
    * @param {QueryEngineBase} engine A SPARQL engine.
    * @private
    */
   private async fetchVoIDStatistics(
     engine: QueryEngineBase,
-  ): Promise<void> {
+  ): Promise<RDF.Quad[]> {
     const vd = 'http://rdfs.org/ns/void#';
     const rdf = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
     const rdfType = `${rdf}type`;
@@ -136,8 +155,8 @@ export class VoidMetadataEmitter {
     // as separate aggregate queries each keep their own state, which does not fit in memory for larger datasets.
     let triples = 0;
     let entities = 0;
-    const distinctSubjects = new Set<string>();
-    const distinctObjects = new Set<string>();
+    const distinctSubjects = new DistinctCounter();
+    const distinctObjects = new DistinctCounter();
     const propertyTriples = new Map<string, number>();
     const classEntities = new Map<string, { class: RDF.Term; count: number }>();
     const bindingsStream = await engine.queryBindings('SELECT ?s ?p ?o WHERE { ?s ?p ?o }', this.context);
@@ -165,8 +184,9 @@ export class VoidMetadataEmitter {
 
     const xsdInteger = (n: number): string =>
       `"${n}"^^http://www.w3.org/2001/XMLSchema#integer`;
+    const statistics: RDF.Quad[] = [];
 
-    this.cachedStatistics.push(
+    statistics.push(
       quad(graph, `${vd}triples`, xsdInteger(triples)),
       quad(graph, `${vd}entities`, xsdInteger(entities)),
       quad(graph, `${vd}distinctSubjects`, xsdInteger(distinctSubjects.size)),
@@ -177,7 +197,7 @@ export class VoidMetadataEmitter {
     let i = 0;
     for (const { class: classTerm, count } of classEntities.values()) {
       const classPartition = `_:classPartition${i++}`;
-      this.cachedStatistics.push(
+      statistics.push(
         quad(dataset, `${vd}classPartition`, classPartition),
         quad(classPartition, rdfType, `${vd}ClassPartition`),
         quad(classPartition, `${vd}class`, classTerm.value),
@@ -187,12 +207,13 @@ export class VoidMetadataEmitter {
     i = 0;
     for (const [ property, count ] of propertyTriples) {
       const propertyPartition = `_:propertyPartition${i++}`;
-      this.cachedStatistics.push(
+      statistics.push(
         quad(dataset, `${vd}propertyPartition`, propertyPartition),
         quad(propertyPartition, rdfType, `${vd}PropertyPartition`),
         quad(propertyPartition, `${vd}property`, property),
         quad(propertyPartition, `${vd}triples`, xsdInteger(count)),
       );
     }
+    return statistics;
   }
 }

@@ -173,6 +173,45 @@ describe('VoidMetadataEmitter', () => {
     expect(spyQueryBindings).toHaveBeenCalledTimes(1);
   });
 
+  it('should only query statistics once when doing concurrent VoID description requests', async() => {
+    const engine = await new QueryEngineFactoryBase().create();
+    engine.queryBindings = queryBindings;
+    const spyQueryBindings = jest.spyOn(engine, 'queryBindings');
+
+    const [ quads1, quads2 ] = await Promise.all([
+      emitter.getVoIDQuads(engine, new PassThrough(), request, response),
+      emitter.getVoIDQuads(engine, new PassThrough(), request, response),
+    ]);
+
+    expect(spyQueryBindings).toHaveBeenCalledTimes(1);
+    expect(quads2).toEqual(quads1);
+    expect(emitter.cachedStatistics).not.toHaveLength(0);
+  });
+
+  it('should not cache statistics that were computed before the cache was invalidated', async() => {
+    const engine = await new QueryEngineFactoryBase().create();
+    engine.queryBindings = queryBindings;
+
+    const quadsPromise = emitter.getVoIDQuads(engine, new PassThrough(), request, response);
+    emitter.invalidateCache();
+
+    await expect(quadsPromise).resolves.not.toHaveLength(0);
+    expect(emitter.cachedStatistics).toHaveLength(0);
+  });
+
+  it('should query statistics again after an error', async() => {
+    const engine = await new QueryEngineFactoryBase().create();
+    engine.queryBindings = (): BindingsStream => <BindingsStream>(new ArrayIterator<RDF.Bindings>([ BF.bindings([
+      [ DF.variable('error'), DF.literal('error') ],
+    ]) ], { autoStart: false }));
+    await emitter.getVoIDQuads(engine, new PassThrough(), request, response);
+
+    engine.queryBindings = queryBindings;
+    await expect(emitter.getVoIDQuads(engine, new PassThrough(), request, response))
+      .resolves.not.toHaveLength(0);
+    expect(emitter.cachedStatistics).not.toHaveLength(0);
+  });
+
   it('should handle errors in VoID description statistics query', async() => {
     // Create spies
     const engine = await new QueryEngineFactoryBase().create();
