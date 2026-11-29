@@ -1691,6 +1691,44 @@ WHERE {
       });
     });
 
+    describe('COUNT(*)', () => {
+      it.each([
+        [ 'a pattern', '?a <ex:p> ?b', 2 ],
+        [ 'a cross product', '?a <ex:p> ?b . ?c <ex:q> ?d', 6 ],
+        [ 'a join', '?a <ex:p> ?b . ?b <ex:r> ?e', 1 ],
+        [ 'a union', '{ ?a <ex:p> ?b } UNION { ?c <ex:q> ?d }', 5 ],
+        [ 'a filter', '?c <ex:q> ?d FILTER(?d > 1)', 2 ],
+        [ 'a distinct', '{ SELECT DISTINCT ?p { ?s ?p ?o } }', 3 ],
+        [ 'a slice', '{ SELECT * { ?c <ex:q> ?d } LIMIT 2 OFFSET 2 }', 1 ],
+        [ 'values', 'VALUES ?x { 1 2 3 }', 3 ],
+        [ 'a cross product with values', '?a <ex:p> ?b VALUES ?x { 1 2 3 }', 6 ],
+        [
+          'an optional with an expression over values',
+          '?a <ex:p> ?b OPTIONAL { VALUES ?d { 1 2 3 } FILTER(STR(?d) = STR(?b)) }',
+          2,
+        ],
+      ])('over %s gives the number of its results', async(_, pattern, expected) => {
+        const store = RdfStore.createDefault();
+        for (const [ s, p, o ] of <[string, string, RDF.Quad_Object][]> [
+          [ 'ex:a1', 'ex:p', DF.namedNode('ex:b1') ],
+          [ 'ex:a2', 'ex:p', DF.namedNode('ex:b2') ],
+          [ 'ex:b1', 'ex:r', DF.namedNode('ex:e1') ],
+          [ 'ex:c1', 'ex:q', DF.literal('1', DF.namedNode('http://www.w3.org/2001/XMLSchema#integer')) ],
+          [ 'ex:c2', 'ex:q', DF.literal('2', DF.namedNode('http://www.w3.org/2001/XMLSchema#integer')) ],
+          [ 'ex:c3', 'ex:q', DF.literal('3', DF.namedNode('http://www.w3.org/2001/XMLSchema#integer')) ],
+        ]) {
+          store.addQuad(DF.quad(DF.namedNode(s), DF.namedNode(p), o));
+        }
+        const results = await (await engine.queryBindings(`SELECT * WHERE { ${pattern} }`, { sources: [ store ]}))
+          .toArray();
+        expect(results).toHaveLength(expected);
+        const count = await (await engine.queryBindings(`SELECT (COUNT(*) AS ?c) WHERE { ${pattern} }`, {
+          sources: [ store ],
+        })).toArray();
+        expect(count.map(bindings => bindings.get('c')!.value)).toEqual([ String(expected) ]);
+      });
+    });
+
     describe('on multiple sources', () => {
       it.each([
         [ 'FILTER NOT EXISTS', 'SELECT ?s { ?s <ex:p> ?o FILTER NOT EXISTS { ?s <ex:q> ?x } }', [ 'ex:s', 'ex:s' ]],
