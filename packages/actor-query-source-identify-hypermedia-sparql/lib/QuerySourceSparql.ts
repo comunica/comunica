@@ -40,9 +40,6 @@ export class QuerySourceSparql implements IQuerySource {
    * The query format that endpoints advertise via the `Accept-Query` header when they support HTTP QUERY (RFC 10008).
    */
   public static readonly MEDIATYPE_SPARQL_QUERY = 'application/sparql-query';
-  /**
-   * The SPARQL query parser of all endpoint fetchers, as creating one takes tens of milliseconds.
-   */
   private static sparqlQueryParser: SparqlParser | undefined;
 
   public readonly referenceValue: string;
