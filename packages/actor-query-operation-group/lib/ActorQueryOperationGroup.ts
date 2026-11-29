@@ -12,7 +12,7 @@ import type {
   IQueryOperationResult,
   MetadataVariable,
 } from '@comunica/types';
-import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
+import { Algebra } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { getGroupOutputCardinality, getSafeBindings } from '@comunica/utils-query-operation';
 import { ArrayIterator, TransformIterator } from 'asynciterator';
@@ -122,9 +122,11 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
    * true otherwise.
    */
   public static canAggregateBeUndef(aggregate: Algebra.BoundAggregate): boolean {
-    return aggregate.aggregator !== 'count' ||
-      !(isKnownSubType(aggregate.expression, Algebra.ExpressionTypes.WILDCARD) ||
-        isKnownSubType(aggregate.expression, Algebra.ExpressionTypes.TERM));
+    if (aggregate.aggregator !== 'count') {
+      return true;
+    }
+    const { subType } = aggregate.expression;
+    return subType !== Algebra.ExpressionTypes.WILDCARD && subType !== Algebra.ExpressionTypes.TERM;
   }
 }
 
