@@ -56,8 +56,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
   }
 
   /**
-   * The operations to send bindings to: the operation itself if it has a source,
-   * or each input of a union of operations that each have a source.
+   * Determine the sources to which the operation will be sent.
    * @param operation An operation.
    */
   public static getBindTargets(operation: Algebra.Operation): IBindTarget[] | undefined {
