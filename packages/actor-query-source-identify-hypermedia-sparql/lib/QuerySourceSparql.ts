@@ -562,6 +562,8 @@ export class QuerySourceSparql implements IQuerySource {
 
   /**
    * Join values with an operation.
+   * The values are joined inside filters, BINDs, and joins with filtered entries if this does not change the results,
+   * so that they end up in the same group as the patterns of the operation.
    * @param algebraFactory The algebra factory.
    * @param values The values.
    * @param operation The operation to join with.
@@ -571,16 +573,119 @@ export class QuerySourceSparql implements IQuerySource {
     values: Algebra.Values,
     operation: Algebra.Operation,
   ): Algebra.Operation {
-    if (operation.type === Algebra.Types.FILTER) {
-      const expressionVariables = algebraUtils.getVariableNames((<Algebra.Filter> operation).expression);
-      if (!values.variables.some(variable => expressionVariables.has(variable.value))) {
-        return algebraFactory.createFilter(
-          QuerySourceSparql.joinValues(algebraFactory, values, (<Algebra.Filter> operation).input),
-          (<Algebra.Filter> operation).expression,
-        );
+    switch (operation.type) {
+      case Algebra.Types.FILTER: {
+        const filter = <Algebra.Filter> operation;
+        if (!QuerySourceSparql.usesVariables(filter.expression, values.variables)) {
+          return algebraFactory.createFilter(
+            QuerySourceSparql.joinValues(algebraFactory, values, filter.input),
+            filter.expression,
+          );
+        }
+        break;
+      }
+      case Algebra.Types.EXTEND: {
+        const extend = <Algebra.Extend> operation;
+        if (!QuerySourceSparql.usesVariables([ extend.variable, extend.expression ], values.variables)) {
+          return algebraFactory.createExtend(
+            QuerySourceSparql.joinValues(algebraFactory, values, extend.input),
+            extend.variable,
+            extend.expression,
+          );
+        }
+        break;
+      }
+      case Algebra.Types.JOIN: {
+        const hoisted = QuerySourceSparql.hoistJoinFilters(algebraFactory, <Algebra.Join> operation, values.variables);
+        if (hoisted) {
+          return QuerySourceSparql.joinValues(algebraFactory, values, hoisted);
+        }
+        break;
       }
     }
     return algebraFactory.createJoin([ values, operation ], false);
+  }
+
+  /**
+   * Check if any of the given variables occurs in the given value.
+   * @param value A value, such as an operation, an expression, or an array of these.
+   * @param variables The variables to look for.
+   */
+  public static usesVariables(value: object, variables: RDF.Variable[]): boolean {
+    const names = algebraUtils.getVariableNames(value);
+    return variables.some(variable => names.has(variable.value));
+  }
+
+  /**
+   * Move filters out of the entries of a join, so that they apply to the whole join.
+   * A filter is only moved if its expression does not use the given variables,
+   * and if the variables of its expression that other entries can bind are bound in every solution of its entry.
+   * The latter ensures that the expression evaluates the same before and after the join.
+   * @param algebraFactory The algebra factory.
+   * @param join The join.
+   * @param variables Variables that the moved filters may not use.
+   * @return The join wrapped in the moved filters, or undefined if no filters were moved.
+   */
+  public static hoistJoinFilters(
+    algebraFactory: AlgebraFactory,
+    join: Algebra.Join,
+    variables: RDF.Variable[],
+  ): Algebra.Operation | undefined {
+    const expressions: Algebra.Expression[] = [];
+    const inputs = join.input.map((entry, index) => {
+      const otherVariables = new Set(join.input
+        .filter((_, otherIndex) => otherIndex !== index)
+        .flatMap(other => algebraUtils.inScopeVariables(other).map(variable => variable.value)));
+      const boundVariables = QuerySourceSparql.getBoundVariableNames(entry);
+      let input = entry;
+      while (input.type === Algebra.Types.FILTER) {
+        const expression = (<Algebra.Filter> input).expression;
+        if (QuerySourceSparql.usesVariables(expression, variables) || [ ...algebraUtils.getVariableNames(expression) ]
+          .some(name => otherVariables.has(name) && !boundVariables.has(name))) {
+          break;
+        }
+        expressions.push(expression);
+        input = (<Algebra.Filter> input).input;
+      }
+      return input;
+    });
+    if (expressions.length === 0) {
+      return undefined;
+    }
+    // Keep nested filters of an entry in their original order
+    return expressions.reduceRight<Algebra.Operation>(
+      (operation, expression) => algebraFactory.createFilter(operation, expression),
+      algebraFactory.createJoin(inputs, false),
+    );
+  }
+
+  /**
+   * Determine the names of variables that are bound in every solution of the given operation.
+   * This only looks into patterns, paths, BGPs, joins, filters, BINDs, and the left side of OPTIONALs,
+   * so it can leave out variables of other operations that are always bound.
+   * @param operation An operation.
+   * @return The names of the variables.
+   */
+  public static getBoundVariableNames(operation: Algebra.Operation): Set<string> {
+    switch (operation.type) {
+      case Algebra.Types.PATTERN:
+      case Algebra.Types.BGP:
+        return algebraUtils.getVariableNames(operation);
+      case Algebra.Types.PATH: {
+        const path = <Algebra.Path> operation;
+        return algebraUtils.getVariableNames([ path.subject, path.object, path.graph ]);
+      }
+      case Algebra.Types.JOIN:
+        return new Set((<Algebra.Join> operation).input
+          .flatMap(input => [ ...QuerySourceSparql.getBoundVariableNames(input) ]));
+      case Algebra.Types.FILTER:
+      case Algebra.Types.EXTEND:
+        return QuerySourceSparql.getBoundVariableNames((<Algebra.Filter | Algebra.Extend> operation).input);
+      case Algebra.Types.LEFT_JOIN:
+        return QuerySourceSparql.getBoundVariableNames((<Algebra.LeftJoin> operation).input[0]);
+      default:
+        return new Set();
+    }
   }
 
   /**
