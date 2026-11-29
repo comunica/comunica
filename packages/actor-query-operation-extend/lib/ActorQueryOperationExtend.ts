@@ -8,13 +8,12 @@ import type {
   IActionContext,
   IQueryOperationResult,
   IQueryOperationResultBindings,
-  MetadataVariable,
 } from '@comunica/types';
-import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
+import { Algebra } from '@comunica/utils-algebra';
 import { bindingsToString } from '@comunica/utils-bindings-factory';
 import type { ExpressionError } from '@comunica/utils-expression-evaluator';
 import { isExpressionError } from '@comunica/utils-expression-evaluator';
-import { getSafeBindings } from '@comunica/utils-query-operation';
+import { canExpressionBeUndef, getSafeBindings } from '@comunica/utils-query-operation';
 
 /**
  * A comunica Extend Query Operation Actor.
@@ -81,28 +80,10 @@ export class ActorQueryOperationExtend extends ActorQueryOperationTypedMediated<
       bindingsStream,
       async metadata() {
         const outputMetadata = await output.metadata();
-        const canBeUndef = ActorQueryOperationExtend.canExpressionBeUndef(expression, outputMetadata.variables);
+        const canBeUndef = canExpressionBeUndef(expression, outputMetadata.variables);
         return { ...outputMetadata, variables: [ ...outputMetadata.variables, { variable, canBeUndef }]};
       },
     };
-  }
-
-  /**
-   * Determine if evaluating the given expression may error, which leaves the extended variable unbound.
-   * @param expression The expression whose result is bound by the extend operation.
-   * @param inputVariables The variables of the extend operation's input.
-   * @return False for constant non-quoted terms and for input variables that are always bound, true otherwise.
-   */
-  public static canExpressionBeUndef(expression: Algebra.Expression, inputVariables: MetadataVariable[]): boolean {
-    if (!isKnownSubType(expression, Algebra.ExpressionTypes.TERM)) {
-      return true;
-    }
-    const { term } = expression;
-    if (term.termType === 'Variable') {
-      return inputVariables.find(inputVariable => inputVariable.variable.equals(term))?.canBeUndef ?? true;
-    }
-    // Quoted triples may contain variables, whose evaluation can fail.
-    return term.termType === 'Quad';
   }
 }
 
