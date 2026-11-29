@@ -344,7 +344,7 @@ describe('ActorQueryOperationGroup', () => {
       };
       const { actor } = constructCase({});
       await expect(actor.test(op)).resolves.toPassTestVoid();
-      await expect(actor.run(op, undefined)).rejects.toThrow(TypeError);
+      await expect(actor.run(op, undefined)).rejects.toThrow(`Cannot read properties of undefined (reading 'map')`);
     });
 
     it('should test on distinct aggregate', async() => {

@@ -46,6 +46,14 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
       .mediate({ operation: input, context: context.delete(KeysQueryOperation.limitIndicator) });
     const output = getSafeBindings(outputRaw);
 
+    // The variables in scope are the variables on which we group, i.e. pattern.variables.
+    // For 'GROUP BY ?x, ?z', this is [?x, ?z], for 'GROUP by expr(?x) as ?e' this is [?e].
+    // But also in scope are the variables defined by the aggregations, since GROUP has to handle this.
+    const aggregateVariables: MetadataVariable[] = aggregates.map(aggregate => ({
+      variable: aggregate.variable,
+      canBeUndef: ActorQueryOperationGroup.canAggregateBeUndef(aggregate),
+    }));
+
     const variablesInner = (await output.metadata()).variables.map(v => v.variable);
 
     // Wrap a new promise inside an iterator that completes when the stream has ended or when an error occurs
@@ -89,20 +97,14 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
       // Groups are not emitted in the term order of the input, and aggregates may reuse its variable names
       metadata: async() => {
         const inputMetadata = await output.metadata();
-        // The variables in scope are the variables on which we group, i.e. pattern.variables.
-        // For 'GROUP BY ?x, ?z', this is [?x, ?z], for 'GROUP by expr(?x) as ?e' this is [?e].
-        // But also in scope are the variables defined by the aggregations, since GROUP has to handle this.
-        // Grouping variables keep the undef-ness of the input, while aggregates are unbound when they error.
+        // Grouping variables keep the undef-ness of the input.
         const variables: MetadataVariable[] = [
           ...operation.variables.map(variable => ({
             variable,
             canBeUndef: inputMetadata.variables
               .find(inputVariable => inputVariable.variable.equals(variable))?.canBeUndef ?? true,
           })),
-          ...aggregates.map(aggregate => ({
-            variable: aggregate.variable,
-            canBeUndef: ActorQueryOperationGroup.canAggregateBeUndef(aggregate),
-          })),
+          ...aggregateVariables,
         ];
         return {
           ...inputMetadata,
@@ -116,7 +118,8 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
   }
 
   /**
-   * Determine if an aggregate may leave its variable unbound, which happens when its evaluation errors.
+   * Determine if an aggregate may leave its variable unbound, which happens when it errors or has no value for an
+   * empty group.
    * @param aggregate An aggregate of the group operation.
    * @return False for COUNT over a wildcard or a term, which can not error and count to 0 on empty groups,
    * true otherwise.
