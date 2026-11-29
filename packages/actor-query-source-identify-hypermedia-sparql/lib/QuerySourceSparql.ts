@@ -631,7 +631,7 @@ export class QuerySourceSparql implements IQuerySource {
       const otherVariables = new Set(join.input
         .filter((_, otherIndex) => otherIndex !== index)
         .flatMap(other => algebraUtils.inScopeVariables(other).map(variable => variable.value)));
-      const boundVariables = QuerySourceSparql.getBoundVariableNames(entry);
+      const boundVariables = algebraUtils.getBoundVariableNames(entry);
       let input = entry;
       while (input.type === Algebra.Types.FILTER) {
         const expression = (<Algebra.Filter> input).expression;
@@ -652,35 +652,6 @@ export class QuerySourceSparql implements IQuerySource {
       (operation, expression) => algebraFactory.createFilter(operation, expression),
       algebraFactory.createJoin(inputs, false),
     );
-  }
-
-  /**
-   * Determine the names of variables that are bound in every solution of the given operation.
-   * This only looks into patterns, paths, BGPs, joins, filters, BINDs, and the left side of OPTIONALs,
-   * so it can leave out variables of other operations that are always bound.
-   * @param operation An operation.
-   * @return The names of the variables.
-   */
-  public static getBoundVariableNames(operation: Algebra.Operation): Set<string> {
-    switch (operation.type) {
-      case Algebra.Types.PATTERN:
-      case Algebra.Types.BGP:
-        return algebraUtils.getVariableNames(operation);
-      case Algebra.Types.PATH: {
-        const path = <Algebra.Path> operation;
-        return algebraUtils.getVariableNames([ path.subject, path.object, path.graph ]);
-      }
-      case Algebra.Types.JOIN:
-        return new Set((<Algebra.Join> operation).input
-          .flatMap(input => [ ...QuerySourceSparql.getBoundVariableNames(input) ]));
-      case Algebra.Types.FILTER:
-      case Algebra.Types.EXTEND:
-        return QuerySourceSparql.getBoundVariableNames((<Algebra.Filter | Algebra.Extend> operation).input);
-      case Algebra.Types.LEFT_JOIN:
-        return QuerySourceSparql.getBoundVariableNames((<Algebra.LeftJoin> operation).input[0]);
-      default:
-        return new Set();
-    }
   }
 
   /**

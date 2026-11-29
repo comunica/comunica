@@ -489,6 +489,33 @@ export function getVariableNames(value: object): Set<string> {
   return names;
 }
 
+/**
+ * Determine the names of the variables that are bound in every solution of the given operation.
+ * Unlike {@link inScopeVariables}, this leaves out variables that may be unbound, such as those of OPTIONALs.
+ * This only looks into patterns, paths, BGPs, joins, filters, BINDs, and the left side of OPTIONALs,
+ * so it can leave out variables of other operations that are always bound.
+ * @param operation An operation.
+ * @return The names of the variables.
+ */
+export function getBoundVariableNames(operation: Operation): Set<string> {
+  if (isKnownOperation(operation, Types.PATTERN) || isKnownOperation(operation, Types.BGP)) {
+    return getVariableNames(operation);
+  }
+  if (isKnownOperation(operation, Types.PATH)) {
+    return getVariableNames([ operation.subject, operation.object, operation.graph ]);
+  }
+  if (isKnownOperation(operation, Types.JOIN)) {
+    return new Set(operation.input.flatMap(input => [ ...getBoundVariableNames(input) ]));
+  }
+  if (isKnownOperation(operation, Types.FILTER) || isKnownOperation(operation, Types.EXTEND)) {
+    return getBoundVariableNames(operation.input);
+  }
+  if (isKnownOperation(operation, Types.LEFT_JOIN)) {
+    return getBoundVariableNames(operation.input[0]);
+  }
+  return new Set();
+}
+
 type VisitCallBacks = Parameters<typeof algebraUtils.visitOperation>[1];
 
 /**

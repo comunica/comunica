@@ -2906,51 +2906,6 @@ describe('QuerySourceSparql', () => {
     });
   });
 
-  describe('getBoundVariableNames', () => {
-    const patternA = AF.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b'));
-    const patternB = AF.createPattern(DF.variable('b'), DF.namedNode('q'), DF.variable('c'));
-    const expression = AF.createTermExpression(DF.variable('x'));
-
-    it('should handle a BGP', () => {
-      expect(QuerySourceSparql.getBoundVariableNames(AF.createBgp([ patternA, patternB ])))
-        .toEqual(new Set([ 'a', 'b', 'c' ]));
-    });
-
-    it('should handle a path', () => {
-      expect(QuerySourceSparql.getBoundVariableNames(AF.createPath(
-        DF.variable('a'),
-        AF.createLink(DF.namedNode('p')),
-        DF.variable('b'),
-        DF.variable('g'),
-      ))).toEqual(new Set([ 'a', 'b', 'g' ]));
-    });
-
-    it('should handle a join', () => {
-      expect(QuerySourceSparql.getBoundVariableNames(AF.createJoin([ patternA, patternB ])))
-        .toEqual(new Set([ 'a', 'b', 'c' ]));
-    });
-
-    it('should handle a filter', () => {
-      expect(QuerySourceSparql.getBoundVariableNames(AF.createFilter(patternA, expression)))
-        .toEqual(new Set([ 'a', 'b' ]));
-    });
-
-    it('should handle a BIND without its variable', () => {
-      expect(QuerySourceSparql.getBoundVariableNames(AF.createExtend(patternA, DF.variable('y'), expression)))
-        .toEqual(new Set([ 'a', 'b' ]));
-    });
-
-    it('should handle an OPTIONAL with only its left side', () => {
-      expect(QuerySourceSparql.getBoundVariableNames(AF.createLeftJoin(patternA, patternB)))
-        .toEqual(new Set([ 'a', 'b' ]));
-    });
-
-    it('should be empty for other operations', () => {
-      expect(QuerySourceSparql.getBoundVariableNames(AF.createUnion([ patternA, patternB ])))
-        .toEqual(new Set());
-    });
-  });
-
   describe('getOperationUndefs', () => {
     it('should be empty for a triple pattern', () => {
       expect(QuerySourceSparql.getOperationUndefs(
