@@ -16,6 +16,7 @@ import { Algebra } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { ClosableTransformIterator } from '@comunica/utils-iterator';
 import { getGroupOutputCardinality, getSafeBindings } from '@comunica/utils-query-operation';
+import type * as RDF from '@rdfjs/types';
 import { ArrayIterator } from 'asynciterator';
 import { GroupsState } from './GroupsState';
 
@@ -34,6 +35,18 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
 
   public async testOperation(): Promise<TestResult<IActorTest>> {
     return passTestVoid();
+  }
+
+  /**
+   * Check if the given group operation only counts all bindings of its input, without grouping.
+   * @param operation A group operation.
+   */
+  public static isCountAll(operation: Algebra.Group): boolean {
+    return operation.variables.length === 0 &&
+      operation.aggregates.length === 1 &&
+      operation.aggregates[0].aggregator === 'count' &&
+      !operation.aggregates[0].distinct &&
+      operation.aggregates[0].expression.subType === 'wildcard';
   }
 
   public async runOperation(operation: Algebra.Group, context: IActionContext):
@@ -55,7 +68,33 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
       ...aggregates.map(agg => agg.variable),
     ].map(variable => ({ variable, canBeUndef: false }));
 
-    const variablesInner = (await output.metadata()).variables.map(v => v.variable);
+    const metadataInner = await output.metadata();
+    const variablesInner = metadataInner.variables.map(v => v.variable);
+
+    // If a count-star without grouping was requested,
+    // we use the metadata's cardinality if it is exact, which is much cheaper.
+    if (ActorQueryOperationGroup.isCountAll(operation) && operation.input.type === Algebra.Types.PATTERN &&
+      metadataInner.cardinality.type === 'exact') {
+      output.bindingsStream.destroy();
+      const count = dataFactory.literal(
+        String(metadataInner.cardinality.value),
+        dataFactory.namedNode('http://www.w3.org/2001/XMLSchema#integer'),
+      );
+      return {
+        type: 'bindings',
+        bindingsStream: new ArrayIterator<RDF.Bindings>(
+          [ bindingsFactory.bindings([[ aggregates[0].variable, count ]]) ],
+          { autoStart: false },
+        ),
+        metadata: async() => ({
+          ...metadataInner,
+          cardinality: { type: 'exact', value: 1 },
+          variables,
+          termOrder: undefined,
+          canSeek: undefined,
+        }),
+      };
+    }
 
     // Wrap a new promise inside an iterator that completes when the stream has ended or when an error occurs
     const bindingsStream = new ClosableTransformIterator(() => new Promise<BindingsStream>((resolve, reject) => {
