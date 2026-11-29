@@ -47,6 +47,6 @@ After installing, this package can be added to your engine's configuration as fo
 * `mediatorJoinSelectivity`: A mediator over the [RDF Join Selectivity bus](https://github.com/comunica/comunica/tree/master/packages/bus-rdf-join-selectivity).
 * `mediatorJoinEntriesSort`: A mediator over the [RDF Join Entries Sort bus](https://github.com/comunica/comunica/tree/master/packages/bus-rdf-join-entries-sort).
 * `selectivityModifier`: Multiplier for selectivity values. _(defaults to `0.0001`)_
-* `blockSize`: The maximum amount of bindings to send to the source per block. _(defaults to `16`)_
+* `blockSize`: The maximum amount of bindings to send to the source per block. _(defaults to `25`)_
 * `minMaxCardinalityRatio`: The minimum ratio between the largest and smallest stream to bind on operations of different sources. _(defaults to `60`)_
 * `mediatorJoin`: A mediator over the [RDF Join bus](https://github.com/comunica/comunica/tree/master/packages/bus-rdf-join). _(defaults to `urn:comunica:default:rdf-join/mediators#main`)_
