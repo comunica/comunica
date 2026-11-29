@@ -150,7 +150,7 @@ describe('ActorQueryOperationExtend', () => {
       await expect(output.metadata()).resolves
         .toMatchObject({ cardinality: 3, variables: [
           { variable: DF.variable('a'), canBeUndef: false },
-          { variable: DF.variable('l'), canBeUndef: false },
+          { variable: DF.variable('l'), canBeUndef: true },
         ]});
     });
 
@@ -171,7 +171,7 @@ describe('ActorQueryOperationExtend', () => {
       await expect(output.metadata()).resolves
         .toMatchObject({ cardinality: 3, variables: [
           { variable: DF.variable('a'), canBeUndef: false },
-          { variable: DF.variable('l'), canBeUndef: false },
+          { variable: DF.variable('l'), canBeUndef: true },
         ]});
     });
 
@@ -212,6 +212,47 @@ describe('ActorQueryOperationExtend', () => {
         context,
       };
       await expect(actor.run(op, undefined)).rejects.toThrow(`Illegal binding to variable 'a' that has already been bound`);
+    });
+
+    it('should report a bound variable as not undef for constant expressions', async() => {
+      const op: any = { operation: example(AF.createTermExpression(DF.literal('constant'))), context };
+      const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
+      await expect(output.metadata()).resolves
+        .toMatchObject({ variables: [
+          { variable: DF.variable('a'), canBeUndef: false },
+          { variable: DF.variable('l'), canBeUndef: false },
+        ]});
+    });
+  });
+
+  describe('canExpressionBeUndef', () => {
+    const inputVariables = [
+      { variable: DF.variable('bound'), canBeUndef: false },
+      { variable: DF.variable('optional'), canBeUndef: true },
+    ];
+
+    it('should be true for non-term expressions', () => {
+      expect(ActorQueryOperationExtend.canExpressionBeUndef(defaultExpression, inputVariables)).toBe(true);
+    });
+
+    it('should be false for constant terms', () => {
+      expect(ActorQueryOperationExtend
+        .canExpressionBeUndef(AF.createTermExpression(DF.literal('constant')), inputVariables)).toBe(false);
+    });
+
+    it('should be false for always bound input variables', () => {
+      expect(ActorQueryOperationExtend
+        .canExpressionBeUndef(AF.createTermExpression(DF.variable('bound')), inputVariables)).toBe(false);
+    });
+
+    it('should be true for possibly undef input variables', () => {
+      expect(ActorQueryOperationExtend
+        .canExpressionBeUndef(AF.createTermExpression(DF.variable('optional')), inputVariables)).toBe(true);
+    });
+
+    it('should be true for variables absent from the input', () => {
+      expect(ActorQueryOperationExtend
+        .canExpressionBeUndef(AF.createTermExpression(DF.variable('absent')), inputVariables)).toBe(true);
     });
   });
 });
