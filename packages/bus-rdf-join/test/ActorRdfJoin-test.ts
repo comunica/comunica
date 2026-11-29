@@ -8,7 +8,8 @@ import { AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import { assignOperationSource } from '@comunica/utils-query-operation';
-import { BufferedIterator, MultiTransformIterator, SingletonIterator } from 'asynciterator';
+import type * as RDF from '@rdfjs/types';
+import { ArrayIterator, BufferedIterator, MultiTransformIterator, SingletonIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import type { IActionRdfJoin, IActorRdfJoinTestSideData } from '../lib/ActorRdfJoin';
 import '@comunica/utils-jest';
@@ -1312,6 +1313,36 @@ IActorRdfJoinSelectivityOutput
       await expect(runOutput.metadata()).resolves.toEqual({
         ...await innerOutput.metadata(),
         state: expect.any(MetadataValidationState),
+      });
+    });
+
+    describe('for a join with an expression', () => {
+      function mockOutput(cardinality: RDF.QueryResultCardinality): void {
+        jest.spyOn(instance, 'getOutput').mockResolvedValue(<any> {
+          result: {
+            type: 'bindings',
+            bindingsStream: new ArrayIterator([], { autoStart: false }),
+            metadata: async() => ({ state: new MetadataValidationState(), cardinality, variables: []}),
+          },
+        });
+      }
+
+      it('marks an exact cardinality as an estimate', async() => {
+        mockOutput({ type: 'exact', value: 6 });
+        const result = await instance.run({ ...action, expression: <any> {}}, undefined!);
+        await expect(result.metadata()).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 6 }});
+      });
+
+      it('keeps an exact cardinality of zero', async() => {
+        mockOutput({ type: 'exact', value: 0 });
+        const result = await instance.run({ ...action, expression: <any> {}}, undefined!);
+        await expect(result.metadata()).resolves.toMatchObject({ cardinality: { type: 'exact', value: 0 }});
+      });
+
+      it('keeps an exact cardinality without an expression', async() => {
+        mockOutput({ type: 'exact', value: 6 });
+        const result = await instance.run(action, undefined!);
+        await expect(result.metadata()).resolves.toMatchObject({ cardinality: { type: 'exact', value: 6 }});
       });
     });
 
