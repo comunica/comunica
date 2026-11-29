@@ -10,7 +10,7 @@ import type {
   IQueryOperationResultBindings,
   MetadataVariable,
 } from '@comunica/types';
-import { Algebra } from '@comunica/utils-algebra';
+import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
 import { bindingsToString } from '@comunica/utils-bindings-factory';
 import type { ExpressionError } from '@comunica/utils-expression-evaluator';
 import { isExpressionError } from '@comunica/utils-expression-evaluator';
@@ -94,10 +94,10 @@ export class ActorQueryOperationExtend extends ActorQueryOperationTypedMediated<
    * @return False for constant terms and for input variables that are always bound, true otherwise.
    */
   public static canExpressionBeUndef(expression: Algebra.Expression, inputVariables: MetadataVariable[]): boolean {
-    if (expression.subType !== Algebra.ExpressionTypes.TERM) {
+    if (!isKnownSubType(expression, Algebra.ExpressionTypes.TERM)) {
       return true;
     }
-    const { term } = <Algebra.TermExpression> expression;
+    const { term } = expression;
     if (term.termType !== 'Variable') {
       return false;
     }
