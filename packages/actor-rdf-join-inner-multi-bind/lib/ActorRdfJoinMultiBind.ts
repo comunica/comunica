@@ -36,18 +36,15 @@ import { termToString } from 'rdf-string';
  * A comunica Multi-way Bind RDF Join Actor.
  */
 export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTestSideData> {
-  /**
-   * The maximum number of results of a bound operation to reuse for other bindings.
-   */
+  // Defaults of reuseResultsMax and reuseResultsTotalMax
   public static readonly REUSE_RESULTS_MAX = 1_000;
-  /**
-   * The maximum number of results to keep for reuse, over all bound operations of a join.
-   */
   public static readonly REUSE_RESULTS_TOTAL_MAX = 10_000;
 
   public readonly bindOrder: BindOrder;
   public readonly selectivityModifier: number;
   public readonly minMaxCardinalityRatio: number;
+  public readonly reuseResultsMax: number;
+  public readonly reuseResultsTotalMax: number;
   public readonly subQueryCost: number;
   public readonly lookupCost: number;
   public readonly mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
@@ -64,6 +61,8 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     this.bindOrder = args.bindOrder;
     this.selectivityModifier = args.selectivityModifier;
     this.minMaxCardinalityRatio = args.minMaxCardinalityRatio;
+    this.reuseResultsMax = args.reuseResultsMax ?? ActorRdfJoinMultiBind.REUSE_RESULTS_MAX;
+    this.reuseResultsTotalMax = args.reuseResultsTotalMax ?? ActorRdfJoinMultiBind.REUSE_RESULTS_TOTAL_MAX;
     this.subQueryCost = args.subQueryCost ?? 100;
     this.lookupCost = args.lookupCost ?? 25;
     this.mediatorJoinEntriesSort = args.mediatorJoinEntriesSort;
@@ -101,8 +100,9 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
    * Results are only reused once all of them were produced, and if they are few.
    * @param operations The operations that are bound.
    * @param operationBinder A callback to retrieve the bindings stream of bound operations.
-   * @param resultsMax The maximum number of results of a bound operation to reuse.
-   * @param resultsTotalMax The maximum number of results to keep for reuse, over all bound operations.
+   * @param resultsMax The maximum number of results of a bound operation to reuse, or 0 to disable reuse.
+   * @param resultsTotalMax The maximum number of results to keep for reuse, over all bound operations,
+   *                        or 0 to disable reuse.
    */
   public static createReusingOperationBinder(
     operations: Algebra.Operation[],
@@ -110,6 +110,9 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     resultsMax = ActorRdfJoinMultiBind.REUSE_RESULTS_MAX,
     resultsTotalMax = ActorRdfJoinMultiBind.REUSE_RESULTS_TOTAL_MAX,
   ): (boundOperations: Algebra.Operation[], operationBindings: Bindings) => Promise<BindingsStream> {
+    if (resultsMax <= 0 || resultsTotalMax <= 0) {
+      return operationBinder;
+    }
     const variables = ActorRdfJoinMultiBind.getOperationVariableNames(operations);
     const reusableResults = new Map<string, Bindings[]>();
     let reusableResultsTotal = 0;
@@ -124,16 +127,9 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
       }
 
       // Record the results, and keep them if all of them were produced.
+      // That is known from the end of the source, as the returned stream also ends if it is closed early.
       let recorded: Bindings[] | undefined = [];
-      const stream = (await operationBinder(boundOperations, operationBindings)).map((result) => {
-        if (recorded && recorded.length < resultsMax) {
-          recorded.push(result);
-        } else {
-          recorded = undefined;
-        }
-        return result;
-      });
-      stream.on('end', () => {
+      const keepRecorded = (): void => {
         if (recorded && !reusableResults.has(key)) {
           if (reusableResultsTotal + recorded.length > resultsTotalMax) {
             reusableResults.clear();
@@ -142,8 +138,17 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
           reusableResults.set(key, recorded);
           reusableResultsTotal += recorded.length;
         }
+      };
+      const source = await operationBinder(boundOperations, operationBindings);
+      source.on('end', keepRecorded);
+      return source.map((result) => {
+        if (recorded && recorded.length < resultsMax) {
+          recorded.push(result);
+        } else {
+          recorded = undefined;
+        }
+        return result;
       });
-      return stream;
     };
   }
 
@@ -156,6 +161,10 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
    * @param operations The operations to bind with each binding of the base stream.
    * @param operationBinder A callback to retrieve the bindings stream of bound operations.
    * @param optional If the original bindings should be emitted when the resulting bindings stream is empty.
+   * @param algebraFactory The algebra factory.
+   * @param bindingsFactory The bindings factory.
+   * @param reuseResultsMax The maximum number of results of a bound operation to reuse, or 0 to disable reuse.
+   * @param reuseResultsTotalMax The maximum number of results to keep for reuse, or 0 to disable reuse.
    * @return {BindingsStream}
    */
   public static createBindStream(
@@ -167,11 +176,18 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     optional: boolean,
     algebraFactory: AlgebraFactory,
     bindingsFactory: BindingsFactory,
+    reuseResultsMax = ActorRdfJoinMultiBind.REUSE_RESULTS_MAX,
+    reuseResultsTotalMax = ActorRdfJoinMultiBind.REUSE_RESULTS_TOTAL_MAX,
   ): BindingsStream {
     // Enable auto-start on sub-bindings during depth-first binding for best performance.
     const autoStartSubBindings = bindOrder === 'depth-first';
 
-    const getBoundStream = ActorRdfJoinMultiBind.createReusingOperationBinder(operations, operationBinder);
+    const getBoundStream = ActorRdfJoinMultiBind.createReusingOperationBinder(
+      operations,
+      operationBinder,
+      reuseResultsMax,
+      reuseResultsTotalMax,
+    );
 
     // Create bindings function
     const binder = (bindings: Bindings): BindingsStream => {
@@ -263,6 +279,8 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
       false,
       algebraFactory,
       bindingsFactory,
+      this.reuseResultsMax,
+      this.reuseResultsTotalMax,
     );
 
     return {
@@ -526,6 +544,23 @@ export interface IActorRdfJoinMultiBindArgs extends IActorRdfJoinArgs<IActorRdfJ
    * @default {25}
    */
   lookupCost?: number;
+  // TODO: in next major, make mandatory.
+  /**
+   * The maximum number of results of a bound operation to reuse for other bindings with the same values
+   * for the variables of the bound operations.
+   * Set to 0 to disable reuse.
+   * @range {integer}
+   * @default {1000}
+   */
+  reuseResultsMax?: number;
+  // TODO: in next major, make mandatory.
+  /**
+   * The maximum number of results to keep for reuse, over all bound operations of a join.
+   * Set to 0 to disable reuse.
+   * @range {integer}
+   * @default {10000}
+   */
+  reuseResultsTotalMax?: number;
   /**
    * The join entries sort mediator
    */

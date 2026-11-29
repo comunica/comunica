@@ -136,6 +136,40 @@ IQueryOperationResultBindings
           minMaxCardinalityRatio: 100,
         }).lookupCost).toBe(25);
       });
+
+      it('should fall back to default reuse maximums', () => {
+        const actorDefault = new ActorRdfJoinMultiBind({
+          name: 'actor',
+          bus,
+          bindOrder: 'depth-first',
+          selectivityModifier: 0.1,
+          mediatorQueryOperation,
+          mediatorJoinSelectivity,
+          mediatorJoinEntriesSort,
+          mediatorMergeBindingsContext,
+          minMaxCardinalityRatio: 100,
+        });
+        expect(actorDefault.reuseResultsMax).toBe(1_000);
+        expect(actorDefault.reuseResultsTotalMax).toBe(10_000);
+      });
+
+      it('should take the given reuse maximums', () => {
+        const actorReuse = new ActorRdfJoinMultiBind({
+          name: 'actor',
+          bus,
+          bindOrder: 'depth-first',
+          selectivityModifier: 0.1,
+          mediatorQueryOperation,
+          mediatorJoinSelectivity,
+          mediatorJoinEntriesSort,
+          mediatorMergeBindingsContext,
+          minMaxCardinalityRatio: 100,
+          reuseResultsMax: 5,
+          reuseResultsTotalMax: 50,
+        });
+        expect(actorReuse.reuseResultsMax).toBe(5);
+        expect(actorReuse.reuseResultsTotalMax).toBe(50);
+      });
     });
 
     describe('static helper methods', () => {
@@ -1114,6 +1148,42 @@ IQueryOperationResultBindings
         (await binder(operations, row('ex:a1', 'ex:x1'))).destroy();
         await binder(operations, row('ex:a1', 'ex:x2'));
         expect(operationBinder).toHaveBeenCalledTimes(2);
+      });
+
+      it('does not reuse results of a stream that was closed before all of them were read', async() => {
+        const binder = ActorRdfJoinMultiBind.createReusingOperationBinder(operations, operationBinder);
+        const first = await binder(operations, row('ex:a1', 'ex:x1'));
+        expect(first.read()).toBeTruthy();
+        first.close();
+        await new Promise(resolve => setImmediate(resolve));
+        expect(first.done).toBe(true);
+        const second = await binder(operations, row('ex:a1', 'ex:x2'));
+        await expect(second).toEqualBindingsStream([
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:a1-b1') ]]),
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:a1-b2') ]]),
+        ]);
+        expect(operationBinder).toHaveBeenCalledTimes(2);
+      });
+
+      it('reuses empty results', async() => {
+        operationBinder = jest.fn(async() => new ArrayIterator<Bindings>([], { autoStart: false }));
+        const binder = ActorRdfJoinMultiBind.createReusingOperationBinder(operations, operationBinder);
+        const first = await binder(operations, row('ex:a1', 'ex:x1'));
+        await expect(first).toEqualBindingsStream([]);
+        const second = await binder(operations, row('ex:a1', 'ex:x2'));
+        await expect(second).toEqualBindingsStream([]);
+        expect(operationBinder).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not reuse results if a maximum is 0', async() => {
+        for (const [ resultsMax, resultsTotalMax ] of [[ 0, 10 ], [ 10, 0 ]]) {
+          operationBinder.mockClear();
+          const binder = ActorRdfJoinMultiBind
+            .createReusingOperationBinder(operations, operationBinder, resultsMax, resultsTotalMax);
+          await (await binder(operations, row('ex:a1', 'ex:x1'))).toArray();
+          await (await binder(operations, row('ex:a1', 'ex:x2'))).toArray();
+          expect(operationBinder).toHaveBeenCalledTimes(2);
+        }
       });
 
       it('does not reuse more results than the maximum per bound operation', async() => {

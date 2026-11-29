@@ -55,3 +55,5 @@ After installing, this package can be added to your engine's configuration as fo
 * `mediatorMergeBindingsContext`: A mediator over the [Merge Bindings Context bus](https://github.com/comunica/comunica/tree/master/packages/bus-merge-bindings-context).
 * `bindOrder`: The order in which elements should be bound. _(defaults to `depth-first`, but can also be `breadth-first`)_
 * `selectivityModifier`: Multiplier for selectivity values. _(defaults to `0.0001`)_
+* `reuseResultsMax`: The maximum number of results of a bound operation to reuse for other bindings with the same values for the variables of the bound operations, or 0 to disable reuse. _(defaults to `1000`)_
+* `reuseResultsTotalMax`: The maximum number of results to keep for reuse, over all bound operations of a join, or 0 to disable reuse. _(defaults to `10000`)_
