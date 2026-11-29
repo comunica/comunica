@@ -19,13 +19,14 @@ import type {
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { MetadataValidationState } from '@comunica/utils-metadata';
+import { MetadataValidationState, onFirstMetadataRequest } from '@comunica/utils-metadata';
 import {
   estimateCardinality,
   getOperationEquivalentQueryString,
   getOriginalSparqlQueryString,
 } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
+import { Parser as SparqlParser } from '@traqula/parser-sparql-1-2';
 import type { AsyncIterator } from 'asynciterator';
 import { TransformIterator, wrap } from 'asynciterator';
 import type { ISparqlEndpointFetcherRequestOptions } from 'fetch-sparql-endpoint';
@@ -39,6 +40,7 @@ export class QuerySourceSparql implements IQuerySource {
    * The query format that endpoints advertise via the `Accept-Query` header when they support HTTP QUERY (RFC 10008).
    */
   public static readonly MEDIATYPE_SPARQL_QUERY = 'application/sparql-query';
+  private static sparqlQueryParser: SparqlParser | undefined;
 
   public readonly referenceValue: string;
   private url: string;
@@ -114,6 +116,7 @@ export class QuerySourceSparql implements IQuerySource {
       forceGetIfUrlLengthBelow,
       directPost: metadata.postAccepted && !metadata.postAccepted.includes('application/x-www-form-urlencoded'),
       parseUnsupportedVersions,
+      sparqlQueryParser: QuerySourceSparql.getSparqlQueryParser(),
     });
     this.cache = cacheSize > 0 ?
       new LRUCache<string, QueryResultCardinality>({ max: cacheSize }) :
@@ -175,6 +178,14 @@ export class QuerySourceSparql implements IQuerySource {
 
   public async getFilterFactor(): Promise<number> {
     return 1;
+  }
+
+  /**
+   * Get the SPARQL query parser that is shared by all endpoint fetchers.
+   */
+  public static getSparqlQueryParser(): SparqlParser {
+    QuerySourceSparql.sparqlQueryParser ??= new SparqlParser({ lexerConfig: { positionTracking: 'onlyOffset' }});
+    return QuerySourceSparql.sparqlQueryParser;
   }
 
   public async getSelectorShape(): Promise<FragmentSelectorShape> {
@@ -324,6 +335,15 @@ export class QuerySourceSparql implements IQuerySource {
     context: IActionContext,
     operationPromise: Promise<Algebra.Operation>,
   ): void {
+    // This may require an expensive COUNT, so it is determined lazily once metadata is requested.
+    onFirstMetadataRequest(target, () => this.determineMetadata(target, context, operationPromise));
+  }
+
+  protected determineMetadata(
+    target: AsyncIterator<any>,
+    context: IActionContext,
+    operationPromise: Promise<Algebra.Operation>,
+  ): void {
     // Emit metadata containing the estimated count
     let variablesCount: MetadataVariable[] = [];
     // eslint-disable-next-line no-async-promise-executor,ts/no-misused-promises
@@ -361,13 +381,7 @@ export class QuerySourceSparql implements IQuerySource {
 
         // Abort the count request on timeout, so that it does not keep occupying the endpoint.
         const abortController = new AbortController();
-        const existingAbortSignal = context.get(KeysHttp.httpAbortSignal);
-        const countContext = context.set(
-          KeysHttp.httpAbortSignal,
-          existingAbortSignal ?
-            AbortSignal.any([ existingAbortSignal, abortController.signal ]) :
-            abortController.signal,
-        );
+        const countContext = QuerySourceSparql.withAbortSignal(context, abortController.signal);
         const timeoutHandler = setTimeout(() => {
           resolve({
             type: 'estimate',
@@ -684,7 +698,25 @@ export class QuerySourceSparql implements IQuerySource {
     // Index undef variables
     const undefVariablesSet = new Set(undefVariables.map(v => v.value));
 
-    const rawStream = await this.endpointFetcher.fetchBindings(endpoint, query, this.getRequestOptions(context));
+    // Abort request if its results are not fully consumed (e.g., with a LIMIT)
+    const abortController = new AbortController();
+    const rawStream = await this.endpointFetcher.fetchBindings(
+      endpoint,
+      query,
+      this.getRequestOptions(QuerySourceSparql.withAbortSignal(context, abortController.signal)),
+    );
+    let ended = false;
+    rawStream.on('end', () => {
+      ended = true;
+    });
+    rawStream.on('close', () => {
+      if (!ended) {
+        rawStream.on('error', () => {
+          // Do nothing
+        });
+        abortController.abort();
+      }
+    });
 
     const wrapped = wrap<any>(rawStream, { autoStart: false, maxBufferSize: Number.POSITIVE_INFINITY });
     return wrapped.map<RDF.Bindings>((rawData: Record<string, RDF.Term>) => {
@@ -697,6 +729,19 @@ export class QuerySourceSparql implements IQuerySource {
       }).filter(([ _, v ]) => Boolean(v));
       return this.bindingsFactory.bindings(bindings);
     });
+  }
+
+  /**
+   * Add an abort signal to a context, in addition to its existing abort signal, if any.
+   * @param context A context.
+   * @param signal An abort signal.
+   */
+  public static withAbortSignal(context: IActionContext, signal: AbortSignal): IActionContext {
+    const existingAbortSignal = context.get(KeysHttp.httpAbortSignal);
+    return context.set(
+      KeysHttp.httpAbortSignal,
+      existingAbortSignal ? AbortSignal.any([ existingAbortSignal, signal ]) : signal,
+    );
   }
 
   public toString(): string {
