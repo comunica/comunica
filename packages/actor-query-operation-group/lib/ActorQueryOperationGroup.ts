@@ -12,7 +12,7 @@ import type {
   IQueryOperationResult,
   MetadataVariable,
 } from '@comunica/types';
-import { Algebra } from '@comunica/utils-algebra';
+import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { getGroupOutputCardinality, getSafeBindings } from '@comunica/utils-query-operation';
 import { ArrayIterator, TransformIterator } from 'asynciterator';
@@ -45,14 +45,6 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
     const outputRaw = await this.mediatorQueryOperation
       .mediate({ operation: input, context: context.delete(KeysQueryOperation.limitIndicator) });
     const output = getSafeBindings(outputRaw);
-
-    // The variables in scope are the variables on which we group, i.e. pattern.variables.
-    // For 'GROUP BY ?x, ?z', this is [?x, ?z], for 'GROUP by expr(?x) as ?e' this is [?e].
-    // But also in scope are the variables defined by the aggregations, since GROUP has to handle this.
-    const variables: MetadataVariable[] = [
-      ...operation.variables,
-      ...aggregates.map(agg => agg.variable),
-    ].map(variable => ({ variable, canBeUndef: false }));
 
     const variablesInner = (await output.metadata()).variables.map(v => v.variable);
 
@@ -97,6 +89,21 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
       // Groups are not emitted in the term order of the input, and aggregates may reuse its variable names
       metadata: async() => {
         const inputMetadata = await output.metadata();
+        // The variables in scope are the variables on which we group, i.e. pattern.variables.
+        // For 'GROUP BY ?x, ?z', this is [?x, ?z], for 'GROUP by expr(?x) as ?e' this is [?e].
+        // But also in scope are the variables defined by the aggregations, since GROUP has to handle this.
+        // Grouping variables keep the undef-ness of the input, while aggregates are unbound when they error.
+        const variables: MetadataVariable[] = [
+          ...operation.variables.map(variable => ({
+            variable,
+            canBeUndef: inputMetadata.variables
+              .find(inputVariable => inputVariable.variable.equals(variable))?.canBeUndef ?? true,
+          })),
+          ...aggregates.map(aggregate => ({
+            variable: aggregate.variable,
+            canBeUndef: ActorQueryOperationGroup.canAggregateBeUndef(aggregate),
+          })),
+        ];
         return {
           ...inputMetadata,
           cardinality: getGroupOutputCardinality(operation, inputMetadata.cardinality),
@@ -106,6 +113,18 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
         };
       },
     };
+  }
+
+  /**
+   * Determine if an aggregate may leave its variable unbound, which happens when its evaluation errors.
+   * @param aggregate An aggregate of the group operation.
+   * @return False for COUNT over a wildcard or a term, which can not error and count to 0 on empty groups,
+   * true otherwise.
+   */
+  public static canAggregateBeUndef(aggregate: Algebra.BoundAggregate): boolean {
+    return aggregate.aggregator !== 'count' ||
+      !(isKnownSubType(aggregate.expression, Algebra.ExpressionTypes.WILDCARD) ||
+        isKnownSubType(aggregate.expression, Algebra.ExpressionTypes.TERM));
   }
 }
 
