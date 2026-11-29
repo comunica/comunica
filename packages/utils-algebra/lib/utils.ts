@@ -476,7 +476,6 @@ export const inScopeVariables: typeof algebraUtils.inScopeVariables =
  * including the variables of expressions and of the operations of EXISTS expressions.
  * Unlike {@link inScopeVariables}, this includes variables that are not in scope,
  * such as variables that only occur in the expression of a filter.
- * Metadata is not traversed.
  * @param value A value, such as an operation, an expression, or an array of these.
  * @return The names of the variables.
  */
