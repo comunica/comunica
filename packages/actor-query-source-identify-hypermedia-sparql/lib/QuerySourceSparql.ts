@@ -680,6 +680,13 @@ export class QuerySourceSparql implements IQuerySource {
         }
         return {};
       } },
+      [Algebra.Types.PROJECT]: { preVisitor: (project) => {
+        // Projected variables that the input does not bind are always undefined.
+        const inputVariables = algebraUtils.inScopeVariables(project.input);
+        variables.push(...project.variables
+          .filter(variable => !inputVariables.some(inputVariable => inputVariable.equals(variable))));
+        return {};
+      } },
     });
     return uniqTerms(variables);
   }
