@@ -1,6 +1,6 @@
 import { PassThrough } from 'node:stream';
 import { ActorQuerySerializeSparql } from '@comunica/actor-query-serialize-sparql';
-import { KeysCore, KeysHttp, KeysInitQuery } from '@comunica/context-entries';
+import { KeysCore, KeysHttp, KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext, ActionContextKey } from '@comunica/core';
 import type { IActionContext, IDataset, QueryResultCardinality } from '@comunica/types';
 import { AlgebraFactory, Algebra } from '@comunica/utils-algebra';
@@ -588,6 +588,39 @@ describe('QuerySourceSparql', () => {
           p: DF.namedNode('p3'),
         }),
       ]);
+    });
+
+    it('should not send a COUNT query when the query has a single source', async() => {
+      const singleSourceContext = ctx.set(KeysQueryOperation.querySources, [ <any> {} ]);
+      const stream = source.queryBindings(AF.createPattern(
+        iriS,
+        DF.variable('p'),
+        iriO,
+        DF.defaultGraph(),
+      ), singleSourceContext);
+      await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves
+        .toEqual({
+          state: expect.any(MetadataValidationState),
+          cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: url },
+          variables: [
+            { variable: DF.variable('p'), canBeUndef: false },
+          ],
+        });
+      await expect(stream.toArray()).resolves.toHaveLength(3);
+      expect(mediatorHttp.mediate).toHaveBeenCalledTimes(1);
+    });
+
+    it('should send a COUNT query for a query with multiple sources after a query with a single source', async() => {
+      const pattern = AF.createPattern(iriS, DF.variable('p'), iriO, DF.defaultGraph());
+      const stream1 = source.queryBindings(pattern, ctx.set(KeysQueryOperation.querySources, [ <any> {} ]));
+      await expect(new Promise(resolve => stream1.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY }});
+      await stream1.toArray();
+
+      const stream2 = source.queryBindings(pattern, ctx.set(KeysQueryOperation.querySources, [ <any> {}, <any> {} ]));
+      await expect(new Promise(resolve => stream2.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 3 }});
+      await stream2.toArray();
     });
 
     it('should share the SPARQL query parser of endpoint fetchers between sources', () => {
