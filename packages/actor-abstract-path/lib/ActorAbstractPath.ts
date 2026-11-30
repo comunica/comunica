@@ -247,7 +247,8 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     counter: any,
   ): Promise<IPathResultStream['metadata'] | undefined> {
     const termString = termToString(object);
-    if (termHashes[termString]) {
+    // Stop searching once the output is closed, e.g., when the query is destroyed
+    if (termHashes[termString] || it.done) {
       return;
     }
 
@@ -264,6 +265,10 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     // TODO: fixme
     // eslint-disable-next-line ts/no-misused-promises
     results.bindingsStream.on('data', async(bindings: Bindings) => {
+      if (it.done) {
+        results.bindingsStream.destroy();
+        return;
+      }
       const result = bindings.get(thisVariable);
       await this.getObjectsPredicateStar(algebraFactory, result!, predicate, graph, context, termHashes, it, counter);
     });
@@ -314,8 +319,8 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
   ): Promise<void> {
     const termString = termToString(objectVal) + termToString(graph);
 
-    // If this combination of subject and object already done, return nothing
-    if (termHashesCurrentSubject[termString]) {
+    // If this combination of subject and object already done, or the output is closed, return nothing
+    if (termHashesCurrentSubject[termString] || it.done) {
       return;
     }
 
@@ -370,6 +375,11 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
       // TODO: fixme
       // eslint-disable-next-line ts/no-misused-promises
       results.bindingsStream.on('data', async(bindings: RDF.Bindings) => {
+        // Stop searching once the output is closed, without resolving, as the reachable nodes are incomplete
+        if (it.done) {
+          results.bindingsStream.destroy();
+          return;
+        }
         const result: RDF.Term = bindings.get(thisVariable)!;
         objectsArray.push(result);
         await this.getSubjectAndObjectBindingsPredicateStar(

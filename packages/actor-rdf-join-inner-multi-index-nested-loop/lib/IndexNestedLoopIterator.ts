@@ -38,6 +38,7 @@ interface ILevel {
 export class IndexNestedLoopIterator extends AsyncIterator<Bindings> {
   private readonly levels: ILevel[] = [];
   private pending = false;
+  private pendingStream: BindingsStream | undefined;
 
   /**
    * @param input The stream of bindings to join.
@@ -124,10 +125,12 @@ export class IndexNestedLoopIterator extends AsyncIterator<Bindings> {
     this.levels.push(level);
     this.pending = true;
     const stream = source.queryBindings(bound, context);
+    this.pendingStream = stream;
     stream.on('data', (result: Bindings) => level.results.push(result));
     stream.on('error', error => this.destroy(error));
     stream.on('end', () => {
       this.pending = false;
+      this.pendingStream = undefined;
       this.readable = true;
     });
   }
@@ -161,5 +164,6 @@ export class IndexNestedLoopIterator extends AsyncIterator<Bindings> {
   protected override _end(destroy?: boolean): void {
     super._end(destroy);
     this.input.destroy();
+    this.pendingStream?.destroy();
   }
 }

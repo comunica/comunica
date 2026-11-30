@@ -65,4 +65,9 @@ export class SilencedBindingsIterator extends BufferedIterator<RDF.Bindings> {
     }
     done();
   }
+
+  protected override _end(destroy?: boolean): void {
+    super._end(destroy);
+    this.innerSource.destroy();
+  }
 }

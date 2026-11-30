@@ -562,7 +562,14 @@ export class QuerySourceRdfJs implements IQuerySource {
 
         (<RDF.Stream>matches).on('error', reject);
         (<RDF.Stream>matches).on('end', () => resolve(i));
-        (<RDF.Stream>matches).on('data', () => i++);
+        (<RDF.Stream>matches).on('data', () => {
+          i++;
+          // Stop counting once the matches are destroyed, e.g., when the query is destroyed
+          if (it.destroyed) {
+            (<any> matches).destroy?.();
+            resolve(i);
+          }
+        });
       });
     }
 
