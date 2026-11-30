@@ -192,6 +192,16 @@ describe('ActorQueryOperationExtend', () => {
       expect(warn).toHaveBeenCalledTimes(0);
     });
 
+    it('should inherit canBeUndef from the input for variable expressions', async() => {
+      const op: any = { operation: example(AF.createTermExpression(DF.variable('a'))), context };
+      const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
+      await expect(output.metadata()).resolves
+        .toMatchObject({ variables: [
+          { variable: DF.variable('a'), canBeUndef: false },
+          { variable: DF.variable('l'), canBeUndef: false },
+        ]});
+    });
+
     it('throws ia a variable was already bound', async() => {
       const op: any = {
         operation: {

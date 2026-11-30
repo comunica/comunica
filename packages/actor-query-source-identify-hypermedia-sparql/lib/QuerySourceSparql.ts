@@ -643,16 +643,13 @@ export class QuerySourceSparql implements IQuerySource {
     const variables: RDF.Variable[] = [];
     algebraUtils.visitOperation(operation, {
       [Algebra.Types.EXTEND]: { preVisitor: (extend) => {
-        const inputVariables = QuerySourceSparql.getOperationMetadataVariables(extend.input);
-        for (const inputVariable of inputVariables) {
-          if (inputVariable.canBeUndef) {
-            variables.push(inputVariable.variable);
-          }
-        }
-        if (canExpressionBeUndef(extend.expression, inputVariables)) {
+        if (canExpressionBeUndef(
+          extend.expression,
+          () => QuerySourceSparql.getOperationMetadataVariables(extend.input),
+        )) {
           variables.push(extend.variable);
         }
-        return { continue: false };
+        return {};
       } },
       [Algebra.Types.LEFT_JOIN]: { preVisitor: (subOperation) => {
         variables.push(...QuerySourceSparql.getOperationUndefs(subOperation.input[0]));

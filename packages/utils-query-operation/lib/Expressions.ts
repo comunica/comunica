@@ -30,16 +30,20 @@ export function getExpressionVariables(expression: Algebra.Expression): RDF.Vari
 /**
  * Determine if evaluating the given expression may error, which leaves a variable bound to it (e.g. by BIND) unbound.
  * @param expression An expression.
- * @param inputVariables The variables of the operation on which the expression is evaluated.
+ * @param getInputVariables Obtains the variables of the operation on which the expression is evaluated,
+ * only called for variable expressions.
  * @return False for constant non-quoted terms and for input variables that are always bound, true otherwise.
  */
-export function canExpressionBeUndef(expression: Algebra.Expression, inputVariables: MetadataVariable[]): boolean {
+export function canExpressionBeUndef(
+  expression: Algebra.Expression,
+  getInputVariables: () => MetadataVariable[],
+): boolean {
   if (!isKnownSubType(expression, Algebra.ExpressionTypes.TERM)) {
     return true;
   }
   const { term } = expression;
   if (term.termType === 'Variable') {
-    return inputVariables.find(inputVariable => inputVariable.variable.equals(term))?.canBeUndef ?? true;
+    return getInputVariables().find(inputVariable => inputVariable.variable.equals(term))?.canBeUndef ?? true;
   }
   // Quoted triples may contain variables, whose evaluation can fail.
   return term.termType === 'Quad';

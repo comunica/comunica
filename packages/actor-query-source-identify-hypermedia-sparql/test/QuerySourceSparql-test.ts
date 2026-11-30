@@ -2852,7 +2852,7 @@ describe('QuerySourceSparql', () => {
           DF.variable('x'),
           AF.createTermExpression(DF.variable('p2')),
         ),
-      )).toEqual([ DF.variable('p2'), DF.variable('x') ]);
+      )).toEqual([ DF.variable('x'), DF.variable('p2') ]);
     });
 
     it('should handle extend in the left input of a left join', () => {

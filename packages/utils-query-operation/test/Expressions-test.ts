@@ -12,12 +12,14 @@ describe('Expressions', () => {
       { variable: DF.variable('optional'), canBeUndef: true },
     ];
 
-    it('should be true for non-term expressions', () => {
+    it('should be true for non-term expressions without obtaining the input variables', () => {
       const expression = AF.createOperatorExpression('+', [
         AF.createTermExpression(DF.variable('bound')),
         AF.createTermExpression(DF.literal('1')),
       ]);
-      expect(canExpressionBeUndef(expression, inputVariables)).toBe(true);
+      const getInputVariables = jest.fn(() => inputVariables);
+      expect(canExpressionBeUndef(expression, getInputVariables)).toBe(true);
+      expect(getInputVariables).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -27,7 +29,7 @@ describe('Expressions', () => {
       [ 'possibly undef input variables', DF.variable('optional'), true ],
       [ 'variables absent from the input', DF.variable('absent'), true ],
     ])('should handle %s', (_description, term, canBeUndef) => {
-      expect(canExpressionBeUndef(AF.createTermExpression(term), inputVariables)).toBe(canBeUndef);
+      expect(canExpressionBeUndef(AF.createTermExpression(term), () => inputVariables)).toBe(canBeUndef);
     });
   });
 });

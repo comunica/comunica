@@ -80,7 +80,7 @@ export class ActorQueryOperationExtend extends ActorQueryOperationTypedMediated<
       bindingsStream,
       async metadata() {
         const outputMetadata = await output.metadata();
-        const canBeUndef = canExpressionBeUndef(expression, outputMetadata.variables);
+        const canBeUndef = canExpressionBeUndef(expression, () => outputMetadata.variables);
         return { ...outputMetadata, variables: [ ...outputMetadata.variables, { variable, canBeUndef }]};
       },
     };
