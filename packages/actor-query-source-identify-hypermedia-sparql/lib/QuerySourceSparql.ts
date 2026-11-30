@@ -374,9 +374,7 @@ export class QuerySourceSparql implements IQuerySource {
           }
         }
 
-        // Don't send count queries if disabled, or if this is the only source of the query,
-        // as cardinalities are then not needed to choose between sources.
-        // This is checked per query, as identified sources are reused by queries with other sources.
+        // Don't send count queries if disabled, or if this is the only source of the query.
         if (!this.cardinalityCountQueries || context.get(KeysQueryOperation.querySources)?.length === 1) {
           return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         }
