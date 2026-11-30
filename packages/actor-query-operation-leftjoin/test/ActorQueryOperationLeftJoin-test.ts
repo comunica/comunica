@@ -176,6 +176,28 @@ describe('ActorQueryOperationLeftJoin', () => {
       ]);
     });
 
+    it('should emit the first error of the join once, and then end without further bindings', async() => {
+      const joinStream = new ArrayIterator([
+        BF.bindings([[ DF.variable('a'), DF.literal('1') ]]),
+      ], { autoStart: false });
+      mediatorJoin.mediate = async() => ({ type: 'bindings', bindingsStream: joinStream });
+      const op: any = { operation: { type: 'leftjoin', input: [{}, {}]}, context };
+      const output = getSafeBindings(await actor.run(op, undefined));
+      const onData = jest.fn();
+      const onError = jest.fn();
+      output.bindingsStream.on('error', onError);
+
+      joinStream.emit('error', new Error('first'));
+      joinStream.emit('error', new Error('second'));
+      output.bindingsStream.on('data', onData);
+      await new Promise(resolve => output.bindingsStream.once('end', resolve));
+
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledWith(new Error('first'));
+      expect(onData).not.toHaveBeenCalled();
+      expect(joinStream.destroyed).toBe(true);
+    });
+
     it('should pass expressions to the join bus', async() => {
       const expression = AF.createTermExpression(DF.literal('nonemptystring'));
       const left = AF.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b'));

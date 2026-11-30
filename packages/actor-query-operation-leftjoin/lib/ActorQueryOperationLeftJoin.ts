@@ -5,6 +5,7 @@ import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
 import type { IActionContext, IJoinEntry, IQueryOperationResult } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
+import { CloseOnFirstErrorIterator } from '@comunica/utils-iterator';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 
 /**
@@ -32,12 +33,15 @@ export class ActorQueryOperationLeftJoin extends ActorQueryOperationTypedMediate
       })));
 
     const expression = operationOriginal.expression;
-    return await this.mediatorJoin.mediate({
+    const output = await this.mediatorJoin.mediate({
       type: 'optional',
       entries,
       context,
       ...expression ? { expression } : {},
     });
+    // After an error, optional join actors may emit it again for each left binding,
+    // and keep emitting left bindings as if they had no match.
+    return { ...output, bindingsStream: new CloseOnFirstErrorIterator(output.bindingsStream) };
   }
 }
 
