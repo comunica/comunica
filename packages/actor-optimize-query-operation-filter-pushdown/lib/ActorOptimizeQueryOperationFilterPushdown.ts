@@ -273,9 +273,8 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
   }
 
   /**
-   * Check if the given join entry binds the expression's variables that other join entries can bind,
-   * in every solution.
-   * Otherwise, a filter in this entry would see such a variable as unbound where the join binds it.
+   * Check if each expression variable either is bound by the given join entry in every solution,
+   * or is not bound by the other join entries.
    * @param inputs The entries of a join.
    * @param index The index of an entry.
    * @param expressionVariables The variables of an expression.

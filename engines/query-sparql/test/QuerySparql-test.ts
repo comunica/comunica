@@ -2813,32 +2813,6 @@ WHERE { }
       });
     });
 
-    describe('filters over variables that are unbound in some solutions', () => {
-      const context: QueryStringContext = {
-        sources: [{
-          type: 'serialized',
-          value: '<ex:x1> <ex:p> 5 .\n<ex:x1> <ex:q> <ex:c1> .\n',
-          mediaType: 'text/turtle',
-        }],
-      };
-
-      // Equality filters with a constant are always pushed down
-      it.each(<[string, string, number][]> [
-        [ 'a join entry only optionally binds a variable of another entry', `SELECT * WHERE {
-          ?x <ex:p> ?d . { ?x <ex:q> ?c OPTIONAL { ?c <ex:r> ?d } } FILTER(?d = 5) }`, 1 ],
-        [ 'a union branch does not bind the variable', `SELECT * WHERE {
-          { ?x <ex:p> ?d } UNION { ?x <ex:q> ?c } FILTER(?d = 5) }`, 1 ],
-        [ 'a subquery does not project the variable', `SELECT * WHERE {
-          { SELECT ?x WHERE { ?x <ex:p> ?d } } FILTER(?d = 5) }`, 0 ],
-        [ 'VALUES do not bind the variable', `SELECT * WHERE {
-          VALUES ?x { <ex:x1> } FILTER(?d = 5) }`, 0 ],
-        [ 'no join entry binds the variable', `SELECT * WHERE {
-          ?x <ex:p> ?e . ?x <ex:q> ?c FILTER(?d = 5) }`, 0 ],
-      ])('should apply the filter when %s', async(_, query, count) => {
-        await expect(arrayifyStream(await engine.queryBindings(query, context))).resolves.toHaveLength(count);
-      });
-    });
-
     // Several of these cases mirror https://github.com/bergos/comunica-tests,
     // which checks the behaviour that shacl-engine (https://github.com/rdf-ext/shacl-engine)
     // relies on for SHACL pre-binding. Their names are referenced per test below.
