@@ -507,6 +507,31 @@ describe('System test: QuerySparql', () => {
             .toThrow('Illegal simultaneous usage of extensionFunctionCreator and extensionFunctions in context');
         });
 
+        it.each([
+          [ 'FILTER', 'SELECT * WHERE { ?s ?p ?o FILTER(func:throwError(?o)) }' ],
+          [ 'BIND', 'SELECT * WHERE { ?s ?p ?o BIND(func:throwError(?o) AS ?x) }' ],
+          [ 'ORDER BY', 'SELECT * WHERE { ?s ?p ?o } ORDER BY (func:throwError(?o))' ],
+        ])('emits a single error and ends when an extension function throws in %s', async(_, query) => {
+          const throwError = jest.fn(async() => {
+            throw new Error('Extension function failure');
+          });
+          const context = <any> {
+            sources: [ store ],
+            extensionFunctions: { 'http://example.org/functions#throwError': throwError },
+          };
+          const bindingsStream = await engine
+            .queryBindings(`PREFIX func: <http://example.org/functions#>\n${query}`, context);
+          const onData = jest.fn();
+          const onError = jest.fn();
+          bindingsStream.on('data', onData);
+          bindingsStream.on('error', onError);
+          await new Promise(resolve => bindingsStream.once('end', resolve));
+
+          expect(onError).toHaveBeenCalledTimes(1);
+          expect(throwError).toHaveBeenCalledTimes(1);
+          expect(onData).not.toHaveBeenCalled();
+        });
+
         /**
          * These tests are integration tests to check the correct behaviour of filter pushdown with extension functions.
          * Comunica should not pushdown when it supports the extension function, but no endpoint does.
