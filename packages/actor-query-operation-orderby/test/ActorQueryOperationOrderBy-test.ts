@@ -406,22 +406,55 @@ describe('ActorQueryOperationOrderBySparqlee', () => {
       ]);
     });
 
-    it('should emit an error on a hard erroring expression', async() => {
+    it.each([
+      [ 'a single expression', () => [ orderB ] ],
+      [ 'multiple expressions', () => [ orderB, orderA ] ],
+    ])('should emit a single error and end on a hard erroring expression for %s', async(_, getExpressions) => {
       // Mock the expression error test so we can force 'a programming error' and test the branch
-
       Object.defineProperty(sparqlee, 'isExpressionError', { writable: true });
-      // eslint-disable-next-line jest/prefer-spy-on
-      (<any>sparqlee).isExpressionError = jest.fn(() => false);
+      const isExpressionError = jest.fn(() => false);
+      (<any>sparqlee).isExpressionError = isExpressionError;
       const op: any = {
-        operation: { type: 'orderby', input: {}, expressions: [ orderB ]},
+        operation: { type: 'orderby', input: {}, expressions: getExpressions() },
         context,
       };
-      const output = <any> await actor.run(op, undefined);
-      await new Promise<void>((resolve) => {
-        output.bindingsStream.on('error', () => resolve());
-        // Sorting only starts once the results are read
-        output.bindingsStream.on('data', () => {});
+      const { bindingsStream } = getSafeBindings(await actor.run(op, undefined));
+      const onData = jest.fn();
+      const onError = jest.fn();
+      bindingsStream.on('data', onData);
+      bindingsStream.on('error', onError);
+      await new Promise(resolve => bindingsStream.once('end', resolve));
+
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(isExpressionError).toHaveBeenCalledTimes(1);
+      expect(onData).not.toHaveBeenCalled();
+    });
+
+    it('should not emit a hard error once the consumer has destroyed the sorted stream', async() => {
+      let rejectEvaluation: (error: Error) => void = () => {};
+      const evaluate = jest.fn(() => new Promise((_, reject) => {
+        rejectEvaluation = reject;
+      }));
+      actor = new ActorQueryOperationOrderBy({
+        name: 'actor',
+        bus,
+        mediatorQueryOperation,
+        mediatorExpressionEvaluatorFactory: <any> { mediate: async() => ({ evaluate }) },
+        mediatorTermComparatorFactory,
       });
+      const op: any = { operation: { type: 'orderby', input: {}, expressions: [ orderA ]}, context };
+      const { bindingsStream } = getSafeBindings(await actor.run(op, undefined));
+      const onError = jest.fn();
+      bindingsStream.on('error', onError);
+      bindingsStream.on('data', jest.fn());
+      await new Promise(resolve => setImmediate(resolve));
+      expect(evaluate).toHaveBeenCalledTimes(1);
+
+      bindingsStream.destroy();
+      rejectEvaluation(new Error('hard error'));
+      await new Promise(resolve => setImmediate(resolve));
+
+      expect(onError).not.toHaveBeenCalled();
     });
   });
 });
