@@ -1,6 +1,6 @@
 import type { MediatorHttp } from '@comunica/bus-http';
 import type { MediatorQuerySerialize } from '@comunica/bus-query-serialize';
-import { KeysHttp, KeysInitQuery } from '@comunica/context-entries';
+import { KeysHttp, KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { Actor } from '@comunica/core';
 import type {
   Bindings,
@@ -374,8 +374,10 @@ export class QuerySourceSparql implements IQuerySource {
           }
         }
 
-        // Don't send count queries if disabled.
-        if (!this.cardinalityCountQueries) {
+        // Don't send count queries if disabled, or if this is the only source of the query,
+        // as cardinalities are then not needed to choose between sources.
+        // This is checked per query, as identified sources are reused by queries with other sources.
+        if (!this.cardinalityCountQueries || context.get(KeysQueryOperation.querySources)?.length === 1) {
           return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         }
 
