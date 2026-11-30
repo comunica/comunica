@@ -3096,7 +3096,7 @@ INSERT DATA {
           request,
           response,
           { type: 'query', value: '', context: undefined },
-          'text/html',
+          'application/sparql-results+json',
           false,
           true,
           0,
@@ -3175,7 +3175,7 @@ INSERT DATA {
     });
 
     describe('prefersHtml', () => {
-      function prefersHtml(accept: string | undefined, mediaType?: string): boolean {
+      function prefersHtml(accept: string | undefined, mediaType: string): boolean {
         return HttpServiceSparqlEndpoint.prefersHtml(<any> { headers: { accept }}, mediaType);
       }
 
@@ -3184,27 +3184,25 @@ INSERT DATA {
           .toBe(true);
       });
 
-      it('should be true for text/html or text/* without another media type', () => {
-        expect(prefersHtml('text/html')).toBe(true);
-        expect(prefersHtml('text/*')).toBe(true);
+      it('should be true when only text/html or text/* is accepted', () => {
+        expect(prefersHtml('text/html', 'text/turtle')).toBe(true);
+        expect(prefersHtml('text/*', 'application/n-quads')).toBe(true);
       });
 
-      it('should be true when text/html is preferred as much as the other media type', () => {
-        expect(prefersHtml('text/html,text/turtle', 'text/turtle')).toBe(true);
+      it('should be false when text/html is accepted as much as the service description', () => {
+        expect(prefersHtml(undefined, 'application/n-quads')).toBe(false);
+        expect(prefersHtml('*/*', 'application/n-quads')).toBe(false);
+        expect(prefersHtml('text/*', 'text/turtle')).toBe(false);
+        expect(prefersHtml('text/html,text/turtle', 'text/turtle')).toBe(false);
       });
 
-      it('should be false when another media type is preferred over text/html', () => {
+      it('should be false when the service description is preferred over text/html', () => {
         expect(prefersHtml('application/n-quads,text/html;q=0.2', 'application/n-quads')).toBe(false);
-      });
-
-      it('should be false without an explicit text/html', () => {
-        expect(prefersHtml(undefined)).toBe(false);
-        expect(prefersHtml('*/*')).toBe(false);
         expect(prefersHtml('text/turtle', 'text/turtle')).toBe(false);
       });
 
       it('should be false when text/html is not acceptable', () => {
-        expect(prefersHtml('text/html;q=0')).toBe(false);
+        expect(prefersHtml('text/html;q=0', 'text/turtle')).toBe(false);
       });
     });
 
