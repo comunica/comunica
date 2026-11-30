@@ -28,12 +28,17 @@ export class CloseOnFirstErrorIterator<T> extends AsyncIterator<T> {
   }
 
   public override read(): T | null {
-    // Closing ends asynchronously, so stop reading buffered source items right away
+    // Closing ends asynchronously, and the source may error while reading, so drop items once closed
     const item = this.closed ? null : this.source.read();
-    if (item === null) {
-      this.readable = false;
+    if (item !== null && !this.closed) {
+      return item;
     }
-    return item;
+    this.readable = false;
+    // A source that is destroyed without an error emits no end event
+    if (this.source.done) {
+      this.close();
+    }
+    return null;
   }
 
   protected override _end(destroy: boolean): void {

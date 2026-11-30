@@ -20,6 +20,20 @@ describe('CloseOnFirstErrorIterator', () => {
     await expect(new CloseOnFirstErrorIterator(endedSource).toArray()).resolves.toEqual([]);
   });
 
+  it('ends when its source is destroyed without an error', async() => {
+    source.destroy();
+    await expect(iterator.toArray()).resolves.toEqual([]);
+  });
+
+  it('drops an item that its source returns after emitting an error', () => {
+    iterator.on('error', jest.fn());
+    jest.spyOn(source, 'read').mockImplementationOnce(() => {
+      source.emit('error', new Error('error'));
+      return 1;
+    });
+    expect(iterator.read()).toBeNull();
+  });
+
   it('emits the first error of its source once, and then ends without further items', async() => {
     const onData = jest.fn();
     const onError = jest.fn();
