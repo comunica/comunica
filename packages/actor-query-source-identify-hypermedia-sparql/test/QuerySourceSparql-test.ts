@@ -2867,6 +2867,122 @@ describe('QuerySourceSparql', () => {
       ]));
     });
 
+    it('should join values inside filters that do not use variables of the values', async() => {
+      const pattern = AF.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b'));
+      const expressionB = AF.createOperatorExpression('>', [
+        AF.createTermExpression(DF.variable('b')),
+        AF.createTermExpression(DF.literal('1')),
+      ]);
+      const expressionA = AF.createOperatorExpression('bound', [ AF.createTermExpression(DF.variable('a')) ]);
+      const values = AF.createValues([ DF.variable('a') ], [{ a: DF.namedNode('a1') }]);
+      await expect(QuerySourceSparql.addBindingsToOperation(
+        AF,
+        'values',
+        AF.createFilter(AF.createFilter(pattern, expressionA), expressionB),
+        {
+          bindings: new ArrayIterator<RDF.Bindings>([ BF.fromRecord({ a: DF.namedNode('a1') }) ], { autoStart: false }),
+          metadata: <any> { variables: [{ variable: DF.variable('a'), canBeUndef: false }]},
+        },
+      )).resolves.toEqual(AF.createFilter(
+        AF.createJoin([ values, AF.createFilter(pattern, expressionA) ], false),
+        expressionB,
+      ));
+    });
+
+    it('should not join values inside filters with EXISTS expressions that use variables of the values', async() => {
+      const pattern = AF.createPattern(DF.variable('b'), DF.namedNode('p'), DF.variable('c'));
+      const operation = AF.createFilter(
+        pattern,
+        AF.createExistenceExpression(false, AF.createPattern(DF.variable('a'), DF.namedNode('q'), DF.variable('b'))),
+      );
+      const values = AF.createValues([ DF.variable('a') ], [{ a: DF.namedNode('a1') }]);
+      await expect(QuerySourceSparql.addBindingsToOperation(AF, 'values', operation, {
+        bindings: new ArrayIterator<RDF.Bindings>([ BF.fromRecord({ a: DF.namedNode('a1') }) ], { autoStart: false }),
+        metadata: <any> { variables: [{ variable: DF.variable('a'), canBeUndef: false }]},
+      })).resolves.toEqual(AF.createJoin([ values, operation ], false));
+    });
+
+    describe('with joins and BINDs', () => {
+      const values = AF.createValues([ DF.variable('a') ], [{ a: DF.namedNode('a1') }]);
+      const patternA = AF.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b'));
+      const patternB = AF.createPattern(DF.variable('b'), DF.namedNode('q'), DF.variable('c'));
+      const patternC = AF.createPattern(DF.variable('c'), DF.namedNode('r'), DF.variable('d'));
+
+      function greaterThanOne(variable: string): Algebra.Expression {
+        return AF.createOperatorExpression('>', [
+          AF.createTermExpression(DF.variable(variable)),
+          AF.createTermExpression(DF.literal('1')),
+        ]);
+      }
+
+      function addValues(operation: Algebra.Operation): Promise<Algebra.Operation> {
+        return QuerySourceSparql.addBindingsToOperation(AF, 'values', operation, {
+          bindings: new ArrayIterator<RDF.Bindings>([ BF.fromRecord({ a: DF.namedNode('a1') }) ], { autoStart: false }),
+          metadata: <any> { variables: [{ variable: DF.variable('a'), canBeUndef: false }]},
+        });
+      }
+
+      it('should move filters out of join entries that bind the variables of the expression', async() => {
+        const expressionB = greaterThanOne('b');
+        const expressionC = greaterThanOne('c');
+        await expect(addValues(AF.createJoin([
+          patternA,
+          AF.createFilter(AF.createFilter(patternB, expressionB), expressionC),
+        ], false))).resolves.toEqual(AF.createFilter(
+          AF.createFilter(AF.createJoin([ values, AF.createJoin([ patternA, patternB ], false) ], false), expressionB),
+          expressionC,
+        ));
+      });
+
+      it('should only move the filters of join entries that can be moved', async() => {
+        const expressionA = greaterThanOne('a');
+        const expressionC = greaterThanOne('c');
+        await expect(addValues(AF.createJoin([
+          AF.createFilter(patternA, expressionA),
+          AF.createFilter(AF.createFilter(patternB, expressionA), expressionC),
+        ], false))).resolves.toEqual(AF.createFilter(
+          AF.createJoin([
+            values,
+            AF.createJoin([ AF.createFilter(patternA, expressionA), AF.createFilter(patternB, expressionA) ], false),
+          ], false),
+          expressionC,
+        ));
+      });
+
+      it('should not move filters out of join entries that may not bind variables of other entries', async() => {
+        const operation = AF.createJoin([
+          AF.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('d')),
+          AF.createFilter(AF.createLeftJoin(patternB, patternC), greaterThanOne('d')),
+        ], false);
+        await expect(addValues(operation)).resolves.toEqual(AF.createJoin([ values, operation ], false));
+      });
+
+      it('should not move filters out of join entries if they use variables of the values', async() => {
+        const operation = AF.createJoin([ patternB, AF.createFilter(patternA, greaterThanOne('a')) ], false);
+        await expect(addValues(operation)).resolves.toEqual(AF.createJoin([ values, operation ], false));
+      });
+
+      it('should join values inside BINDs that do not use variables of the values', async() => {
+        const expression = greaterThanOne('b');
+        await expect(addValues(AF.createExtend(AF.createFilter(patternA, expression), DF.variable('x'), expression)))
+          .resolves.toEqual(AF.createExtend(
+            AF.createFilter(AF.createJoin([ values, patternA ], false), expression),
+            DF.variable('x'),
+            expression,
+          ));
+      });
+
+      it('should not join values inside BINDs with expressions that use variables of the values', async() => {
+        const operation = AF.createExtend(patternA, DF.variable('x'), greaterThanOne('a'));
+        await expect(addValues(operation)).resolves.toEqual(AF.createJoin([ values, operation ], false));
+      });
+
+      it('should not join values inside BINDs to variables of the values', async() => {
+        const operation = AF.createExtend(patternB, DF.variable('a'), greaterThanOne('b'));
+        await expect(addValues(operation)).resolves.toEqual(AF.createJoin([ values, operation ], false));
+      });
+    });
+
     it('should throw on union', async() => {
       await expect(QuerySourceSparql.addBindingsToOperation(AF, 'union', AF.createNop(), {
         bindings: new ArrayIterator<RDF.Bindings>([], { autoStart: false }),
