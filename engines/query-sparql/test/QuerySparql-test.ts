@@ -507,11 +507,12 @@ describe('System test: QuerySparql', () => {
             .toThrow('Illegal simultaneous usage of extensionFunctionCreator and extensionFunctions in context');
         });
 
-        it.each([
-          [ 'FILTER', 'SELECT * WHERE { ?s ?p ?o FILTER(func:throwError(?o)) }' ],
-          [ 'BIND', 'SELECT * WHERE { ?s ?p ?o BIND(func:throwError(?o) AS ?x) }' ],
-          [ 'ORDER BY', 'SELECT * WHERE { ?s ?p ?o } ORDER BY (func:throwError(?o))' ],
-        ])('emits a single error and ends when an extension function throws in %s', async(_, query) => {
+        /**
+         * Evaluates a query in which func:throwError always throws, until its bindings stream ends.
+         * @param query A query that may use the func: prefix.
+         * @return The extension function, and the data and error listeners of the bindings stream.
+         */
+        const evaluateWithThrowingFunction = async(query: string): Promise<Record<string, jest.Mock>> => {
           const throwError = jest.fn(async() => {
             throw new Error('Extension function failure');
           });
@@ -526,9 +527,30 @@ describe('System test: QuerySparql', () => {
           bindingsStream.on('data', onData);
           bindingsStream.on('error', onError);
           await new Promise(resolve => bindingsStream.once('end', resolve));
+          return { throwError, onData, onError };
+        };
 
+        it.each([
+          [ 'FILTER', 'SELECT * WHERE { ?s ?p ?o FILTER(func:throwError(?o)) }' ],
+          [ 'BIND', 'SELECT * WHERE { ?s ?p ?o BIND(func:throwError(?o) AS ?x) }' ],
+          [ 'ORDER BY', 'SELECT * WHERE { ?s ?p ?o } ORDER BY (func:throwError(?o))' ],
+        ])('emits a single error and ends when an extension function throws in %s', async(_, query) => {
+          const { throwError, onData, onError } = await evaluateWithThrowingFunction(query);
           expect(onError).toHaveBeenCalledTimes(1);
           expect(throwError).toHaveBeenCalledTimes(1);
+          expect(onData).not.toHaveBeenCalled();
+        });
+
+        it.each([
+          [ 'a FILTER', '?s2 ?p2 ?o2 FILTER(func:throwError(?o2))' ],
+          [ 'a FILTER over a left variable', '?s ?p2 ?o2 FILTER(func:throwError(?o2))' ],
+          [ 'a BIND over a left variable', '?s ?p2 ?o2 BIND(func:throwError(?o2) AS ?x)' ],
+          [ 'a BIND with a join expression', '?s2 ?p2 ?o2 BIND(func:throwError(?o2) AS ?x) FILTER(?o = ?o2)' ],
+        ])('emits a single error and ends when an extension function throws in %s in OPTIONAL', async(_, optional) => {
+          const { onData, onError } = await evaluateWithThrowingFunction(
+            `SELECT * WHERE { ?s ?p ?o OPTIONAL { ${optional} } }`,
+          );
+          expect(onError).toHaveBeenCalledTimes(1);
           expect(onData).not.toHaveBeenCalled();
         });
 
