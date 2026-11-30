@@ -39,8 +39,7 @@ export class ActorQueryOperationLeftJoin extends ActorQueryOperationTypedMediate
       context,
       ...expression ? { expression } : {},
     });
-    // After an error, optional join actors may emit it again for each left binding,
-    // and keep emitting left bindings as if they had no match.
+    // After an error, optional join actors may repeat it, emit the remaining left bindings as unmatched, or never end.
     return { ...output, bindingsStream: new CloseOnFirstErrorIterator(output.bindingsStream) };
   }
 }

@@ -5,14 +5,11 @@ import { AsyncIterator } from 'asynciterator';
  * This error is emitted once, after which this iterator ends normally and destroys its source.
  */
 export class CloseOnFirstErrorIterator<T> extends AsyncIterator<T> {
-  private readonly source: AsyncIterator<T>;
-
   /**
    * @param source The iterator to pass through.
    */
-  public constructor(source: AsyncIterator<T>) {
+  public constructor(private readonly source: AsyncIterator<T>) {
     super();
-    this.source = source;
     source.on('readable', () => {
       this.readable = true;
     });
@@ -31,7 +28,7 @@ export class CloseOnFirstErrorIterator<T> extends AsyncIterator<T> {
   }
 
   public override read(): T | null {
-    // Items that the source still produces after an error are not passed through
+    // Closing ends asynchronously, so stop reading buffered source items right away
     const item = this.closed ? null : this.source.read();
     if (item === null) {
       this.readable = false;
@@ -40,7 +37,6 @@ export class CloseOnFirstErrorIterator<T> extends AsyncIterator<T> {
   }
 
   protected override _end(destroy: boolean): void {
-    // Destroying the source stops it from producing further items
     this.source.destroy();
     super._end(destroy);
   }

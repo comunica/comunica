@@ -38,16 +38,12 @@ describe('CloseOnFirstErrorIterator', () => {
     expect(source.destroyed).toBe(true);
   });
 
-  it('destroys its source when destroyed', () => {
-    iterator.destroy();
-    expect(source.destroyed).toBe(true);
-  });
-
-  it('ignores errors of its source after it was destroyed', () => {
+  it('destroys its source and ignores its later errors when destroyed', () => {
     const onError = jest.fn();
     iterator.on('error', onError);
     iterator.destroy();
 
+    expect(source.destroyed).toBe(true);
     expect(() => source.emit('error', new Error('late'))).not.toThrow();
     expect(onError).not.toHaveBeenCalled();
   });

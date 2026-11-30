@@ -3,6 +3,7 @@ import { Bus } from '@comunica/core';
 import type { IActionContext, IJoinEntry } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { CloseOnFirstErrorIterator } from '@comunica/utils-iterator';
 import {
   getMockEEActionContext,
 } from '@comunica/utils-jest';
@@ -176,26 +177,10 @@ describe('ActorQueryOperationLeftJoin', () => {
       ]);
     });
 
-    it('should emit the first error of the join once, and then end without further bindings', async() => {
-      const joinStream = new ArrayIterator([
-        BF.bindings([[ DF.variable('a'), DF.literal('1') ]]),
-      ], { autoStart: false });
-      mediatorJoin.mediate = async() => ({ type: 'bindings', bindingsStream: joinStream });
+    it('should stop the join output at its first error', async() => {
       const op: any = { operation: { type: 'leftjoin', input: [{}, {}]}, context };
       const output = getSafeBindings(await actor.run(op, undefined));
-      const onData = jest.fn();
-      const onError = jest.fn();
-      output.bindingsStream.on('error', onError);
-
-      joinStream.emit('error', new Error('first'));
-      joinStream.emit('error', new Error('second'));
-      output.bindingsStream.on('data', onData);
-      await new Promise(resolve => output.bindingsStream.once('end', resolve));
-
-      expect(onError).toHaveBeenCalledTimes(1);
-      expect(onError).toHaveBeenCalledWith(new Error('first'));
-      expect(onData).not.toHaveBeenCalled();
-      expect(joinStream.destroyed).toBe(true);
+      expect(output.bindingsStream).toBeInstanceOf(CloseOnFirstErrorIterator);
     });
 
     it('should pass expressions to the join bus', async() => {
