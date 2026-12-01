@@ -7603,10 +7603,15 @@ http-graceful-shutdown@^3.1.5:
   dependencies:
     debug "^4.3.4"
 
-http-link-header@^1.0.2, http-link-header@^1.1.3:
+http-link-header@^1.0.2:
   version "1.1.4"
   resolved "https://registry.yarnpkg.com/http-link-header/-/http-link-header-1.1.4.tgz#9c0a6519e8b40c1aaab6f3eb4f2c679d3be2fad9"
   integrity sha512-xT3GPW6/ZbGuw4UvwHqErSCEjNUlwbQJuZn9/q5U4WEKfp2kENVCAlousG1zLxHeaQ/ffOHUNpWamvkbBW0eNw==
+
+http-link-header@^2.0.0:
+  version "2.0.0"
+  resolved "https://registry.yarnpkg.com/http-link-header/-/http-link-header-2.0.0.tgz#fd4d0802942f0eaef7e25d93d9680e5f8df4014c"
+  integrity sha512-B/fyM4H8aqE/70YxObsJjPOpF4MBx2fRG1c7XsPb7XFdA8yZkK6pgcBeGVtMJJ3XVzRk8gj4223f/RLJtqbReg==
 
 http-proxy-agent@^9.0.0:
   version "9.1.0"
