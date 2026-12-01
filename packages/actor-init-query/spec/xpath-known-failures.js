@@ -1,24 +1,9 @@
 /**
- * Tests of the XPath test suite (https://comunica.github.io/sparql-manifest-xpath-tests/) that are known to fail,
- * grouped by the reason why they fail. xpath-spec.js reports them as skipped, or warns once they pass.
+ * Tests of the XPath test suite (https://comunica.github.io/sparql-manifest-xpath-tests/) that Comunica is known to
+ * fail, grouped by the reason why. The suite itself rejects the tests that contradict SPARQL, which are thus not here.
+ * xpath-spec.js reports these as skipped, or warns once they pass.
  */
 module.exports = [
-  {
-    reason: 'SPARQL restricts the positions of SUBSTR to xsd:integer ' +
-      '(https://www.w3.org/TR/sparql12-query/#func-substr), while XPath accepts any numeric value. This ' +
-      'difference is intended.',
-    tests: [
-      'K-SubstringFunc-10',
-      'K-SubstringFunc-11',
-      'K-SubstringFunc-13',
-      'K-SubstringFunc-14',
-      'K-SubstringFunc-5',
-      'fn-substring-10',
-      'fn-substring-20',
-      'fn-substring-3',
-      'fn-substring-31',
-    ],
-  },
   {
     reason: 'XSD regular expression syntax that JavaScript does not support or interprets differently, such as ' +
       'character class subtraction, the \\i and \\c escapes, \\p{Is...} blocks and back-references.',
