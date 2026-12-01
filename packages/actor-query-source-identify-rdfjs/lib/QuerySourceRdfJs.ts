@@ -14,7 +14,6 @@ import type {
 } from '@comunica/types';
 import { Algebra, AlgebraFactory, isKnownOperation, TypesComunica } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { termsToCompactString } from '@comunica/utils-bindings-factory';
 import { SeekableMappingIterator } from '@comunica/utils-iterator';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
@@ -478,7 +477,34 @@ export class QuerySourceRdfJs implements IQuerySource {
    * @param terms The quad pattern terms, where undefined represents a wildcard.
    */
   public static getCardinalityCacheKey(...terms: (RDF.Term | undefined)[]): string | undefined {
-    return terms.some(term => term?.termType === 'Quad') ? undefined : termsToCompactString(terms);
+    let key = '';
+    for (const term of terms) {
+      if (!term) {
+        key += '?|';
+        continue;
+      }
+      switch (term.termType) {
+        case 'NamedNode':
+          key += `n${term.value}|`;
+          break;
+        case 'BlankNode':
+          key += `b${term.value}|`;
+          break;
+        case 'Literal':
+          key += `l${term.language}^${term.datatype.value}^${term.value}|`;
+          break;
+        case 'DefaultGraph':
+          key += 'd|';
+          break;
+        case 'Variable':
+          key += `v${term.value}|`;
+          break;
+        default:
+          // Quoted triples are matched structurally, so patterns containing them are never cached.
+          return undefined;
+      }
+    }
+    return key;
   }
 
   protected async setMetadata(

@@ -16,7 +16,6 @@ import type {
 import { Algebra, isKnownOperation } from '@comunica/utils-algebra';
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { termsToCompactString } from '@comunica/utils-bindings-factory';
 import {
   assignOperationSource,
   getOperationSource,
@@ -31,6 +30,7 @@ import {
   TransformIterator,
   EmptyIterator,
 } from 'asynciterator';
+import { termToString } from 'rdf-string';
 import { PathVariableObjectIterator } from './PathVariableObjectIterator';
 
 /**
@@ -246,7 +246,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     it: BufferedIterator<RDF.Term>,
     counter: any,
   ): Promise<IPathResultStream['metadata'] | undefined> {
-    const termString = termsToCompactString([ object ]);
+    const termString = termToString(object);
     if (termHashes[termString]) {
       return;
     }
@@ -312,7 +312,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     algebraFactory: AlgebraFactory,
     bindingsFactory: BindingsFactory,
   ): Promise<void> {
-    const termString = termsToCompactString([ objectVal, graph ]);
+    const termString = termToString(objectVal) + termToString(graph);
 
     // If this combination of subject and object already done, return nothing
     if (termHashesCurrentSubject[termString]) {
