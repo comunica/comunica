@@ -6,15 +6,13 @@ const { parseArgs } = require('node:util');
 /* eslint-enable import/no-nodejs-modules */
 const { TestSuiteRunner } = require('rdf-test-suite');
 const knownFailures = require('./xpath-known-failures');
+// The test suite to run: a commit of its repository, of which dist/ is published at its URL.
+// Renovate bumps the commit to the latest commit on main (see renovate.json): update the known failures along with it.
+const { repository: TESTS_REPOSITORY, commit: TESTS_COMMIT, url: TESTS_URL } = require('./xpath-test-suite.json');
 
 // Results depend on the host time zone (e.g., op-subtract-dates-yielding-DTD-8), so fix it to that of CI
 process.env.TZ = 'UTC';
 
-// The commit of the test suite to run, of which dist/ is published at TESTS_URL.
-// Renovate bumps it to the latest commit on main (see renovate.json): update the known failures along with it.
-const TESTS_REPOSITORY = 'https://github.com/comunica/sparql-manifest-xpath-tests.git';
-const TESTS_COMMIT = '9bae2e871b76309a0c738d7dec9a7c479fc0485a';
-const TESTS_URL = 'https://comunica.github.io/sparql-manifest-xpath-tests/';
 const MANIFEST_URLS = [ 'manifest.ttl', 'extensions.ttl', 'errors.ttl' ].map(manifest => `${TESTS_URL}${manifest}`);
 const CACHE_PATH = join(__dirname, '../../../.rdf-test-suite-cache/');
 const TESTS_PATH = join(CACHE_PATH, `sparql-manifest-xpath-tests-${TESTS_COMMIT}`);
