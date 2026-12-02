@@ -22,9 +22,6 @@ import { fs, testArgumentDict, testFileContentDict } from '../__mocks__/fs';
 
 // @ts-expect-error
 import { http, ServerResponseMock } from '../__mocks__/http';
-
-// @ts-expect-error
-import { parse } from '../__mocks__/url';
 import { CliArgsHandlerBase } from '../lib/cli/CliArgsHandlerBase';
 import type { IQueryBody } from '../lib/HttpServiceSparqlEndpoint';
 import { HttpServiceSparqlEndpoint } from '../lib/HttpServiceSparqlEndpoint';
@@ -42,12 +39,6 @@ jest.mock<typeof import('..')>('..', () => {
   return <any> {
     QueryEngineBase,
     QueryEngineFactoryBase,
-  };
-});
-
-jest.mock<typeof import('node:url')>('node:url', () => {
-  return <any> {
-    parse,
   };
 });
 
@@ -924,7 +915,7 @@ describe('HttpServiceSparqlEndpoint', () => {
 
       function makeRequest() {
         request = Readable.from([ 'default_test_request_content' ]);
-        request.url = 'url_sparql';
+        request.url = '/sparql?query=test_query';
         request.socket = {};
         request.headers = { 'content-type': 'contenttypewhichdefinitelydoesnotexist', accept: '*/*' };
         return request;
@@ -932,7 +923,7 @@ describe('HttpServiceSparqlEndpoint', () => {
 
       it('should use the empty query string when the request method equals GET and url parsing fails', async() => {
         request.method = 'GET';
-        request.url = 'url_undefined_query';
+        request.url = '/sparql';
         await instance.handleRequest(engine, variants, stdout, stderr, request, response);
 
         expect(instance.writeQueryResult)
@@ -970,7 +961,7 @@ describe('HttpServiceSparqlEndpoint', () => {
 
       it(`should set headonly and use the empty query string when the request method is HEAD and url parsing fails`, async() => {
         request.method = 'HEAD';
-        request.url = 'url_undefined_query';
+        request.url = '/sparql';
         await instance.handleRequest(engine, variants, stdout, stderr, request, response);
 
         expect(instance.writeQueryResult).toHaveBeenCalledWith(
@@ -1094,7 +1085,7 @@ describe('HttpServiceSparqlEndpoint', () => {
 
       it('should respond with 400 when an update is invoked with GET', async() => {
         request.method = 'GET';
-        request.url = 'url_sparql_update_param';
+        request.url = '/sparql?update=CLEAR%20ALL';
         await instance.handleRequest(engine, variants, stdout, stderr, request, response);
 
         expect(instance.writeQueryResult).not.toHaveBeenCalled();
@@ -1107,7 +1098,7 @@ describe('HttpServiceSparqlEndpoint', () => {
 
       it('should respond with 400 when more than one query parameter is passed', async() => {
         request.method = 'GET';
-        request.url = 'url_sparql_multiple_queries';
+        request.url = '/sparql?query=test_query&query=other_test_query';
         await instance.handleRequest(engine, variants, stdout, stderr, request, response);
 
         expect(instance.writeQueryResult).not.toHaveBeenCalled();
@@ -1293,7 +1284,7 @@ describe('HttpServiceSparqlEndpoint', () => {
       });
 
       it('should respond with 404 when not sparql url or root url', async() => {
-        request.url = 'not_urlsparql';
+        request.url = '/not-sparql';
         await instance.handleRequest(engine, variants, stdout, stderr, request, response);
 
         expect(response.writeHead).toHaveBeenCalledWith(
@@ -1304,16 +1295,32 @@ describe('HttpServiceSparqlEndpoint', () => {
           .toHaveBeenCalledWith(JSON.stringify({ message: 'Resource not found. Queries are accepted on /sparql.' }));
       });
 
-      it('should respond with 404 when url undefined', async() => {
-        request.url = undefined;
+      it('should respond with 404 when a path starting with // is not the sparql url', async() => {
+        request.url = '//example.org/sparql';
         await instance.handleRequest(engine, variants, stdout, stderr, request, response);
 
         expect(response.writeHead).toHaveBeenCalledWith(
           404,
           { 'content-type': HttpServiceSparqlEndpoint.MIME_JSON, 'Access-Control-Allow-Origin': '*' },
         );
-        expect(response.end)
-          .toHaveBeenCalledWith(JSON.stringify({ message: 'Resource not found. Queries are accepted on /sparql.' }));
+      });
+
+      it('should respond with 400 when the url is invalid', async() => {
+        request.url = 'http://[';
+        await instance.handleRequest(engine, variants, stdout, stderr, request, response);
+
+        expect(response.writeHead).toHaveBeenCalledWith(
+          400,
+          { 'content-type': HttpServiceSparqlEndpoint.MIME_PLAIN, 'Access-Control-Allow-Origin': '*' },
+        );
+        expect(response.end).toHaveBeenCalledWith('Invalid URL\n');
+      });
+
+      it('should respond with 301 when url undefined', async() => {
+        request.url = undefined;
+        await instance.handleRequest(engine, variants, stdout, stderr, request, response);
+
+        expect(response.writeHead).toHaveBeenCalledWith(301, { 'content-type': HttpServiceSparqlEndpoint.MIME_JSON, 'Access-Control-Allow-Origin': '*', Location: 'http://localhost:3000/sparql' });
       });
 
       it('should respond with 301 when GET method called on root url', async() => {
@@ -1323,6 +1330,13 @@ describe('HttpServiceSparqlEndpoint', () => {
         expect(response.writeHead).toHaveBeenCalledWith(301, { 'content-type': HttpServiceSparqlEndpoint.MIME_JSON, 'Access-Control-Allow-Origin': '*', Location: 'http://localhost:3000/sparql' });
         expect(response.end)
           .toHaveBeenCalledWith(JSON.stringify({ message: 'Queries are accepted on /sparql. Redirected.' }));
+      });
+
+      it('should keep the query string when redirecting the root url', async() => {
+        request.method = 'GET';
+        request.url = '/?query=ASK%20%7B%7D';
+        await instance.handleRequest(engine, variants, stdout, stderr, request, response);
+        expect(response.writeHead).toHaveBeenCalledWith(301, { 'content-type': HttpServiceSparqlEndpoint.MIME_JSON, 'Access-Control-Allow-Origin': '*', Location: 'http://localhost:3000/sparql?query=ASK%20%7B%7D' });
       });
 
       describe('with the graph store enabled', () => {
@@ -1335,7 +1349,7 @@ describe('HttpServiceSparqlEndpoint', () => {
 
         it('should let the graph store handle a request that identifies a graph', async() => {
           request.method = 'PUT';
-          request.url = 'url_store_graph';
+          request.url = '/store?graph=http%3A%2F%2Fexample.org%2Fg';
           request.headers['content-type'] = 'text/turtle';
           jest.spyOn(graphStoreInstance.graphStore!, 'handleRequest')
             .mockImplementation(async(...args: any[]) => ({ status: 204, message: await args[4]() }));
@@ -1359,7 +1373,7 @@ describe('HttpServiceSparqlEndpoint', () => {
 
         it('should respond with 405 to a DELETE on the graph store itself', async() => {
           request.method = 'DELETE';
-          request.url = 'url_store';
+          request.url = '/store';
           await graphStoreInstance.handleRequest(engine, variants, stdout, stderr, request, response);
 
           expect(response.writeHead).toHaveBeenCalledWith(405, {
@@ -1372,7 +1386,7 @@ describe('HttpServiceSparqlEndpoint', () => {
 
         it('should answer a CORS preflight request for OPTIONS on the graph store itself', async() => {
           request.method = 'OPTIONS';
-          request.url = 'url_store';
+          request.url = '/store';
           await graphStoreInstance.handleRequest(engine, variants, stdout, stderr, request, response);
 
           expect(response.writeHead).toHaveBeenCalledWith(
@@ -1389,7 +1403,7 @@ describe('HttpServiceSparqlEndpoint', () => {
 
         it('should leave the SPARQL endpoint to the SPARQL protocol', async() => {
           request.method = 'GET';
-          request.url = 'url_sparql';
+          request.url = '/sparql?query=test_query';
           await graphStoreInstance.handleRequest(engine, variants, stdout, stderr, request, response);
 
           expect(graphStoreInstance.writeQueryResult).toHaveBeenCalledWith(
@@ -1408,7 +1422,7 @@ describe('HttpServiceSparqlEndpoint', () => {
 
         it('should answer a CORS preflight request for OPTIONS on a graph', async() => {
           request.method = 'OPTIONS';
-          request.url = 'url_store_graph';
+          request.url = '/store?graph=http%3A%2F%2Fexample.org%2Fg';
           await graphStoreInstance.handleRequest(engine, variants, stdout, stderr, request, response);
 
           expect(response.writeHead).toHaveBeenCalledWith(
@@ -1426,7 +1440,7 @@ describe('HttpServiceSparqlEndpoint', () => {
 
         it('should respond with 404 to an OPTIONS request outside of both services', async() => {
           request.method = 'OPTIONS';
-          request.url = 'not_urlsparql';
+          request.url = '/not-sparql';
           await graphStoreInstance.handleRequest(engine, variants, stdout, stderr, request, response);
 
           expect(response.writeHead).toHaveBeenCalledWith(
@@ -1709,6 +1723,11 @@ describe('HttpServiceSparqlEndpoint', () => {
             'https://example.org/functions#args1': async(args: RDF.Term[]) => {
               return args[1];
             },
+          }).set(KeysInitQuery.extensionAggregators, {
+            'https://example.org/aggregates#first': () => ({
+              put: () => {},
+              result: () => undefined,
+            }),
           }),
         });
 
@@ -1741,6 +1760,8 @@ describe('HttpServiceSparqlEndpoint', () => {
             'content-type': mediaType,
             'Access-Control-Allow-Origin': '*',
             'Access-Control-Expose-Headers': 'Accept-Query, Allow',
+            'Cache-Control': 'max-age=3600',
+            Vary: 'Accept',
             'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS, POST, QUERY',
             Allow: 'GET, HEAD, OPTIONS, POST, QUERY',
             'Accept-Query': 'application/sparql-query',
@@ -1761,6 +1782,7 @@ describe('HttpServiceSparqlEndpoint', () => {
         expect(spyResultToString.mock.calls[0][1]).toEqual(mediaType);
         serviceDescriptionQuads.push(quad(s, `${sd}extensionFunction`, 'https://example.org/functions#args0'));
         serviceDescriptionQuads.push(quad(s, `${sd}extensionFunction`, 'https://example.org/functions#args1'));
+        serviceDescriptionQuads.push(quad(s, `${sd}extensionAggregate`, 'https://example.org/aggregates#first'));
         await expect((spyResultToString.mock.calls[0][0]).execute()).resolves.toEqual(new ArrayIterator(
           serviceDescriptionQuads,
           { autoStart: false },
@@ -1797,6 +1819,8 @@ describe('HttpServiceSparqlEndpoint', () => {
             'content-type': mediaType,
             'Access-Control-Allow-Origin': '*',
             'Access-Control-Expose-Headers': 'Accept-Query, Allow',
+            'Cache-Control': 'max-age=3600',
+            Vary: 'Accept',
             'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS, POST, QUERY',
             Allow: 'GET, HEAD, OPTIONS, POST, QUERY',
             'Accept-Query': 'application/sparql-query',
@@ -1843,6 +1867,8 @@ describe('HttpServiceSparqlEndpoint', () => {
             'content-type': mediaType,
             'Access-Control-Allow-Origin': '*',
             'Access-Control-Expose-Headers': 'Accept-Query, Allow',
+            'Cache-Control': 'max-age=3600',
+            Vary: 'Accept',
             'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS, POST, QUERY',
             Allow: 'GET, HEAD, OPTIONS, POST, QUERY',
             'Accept-Query': 'application/sparql-query',
@@ -1880,6 +1906,37 @@ describe('HttpServiceSparqlEndpoint', () => {
         );
         expect(response.writeHead)
           .toHaveBeenLastCalledWith(400, { 'content-type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
+      });
+
+      describe('getServiceDescriptionCacheControl', () => {
+        it('should let clients reuse service descriptions without VoID', () => {
+          expect(instance.getServiceDescriptionCacheControl()).toBe('max-age=3600');
+        });
+
+        it('should let clients reuse service descriptions with computed VoID of read-only endpoints', () => {
+          const localInstance = new HttpServiceSparqlEndpoint({
+            ...argsDefault,
+            emitVoid: true,
+            context: { [KeysQueryOperation.readOnly.name]: true },
+          });
+          localInstance.voidMetadataEmitter.cachedStatistics = [ <any> {} ];
+          expect(localInstance.getServiceDescriptionCacheControl()).toBe('max-age=3600');
+        });
+
+        it('should not let clients reuse service descriptions with VoID that is not computed yet', () => {
+          const localInstance = new HttpServiceSparqlEndpoint({
+            ...argsDefault,
+            emitVoid: true,
+            context: { [KeysQueryOperation.readOnly.name]: true },
+          });
+          expect(localInstance.getServiceDescriptionCacheControl()).toBe('no-cache');
+        });
+
+        it('should not let clients reuse service descriptions with VoID of endpoints that allow updates', () => {
+          const localInstance = new HttpServiceSparqlEndpoint({ ...argsDefault, emitVoid: true, context: {}});
+          localInstance.voidMetadataEmitter.cachedStatistics = [ <any> {} ];
+          expect(localInstance.getServiceDescriptionCacheControl()).toBe('no-cache');
+        });
       });
 
       describe('service description cache', () => {
@@ -2049,6 +2106,8 @@ describe('HttpServiceSparqlEndpoint', () => {
               'content-type': mediaType,
               'Access-Control-Allow-Origin': '*',
               'Access-Control-Expose-Headers': 'Accept-Query, Allow',
+              'Cache-Control': 'no-cache',
+              Vary: 'Accept',
               'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS, POST, QUERY',
               Allow: 'GET, HEAD, OPTIONS, POST, QUERY',
               'Accept-Query': 'application/sparql-query',
@@ -2544,6 +2603,9 @@ INSERT DATA {
           await expect(endCalledPromise).resolves.toBeFalsy();
         }
 
+        const datasetUrl = '/sparql?query=test_query&default-graph-uri=http%3A%2F%2Fexample.org%2Fg1' +
+          '&named-graph-uri=http%3A%2F%2Fexample.org%2Fn1&named-graph-uri=http%3A%2F%2Fexample.org%2Fn2';
+
         it('should not modify the query when the request has no URL', async() => {
           request.url = undefined;
 
@@ -2553,7 +2615,7 @@ INSERT DATA {
         });
 
         it('should wrap a query in the protocol-specified dataset', async() => {
-          request.url = 'url_sparql_dataset';
+          request.url = datasetUrl;
           engine.explain = jest.fn(() => Promise.resolve({ data: ask }));
 
           await writeResult();
@@ -2562,7 +2624,7 @@ INSERT DATA {
         });
 
         it('should replace the dataset that the query itself defines', async() => {
-          request.url = 'url_sparql_dataset';
+          request.url = datasetUrl;
           engine.explain = jest.fn(() => Promise.resolve({
             data: { type: Algebra.Types.FROM, input: ask, default: [ DF.namedNode('http://example.org/other') ], named: []},
           }));
@@ -2573,7 +2635,7 @@ INSERT DATA {
         });
 
         it('should apply the protocol-specified dataset to the where clause of an update', async() => {
-          request.url = 'url_sparql_using';
+          request.url = '/sparql?using-graph-uri=http%3A%2F%2Fexample.org%2Fg1';
           query = { type: 'void', value: 'default_test_query', context: undefined };
           engine.explain = jest.fn(() => Promise.resolve({
             data: { type: Algebra.Types.DELETE_INSERT, insert: [], where: bgp },
@@ -2620,6 +2682,50 @@ INSERT DATA {
         expect(engine.query).toHaveBeenCalledWith('default_test_query', {
           '@comunica/actor-init-query:baseIRI': 'https://example.org/sparql',
         });
+      });
+    });
+
+    describe('parseRequestUrl', () => {
+      it('should parse an empty url as the root path', () => {
+        expect(HttpServiceSparqlEndpoint.parseRequestUrl())
+          .toEqual({ pathname: '/', search: '', query: {}});
+      });
+
+      it('should decode query parameters', () => {
+        expect(HttpServiceSparqlEndpoint.parseRequestUrl('/sparql?query=ASK%20%7B%7D&a=b+c&default'))
+          .toEqual({ pathname: '/sparql', search: '?query=ASK%20%7B%7D&a=b+c&default', query: {
+            query: 'ASK {}',
+            a: 'b c',
+            default: '',
+          }});
+      });
+
+      it('should collect the values of repeated query parameters', () => {
+        expect(HttpServiceSparqlEndpoint.parseRequestUrl('/sparql?g=a&g=b&g=c&h=d').query)
+          .toEqual({ g: [ 'a', 'b', 'c' ], h: 'd' });
+      });
+
+      it('should only decode query parameters once', () => {
+        expect(HttpServiceSparqlEndpoint.parseRequestUrl('/store?graph=http://example.org/%2531').query)
+          .toEqual({ graph: 'http://example.org/%31' });
+      });
+
+      it('should not decode the path', () => {
+        expect(HttpServiceSparqlEndpoint.parseRequestUrl('/store/%31.ttl').pathname).toBe('/store/%31.ttl');
+      });
+
+      it('should not interpret a path starting with // as a host', () => {
+        expect(HttpServiceSparqlEndpoint.parseRequestUrl('//example.org/sparql').pathname)
+          .toBe('//example.org/sparql');
+      });
+
+      it('should parse an absolute url', () => {
+        expect(HttpServiceSparqlEndpoint.parseRequestUrl('http://example.org/sparql?query=q'))
+          .toEqual({ pathname: '/sparql', search: '?query=q', query: { query: 'q' }});
+      });
+
+      it('should throw on an invalid url', () => {
+        expect(() => HttpServiceSparqlEndpoint.parseRequestUrl('http://[')).toThrow('Invalid URL');
       });
     });
 
@@ -2991,7 +3097,7 @@ INSERT DATA {
           request,
           response,
           { type: 'query', value: '', context: undefined },
-          'text/html',
+          'application/sparql-results+json',
           false,
           true,
           0,
@@ -3027,6 +3133,28 @@ INSERT DATA {
         expect(spyWriteServiceDescription).toHaveBeenCalledTimes(1);
       });
 
+      it('should not call writeHtmlView when RDF is preferred over text/html', async() => {
+        request.headers.accept = 'application/n-quads,text/turtle;q=0.6,text/html;q=0.2';
+        const spyWriteHtmlView = jest.spyOn(instance, 'writeHtmlView');
+        const spyWriteServiceDescription = jest.spyOn(instance, 'writeServiceDescription');
+
+        await instance.writeQueryResult(
+          await new QueryEngineFactoryBase().create(),
+          new PassThrough(),
+          new PassThrough(),
+          request,
+          response,
+          { type: 'query', value: '', context: undefined },
+          'application/n-quads',
+          false,
+          true,
+          0,
+        );
+
+        expect(spyWriteHtmlView).toHaveBeenCalledTimes(0);
+        expect(spyWriteServiceDescription).toHaveBeenCalledTimes(1);
+      });
+
       it('should not call writeHtmlView when query is provided even with text/html Accept header', async() => {
         const spyWriteHtmlView = jest.spyOn(instance, 'writeHtmlView');
 
@@ -3044,6 +3172,38 @@ INSERT DATA {
         );
 
         expect(spyWriteHtmlView).toHaveBeenCalledTimes(0);
+      });
+    });
+
+    describe('prefersHtml', () => {
+      function prefersHtml(accept: string | undefined, mediaType: string): boolean {
+        return HttpServiceSparqlEndpoint.prefersHtml(<any> { headers: { accept }}, mediaType);
+      }
+
+      it('should be true for browsers', () => {
+        expect(prefersHtml('text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'application/xml'))
+          .toBe(true);
+      });
+
+      it('should be true when only text/html or text/* is accepted', () => {
+        expect(prefersHtml('text/html', 'text/turtle')).toBe(true);
+        expect(prefersHtml('text/*', 'application/n-quads')).toBe(true);
+      });
+
+      it('should be false when text/html is accepted as much as the service description', () => {
+        expect(prefersHtml(undefined, 'application/n-quads')).toBe(false);
+        expect(prefersHtml('*/*', 'application/n-quads')).toBe(false);
+        expect(prefersHtml('text/*', 'text/turtle')).toBe(false);
+        expect(prefersHtml('text/html,text/turtle', 'text/turtle')).toBe(false);
+      });
+
+      it('should be false when the service description is preferred over text/html', () => {
+        expect(prefersHtml('application/n-quads,text/html;q=0.2', 'application/n-quads')).toBe(false);
+        expect(prefersHtml('text/turtle', 'text/turtle')).toBe(false);
+      });
+
+      it('should be false when text/html is not acceptable', () => {
+        expect(prefersHtml('text/html;q=0', 'text/turtle')).toBe(false);
       });
     });
 
