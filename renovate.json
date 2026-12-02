@@ -10,5 +10,20 @@
       ],
       "enabled": false
     }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Bump the commit of comunica/sparql-manifest-xpath-tests that the XPath spec tests run, so that the known failures are updated together with the tests.",
+      "managerFilePatterns": [
+        "/^packages/actor-init-query/spec/xpath-test-suite\\.json$/"
+      ],
+      "matchStrings": [
+        "\"commit\": \"(?<currentDigest>[0-9a-f]{40})\""
+      ],
+      "datasourceTemplate": "git-refs",
+      "depNameTemplate": "https://github.com/comunica/sparql-manifest-xpath-tests",
+      "currentValueTemplate": "main"
+    }
   ]
 }
