@@ -3,8 +3,14 @@ import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-
 import { ActorQueryOperationTypedMediated } from '@comunica/bus-query-operation';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
-import type { Bindings, IActionContext, IQueryOperationResult, IQueryOperationResultBindings } from '@comunica/types';
-import { Algebra } from '@comunica/utils-algebra';
+import type {
+  Bindings,
+  IActionContext,
+  IQueryOperationResult,
+  IQueryOperationResultBindings,
+  MetadataVariable,
+} from '@comunica/types';
+import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
 import { bindingsToString } from '@comunica/utils-bindings-factory';
 import type { ExpressionError } from '@comunica/utils-expression-evaluator';
 import { isExpressionError } from '@comunica/utils-expression-evaluator';
@@ -56,8 +62,11 @@ export class ActorQueryOperationExtend extends ActorQueryOperationTypedMediated<
           // Errors silently don't actually extend according to the spec
           push(bindings);
           // But let's warn anyway
-          this.logWarn(context, `Expression error for extend operation (${(<ExpressionError> error).message})` +
-            `with bindings '${bindingsToString(bindings)}'`);
+          this.logWarn(
+            context,
+            `Expression error for extend operation (${(<ExpressionError> error).message})`,
+            () => ({ bindings: bindingsToString(bindings) }),
+          );
         } else {
           bindingsStream.emit('error', error);
         }
@@ -72,9 +81,28 @@ export class ActorQueryOperationExtend extends ActorQueryOperationTypedMediated<
       bindingsStream,
       async metadata() {
         const outputMetadata = await output.metadata();
-        return { ...outputMetadata, variables: [ ...outputMetadata.variables, { variable, canBeUndef: false }]};
+        const canBeUndef = ActorQueryOperationExtend.canExpressionBeUndef(expression, outputMetadata.variables);
+        return { ...outputMetadata, variables: [ ...outputMetadata.variables, { variable, canBeUndef }]};
       },
     };
+  }
+
+  /**
+   * Determine if evaluating the given expression may error, which leaves the extended variable unbound.
+   * @param expression The expression whose result is bound by the extend operation.
+   * @param inputVariables The variables of the extend operation's input.
+   * @return False for constant non-quoted terms and for input variables that are always bound, true otherwise.
+   */
+  public static canExpressionBeUndef(expression: Algebra.Expression, inputVariables: MetadataVariable[]): boolean {
+    if (!isKnownSubType(expression, Algebra.ExpressionTypes.TERM)) {
+      return true;
+    }
+    const { term } = expression;
+    if (term.termType === 'Variable') {
+      return inputVariables.find(inputVariable => inputVariable.variable.equals(term))?.canBeUndef ?? true;
+    }
+    // Quoted triples may contain variables, whose evaluation can fail.
+    return term.termType === 'Quad';
   }
 }
 

@@ -150,30 +150,34 @@ describe('ActorQueryOperationExtend', () => {
       await expect(output.metadata()).resolves
         .toMatchObject({ cardinality: 3, variables: [
           { variable: DF.variable('a'), canBeUndef: false },
-          { variable: DF.variable('l'), canBeUndef: false },
+          { variable: DF.variable('l'), canBeUndef: true },
         ]});
     });
 
     it('should not extend bindings on erroring expressions', async() => {
       const warn = jest.fn();
-      jest.spyOn(Actor, 'getContextLogger').mockImplementation(() => (<any>{ warn }));
+      jest.spyOn(Actor, 'getContextLogger').mockImplementation(() => (<any>{ warn, isLevelEnabled: () => true }));
 
       const op: any = { operation: example(faultyExpression), context };
       const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
 
       await expect(arrayifyStream(output.bindingsStream)).resolves.toMatchObject(input);
       expect(warn).toHaveBeenCalledTimes(3);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('Expression error for extend operation'),
+        expect.objectContaining({ bindings: expect.any(String) }),
+      );
       expect(output.type).toBe('bindings');
       await expect(output.metadata()).resolves
         .toMatchObject({ cardinality: 3, variables: [
           { variable: DF.variable('a'), canBeUndef: false },
-          { variable: DF.variable('l'), canBeUndef: false },
+          { variable: DF.variable('l'), canBeUndef: true },
         ]});
     });
 
     it('should emit error when evaluation code returns a hard error', async() => {
       const warn = jest.fn();
-      jest.spyOn(Actor, 'getContextLogger').mockImplementation(() => (<any>{ warn }));
+      jest.spyOn(Actor, 'getContextLogger').mockImplementation(() => (<any>{ warn, isLevelEnabled: () => true }));
 
       Object.defineProperty(sparqlee, 'isExpressionError', { writable: true });
       // eslint-disable-next-line jest/prefer-spy-on
@@ -208,6 +212,28 @@ describe('ActorQueryOperationExtend', () => {
         context,
       };
       await expect(actor.run(op, undefined)).rejects.toThrow(`Illegal binding to variable 'a' that has already been bound`);
+    });
+  });
+
+  describe('canExpressionBeUndef', () => {
+    const inputVariables = [
+      { variable: DF.variable('bound'), canBeUndef: false },
+      { variable: DF.variable('optional'), canBeUndef: true },
+    ];
+
+    it('should be true for non-term expressions', () => {
+      expect(ActorQueryOperationExtend.canExpressionBeUndef(defaultExpression, inputVariables)).toBe(true);
+    });
+
+    it.each([
+      [ 'constant terms', DF.literal('constant'), false ],
+      [ 'quoted triples', DF.quad(DF.variable('bound'), DF.namedNode('p'), DF.literal('o')), true ],
+      [ 'always bound input variables', DF.variable('bound'), false ],
+      [ 'possibly undef input variables', DF.variable('optional'), true ],
+      [ 'variables absent from the input', DF.variable('absent'), true ],
+    ])('should handle %s', (_description, term, canBeUndef) => {
+      expect(ActorQueryOperationExtend.canExpressionBeUndef(AF.createTermExpression(term), inputVariables))
+        .toBe(canBeUndef);
     });
   });
 });
