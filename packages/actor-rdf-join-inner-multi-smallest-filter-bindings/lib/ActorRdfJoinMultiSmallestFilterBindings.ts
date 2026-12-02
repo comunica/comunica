@@ -158,7 +158,14 @@ export class ActorRdfJoinMultiSmallestFilterBindings extends ActorRdfJoin {
       output: {
         type: 'bindings',
         bindingsStream: secondStream,
-        metadata: secondIn.output.metadata,
+        // The answers to the blocks are interleaved, so they are not in the order of the unfiltered stream.
+        metadata: async() => ({
+          ...await secondIn.output.metadata(),
+          order: undefined,
+          termOrder: undefined,
+          availableOrders: undefined,
+          canSeek: undefined,
+        }),
       },
       operation: secondIn.operation,
       operationModified: true,
