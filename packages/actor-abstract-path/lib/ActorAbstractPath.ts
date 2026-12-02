@@ -250,7 +250,6 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     counter: any,
   ): Promise<IPathResultStream['metadata'] | undefined> {
     const termString = termToString(object);
-    // Stop searching once the output is closed, e.g., when the query is destroyed
     if (termHashes[termString] || it.done) {
       return;
     }
@@ -378,7 +377,6 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
       // TODO: fixme
       // eslint-disable-next-line ts/no-misused-promises
       results.bindingsStream.on('data', async(bindings: RDF.Bindings) => {
-        // Stop searching once the output is closed, without resolving, as the reachable nodes are incomplete
         if (it.done) {
           results.bindingsStream.destroy();
           return;

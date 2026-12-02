@@ -130,7 +130,6 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
       });
     }), {
       autoStart: false,
-      // Stop consuming the input once the groups are no longer needed, e.g., when the query is aborted
       onClose: () => output.bindingsStream.destroy(),
     });
 
