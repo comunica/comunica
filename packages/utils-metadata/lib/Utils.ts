@@ -92,3 +92,24 @@ export function onFirstMetadataRequest(iterator: AsyncIterator<any>, onRequest: 
     return getProperty(propertyName, callback);
   };
 }
+
+/**
+ * Set the type of the cardinality of the given metadata.
+ * Exact cardinalities of zero always always remains exact,
+ * even if it is set to estimate, as emptiness is guaranteed.
+ * @param metadata The metadata.
+ * @param type The type of cardinality.
+ * @return The metadata with a cardinality of the given type.
+ */
+export function setCardinalityType<M extends { cardinality: RDF.QueryResultCardinality }>(
+  metadata: M,
+  type: RDF.QueryResultCardinality['type'],
+): M {
+  if (metadata.cardinality.type === type) {
+    return metadata;
+  }
+  if (type === 'estimate' && metadata.cardinality.value === 0) {
+    return metadata;
+  }
+  return { ...metadata, cardinality: { ...metadata.cardinality, type }};
+}

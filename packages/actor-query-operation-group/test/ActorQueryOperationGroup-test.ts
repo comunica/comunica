@@ -385,8 +385,7 @@ describe('ActorQueryOperationGroup', () => {
         ]);
       });
 
-      it('should count the bindings of other operations than patterns for an exact cardinality', async() => {
-        // Joins and filters may report an exact cardinality that is not their own
+      it('should use an exact cardinality of other operations than patterns', async() => {
         const { actor, op, mediatorQueryOperation } = constructCase({
           inputBindings,
           inputVariables: [ 'x' ],
@@ -401,7 +400,7 @@ describe('ActorQueryOperationGroup', () => {
         };
         const output = <any> await actor.run(op, undefined);
         await expect(output.bindingsStream).toEqualBindingsStream([
-          BF.bindings([[ DF.variable('c'), termInt('3') ]]),
+          BF.bindings([[ DF.variable('c'), termInt('10') ]]),
         ]);
       });
 
