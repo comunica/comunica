@@ -1063,8 +1063,6 @@ export class HttpServiceSparqlEndpoint {
 
   /**
    * Determine the Cache-Control header of service descriptions.
-   * Service descriptions only change when the endpoint is restarted,
-   * except for VoID statistics, which change with updates, and which may fail to be computed the first time.
    */
   public getServiceDescriptionCacheControl(): string {
     if (this.emitVoid && (!ActionContext.ensureActionContext(this.context).get(KeysQueryOperation.readOnly) ||
