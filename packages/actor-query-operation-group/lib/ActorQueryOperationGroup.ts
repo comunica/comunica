@@ -73,8 +73,7 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
 
     // If a count-star without grouping was requested,
     // we use the metadata's cardinality if it is exact, which is much cheaper.
-    if (ActorQueryOperationGroup.isCountAll(operation) && operation.input.type === Algebra.Types.PATTERN &&
-      metadataInner.cardinality.type === 'exact') {
+    if (ActorQueryOperationGroup.isCountAll(operation) && metadataInner.cardinality.type === 'exact') {
       output.bindingsStream.destroy();
       const count = dataFactory.literal(
         String(metadataInner.cardinality.value),

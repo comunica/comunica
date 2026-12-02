@@ -1760,6 +1760,8 @@ describe('HttpServiceSparqlEndpoint', () => {
             'content-type': mediaType,
             'Access-Control-Allow-Origin': '*',
             'Access-Control-Expose-Headers': 'Accept-Query, Allow',
+            'Cache-Control': 'max-age=3600',
+            Vary: 'Accept',
             'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS, POST, QUERY',
             Allow: 'GET, HEAD, OPTIONS, POST, QUERY',
             'Accept-Query': 'application/sparql-query',
@@ -1817,6 +1819,8 @@ describe('HttpServiceSparqlEndpoint', () => {
             'content-type': mediaType,
             'Access-Control-Allow-Origin': '*',
             'Access-Control-Expose-Headers': 'Accept-Query, Allow',
+            'Cache-Control': 'max-age=3600',
+            Vary: 'Accept',
             'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS, POST, QUERY',
             Allow: 'GET, HEAD, OPTIONS, POST, QUERY',
             'Accept-Query': 'application/sparql-query',
@@ -1863,6 +1867,8 @@ describe('HttpServiceSparqlEndpoint', () => {
             'content-type': mediaType,
             'Access-Control-Allow-Origin': '*',
             'Access-Control-Expose-Headers': 'Accept-Query, Allow',
+            'Cache-Control': 'max-age=3600',
+            Vary: 'Accept',
             'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS, POST, QUERY',
             Allow: 'GET, HEAD, OPTIONS, POST, QUERY',
             'Accept-Query': 'application/sparql-query',
@@ -1900,6 +1906,37 @@ describe('HttpServiceSparqlEndpoint', () => {
         );
         expect(response.writeHead)
           .toHaveBeenLastCalledWith(400, { 'content-type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
+      });
+
+      describe('getServiceDescriptionCacheControl', () => {
+        it('should let clients reuse service descriptions without VoID', () => {
+          expect(instance.getServiceDescriptionCacheControl()).toBe('max-age=3600');
+        });
+
+        it('should let clients reuse service descriptions with computed VoID of read-only endpoints', () => {
+          const localInstance = new HttpServiceSparqlEndpoint({
+            ...argsDefault,
+            emitVoid: true,
+            context: { [KeysQueryOperation.readOnly.name]: true },
+          });
+          localInstance.voidMetadataEmitter.cachedStatistics = [ <any> {} ];
+          expect(localInstance.getServiceDescriptionCacheControl()).toBe('max-age=3600');
+        });
+
+        it('should not let clients reuse service descriptions with VoID that is not computed yet', () => {
+          const localInstance = new HttpServiceSparqlEndpoint({
+            ...argsDefault,
+            emitVoid: true,
+            context: { [KeysQueryOperation.readOnly.name]: true },
+          });
+          expect(localInstance.getServiceDescriptionCacheControl()).toBe('no-cache');
+        });
+
+        it('should not let clients reuse service descriptions with VoID of endpoints that allow updates', () => {
+          const localInstance = new HttpServiceSparqlEndpoint({ ...argsDefault, emitVoid: true, context: {}});
+          localInstance.voidMetadataEmitter.cachedStatistics = [ <any> {} ];
+          expect(localInstance.getServiceDescriptionCacheControl()).toBe('no-cache');
+        });
       });
 
       describe('service description cache', () => {
@@ -2107,6 +2144,8 @@ describe('HttpServiceSparqlEndpoint', () => {
               'content-type': mediaType,
               'Access-Control-Allow-Origin': '*',
               'Access-Control-Expose-Headers': 'Accept-Query, Allow',
+              'Cache-Control': 'no-cache',
+              Vary: 'Accept',
               'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS, POST, QUERY',
               Allow: 'GET, HEAD, OPTIONS, POST, QUERY',
               'Accept-Query': 'application/sparql-query',
@@ -3096,7 +3135,7 @@ INSERT DATA {
           request,
           response,
           { type: 'query', value: '', context: undefined },
-          'text/html',
+          'application/sparql-results+json',
           false,
           true,
           0,
@@ -3132,6 +3171,28 @@ INSERT DATA {
         expect(spyWriteServiceDescription).toHaveBeenCalledTimes(1);
       });
 
+      it('should not call writeHtmlView when RDF is preferred over text/html', async() => {
+        request.headers.accept = 'application/n-quads,text/turtle;q=0.6,text/html;q=0.2';
+        const spyWriteHtmlView = jest.spyOn(instance, 'writeHtmlView');
+        const spyWriteServiceDescription = jest.spyOn(instance, 'writeServiceDescription');
+
+        await instance.writeQueryResult(
+          await new QueryEngineFactoryBase().create(),
+          new PassThrough(),
+          new PassThrough(),
+          request,
+          response,
+          { type: 'query', value: '', context: undefined },
+          'application/n-quads',
+          false,
+          true,
+          0,
+        );
+
+        expect(spyWriteHtmlView).toHaveBeenCalledTimes(0);
+        expect(spyWriteServiceDescription).toHaveBeenCalledTimes(1);
+      });
+
       it('should not call writeHtmlView when query is provided even with text/html Accept header', async() => {
         const spyWriteHtmlView = jest.spyOn(instance, 'writeHtmlView');
 
@@ -3149,6 +3210,38 @@ INSERT DATA {
         );
 
         expect(spyWriteHtmlView).toHaveBeenCalledTimes(0);
+      });
+    });
+
+    describe('prefersHtml', () => {
+      function prefersHtml(accept: string | undefined, mediaType: string): boolean {
+        return HttpServiceSparqlEndpoint.prefersHtml(<any> { headers: { accept }}, mediaType);
+      }
+
+      it('should be true for browsers', () => {
+        expect(prefersHtml('text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'application/xml'))
+          .toBe(true);
+      });
+
+      it('should be true when only text/html or text/* is accepted', () => {
+        expect(prefersHtml('text/html', 'text/turtle')).toBe(true);
+        expect(prefersHtml('text/*', 'application/n-quads')).toBe(true);
+      });
+
+      it('should be false when text/html is accepted as much as the service description', () => {
+        expect(prefersHtml(undefined, 'application/n-quads')).toBe(false);
+        expect(prefersHtml('*/*', 'application/n-quads')).toBe(false);
+        expect(prefersHtml('text/*', 'text/turtle')).toBe(false);
+        expect(prefersHtml('text/html,text/turtle', 'text/turtle')).toBe(false);
+      });
+
+      it('should be false when the service description is preferred over text/html', () => {
+        expect(prefersHtml('application/n-quads,text/html;q=0.2', 'application/n-quads')).toBe(false);
+        expect(prefersHtml('text/turtle', 'text/turtle')).toBe(false);
+      });
+
+      it('should be false when text/html is not acceptable', () => {
+        expect(prefersHtml('text/html;q=0', 'text/turtle')).toBe(false);
       });
     });
 
