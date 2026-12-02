@@ -20,7 +20,7 @@ import type {
   LogicalJoinType,
 } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
-import { cachifyMetadata, estimateCardinality, MetadataValidationState } from '@comunica/utils-metadata';
+import { cachifyMetadata, MetadataValidationState, setCardinalityType } from '@comunica/utils-metadata';
 import { getOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 
@@ -557,7 +557,7 @@ TS
     // The expression of a left join can drop joined bindings, so the cardinality of its result is not exact
     if (action.expression) {
       const metadata = result.metadata;
-      result.metadata = async() => estimateCardinality(await metadata());
+      result.metadata = async() => setCardinalityType(await metadata(), 'estimate');
     }
 
     // Cache metadata

@@ -94,15 +94,20 @@ export function onFirstMetadataRequest(iterator: AsyncIterator<any>, onRequest: 
 }
 
 /**
- * Mark the cardinality of the given metadata as an estimate,
- * for an operation that can produce fewer or more results than its input, such as a filter.
- * An exact cardinality of zero stays exact, as these operations produce no results for an empty input.
- * @param metadata The metadata of the input.
- * @return The metadata with an estimated cardinality.
+ * Set the type of the cardinality of the given metadata.
+ * Only an exact cardinality that is not zero becomes an estimate,
+ * as operations that make their input's cardinality an estimate, such as a filter, produce no results for no input.
+ * @param metadata The metadata.
+ * @param type The type of cardinality.
+ * @return The metadata with a cardinality of the given type.
  */
-export function estimateCardinality<M extends { cardinality: RDF.QueryResultCardinality }>(metadata: M): M {
-  if (metadata.cardinality.type !== 'exact' || metadata.cardinality.value === 0) {
+export function setCardinalityType<M extends { cardinality: RDF.QueryResultCardinality }>(
+  metadata: M,
+  type: RDF.QueryResultCardinality['type'],
+): M {
+  const { cardinality } = metadata;
+  if (type === 'estimate' ? cardinality.type !== 'exact' || cardinality.value === 0 : cardinality.type === 'exact') {
     return metadata;
   }
-  return { ...metadata, cardinality: { ...metadata.cardinality, type: 'estimate' }};
+  return { ...metadata, cardinality: { ...cardinality, type }};
 }

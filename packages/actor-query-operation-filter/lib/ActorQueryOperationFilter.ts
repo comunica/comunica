@@ -7,7 +7,7 @@ import type { Bindings, IActionContext, IQueryOperationResult } from '@comunica/
 import { Algebra } from '@comunica/utils-algebra';
 import { bindingsToString } from '@comunica/utils-bindings-factory';
 import { isExpressionError } from '@comunica/utils-expression-evaluator';
-import { estimateCardinality } from '@comunica/utils-metadata';
+import { setCardinalityType } from '@comunica/utils-metadata';
 import { getSafeBindings, validateQueryOutput } from '@comunica/utils-query-operation';
 
 /**
@@ -66,7 +66,7 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
     return {
       type: 'bindings',
       bindingsStream,
-      metadata: async() => estimateCardinality(await output.metadata()),
+      metadata: async() => setCardinalityType(await output.metadata(), 'estimate'),
     };
   }
 }
