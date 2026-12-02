@@ -92,8 +92,6 @@ export class InternalEvaluator {
     const outputRaw = await this.mediatorQueryOperation.mediate({ operation, context });
     const output = getSafeBindings(outputRaw);
 
-    // Taking the first binding destroys the stream after it, while closing it from a data listener
-    // still lets a synchronous source, such as an in-memory store, produce all its bindings.
     const exists = (await output.bindingsStream.take(1).toArray()).length > 0;
     return new Eval.BooleanLiteral(expr.expression.not ? !exists : exists);
   }
