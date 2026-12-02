@@ -94,7 +94,7 @@ export class VoidMetadataEmitter {
     let statistics = this.cachedStatistics;
     if (statistics.length === 0) {
       try {
-        // Concurrent requests share one computation, as it can take long for large datasets
+        // Handle concurrent requests
         if (!this.cachedStatisticsPromise) {
           const promise = this.fetchVoIDStatistics(engine);
           this.cachedStatisticsPromise = promise;
@@ -151,8 +151,6 @@ export class VoidMetadataEmitter {
     const dataset = '_:defaultDataset';
     const graph = '_:defaultGraph';
 
-    // All statistics are computed in a single pass over the triples,
-    // as separate aggregate queries each keep their own state, which does not fit in memory for larger datasets.
     let triples = 0;
     let entities = 0;
     const distinctSubjects = new DistinctCounter();

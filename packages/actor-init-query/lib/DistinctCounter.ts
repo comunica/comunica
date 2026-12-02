@@ -1,11 +1,9 @@
 /**
- * Counts the distinct strings that are added to it.
- * Unlike a Set, it has no limit of 2^24 entries, and it takes less memory,
- * as it only keeps a 53-bit hash of each string, in an open-addressing hash table.
- * Strings with the same hash are counted once, but for 100 million strings, less than one such collision is expected.
+ * Counts the number of distinct strings.
+ * Since it only stores a 53-bit hash of each string, it has no upper limit on the number of entries.
+ * As such, it is approximate, with a very low chance of collisions.
  */
 export class DistinctCounter {
-  // A hash of 0 marks an empty slot, so the stored hashes are offset by 1.
   private hashes = new Float64Array(16);
   private count = 0;
 
