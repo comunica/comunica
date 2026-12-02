@@ -121,8 +121,9 @@ export class ActorRdfJoinMultiSmallest extends ActorRdfJoin<IActorRdfJoinMultiSm
 
   /**
    * If the cardinality of the given output is an estimate, read its first bindings ahead,
-   * so that the remaining entries are joined with its actual cardinality if it has fewer bindings than that,
-   * and otherwise with at least the number of bindings that were read.
+   * so that the remaining entries are joined with its actual cardinality if it has fewer bindings than that.
+   * Otherwise, its estimate is kept, as other estimates are multiplied with it,
+   * so that raising it to the number of bindings that were read can make them far too large.
    * This is not done under a LIMIT, as reading ahead would delay its first results and read bindings it may not need.
    * The output is changed in place, so that it remains linked to its node in the physical query plan.
    * @param output The output of a join.
@@ -140,15 +141,12 @@ export class ActorRdfJoinMultiSmallest extends ActorRdfJoin<IActorRdfJoinMultiSm
     }
     const { items, ended, iterator } = await readAhead(output.bindingsStream, this.readAheadLimit);
     output.bindingsStream = iterator;
-    output.metadata = async() => {
-      const metadata = await metadataOriginal();
-      if (ended) {
-        return { ...metadata, cardinality: { type: 'exact', value: items.length }};
-      }
-      return metadata.cardinality.value < items.length ?
-          { ...metadata, cardinality: { type: 'estimate', value: items.length }} :
-        metadata;
-    };
+    if (ended) {
+      output.metadata = async() => ({
+        ...await metadataOriginal(),
+        cardinality: { type: 'exact', value: items.length },
+      });
+    }
     return ended;
   }
 

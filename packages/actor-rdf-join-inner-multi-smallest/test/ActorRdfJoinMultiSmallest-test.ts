@@ -703,21 +703,15 @@ IActorRdfJoinSelectivityOutput
         ]);
       });
 
-      it('raises an estimated cardinality to the bindings that were read', async() => {
+      it('keeps the estimated cardinality of an output that does not end within the limit', async() => {
         const output = createOutput([ 'a1', 'a2', 'a3' ], { type: 'estimate', value: 1 });
         await expect(createActor(2).readAheadEstimate(output, context)).resolves.toBe(false);
-        await expect(output.metadata()).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 2 }});
+        await expect(output.metadata()).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 1 }});
         await expect(output.bindingsStream).toEqualBindingsStream([
           BF.bindings([[ DF.variable('a'), DF.literal('a1') ]]),
           BF.bindings([[ DF.variable('a'), DF.literal('a2') ]]),
           BF.bindings([[ DF.variable('a'), DF.literal('a3') ]]),
         ]);
-      });
-
-      it('keeps an estimated cardinality that is larger than the bindings that were read', async() => {
-        const output = createOutput([ 'a1', 'a2', 'a3' ], { type: 'estimate', value: 100 });
-        await expect(createActor(2).readAheadEstimate(output, context)).resolves.toBe(false);
-        await expect(output.metadata()).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 100 }});
       });
     });
   });
