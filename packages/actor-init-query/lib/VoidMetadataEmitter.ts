@@ -3,7 +3,9 @@ import type * as http from 'node:http';
 import type { Writable } from 'node:stream';
 import type * as RDF from '@rdfjs/types';
 
+import { termToString } from 'rdf-string';
 import type { QueryEngineBase } from '..';
+import { DistinctCounter } from './DistinctCounter';
 
 const quad = require('rdf-quad');
 
@@ -31,6 +33,7 @@ export class VoidMetadataEmitter {
 
   public readonly context: any;
   public cachedStatistics: RDF.Quad[] = [];
+  private cachedStatisticsPromise: Promise<RDF.Quad[]> | undefined;
 
   public constructor(
     context: any,
@@ -40,6 +43,7 @@ export class VoidMetadataEmitter {
 
   public invalidateCache(): void {
     this.cachedStatistics = [];
+    this.cachedStatisticsPromise = undefined;
   }
 
   /**
@@ -87,9 +91,25 @@ export class VoidMetadataEmitter {
     quads.push(quad(dataset, `${sd}defaultGraph`, graph));
     quads.push(quad(graph, rdfType, `${sd}Graph`));
 
-    if (this.cachedStatistics.length === 0) {
+    let statistics = this.cachedStatistics;
+    if (statistics.length === 0) {
       try {
-        await this.fetchVoIDStatistics(engine);
+        // Handle concurrent requests
+        if (!this.cachedStatisticsPromise) {
+          const promise = this.fetchVoIDStatistics(engine);
+          this.cachedStatisticsPromise = promise;
+          promise.catch(() => {
+            if (this.cachedStatisticsPromise === promise) {
+              this.cachedStatisticsPromise = undefined;
+            }
+          });
+        }
+        const promise = this.cachedStatisticsPromise;
+        statistics = await promise;
+        // Don't cache statistics from before the cache was invalidated
+        if (this.cachedStatisticsPromise === promise) {
+          this.cachedStatistics = statistics;
+        }
       } catch (error: any) {
         stdout.write(`[500] Server error in results: ${error.message} \n`);
         response.end('An internal server error occurred.\n');
@@ -97,7 +117,7 @@ export class VoidMetadataEmitter {
       }
     }
 
-    for (const q of this.cachedStatistics) {
+    for (const q of statistics) {
       quads.push(q);
     }
 
@@ -118,102 +138,80 @@ export class VoidMetadataEmitter {
   }
 
   /**
-   * Fetches the necessary VoID statistics quads and assigns them to this.cachedStatistics
+   * Fetches the necessary VoID statistics quads.
    * @param {QueryEngineBase} engine A SPARQL engine.
    * @private
    */
   private async fetchVoIDStatistics(
     engine: QueryEngineBase,
-  ): Promise<void> {
+  ): Promise<RDF.Quad[]> {
     const vd = 'http://rdfs.org/ns/void#';
     const rdf = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
     const rdfType = `${rdf}type`;
     const dataset = '_:defaultDataset';
     const graph = '_:defaultGraph';
 
-    const [ globalStatistics, classesStatistic, classPartitions, propertyPartitions ] = await Promise.all([
-      engine.queryBindings(
-        `
-SELECT
-  (COUNT(*) AS ?triples)
-  (SUM(IF(isIRI(?s), 1, 0)) AS ?entities)
-  (COUNT(DISTINCT ?s) AS ?distinctSubjects)
-  (COUNT(DISTINCT ?p) AS ?properties)
-  (COUNT(DISTINCT ?o) AS ?distinctObjects)
-WHERE {
-  ?s ?p ?o
-}
-    `,
-        this.context,
-      ),
-      engine.queryBindings(
-        `
-SELECT
-  (COUNT(DISTINCT ?c) AS ?classes)
-WHERE {
-  ?s a ?c
-}
-    `,
-        this.context,
-      ),
-      engine.queryBindings(
-        `
-SELECT ?class (COUNT(*) AS ?count)
-WHERE { ?s a ?class }
-GROUP BY ?class
-    `,
-        this.context,
-      ),
-      engine.queryBindings(
-        `
-SELECT ?property (COUNT(*) AS ?count)
-WHERE { ?s ?property ?o }
-GROUP BY ?property
-    `,
-        this.context,
-      ),
-    ]);
+    let triples = 0;
+    let entities = 0;
+    const distinctSubjects = new DistinctCounter();
+    const distinctObjects = new DistinctCounter();
+    const propertyTriples = new Map<string, number>();
+    const classEntities = new Map<string, { class: RDF.Term; count: number }>();
+    const bindingsStream = await engine.queryBindings('SELECT ?s ?p ?o WHERE { ?s ?p ?o }', this.context);
+    for await (const bindings of bindingsStream) {
+      const subject = bindings.get('s')!;
+      const predicate = bindings.get('p')!;
+      const object = bindings.get('o')!;
+      triples++;
+      if (subject.termType === 'NamedNode') {
+        entities++;
+      }
+      distinctSubjects.add(termToString(subject));
+      distinctObjects.add(termToString(object));
+      propertyTriples.set(predicate.value, (propertyTriples.get(predicate.value) ?? 0) + 1);
+      if (predicate.value === rdfType) {
+        const key = termToString(object);
+        const classEntry = classEntities.get(key);
+        if (classEntry) {
+          classEntry.count++;
+        } else {
+          classEntities.set(key, { class: object, count: 1 });
+        }
+      }
+    }
 
-    const xsdInteger = (n: string): string =>
+    const xsdInteger = (n: number): string =>
       `"${n}"^^http://www.w3.org/2001/XMLSchema#integer`;
+    const statistics: RDF.Quad[] = [];
 
-    await Promise.all([
-      (async(): Promise<void> => {
-        for await (const bindings of globalStatistics) {
-          this.cachedStatistics.push(quad(graph, `${vd}triples`, xsdInteger(bindings.get('triples')!.value)));
-          this.cachedStatistics.push(quad(graph, `${vd}entities`, xsdInteger(bindings.get('entities')!.value)));
-          this.cachedStatistics.push(quad(graph, `${vd}distinctSubjects`, xsdInteger(bindings.get('distinctSubjects')!.value)));
-          this.cachedStatistics.push(quad(graph, `${vd}properties`, xsdInteger(bindings.get('properties')!.value)));
-          this.cachedStatistics.push(quad(graph, `${vd}distinctObjects`, xsdInteger(bindings.get('distinctObjects')!.value)));
-        }
-      })(),
-      (async(): Promise<void> => {
-        for await (const bindings of classesStatistic) {
-          this.cachedStatistics.push(quad(graph, `${vd}classes`, xsdInteger(bindings.get('classes')!.value)));
-        }
-      })(),
-      (async(): Promise<void> => {
-        let i = 0;
-        for await (const bindings of classPartitions) {
-          const classPartition = `_:classPartition${i}`;
-          this.cachedStatistics.push(quad(dataset, `${vd}classPartition`, classPartition));
-          this.cachedStatistics.push(quad(classPartition, rdfType, `${vd}ClassPartition`));
-          this.cachedStatistics.push(quad(classPartition, `${vd}class`, bindings.get('class')!.value));
-          this.cachedStatistics.push(quad(classPartition, `${vd}entities`, xsdInteger(bindings.get('count')!.value)));
-          i++;
-        }
-      })(),
-      (async(): Promise<void> => {
-        let i = 0;
-        for await (const bindings of propertyPartitions) {
-          const propertyPartition = `_:propertyPartition${i}`;
-          this.cachedStatistics.push(quad(dataset, `${vd}propertyPartition`, propertyPartition));
-          this.cachedStatistics.push(quad(propertyPartition, rdfType, `${vd}PropertyPartition`));
-          this.cachedStatistics.push(quad(propertyPartition, `${vd}property`, bindings.get('property')!.value));
-          this.cachedStatistics.push(quad(propertyPartition, `${vd}triples`, xsdInteger(bindings.get('count')!.value)));
-          i++;
-        }
-      })(),
-    ]);
+    statistics.push(
+      quad(graph, `${vd}triples`, xsdInteger(triples)),
+      quad(graph, `${vd}entities`, xsdInteger(entities)),
+      quad(graph, `${vd}distinctSubjects`, xsdInteger(distinctSubjects.size)),
+      quad(graph, `${vd}properties`, xsdInteger(propertyTriples.size)),
+      quad(graph, `${vd}distinctObjects`, xsdInteger(distinctObjects.size)),
+      quad(graph, `${vd}classes`, xsdInteger(classEntities.size)),
+    );
+    let i = 0;
+    for (const { class: classTerm, count } of classEntities.values()) {
+      const classPartition = `_:classPartition${i++}`;
+      statistics.push(
+        quad(dataset, `${vd}classPartition`, classPartition),
+        quad(classPartition, rdfType, `${vd}ClassPartition`),
+        quad(classPartition, `${vd}class`, classTerm.value),
+        quad(classPartition, `${vd}entities`, xsdInteger(count)),
+      );
+    }
+    i = 0;
+    for (const [ property, count ] of propertyTriples) {
+      const propertyPartition = `_:propertyPartition${i++}`;
+      statistics.push(
+        quad(dataset, `${vd}propertyPartition`, propertyPartition),
+        quad(propertyPartition, rdfType, `${vd}PropertyPartition`),
+        quad(propertyPartition, `${vd}property`, property),
+        quad(propertyPartition, `${vd}triples`, xsdInteger(count)),
+      );
+    }
+    return statistics;
   }
 }
