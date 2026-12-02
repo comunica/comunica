@@ -89,7 +89,7 @@ sources:
     join-inner(multi-smallest) cardEst:~5 cardReal:5 timeSelf:Xms timeLife:Xms
       join-inner(hash-def) cardEst:~5 cardReal:5 timeSelf:Xms timeLife:Xms
         pattern (?s http://xmlns.com/foaf/0.1/knows ?f) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
-        join-inner(hash-def) cardEst:~5 cardReal:5 timeSelf:Xms timeLife:Xms
+        join-inner(hash-def) cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
           pattern (?s http://xmlns.com/foaf/0.1/name ?n) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
           pattern (?s http://xmlns.com/foaf/0.1/age ?a) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
 

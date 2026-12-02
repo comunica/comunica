@@ -7,7 +7,7 @@ import type {
 } from '@comunica/bus-rdf-join';
 import { ActorRdfJoin } from '@comunica/bus-rdf-join';
 import type { MediatorRdfJoinEntriesSort } from '@comunica/bus-rdf-join-entries-sort';
-import { KeysInitQuery } from '@comunica/context-entries';
+import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import type { TestResult } from '@comunica/core';
 import { passTestWithSideData } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
@@ -16,8 +16,10 @@ import type {
   IActionContext,
   IJoinEntryWithMetadata,
   ComunicaDataFactory,
+  IQueryOperationResultBindings,
 } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
+import { readAhead } from '@comunica/utils-iterator';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 
 /**
@@ -27,6 +29,7 @@ import { getSafeBindings } from '@comunica/utils-query-operation';
 export class ActorRdfJoinMultiSmallest extends ActorRdfJoin<IActorRdfJoinMultiSmallestTestSideData> {
   public readonly mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
   public readonly mediatorJoin: MediatorRdfJoin;
+  public readonly readAheadLimit: number;
 
   public constructor(args: IActorRdfJoinMultiSmallestArgs) {
     super(args, {
@@ -38,6 +41,8 @@ export class ActorRdfJoinMultiSmallest extends ActorRdfJoin<IActorRdfJoinMultiSm
     });
     this.mediatorJoinEntriesSort = args.mediatorJoinEntriesSort;
     this.mediatorJoin = args.mediatorJoin;
+    // A missing limit, as in configs that were compiled before it existed, disables reading ahead
+    this.readAheadLimit = args.readAheadLimit ?? 0;
   }
 
   /**
@@ -101,6 +106,9 @@ export class ActorRdfJoinMultiSmallest extends ActorRdfJoin<IActorRdfJoinMultiSm
       operation: algebraFactory
         .createJoin([ smallestEntry1.operation, smallestEntry2.operation ], false),
     };
+    if (await this.readAheadEstimate(firstEntry.output, action.context)) {
+      firstEntry.operationModified = true;
+    }
     entries.push(firstEntry);
     return {
       result: await this.mediatorJoin.mediate({
@@ -109,6 +117,39 @@ export class ActorRdfJoinMultiSmallest extends ActorRdfJoin<IActorRdfJoinMultiSm
         context: action.context,
       }),
     };
+  }
+
+  /**
+   * If the cardinality of the given output is an estimate, read its first bindings ahead,
+   * so that the remaining entries are joined with its actual cardinality if it has fewer bindings than that,
+   * and otherwise with at least the number of bindings that were read.
+   * This is not done under a LIMIT, as reading ahead would delay its first results and read bindings it may not need.
+   * The output is changed in place, so that it remains linked to its node in the physical query plan.
+   * @param output The output of a join.
+   * @param context The action context.
+   * @return If all bindings of the output were read.
+   */
+  public async readAheadEstimate(output: IQueryOperationResultBindings, context: IActionContext): Promise<boolean> {
+    if (this.readAheadLimit <= 0 || context.has(KeysQueryOperation.limitIndicator)) {
+      return false;
+    }
+    const metadataOriginal = output.metadata;
+    const { cardinality } = await metadataOriginal();
+    if (cardinality.type === 'exact') {
+      return false;
+    }
+    const { items, ended, iterator } = await readAhead(output.bindingsStream, this.readAheadLimit);
+    output.bindingsStream = iterator;
+    output.metadata = async() => {
+      const metadata = await metadataOriginal();
+      if (ended) {
+        return { ...metadata, cardinality: { type: 'exact', value: items.length }};
+      }
+      return metadata.cardinality.value < items.length ?
+          { ...metadata, cardinality: { type: 'estimate', value: items.length }} :
+        metadata;
+    };
+    return ended;
   }
 
   protected async getJoinCoefficients(
@@ -154,6 +195,14 @@ export interface IActorRdfJoinMultiSmallestArgs extends IActorRdfJoinArgs<IActor
    * A mediator for joining Bindings streams
    */
   mediatorJoin: MediatorRdfJoin;
+  /**
+   * The maximum number of bindings to read from the join of the two smallest streams
+   * before the remaining streams are joined, if its cardinality is an estimate.
+   * 0 disables reading ahead.
+   * @range {integer}
+   * @default {1000}
+   */
+  readAheadLimit?: number;
 }
 
 export interface IActorRdfJoinMultiSmallestTestSideData extends IActorRdfJoinTestSideData {

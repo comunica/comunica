@@ -3,10 +3,10 @@ import type { IActionRdfJoin } from '@comunica/bus-rdf-join';
 import { ActorRdfJoin } from '@comunica/bus-rdf-join';
 import type { IActionRdfJoinEntriesSort, MediatorRdfJoinEntriesSort } from '@comunica/bus-rdf-join-entries-sort';
 import type { IActionRdfJoinSelectivity, IActorRdfJoinSelectivityOutput } from '@comunica/bus-rdf-join-selectivity';
-import { KeysInitQuery } from '@comunica/context-entries';
+import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import type { Actor, IActorTest, Mediator } from '@comunica/core';
 import { ActionContext, Bus } from '@comunica/core';
-import type { IActionContext, IJoinEntryWithMetadata } from '@comunica/types';
+import type { IActionContext, IJoinEntryWithMetadata, IQueryOperationResultBindings } from '@comunica/types';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
@@ -582,6 +582,143 @@ IActorRdfJoinSelectivityOutput
       expect((<any> action.entries[1]).operation.called).toBe(2);
       expect((<any> action.entries[2]).operation.called).toBe(0);
       expect((<any> action.entries[3]).operation.called).toBe(0);
+    });
+
+    describe('reading ahead', () => {
+      let remainingEntries: any[];
+
+      function createActor(readAheadLimit: number): ActorRdfJoinMultiSmallest {
+        remainingEntries = [];
+        const mediatorJoinRecording: any = {
+          async mediate(a: any) {
+            if (a.entries.some((entry: any) => entry.operation.type === 'join')) {
+              remainingEntries = a.entries;
+            }
+            return mediatorJoin.mediate(a);
+          },
+        };
+        actor = new ActorRdfJoinMultiSmallest({
+          name: 'actor',
+          bus,
+          mediatorJoin: mediatorJoinRecording,
+          mediatorJoinSelectivity,
+          mediatorJoinEntriesSort,
+          readAheadLimit,
+        });
+        return actor;
+      }
+
+      function createOutput(
+        values: string[],
+        cardinality: RDF.QueryResultCardinality,
+      ): IQueryOperationResultBindings {
+        return {
+          type: 'bindings',
+          bindingsStream: <any> new ArrayIterator(
+            values.map(value => BF.bindings([[ DF.variable('a'), DF.literal(value) ]])),
+            { autoStart: false },
+          ),
+          metadata: async() => ({
+            state: new MetadataValidationState(),
+            cardinality,
+            variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+          }),
+        };
+      }
+
+      it('joins the remaining streams with the exact cardinality of a join that ends within the limit', async() => {
+        const actorReadAhead = createActor(10);
+        const action = action3();
+        const output = await actorReadAhead.run(action, await getSideData(action));
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([
+            [ DF.variable('a'), DF.literal('a1') ],
+            [ DF.variable('b'), DF.literal('b1') ],
+            [ DF.variable('c'), DF.literal('c1') ],
+          ]),
+          BF.bindings([
+            [ DF.variable('a'), DF.literal('a2') ],
+            [ DF.variable('b'), DF.literal('b2') ],
+            [ DF.variable('c'), DF.literal('c2') ],
+          ]),
+        ]);
+
+        const firstEntry = remainingEntries.find(entry => entry.operation.type === 'join');
+        expect(firstEntry.operationModified).toBe(true);
+        await expect(firstEntry.output.metadata()).resolves.toMatchObject({
+          cardinality: { type: 'exact', value: 2 },
+        });
+      });
+
+      it('joins the remaining streams with the original join if it does not end within the limit', async() => {
+        const actorReadAhead = createActor(1);
+        const action = action3();
+        const output = await actorReadAhead.run(action, await getSideData(action));
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([
+            [ DF.variable('a'), DF.literal('a1') ],
+            [ DF.variable('b'), DF.literal('b1') ],
+            [ DF.variable('c'), DF.literal('c1') ],
+          ]),
+          BF.bindings([
+            [ DF.variable('a'), DF.literal('a2') ],
+            [ DF.variable('b'), DF.literal('b2') ],
+            [ DF.variable('c'), DF.literal('c2') ],
+          ]),
+        ]);
+
+        const firstEntry = remainingEntries.find(entry => entry.operation.type === 'join');
+        expect(firstEntry.operationModified).toBeUndefined();
+      });
+
+      it('does not read ahead in an output with an exact cardinality', async() => {
+        const output = createOutput([ 'a1', 'a2' ], { type: 'exact', value: 2 });
+        const bindingsStream = output.bindingsStream;
+        await expect(createActor(10).readAheadEstimate(output, context)).resolves.toBe(false);
+        expect(output.bindingsStream).toBe(bindingsStream);
+      });
+
+      it('does not read ahead under a limit', async() => {
+        const output = createOutput([ 'a1', 'a2' ], { type: 'estimate', value: 2 });
+        const bindingsStream = output.bindingsStream;
+        await expect(createActor(10).readAheadEstimate(output, context.set(KeysQueryOperation.limitIndicator, 5)))
+          .resolves.toBe(false);
+        expect(output.bindingsStream).toBe(bindingsStream);
+      });
+
+      it('does not read ahead without a limit for reading ahead', async() => {
+        const output = createOutput([ 'a1', 'a2' ], { type: 'estimate', value: 2 });
+        const bindingsStream = output.bindingsStream;
+        await expect(createActor(<any> undefined).readAheadEstimate(output, context)).resolves.toBe(false);
+        expect(output.bindingsStream).toBe(bindingsStream);
+      });
+
+      it('makes the cardinality exact if the output ends within the limit', async() => {
+        const output = createOutput([ 'a1', 'a2' ], { type: 'estimate', value: 100 });
+        await expect(createActor(10).readAheadEstimate(output, context)).resolves.toBe(true);
+        await expect(output.metadata()).resolves.toMatchObject({ cardinality: { type: 'exact', value: 2 }});
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([[ DF.variable('a'), DF.literal('a1') ]]),
+          BF.bindings([[ DF.variable('a'), DF.literal('a2') ]]),
+        ]);
+      });
+
+      it('raises an estimated cardinality to the bindings that were read', async() => {
+        const output = createOutput([ 'a1', 'a2', 'a3' ], { type: 'estimate', value: 1 });
+        await expect(createActor(2).readAheadEstimate(output, context)).resolves.toBe(false);
+        await expect(output.metadata()).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 2 }});
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([[ DF.variable('a'), DF.literal('a1') ]]),
+          BF.bindings([[ DF.variable('a'), DF.literal('a2') ]]),
+          BF.bindings([[ DF.variable('a'), DF.literal('a3') ]]),
+        ]);
+      });
+
+      it('keeps an estimated cardinality that is larger than the bindings that were read', async() => {
+        const output = createOutput([ 'a1', 'a2', 'a3' ], { type: 'estimate', value: 100 });
+        await expect(createActor(2).readAheadEstimate(output, context)).resolves.toBe(false);
+        await expect(output.metadata()).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 100 }});
+      });
     });
   });
 });
