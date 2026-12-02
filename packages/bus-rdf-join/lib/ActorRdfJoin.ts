@@ -343,7 +343,6 @@ TS
       if (!hasZeroCardinality || optional) {
         const { selectivity } = await this.mediatorJoinSelectivity.mediate({ entries, context });
         cardinalityJoined.value *= selectivity;
-        // The selectivity is estimated, so the cardinality is only exact for a cross product that it does not change
         if (selectivity !== 1 || ActorRdfJoin.hasSharedVariable(metadatas)) {
           cardinalityJoined.type = 'estimate';
         }
