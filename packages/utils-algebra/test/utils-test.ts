@@ -6,7 +6,9 @@ import type { AlgebraTransformer } from '../lib/utils';
 import {
   algebraTransformer,
   copyMetadata,
+  getBoundVariableNames,
   getSubOperations,
+  getVariableNames,
   hasOperationType,
   inScopeVariables,
   transformer,
@@ -231,6 +233,72 @@ describe('getSubOperations', () => {
     operation.metadata = { hidden: AF.createNop() };
 
     expect(getSubOperations(operation)).toEqual([ pattern ]);
+  });
+});
+
+describe('getVariableNames', () => {
+  it('returns the variables of operations, expressions and EXISTS, but not of metadata', () => {
+    const pattern = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b'));
+    (<any> pattern).metadata = { variable: DF.variable('m') };
+    const filter = AF.createFilter(pattern, AF.createOperatorExpression('&&', [
+      AF.createOperatorExpression('=', [
+        AF.createTermExpression(DF.variable('b')),
+        AF.createTermExpression(DF.variable('c')),
+      ]),
+      AF.createExistenceExpression(false, AF.createPattern(DF.variable('d'), DF.namedNode('ex:p'), DF.variable('a'))),
+    ]));
+    const minus = AF.createMinus(pattern, AF.createPattern(DF.variable('e'), DF.namedNode('ex:q'), DF.variable('f')));
+    expect([ ...getVariableNames([ filter, minus, pattern ]) ].sort()).toEqual([ 'a', 'b', 'c', 'd', 'e', 'f' ]);
+  });
+
+  it('returns no variables for a value without them', () => {
+    expect(getVariableNames(AF.createPattern(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o'))))
+      .toEqual(new Set());
+  });
+});
+
+describe('getBoundVariableNames', () => {
+  const patternA = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b'));
+  const patternB = AF.createPattern(DF.variable('b'), DF.namedNode('ex:q'), DF.variable('c'));
+  const expression = AF.createTermExpression(DF.variable('x'));
+
+  it('should handle a BGP', () => {
+    expect(getBoundVariableNames(AF.createBgp([ patternA, patternB ])))
+      .toEqual(new Set([ 'a', 'b', 'c' ]));
+  });
+
+  it('should handle a path', () => {
+    expect(getBoundVariableNames(AF.createPath(
+      DF.variable('a'),
+      AF.createLink(DF.namedNode('ex:p')),
+      DF.variable('b'),
+      DF.variable('g'),
+    ))).toEqual(new Set([ 'a', 'b', 'g' ]));
+  });
+
+  it('should handle a join', () => {
+    expect(getBoundVariableNames(AF.createJoin([ patternA, patternB ])))
+      .toEqual(new Set([ 'a', 'b', 'c' ]));
+  });
+
+  it('should handle a filter', () => {
+    expect(getBoundVariableNames(AF.createFilter(patternA, expression)))
+      .toEqual(new Set([ 'a', 'b' ]));
+  });
+
+  it('should handle a BIND without its variable', () => {
+    expect(getBoundVariableNames(AF.createExtend(patternA, DF.variable('y'), expression)))
+      .toEqual(new Set([ 'a', 'b' ]));
+  });
+
+  it('should handle an OPTIONAL with only its left side', () => {
+    expect(getBoundVariableNames(AF.createLeftJoin(patternA, patternB)))
+      .toEqual(new Set([ 'a', 'b' ]));
+  });
+
+  it('should be empty for other operations', () => {
+    expect(getBoundVariableNames(AF.createUnion([ patternA, patternB ])))
+      .toEqual(new Set());
   });
 });
 

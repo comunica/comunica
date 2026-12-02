@@ -471,6 +471,51 @@ export const inScopeVariables: typeof algebraUtils.inScopeVariables =
     algebraUtils.inScopeVariables(op, (startObject, nodeCallBacks) =>
       visitor(startObject, ignoreDefaultKeys(nodeCallBacks)));
 
+/**
+ * Determine the names of all variables that occur in the given value, such as operations or expressions,
+ * including the variables of expressions and of the operations of EXISTS expressions.
+ * Unlike {@link inScopeVariables}, this includes variables that are not in scope,
+ * such as variables that only occur in the expression of a filter.
+ * @param value A value, such as an operation, an expression, or an array of these.
+ * @return The names of the variables.
+ */
+export function getVariableNames(value: object): Set<string> {
+  const names = new Set<string>();
+  transformer.visitObject(value, (child: any) => {
+    if (child.termType === 'Variable') {
+      names.add(child.value);
+    }
+  });
+  return names;
+}
+
+/**
+ * Determine the names of the variables that are bound in every solution of the given operation.
+ * Unlike {@link inScopeVariables}, this leaves out variables that may be unbound, such as those of OPTIONALs.
+ * This only looks into patterns, paths, BGPs, joins, filters, BINDs, and the left side of OPTIONALs,
+ * so it can leave out variables of other operations that are always bound.
+ * @param operation An operation.
+ * @return The names of the variables.
+ */
+export function getBoundVariableNames(operation: Operation): Set<string> {
+  if (isKnownOperation(operation, Types.PATTERN) || isKnownOperation(operation, Types.BGP)) {
+    return getVariableNames(operation);
+  }
+  if (isKnownOperation(operation, Types.PATH)) {
+    return getVariableNames([ operation.subject, operation.object, operation.graph ]);
+  }
+  if (isKnownOperation(operation, Types.JOIN)) {
+    return new Set(operation.input.flatMap(input => [ ...getBoundVariableNames(input) ]));
+  }
+  if (isKnownOperation(operation, Types.FILTER) || isKnownOperation(operation, Types.EXTEND)) {
+    return getBoundVariableNames(operation.input);
+  }
+  if (isKnownOperation(operation, Types.LEFT_JOIN)) {
+    return getBoundVariableNames(operation.input[0]);
+  }
+  return new Set();
+}
+
 type VisitCallBacks = Parameters<typeof algebraUtils.visitOperation>[1];
 
 /**
