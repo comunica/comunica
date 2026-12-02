@@ -1,6 +1,6 @@
 import type { MediatorHttp } from '@comunica/bus-http';
 import type { MediatorQuerySerialize } from '@comunica/bus-query-serialize';
-import { KeysHttp, KeysInitQuery } from '@comunica/context-entries';
+import { KeysHttp, KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { Actor } from '@comunica/core';
 import type {
   Bindings,
@@ -374,20 +374,14 @@ export class QuerySourceSparql implements IQuerySource {
           }
         }
 
-        // Don't send count queries if disabled.
-        if (!this.cardinalityCountQueries) {
+        // Don't send count queries if disabled, or if this is the only source of the query.
+        if (!this.cardinalityCountQueries || context.get(KeysQueryOperation.querySources)?.length === 1) {
           return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         }
 
         // Abort the count request on timeout, so that it does not keep occupying the endpoint.
         const abortController = new AbortController();
-        const existingAbortSignal = context.get(KeysHttp.httpAbortSignal);
-        const countContext = context.set(
-          KeysHttp.httpAbortSignal,
-          existingAbortSignal ?
-            AbortSignal.any([ existingAbortSignal, abortController.signal ]) :
-            abortController.signal,
-        );
+        const countContext = QuerySourceSparql.withAbortSignal(context, abortController.signal);
         const timeoutHandler = setTimeout(() => {
           resolve({
             type: 'estimate',
@@ -561,17 +555,108 @@ export class QuerySourceSparql implements IQuerySource {
 
     switch (bindMethod) {
       case 'values':
-        return algebraFactory.createJoin([
-          algebraFactory.createValues(
-            addBindings.metadata.variables.map(v => v.variable),
-            bindings.map(binding => Object.fromEntries([ ...binding ]
-              .map(([ key, value ]) => [ key.value, <RDF.Literal | RDF.NamedNode> value ]))),
-          ),
-          operation,
-        ], false);
+        return QuerySourceSparql.joinValues(algebraFactory, algebraFactory.createValues(
+          addBindings.metadata.variables.map(v => v.variable),
+          bindings.map(binding => Object.fromEntries([ ...binding ]
+            .map(([ key, value ]) => [ key.value, <RDF.Literal | RDF.NamedNode> value ]))),
+        ), operation);
       case 'union': { throw new Error('Not implemented yet: "union" case'); }
       case 'filter': { throw new Error('Not implemented yet: "filter" case'); }
     }
+  }
+
+  /**
+   * Join values with an operation.
+   * @param algebraFactory The algebra factory.
+   * @param values The values.
+   * @param operation The operation to join with.
+   */
+  public static joinValues(
+    algebraFactory: AlgebraFactory,
+    values: Algebra.Values,
+    operation: Algebra.Operation,
+  ): Algebra.Operation {
+    switch (operation.type) {
+      case Algebra.Types.FILTER: {
+        const filter = <Algebra.Filter> operation;
+        if (!QuerySourceSparql.usesVariables(filter.expression, values.variables)) {
+          return algebraFactory.createFilter(
+            QuerySourceSparql.joinValues(algebraFactory, values, filter.input),
+            filter.expression,
+          );
+        }
+        break;
+      }
+      case Algebra.Types.EXTEND: {
+        const extend = <Algebra.Extend> operation;
+        if (!QuerySourceSparql.usesVariables([ extend.variable, extend.expression ], values.variables)) {
+          return algebraFactory.createExtend(
+            QuerySourceSparql.joinValues(algebraFactory, values, extend.input),
+            extend.variable,
+            extend.expression,
+          );
+        }
+        break;
+      }
+      case Algebra.Types.JOIN: {
+        const hoisted = QuerySourceSparql.hoistJoinFilters(algebraFactory, <Algebra.Join> operation, values.variables);
+        if (hoisted) {
+          return QuerySourceSparql.joinValues(algebraFactory, values, hoisted);
+        }
+        break;
+      }
+    }
+    return algebraFactory.createJoin([ values, operation ], false);
+  }
+
+  /**
+   * Check if any of the given variables occurs in the given value.
+   * @param value A value, such as an operation, an expression, or an array of these.
+   * @param variables The variables to look for.
+   */
+  public static usesVariables(value: object, variables: RDF.Variable[]): boolean {
+    const names = algebraUtils.getVariableNames(value);
+    return variables.some(variable => names.has(variable.value));
+  }
+
+  /**
+   * Move filters out of the entries of a join, so that they apply to the whole join.
+   * @param algebraFactory The algebra factory.
+   * @param join The join.
+   * @param variables Variables that the moved filters may not use.
+   * @return The join wrapped in the moved filters, or undefined if no filters were moved.
+   */
+  public static hoistJoinFilters(
+    algebraFactory: AlgebraFactory,
+    join: Algebra.Join,
+    variables: RDF.Variable[],
+  ): Algebra.Operation | undefined {
+    const expressions: Algebra.Expression[] = [];
+    const inputs = join.input.map((entry, index) => {
+      const otherVariables = new Set(join.input
+        .filter((_, otherIndex) => otherIndex !== index)
+        .flatMap(other => algebraUtils.inScopeVariables(other).map(variable => variable.value)));
+      const boundVariables = algebraUtils.getBoundVariableNames(entry);
+      let input = entry;
+      while (input.type === Algebra.Types.FILTER) {
+        const expression = (<Algebra.Filter> input).expression;
+        if (QuerySourceSparql.usesVariables(expression, variables) || [ ...algebraUtils.getVariableNames(expression) ]
+          .some(name => otherVariables.has(name) && !boundVariables.has(name))) {
+          break;
+        }
+        expressions.push(expression);
+        input = (<Algebra.Filter> input).input;
+      }
+      return input;
+    });
+    if (expressions.length === 0) {
+      return undefined;
+    }
+    // Keep nested filters of an entry in their original order
+    return expressions.reduceRight<Algebra.Operation>(
+      (operation, expression) => algebraFactory.createFilter(operation, expression),
+      algebraFactory.createJoin(inputs, false),
+    );
   }
 
   /**
@@ -704,7 +789,25 @@ export class QuerySourceSparql implements IQuerySource {
     // Index undef variables
     const undefVariablesSet = new Set(undefVariables.map(v => v.value));
 
-    const rawStream = await this.endpointFetcher.fetchBindings(endpoint, query, this.getRequestOptions(context));
+    // Abort request if its results are not fully consumed (e.g., with a LIMIT)
+    const abortController = new AbortController();
+    const rawStream = await this.endpointFetcher.fetchBindings(
+      endpoint,
+      query,
+      this.getRequestOptions(QuerySourceSparql.withAbortSignal(context, abortController.signal)),
+    );
+    let ended = false;
+    rawStream.on('end', () => {
+      ended = true;
+    });
+    rawStream.on('close', () => {
+      if (!ended) {
+        rawStream.on('error', () => {
+          // Do nothing
+        });
+        abortController.abort();
+      }
+    });
 
     const wrapped = wrap<any>(rawStream, { autoStart: false, maxBufferSize: Number.POSITIVE_INFINITY });
     return wrapped.map<RDF.Bindings>((rawData: Record<string, RDF.Term>) => {
@@ -717,6 +820,19 @@ export class QuerySourceSparql implements IQuerySource {
       }).filter(([ _, v ]) => Boolean(v));
       return this.bindingsFactory.bindings(bindings);
     });
+  }
+
+  /**
+   * Add an abort signal to a context, in addition to its existing abort signal, if any.
+   * @param context A context.
+   * @param signal An abort signal.
+   */
+  public static withAbortSignal(context: IActionContext, signal: AbortSignal): IActionContext {
+    const existingAbortSignal = context.get(KeysHttp.httpAbortSignal);
+    return context.set(
+      KeysHttp.httpAbortSignal,
+      existingAbortSignal ? AbortSignal.any([ existingAbortSignal, signal ]) : signal,
+    );
   }
 
   public toString(): string {
