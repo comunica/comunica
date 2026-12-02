@@ -1067,22 +1067,6 @@ IQueryOperationResultBindings
       });
     });
 
-    describe('getOperationVariableNames', () => {
-      it('returns the variables of patterns and expressions, but not of metadata', () => {
-        const pattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b'));
-        (<any> pattern).metadata = { x: DF.variable('m') };
-        const operation = FACTORY.createFilter(
-          pattern,
-          FACTORY.createOperatorExpression('=', [
-            FACTORY.createTermExpression(DF.variable('b')),
-            FACTORY.createTermExpression(DF.variable('c')),
-          ]),
-        );
-        expect([ ...ActorRdfJoinMultiBind.getOperationVariableNames([ operation, pattern ]) ].sort())
-          .toEqual([ 'a', 'b', 'c' ]);
-      });
-    });
-
     describe('createReusingOperationBinder', () => {
       const operations = [ FACTORY.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b')) ];
       let operationBinder: jest.Mock;

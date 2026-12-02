@@ -69,21 +69,6 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
   }
 
   /**
-   * Determine the names of all variables that occur in the given operations.
-   * We can't use `inScopeVariables` here, as we really need ALL variables, not just in-scope ones.
-   * @param operations Operations.
-   */
-  public static getOperationVariableNames(operations: Algebra.Operation[]): Set<string> {
-    const names = new Set<string>();
-    algebraUtils.transformer.visitObject(operations, (value: any) => {
-      if (value.termType === 'Variable') {
-        names.add(value.value);
-      }
-    });
-    return names;
-  }
-
-  /**
    * Wrap an operation binder so it avoids duplicate identical requests.
    * @param operations The operations that are bound.
    * @param operationBinder A callback to retrieve the bindings stream of bound operations.
@@ -100,7 +85,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
       return operationBinder;
     }
     // Intermediary results with equal variables produce the same bound operations
-    const variables = ActorRdfJoinMultiBind.getOperationVariableNames(operations);
+    const variables = algebraUtils.getVariableNames(operations);
     const reusableBindings = new Map<string, Bindings[]>();
     let reusableBindingsTotal = 0;
     return async(boundOperations: Algebra.Operation[], operationBindings: Bindings): Promise<BindingsStream> => {
