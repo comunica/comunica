@@ -103,7 +103,7 @@ export function setCardinalityType<M extends { cardinality: RDF.QueryResultCardi
   metadata: M,
   type: RDF.QueryResultCardinality['type'],
 ): M {
-  if (metadata.cardinality.type !== (type === 'exact' ? 'estimate' : 'exact')) {
+  if (metadata.cardinality.type === type) {
     return metadata;
   }
   return { ...metadata, cardinality: { ...metadata.cardinality, type }};

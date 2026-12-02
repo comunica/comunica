@@ -25,7 +25,10 @@ describe('ActorQueryOperationDistinctIdentity', () => {
           BF.bindings([[ DF.variable('a'), DF.literal('3') ]]),
           BF.bindings([[ DF.variable('a'), DF.literal('2') ]]),
         ], { autoStart: false }),
-        metadata: () => Promise.resolve({ cardinality: 5, variables: [{ variable: DF.variable('a') }]}),
+        metadata: () => Promise.resolve({
+          cardinality: { type: 'estimate', value: 5 },
+          variables: [{ variable: DF.variable('a') }],
+        }),
         operated: arg,
         type: 'bindings',
       }),
@@ -49,7 +52,7 @@ describe('ActorQueryOperationDistinctIdentity', () => {
             DF.namedNode('o'),
           ),
         ], { autoStart: false }),
-        metadata: () => Promise.resolve({ cardinality: 3 }),
+        metadata: () => Promise.resolve({ cardinality: { type: 'estimate', value: 3 }}),
         operated: arg,
         type: 'quads',
       }),
@@ -172,7 +175,7 @@ describe('ActorQueryOperationDistinctIdentity', () => {
         const op: any = { operation: { type: 'distinct' }, context: new ActionContext() };
         const output = getSafeBindings(await actor.run(op, undefined));
         await expect(output.metadata()).resolves.toEqual({
-          cardinality: 5,
+          cardinality: { type: 'estimate', value: 5 },
           variables: [{ variable: DF.variable('a') }],
         });
         expect(output.type).toBe('bindings');
@@ -191,7 +194,7 @@ describe('ActorQueryOperationDistinctIdentity', () => {
         );
         const op: any = { operation: { type: 'distinct' }, context: new ActionContext() };
         const output = getSafeQuads(await actor.run(op, undefined));
-        await expect(output.metadata()).resolves.toEqual({ cardinality: 3 });
+        await expect(output.metadata()).resolves.toEqual({ cardinality: { type: 'estimate', value: 3 }});
         expect(output.type).toBe('quads');
         await expect(output.quadStream.toArray()).resolves.toEqual([
           DF.quad(
