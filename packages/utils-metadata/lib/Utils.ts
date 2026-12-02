@@ -95,9 +95,8 @@ export function onFirstMetadataRequest(iterator: AsyncIterator<any>, onRequest: 
 
 /**
  * Set the type of the cardinality of the given metadata.
- * An exact cardinality of zero always remains exact,
- * as the operations that use this, such as filters, produce no results for an empty input.
- * This allows joins to return immediately when one of their entries is empty.
+ * Exact cardinalities of zero always always remains exact,
+ * even if it is set to estimate, as emptiness is guaranteed.
  * @param metadata The metadata.
  * @param type The type of cardinality.
  * @return The metadata with a cardinality of the given type.
