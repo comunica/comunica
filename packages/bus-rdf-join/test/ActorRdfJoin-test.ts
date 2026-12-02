@@ -1333,6 +1333,12 @@ IActorRdfJoinSelectivityOutput
         await expect(result.metadata()).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 6 }});
       });
 
+      it('keeps an exact cardinality of zero', async() => {
+        mockOutput({ type: 'exact', value: 0 });
+        const result = await instance.run({ ...action, expression: <any> {}}, undefined!);
+        await expect(result.metadata()).resolves.toMatchObject({ cardinality: { type: 'exact', value: 0 }});
+      });
+
       it('keeps an exact cardinality without an expression', async() => {
         mockOutput({ type: 'exact', value: 6 });
         const result = await instance.run(action, undefined!);

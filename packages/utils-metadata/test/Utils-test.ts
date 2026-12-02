@@ -149,6 +149,11 @@ describe('Utils', () => {
       expect(metadata.cardinality.type).toBe('exact');
     });
 
+    it('keeps an exact cardinality of zero when marking it as an estimate', () => {
+      const metadata = { cardinality: { type: 'exact', value: 0 }};
+      expect(setCardinalityType(<any> metadata, 'estimate')).toBe(metadata);
+    });
+
     it('marks an estimated cardinality as exact', () => {
       const metadata = { cardinality: { type: 'estimate', value: 0 }};
       expect(setCardinalityType(<any> metadata, 'exact')).toEqual({ cardinality: { type: 'exact', value: 0 }});

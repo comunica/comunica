@@ -95,6 +95,9 @@ export function onFirstMetadataRequest(iterator: AsyncIterator<any>, onRequest: 
 
 /**
  * Set the type of the cardinality of the given metadata.
+ * An exact cardinality of zero always remains exact,
+ * as the operations that use this, such as filters, produce no results for an empty input.
+ * This allows joins to return immediately when one of their entries is empty.
  * @param metadata The metadata.
  * @param type The type of cardinality.
  * @return The metadata with a cardinality of the given type.
@@ -104,6 +107,9 @@ export function setCardinalityType<M extends { cardinality: RDF.QueryResultCardi
   type: RDF.QueryResultCardinality['type'],
 ): M {
   if (metadata.cardinality.type === type) {
+    return metadata;
+  }
+  if (type === 'estimate' && metadata.cardinality.value === 0) {
     return metadata;
   }
   return { ...metadata, cardinality: { ...metadata.cardinality, type }};
