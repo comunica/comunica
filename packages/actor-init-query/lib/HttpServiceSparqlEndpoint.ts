@@ -447,7 +447,6 @@ export class HttpServiceSparqlEndpoint {
     ], request);
     const html = variants.find((variant: any) => variant.type === HttpServiceSparqlEndpoint.MIME_HTML);
     const serviceDescription = variants.find((variant: any) => variant.type === mediaType);
-    // The service description is the default, so it is also returned if both are accepted as much, e.g., for */*
     return html.q > serviceDescription.q;
   }
 
