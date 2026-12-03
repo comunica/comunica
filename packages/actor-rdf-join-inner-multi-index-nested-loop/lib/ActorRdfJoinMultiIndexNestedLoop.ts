@@ -82,15 +82,10 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
           algebraFactory,
           bindingsFactory,
         ),
-        metadata: async() => {
-          const metadata = await this.constructResultMetadata(action.entries, sideData.metadatas, action.context, {
-            termOrder: sideData.metadatas[first].termOrder,
-          });
-          if (sideData.cardinality < metadata.cardinality.value) {
-            metadata.cardinality = { type: 'estimate', value: sideData.cardinality };
-          }
-          return metadata;
-        },
+        // The cardinality is estimated like other join actors do, so that it does not depend on the chosen actor
+        metadata: () => this.constructResultMetadata(action.entries, sideData.metadatas, action.context, {
+          termOrder: sideData.metadatas[first].termOrder,
+        }),
       },
       physicalPlanMetadata: {
         bindIndex: first,
@@ -135,13 +130,13 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
    * @param entries The join entries.
    * @param first The index of the first entry.
    * @param lookupCost The cost of a single lookup.
-   * @return The order, the cost of evaluating the join in that order, and the number of results.
+   * @return The order, and the cost of evaluating the join in that order.
    */
   public static getLookupOrder(
     entries: IJoinEntryWithMetadata[],
     first: number,
     lookupCost: number,
-  ): { order: number[]; iterations: number; cardinality: number } {
+  ): { order: number[]; iterations: number } {
     const bound = new Set(entries[first].metadata.variables.map(variable => variable.variable.value));
     const todo = entries.map((_, i) => i).filter(i => i !== first);
     const order: number[] = [];
@@ -165,7 +160,7 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
         bound.add(variable.variable.value);
       }
     }
-    return { order, iterations, cardinality: rows };
+    return { order, iterations };
   }
 
   protected async getJoinCoefficients(
@@ -186,7 +181,7 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
     }
 
     // Pick the first entry that leads to the cheapest order.
-    let best: { first: number; order: number[]; iterations: number; cardinality: number } | undefined;
+    let best: { first: number; order: number[]; iterations: number } | undefined;
     for (const first of firstCandidates) {
       const lookupOrder = ActorRdfJoinMultiIndexNestedLoop.getLookupOrder(entries, first, this.lookupCost);
       if (!best || lookupOrder.iterations < best.iterations) {
@@ -202,7 +197,7 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
       persistedItems: 0,
       blockingItems: 0,
       requestTime,
-    }, { ...sideData, first: best!.first, order: best!.order, cardinality: best!.cardinality });
+    }, { ...sideData, first: best!.first, order: best!.order });
   }
 }
 
@@ -229,8 +224,4 @@ export interface IActorRdfJoinMultiIndexNestedLoopTestSideData extends IActorRdf
    * The indexes of the other entries, in the order they are looked up.
    */
   order: number[];
-  /**
-   * The estimated number of results.
-   */
-  cardinality: number;
 }
