@@ -7,14 +7,18 @@ that joins operations that are only related via an equality in a filter on a new
 instead of filtering their cross product.
 
 For example, in `{ ?a ?p ?x . ?b ?q ?y . FILTER(STR(?x) = STR(?y)) }`,
-both patterns bind `STR(?x)` and `STR(?y)` to a new variable, so that they are joined on it.
-The filter is kept, and the new variable is projected away.
+both patterns bind `STR(?x)` and `STR(?y)` to a new variable.
+The query is rewritten to the following, where `?key` stands for a variable that does not occur in the query:
 
-This applies to `sameTerm` calls and to equalities between `STR` calls,
-as these are only true if both sides are the same term.
+```sparql
+SELECT ?a ?p ?x ?b ?q ?y WHERE {
+  { ?a ?p ?x . BIND(STR(?x) AS ?key) }
+  { ?b ?q ?y . BIND(STR(?y) AS ?key) }
+  FILTER(STR(?x) = STR(?y))
+}
+```
 
-It skips filters that are evaluated by a source, and filters of left joins,
-as these can be used in bind joins, which can not bind on the new variable.
+This applies to `sameTerm` calls and to equalities between `STR` calls.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).

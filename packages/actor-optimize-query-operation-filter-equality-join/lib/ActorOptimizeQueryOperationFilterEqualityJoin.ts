@@ -16,9 +16,8 @@ import type * as RDF from '@rdfjs/types';
  * A comunica Filter Equality Join Optimize Query Operation Actor.
  *
  * It rewrites a filter over a join, with an equality such as FILTER(STR(?a) = STR(?b)) between join entries that
- * are not joined otherwise, so that each of the two entries binds its side of the equality to a new variable.
+ * are not joined otherwise, so both entries bind their side of the equality to a new variable.
  * The entries are then joined on that variable, instead of filtering their cross product.
- * The filter is kept, and the new variable is projected away.
  */
 export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimizeQueryOperation {
   public static readonly KEY_VARIABLE_PREFIX = '__comunica_join_key_';
@@ -38,7 +37,7 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
     const dataFactory: ComunicaDataFactory = action.context.getSafe(KeysInitQuery.dataFactory);
     const algebraFactory = new AlgebraFactory(dataFactory);
 
-    // New variables must not occur anywhere in the query
+    // A helper to ensure newly minted variables don't clash with existing ones.
     const variableNames = ActorOptimizeQueryOperationFilterEqualityJoin.getVariableNames(action.operation);
     let counter = 0;
     const createKeyVariable = (): RDF.Variable => {
@@ -126,9 +125,8 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
   }
 
   /**
-   * Get the equalities in an expression that are true only if both sides are the same term,
-   * and must hold for the expression to be true.
-   * These are sameTerm calls, and equalities of STR calls, which are simple literals.
+   * Get the equalities in an expression that are true only if both sides are the same term.
+   * These are sameTerm calls, and equalities of STR calls.
    * @param expression An expression.
    * @return Pairs of the expressions on both sides of the equalities.
    */
