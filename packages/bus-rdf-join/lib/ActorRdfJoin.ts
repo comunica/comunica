@@ -355,44 +355,23 @@ TS
 
   /**
    * Order the given join entries using the join-entries-sort bus.
-   * @param {MediatorRdfJoinEntriesSort} mediatorJoinEntriesSort A mediator for sorting join entries.
-   * @param {IJoinEntryWithMetadata[]} entries An array of join entries.
+   * @param mediatorJoinEntriesSort A mediator for sorting join entries.
+   * @param entries The join entries to sort.
    * @param context The action context.
-   * @return {IJoinEntryWithMetadata[]} The sorted join entries.
+   * @return The sorted join entries, or a failed test if no variable is shared by at least two entries.
    */
   public static async sortJoinEntries(
     mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort,
     entries: IJoinEntryWithMetadata[],
     context: IActionContext,
   ): Promise<TestResult<IJoinEntryWithMetadata[]>> {
-    // If there is a stream that can contain undefs, we don't modify the join order.
-    const hasUndefVars = entries.some(entry => entry.metadata.variables.some(variable => variable.canBeUndef));
-    if (hasUndefVars) {
-      return passTest(entries);
-    }
-
-    // Calculate number of occurrences of each variable
     const variableOccurrences: Record<string, number> = {};
     for (const entry of entries) {
-      for (const variable of entry.metadata.variables) {
-        let counter = variableOccurrences[variable.variable.value];
-        if (!counter) {
-          counter = 0;
-        }
-        variableOccurrences[variable.variable.value] = ++counter;
+      for (const { variable } of entry.metadata.variables) {
+        variableOccurrences[variable.value] = (variableOccurrences[variable.value] ?? 0) + 1;
       }
     }
-
-    // Determine variables that occur in at least two join entries
-    const multiOccurrenceVariables: string[] = [];
-    for (const [ variable, count ] of Object.entries(variableOccurrences)) {
-      if (count >= 2) {
-        multiOccurrenceVariables.push(variable);
-      }
-    }
-
-    // Reject if no entries have common variables
-    if (multiOccurrenceVariables.length === 0) {
+    if (!Object.values(variableOccurrences).some(occurrences => occurrences >= 2)) {
       return failTest(`Bind join can only join entries with at least one common variable`);
     }
 
