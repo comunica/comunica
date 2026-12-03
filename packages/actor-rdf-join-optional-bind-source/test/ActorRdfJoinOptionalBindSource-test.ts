@@ -1,3 +1,4 @@
+import { ActorRdfJoinMultiBindSource } from '@comunica/actor-rdf-join-inner-multi-bind-source';
 import type { IActionRdfJoin } from '@comunica/bus-rdf-join';
 import type { MediatorRdfJoinSelectivity } from '@comunica/bus-rdf-join-selectivity';
 import { KeysInitQuery } from '@comunica/context-entries';
@@ -8,7 +9,7 @@ import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import { assignOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import { ArrayIterator } from 'asynciterator';
+import { ArrayIterator, TransformIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorRdfJoinOptionalBindSource } from '../lib/ActorRdfJoinOptionalBindSource';
 import '@comunica/utils-jest';
@@ -58,12 +59,13 @@ describe('ActorRdfJoinOptionalBindSource', () => {
           joinBindings: true,
         }),
         queryBindings(operation: Algebra.Operation, ctx: IActionContext, options: any) {
-          const results = options.joinBindings.bindings.toArray().then((bindings: RDF.Bindings[]) => {
+          return new TransformIterator(async() => {
+            const bindings: RDF.Bindings[] = await options.joinBindings.bindings.toArray();
             calls.push({ operation, bindings, context: ctx });
-            return bindings.flatMap(binding => (data[binding.get(DF.variable('a'))?.value ?? ''] ?? [])
+            const results = bindings.flatMap(binding => (data[binding.get(DF.variable('a'))?.value ?? ''] ?? [])
               .map(value => binding.set(DF.variable('b'), DF.namedNode(value))));
-          });
-          return <any> { toArray: () => results };
+            return new ArrayIterator(results, { autoStart: false });
+          }, { autoStart: false });
         },
       },
     };
@@ -209,10 +211,12 @@ describe('ActorRdfJoinOptionalBindSource', () => {
       source.source.queryBindings = <any> ((operation: any, ctx: any, options: any) => {
         pending++;
         maxPending = Math.max(maxPending, pending);
-        const results = new Promise(resolve => setTimeout(resolve, 10))
-          .then(() => queryBindings(operation, ctx, options).toArray())
-          .finally(() => pending--);
-        return { toArray: () => results };
+        return new TransformIterator(async() => {
+          await new Promise(resolve => setTimeout(resolve, 10));
+          const results = await queryBindings(operation, ctx, options).toArray();
+          pending--;
+          return new ArrayIterator(results, { autoStart: false });
+        }, { autoStart: false });
       });
       const { result } = await (<any> actor).getOutput(action);
       await expect(result.bindingsStream.toArray()).resolves.toHaveLength(4);
@@ -221,7 +225,10 @@ describe('ActorRdfJoinOptionalBindSource', () => {
 
     it('emits errors of the source', async() => {
       const action = getAction([ row(DF.namedNode('ex:a1'), 'ex:x1') ], source);
-      source.source.queryBindings = <any> (() => ({ toArray: () => Promise.reject(new Error('source error')) }));
+      source.source.queryBindings = <any> (() => new TransformIterator(
+        () => Promise.reject(new Error('source error')),
+        { autoStart: false },
+      ));
       const { result } = await (<any> actor).getOutput(action);
       await expect(result.bindingsStream.toArray()).rejects.toThrow('source error');
     });
@@ -258,14 +265,34 @@ describe('ActorRdfJoinOptionalBindSource', () => {
       expect(calls).toHaveLength(1);
       expect(calls[0].bindings).toHaveLength(1);
       expect(calls[0].bindings[0].get(DF.variable('x')))
-        .toEqual(DF.namedNode(`${ActorRdfJoinOptionalBindSource.BLANK_NODE_IRI_PREFIX}0`));
+        .toEqual(DF.namedNode(`${ActorRdfJoinMultiBindSource.BLANK_NODE_IRI_PREFIX}0`));
     });
 
-    it('does not query the source if all bindings of a block have blank nodes for operation variables', async() => {
+    it('passes blank nodes for variables that are not in scope of the operation as IRIs', async() => {
+      const left = BF.bindings([
+        [ DF.variable('a'), DF.namedNode('ex:a1') ],
+        [ DF.variable('x'), DF.blankNode('x') ],
+      ]);
+      const action = getAction([ left ], source);
+      // The operation only projects ?a and ?b, so its ?x is not the ?x of the left bindings
+      action.entries[1].operation = assignOperationSource(AF.createProject(AF.createJoin([
+        AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b')),
+        AF.createPattern(DF.variable('a'), DF.namedNode('ex:r'), DF.variable('x')),
+      ]), [ DF.variable('a'), DF.variable('b') ]), source);
+      const { result } = await (<any> actor).getOutput(action);
+      await expect(result.bindingsStream).toEqualBindingsStream([
+        left.set(DF.variable('b'), DF.namedNode('ex:b1')),
+      ]);
+      expect(calls[0].bindings[0].get(DF.variable('x')))
+        .toEqual(DF.namedNode(`${ActorRdfJoinMultiBindSource.BLANK_NODE_IRI_PREFIX}0`));
+    });
+
+    it('passes no bindings if all bindings of a block have blank nodes for operation variables', async() => {
       const action = getAction([ row(DF.blankNode('a'), 'ex:x1') ], source);
       const { result } = await (<any> actor).getOutput(action);
       await expect(result.bindingsStream).toEqualBindingsStream([ row(DF.blankNode('a'), 'ex:x1') ]);
-      expect(calls).toHaveLength(0);
+      expect(calls).toHaveLength(1);
+      expect(calls[0].bindings).toHaveLength(0);
     });
   });
 

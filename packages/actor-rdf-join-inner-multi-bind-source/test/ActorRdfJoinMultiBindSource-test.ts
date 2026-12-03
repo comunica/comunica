@@ -721,7 +721,7 @@ describe('ActorRdfJoinMultiBindSource', () => {
           ]),
           BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ]]),
         ];
-        await expect(actor.queryTarget(
+        await expect(ActorRdfJoinMultiBindSource.queryTarget(
           { sourceWrapper: sourceRecording, operation },
           new ArrayIterator<RDF.Bindings>(bindings, { autoStart: false }),
           metadata,
@@ -748,7 +748,7 @@ describe('ActorRdfJoinMultiBindSource', () => {
         const bindings = [
           BF.bindings([[ DF.variable('a'), DF.blankNode('a') ]]),
         ];
-        await expect(actor.queryTarget(
+        await expect(ActorRdfJoinMultiBindSource.queryTarget(
           { sourceWrapper: sourceRecording, operation },
           new ArrayIterator<RDF.Bindings>(bindings, { autoStart: false }),
           metadata,
