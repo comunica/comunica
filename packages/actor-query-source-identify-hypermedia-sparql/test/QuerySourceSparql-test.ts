@@ -1,6 +1,6 @@
 import { PassThrough } from 'node:stream';
 import { ActorQuerySerializeSparql } from '@comunica/actor-query-serialize-sparql';
-import { KeysCore, KeysHttp, KeysInitQuery } from '@comunica/context-entries';
+import { KeysCore, KeysHttp, KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext, ActionContextKey } from '@comunica/core';
 import type { IActionContext, IDataset, QueryResultCardinality } from '@comunica/types';
 import { AlgebraFactory, Algebra } from '@comunica/utils-algebra';
@@ -8,6 +8,7 @@ import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import { assignOperationEquivalentQueryString } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
+import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator, wrap } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 
@@ -49,6 +50,15 @@ function testUrl(label: string): string {
 const iriS = DF.namedNode(testUrl('s'));
 const iriP = DF.namedNode(testUrl('p'));
 const iriO = DF.namedNode(testUrl('o'));
+
+/**
+ * Request the metadata of the given stream, so that its cardinality is determined, and return the stream.
+ * @param stream A stream from a query source.
+ */
+function withMetadata<T extends AsyncIterator<any>>(stream: T): T {
+  stream.getProperty('metadata');
+  return stream;
+}
 
 function isCountQuery(query: string): boolean {
   return query.indexOf('COUNT') > 0;
@@ -231,7 +241,7 @@ describe('QuerySourceSparql', () => {
     });
 
     it('should count the HTTP requests it makes', async() => {
-      await source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO), planContext).toArray();
+      await withMetadata(source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO), planContext)).toArray();
 
       expect(planNode.appendMetadata).toHaveBeenCalledWith({ httpRequests: 1 });
       expect(planNode.appendMetadata).toHaveBeenCalledWith({ httpRequests: 2 });
@@ -246,11 +256,11 @@ describe('QuerySourceSparql', () => {
 
   describe('queryBindings', () => {
     it('should return data', async() => {
-      await expect(source.queryBindings(AF.createPattern(
+      await expect(withMetadata(source.queryBindings(AF.createPattern(
         iriS,
         DF.variable('p'),
         iriO,
-      ), ctx))
+      ), ctx)))
         .toEqualBindingsStream([
           BF.fromRecord({
             p: DF.namedNode('p1'),
@@ -275,13 +285,35 @@ describe('QuerySourceSparql', () => {
       });
     });
 
+    it('should only send a count query once the metadata is requested', async() => {
+      const stream = source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO), ctx);
+      await expect(stream.toArray()).resolves.toHaveLength(3);
+      expect(mediatorHttp.mediate).toHaveBeenCalledTimes(1);
+
+      await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 3 }});
+      expect(mediatorHttp.mediate).toHaveBeenCalledTimes(2);
+      expect(mediatorHttp.mediate).toHaveBeenLastCalledWith({
+        context: contextWithAbortSignal(ctx),
+        init: {
+          body: new URLSearchParams({ query: `SELECT ( COUNT( * ) AS ?count ) WHERE { <${testUrl('s')}> ?p <${testUrl('o')}> . }` }),
+          headers: expect.anything(),
+          method: 'POST',
+        },
+        input: url,
+      });
+    });
+
     it('should return data with local cardinality estimation', async() => {
       jest.spyOn(source, 'estimateOperationCardinality').mockResolvedValue({
         type: 'estimate',
         value: 1,
         dataset: url,
       });
-      await expect(source.queryBindings(AF.createPattern(DF.namedNode('s'), DF.variable('p'), DF.namedNode('o')), ctx))
+      await expect(withMetadata(source.queryBindings(
+        AF.createPattern(DF.namedNode('s'), DF.variable('p'), DF.namedNode('o')),
+        ctx,
+      )))
         .toEqualBindingsStream([
           BF.fromRecord({
             p: DF.namedNode('p1'),
@@ -556,6 +588,64 @@ describe('QuerySourceSparql', () => {
           p: DF.namedNode('p3'),
         }),
       ]);
+    });
+
+    it('should not send a COUNT query when the query has a single source', async() => {
+      const singleSourceContext = ctx.set(KeysQueryOperation.querySources, [ <any> {} ]);
+      const stream = source.queryBindings(AF.createPattern(
+        iriS,
+        DF.variable('p'),
+        iriO,
+        DF.defaultGraph(),
+      ), singleSourceContext);
+      await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves
+        .toEqual({
+          state: expect.any(MetadataValidationState),
+          cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: url },
+          variables: [
+            { variable: DF.variable('p'), canBeUndef: false },
+          ],
+        });
+      await expect(stream.toArray()).resolves.toHaveLength(3);
+      expect(mediatorHttp.mediate).toHaveBeenCalledTimes(1);
+    });
+
+    it('should send a COUNT query for a query with multiple sources after a query with a single source', async() => {
+      const pattern = AF.createPattern(iriS, DF.variable('p'), iriO, DF.defaultGraph());
+      const stream1 = source.queryBindings(pattern, ctx.set(KeysQueryOperation.querySources, [ <any> {} ]));
+      await expect(new Promise(resolve => stream1.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY }});
+      await stream1.toArray();
+
+      const stream2 = source.queryBindings(pattern, ctx.set(KeysQueryOperation.querySources, [ <any> {}, <any> {} ]));
+      await expect(new Promise(resolve => stream2.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 3 }});
+      await stream2.toArray();
+    });
+
+    it('should share the SPARQL query parser of endpoint fetchers between sources', () => {
+      const otherSource = new QuerySourceSparql(
+        url,
+        url,
+        ctx,
+        mediatorHttp,
+        mediatorQuerySerialize,
+        'values',
+        DF,
+        AF,
+        BF,
+        false,
+        64,
+        10,
+        true,
+        true,
+        0,
+        false,
+        {},
+      );
+      expect((<any> otherSource).endpointFetcher.sparqlQueryParser)
+        .toBe((<any> source).endpointFetcher.sparqlQueryParser);
+      expect((<any> source).endpointFetcher.sparqlQueryParser).toBe(QuerySourceSparql.getSparqlQueryParser());
     });
 
     it('should emit metadata when cardinalityCountQueries is false', async() => {
@@ -1101,6 +1191,43 @@ describe('QuerySourceSparql', () => {
         .rejects.toThrow(new Error('Some stream error'));
     });
 
+    it('should emit metadata with infinity count for an erroring count stream', async() => {
+      const thisMediator: any = {
+        mediate() {
+          const stream = new PassThrough();
+          stream._read = () => setImmediate(() => stream.emit('error', new Error('Some stream error')));
+          return {
+            headers: new Headers({ 'Content-Type': 'application/sparql-results+json' }),
+            body: stream,
+            ok: true,
+          };
+        },
+      };
+      source = new QuerySourceSparql(
+        url,
+        url,
+        ctx,
+        thisMediator,
+        mediatorQuerySerialize,
+        'values',
+        DF,
+        AF,
+        BF,
+        false,
+        64,
+        10,
+        true,
+        true,
+        0,
+        false,
+        {},
+      );
+      const stream = source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO, DF.defaultGraph()), ctx);
+      await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves.toMatchObject({
+        cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY },
+      });
+    });
+
     it('should emit metadata with infinity count for invalid count results', async() => {
       const thisMediator: any = {
         mediate(action: any) {
@@ -1356,7 +1483,10 @@ describe('QuerySourceSparql', () => {
         {},
       );
 
-      await expect(source.queryBindings(AF.createPattern(DF.namedNode('s'), DF.variable('p'), DF.namedNode('o')), ctx))
+      await expect(withMetadata(source.queryBindings(
+        AF.createPattern(DF.namedNode('s'), DF.variable('p'), DF.namedNode('o')),
+        ctx,
+      )))
         .toEqualBindingsStream([
           BF.fromRecord({
             p: DF.namedNode('p1'),
@@ -1423,7 +1553,7 @@ describe('QuerySourceSparql', () => {
       it('should perform an url encoded HTTP POST request when acceptPost includes the url-encoded type', async() => {
         source = getSource([ 'application/x-www-form-urlencoded', 'application/sparql-query' ]);
 
-        await expect(source.queryBindings(operationIn, ctx)).toEqualBindingsStream(expectedResult);
+        await expect(withMetadata(source.queryBindings(operationIn, ctx))).toEqualBindingsStream(expectedResult);
 
         expect(mediatorHttp.mediate).toHaveBeenCalledTimes(2);
         expect(mediatorHttp.mediate).toHaveBeenCalledWith({
@@ -1440,7 +1570,7 @@ describe('QuerySourceSparql', () => {
       it('should perform a direct HTTP POST request when acceptPost doesn\'t include the url-encoded type', async() => {
         source = getSource([ 'application/sparql-query' ]);
 
-        await expect(source.queryBindings(operationIn, ctx)).toEqualBindingsStream(expectedResult);
+        await expect(withMetadata(source.queryBindings(operationIn, ctx))).toEqualBindingsStream(expectedResult);
 
         expect(mediatorHttp.mediate).toHaveBeenCalledTimes(2);
         expect(mediatorHttp.mediate).toHaveBeenCalledWith({
@@ -1602,7 +1732,7 @@ describe('QuerySourceSparql', () => {
     });
 
     it('should return data when joining bindings', async() => {
-      await expect(source.queryBindings(
+      await expect(withMetadata(source.queryBindings(
         AF.createPattern(iriS, DF.variable('p'), iriO),
         ctx,
         {
@@ -1611,7 +1741,7 @@ describe('QuerySourceSparql', () => {
             metadata: <any> { variables: []},
           },
         },
-      ))
+      )))
         .toEqualBindingsStream([
           BF.fromRecord({
             p: DF.namedNode('p1'),
@@ -1637,7 +1767,7 @@ describe('QuerySourceSparql', () => {
     });
 
     it('ignores queryString for joinBindings', async() => {
-      await expect(source.queryBindings(
+      await expect(withMetadata(source.queryBindings(
         AF.createPattern(iriS, DF.variable('p'), iriO),
         ctx.set(KeysInitQuery.queryString, 'abc'), // This must be ignored
         {
@@ -1646,7 +1776,7 @@ describe('QuerySourceSparql', () => {
             metadata: <any> { variables: []},
           },
         },
-      ))
+      )))
         .toEqualBindingsStream([
           BF.fromRecord({
             p: DF.namedNode('p1'),
@@ -1706,6 +1836,69 @@ describe('QuerySourceSparql', () => {
 
           variables: [],
         });
+    });
+
+    function createSourceWithMediator(thisMediator: any): QuerySourceSparql {
+      return new QuerySourceSparql(
+        url,
+        url,
+        ctx,
+        thisMediator,
+        mediatorQuerySerialize,
+        'values',
+        DF,
+        AF,
+        BF,
+        false,
+        64,
+        10,
+        false,
+        false,
+        0,
+        false,
+        {},
+      );
+    }
+
+    it('should abort the request when its results are not read until the end', async() => {
+      let requestContext: IActionContext | undefined;
+      const body = new Readable({
+        read() {
+          // Never end, like a large result that is not read further
+        },
+      });
+      body.push('{ "head": { "vars": [ "p" ] }, "results": { "bindings": [ { "p": { "type": "uri", "value": "p1" } },');
+      source = createSourceWithMediator({
+        async mediate(action: any) {
+          requestContext = action.context;
+          // Like a real response, the body errors when the request is aborted
+          action.context.get(KeysHttp.httpAbortSignal)
+            .addEventListener('abort', () => body.destroy(new Error('aborted')));
+          return { headers: new Headers({ 'Content-Type': 'application/sparql-results+json' }), body, ok: true };
+        },
+      });
+      const stream = source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO), ctx);
+      await expect(new Promise(resolve => stream.once('data', resolve))).resolves.toBeDefined();
+      const signal = requestContext!.get(KeysHttp.httpAbortSignal)!;
+      expect(signal.aborted).toBeFalsy();
+
+      stream.destroy();
+      await new Promise(resolve => setImmediate(resolve));
+      expect(signal.aborted).toBeTruthy();
+    });
+
+    it('should not abort the request when its results are read until the end', async() => {
+      let requestContext: IActionContext | undefined;
+      source = createSourceWithMediator({
+        mediate(action: any) {
+          requestContext = action.context;
+          return mediatorHttp.mediate(action);
+        },
+      });
+      await expect(source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO), ctx).toArray())
+        .resolves.toHaveLength(3);
+      await new Promise(resolve => setImmediate(resolve));
+      expect(requestContext!.get(KeysHttp.httpAbortSignal)!.aborted).toBeFalsy();
     });
 
     it.each([
@@ -1788,10 +1981,10 @@ describe('QuerySourceSparql', () => {
         false,
         {},
       );
-      source.queryBindings(
+      withMetadata(source.queryBindings(
         AF.createPattern(iriS, DF.variable('p'), iriO),
         ctx.set(KeysHttp.httpAbortSignal, existingAbortController.signal),
-      );
+      ));
       await new Promise(resolve => setImmediate(resolve));
       const signal = countContext!.get(KeysHttp.httpAbortSignal)!;
       expect(signal.aborted).toBeFalsy();
@@ -1869,7 +2062,7 @@ describe('QuerySourceSparql', () => {
         ]);
 
       expect(mediatorHttp.mediate).toHaveBeenCalledWith({
-        context: ctx.set(KeysInitQuery.queryString, 'abc'),
+        context: contextWithAbortSignal(ctx.set(KeysInitQuery.queryString, 'abc')),
         init: {
           body: new URLSearchParams({ query: 'abc' }),
           headers: expect.anything(),
@@ -1890,7 +2083,7 @@ describe('QuerySourceSparql', () => {
       ]);
 
       expect(mediatorHttp.mediate).toHaveBeenCalledWith({
-        context: ctx.set(KeysInitQuery.queryString, 'abc'),
+        context: contextWithAbortSignal(ctx.set(KeysInitQuery.queryString, 'abc')),
         init: {
           body: new URLSearchParams({ query: 'equivalent' }),
           headers: expect.anything(),
@@ -1901,12 +2094,12 @@ describe('QuerySourceSparql', () => {
     });
 
     it('should not pass the original queryString if queryFormat is not sparql', async() => {
-      await expect(source.queryBindings(
+      await expect(withMetadata(source.queryBindings(
         AF.createPattern(DF.namedNode('s'), DF.variable('p'), DF.namedNode('o')),
         ctx
           .set(KeysInitQuery.queryString, 'abc')
           .set(KeysInitQuery.queryFormat, { language: 'graphql', version: '1.0' }),
-      ))
+      )))
         .toEqualBindingsStream([
           BF.fromRecord({
             p: DF.namedNode('p1'),
@@ -2614,7 +2807,7 @@ describe('QuerySourceSparql', () => {
       await expect(source.queryBindings(pattern, ctx)).toEqualBindingsStream([
         BF.fromRecord({ p: DF.literal('anonymous') }),
       ]);
-      expect(contexts).toEqual([ ctx ]);
+      expect(contexts).toEqual([ contextWithAbortSignal(ctx) ]);
     });
 
     it('should send quads requests with the context of the call, not of the source creation', async() => {
@@ -2668,7 +2861,11 @@ describe('QuerySourceSparql', () => {
         expect(source.queryBindings(pattern, ctxA)).toEqualBindingsStream([ BF.fromRecord({ p: DF.literal('A') }) ]),
         expect(source.queryBindings(pattern, ctxB)).toEqualBindingsStream([ BF.fromRecord({ p: DF.literal('B') }) ]),
       ]);
-      expect(contexts).toEqual([ ctxA, ctxB, ctxA ]);
+      expect(contexts).toEqual([
+        contextWithAbortSignal(ctxA),
+        contextWithAbortSignal(ctxB),
+        contextWithAbortSignal(ctxA),
+      ]);
       expect(mediatorHttpUser.mediate.mock.calls.map((call: any) => call[0].input))
         .toEqual([ url, url, `${url}backup` ]);
     });
@@ -2701,6 +2898,122 @@ describe('QuerySourceSparql', () => {
         ]),
         AF.createNop(),
       ]));
+    });
+
+    it('should join values inside filters that do not use variables of the values', async() => {
+      const pattern = AF.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b'));
+      const expressionB = AF.createOperatorExpression('>', [
+        AF.createTermExpression(DF.variable('b')),
+        AF.createTermExpression(DF.literal('1')),
+      ]);
+      const expressionA = AF.createOperatorExpression('bound', [ AF.createTermExpression(DF.variable('a')) ]);
+      const values = AF.createValues([ DF.variable('a') ], [{ a: DF.namedNode('a1') }]);
+      await expect(QuerySourceSparql.addBindingsToOperation(
+        AF,
+        'values',
+        AF.createFilter(AF.createFilter(pattern, expressionA), expressionB),
+        {
+          bindings: new ArrayIterator<RDF.Bindings>([ BF.fromRecord({ a: DF.namedNode('a1') }) ], { autoStart: false }),
+          metadata: <any> { variables: [{ variable: DF.variable('a'), canBeUndef: false }]},
+        },
+      )).resolves.toEqual(AF.createFilter(
+        AF.createJoin([ values, AF.createFilter(pattern, expressionA) ], false),
+        expressionB,
+      ));
+    });
+
+    it('should not join values inside filters with EXISTS expressions that use variables of the values', async() => {
+      const pattern = AF.createPattern(DF.variable('b'), DF.namedNode('p'), DF.variable('c'));
+      const operation = AF.createFilter(
+        pattern,
+        AF.createExistenceExpression(false, AF.createPattern(DF.variable('a'), DF.namedNode('q'), DF.variable('b'))),
+      );
+      const values = AF.createValues([ DF.variable('a') ], [{ a: DF.namedNode('a1') }]);
+      await expect(QuerySourceSparql.addBindingsToOperation(AF, 'values', operation, {
+        bindings: new ArrayIterator<RDF.Bindings>([ BF.fromRecord({ a: DF.namedNode('a1') }) ], { autoStart: false }),
+        metadata: <any> { variables: [{ variable: DF.variable('a'), canBeUndef: false }]},
+      })).resolves.toEqual(AF.createJoin([ values, operation ], false));
+    });
+
+    describe('with joins and BINDs', () => {
+      const values = AF.createValues([ DF.variable('a') ], [{ a: DF.namedNode('a1') }]);
+      const patternA = AF.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b'));
+      const patternB = AF.createPattern(DF.variable('b'), DF.namedNode('q'), DF.variable('c'));
+      const patternC = AF.createPattern(DF.variable('c'), DF.namedNode('r'), DF.variable('d'));
+
+      function greaterThanOne(variable: string): Algebra.Expression {
+        return AF.createOperatorExpression('>', [
+          AF.createTermExpression(DF.variable(variable)),
+          AF.createTermExpression(DF.literal('1')),
+        ]);
+      }
+
+      function addValues(operation: Algebra.Operation): Promise<Algebra.Operation> {
+        return QuerySourceSparql.addBindingsToOperation(AF, 'values', operation, {
+          bindings: new ArrayIterator<RDF.Bindings>([ BF.fromRecord({ a: DF.namedNode('a1') }) ], { autoStart: false }),
+          metadata: <any> { variables: [{ variable: DF.variable('a'), canBeUndef: false }]},
+        });
+      }
+
+      it('should move filters out of join entries that bind the variables of the expression', async() => {
+        const expressionB = greaterThanOne('b');
+        const expressionC = greaterThanOne('c');
+        await expect(addValues(AF.createJoin([
+          patternA,
+          AF.createFilter(AF.createFilter(patternB, expressionB), expressionC),
+        ], false))).resolves.toEqual(AF.createFilter(
+          AF.createFilter(AF.createJoin([ values, AF.createJoin([ patternA, patternB ], false) ], false), expressionB),
+          expressionC,
+        ));
+      });
+
+      it('should only move the filters of join entries that can be moved', async() => {
+        const expressionA = greaterThanOne('a');
+        const expressionC = greaterThanOne('c');
+        await expect(addValues(AF.createJoin([
+          AF.createFilter(patternA, expressionA),
+          AF.createFilter(AF.createFilter(patternB, expressionA), expressionC),
+        ], false))).resolves.toEqual(AF.createFilter(
+          AF.createJoin([
+            values,
+            AF.createJoin([ AF.createFilter(patternA, expressionA), AF.createFilter(patternB, expressionA) ], false),
+          ], false),
+          expressionC,
+        ));
+      });
+
+      it('should not move filters out of join entries that may not bind variables of other entries', async() => {
+        const operation = AF.createJoin([
+          AF.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('d')),
+          AF.createFilter(AF.createLeftJoin(patternB, patternC), greaterThanOne('d')),
+        ], false);
+        await expect(addValues(operation)).resolves.toEqual(AF.createJoin([ values, operation ], false));
+      });
+
+      it('should not move filters out of join entries if they use variables of the values', async() => {
+        const operation = AF.createJoin([ patternB, AF.createFilter(patternA, greaterThanOne('a')) ], false);
+        await expect(addValues(operation)).resolves.toEqual(AF.createJoin([ values, operation ], false));
+      });
+
+      it('should join values inside BINDs that do not use variables of the values', async() => {
+        const expression = greaterThanOne('b');
+        await expect(addValues(AF.createExtend(AF.createFilter(patternA, expression), DF.variable('x'), expression)))
+          .resolves.toEqual(AF.createExtend(
+            AF.createFilter(AF.createJoin([ values, patternA ], false), expression),
+            DF.variable('x'),
+            expression,
+          ));
+      });
+
+      it('should not join values inside BINDs with expressions that use variables of the values', async() => {
+        const operation = AF.createExtend(patternA, DF.variable('x'), greaterThanOne('a'));
+        await expect(addValues(operation)).resolves.toEqual(AF.createJoin([ values, operation ], false));
+      });
+
+      it('should not join values inside BINDs to variables of the values', async() => {
+        const operation = AF.createExtend(patternB, DF.variable('a'), greaterThanOne('b'));
+        await expect(addValues(operation)).resolves.toEqual(AF.createJoin([ values, operation ], false));
+      });
     });
 
     it('should throw on union', async() => {

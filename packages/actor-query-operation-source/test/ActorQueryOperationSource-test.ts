@@ -176,6 +176,21 @@ describe('ActorQueryOperationSource', () => {
         ]);
       });
 
+      it('should destroy the stream of the source when its output is destroyed', async() => {
+        const stream = new ArrayIterator(
+          [ BF.bindings([[ DFF.variable('x'), DFF.literal('1') ]]) ],
+          { autoStart: false },
+        );
+        stream.setProperty('metadata', { cardinality: { type: 'exact', value: 1 }, variables: []});
+        const wrapper = silentSource(() => stream);
+        const output = <IQueryOperationResultBindings> await actor.run({
+          context: silentContext(),
+          operation: assignOperationSource(AF.createNop(), <any> wrapper),
+        });
+        output.bindingsStream.destroy();
+        expect(stream.destroyed).toBe(true);
+      });
+
       it('should emit a single empty solution when the source errors', async() => {
         const wrapper = silentSource(() =>
           new TransformIterator(() => Promise.reject(new Error('Source down')), { autoStart: false }));

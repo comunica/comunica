@@ -1,6 +1,6 @@
 import type { Bindings, BindingsStream, IActionContext, IQuerySource } from '@comunica/types';
 import type { AlgebraFactory } from '@comunica/utils-algebra';
-import { Algebra, isKnownOperation } from '@comunica/utils-algebra';
+import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { materializeOperation, materializeTerm } from '@comunica/utils-query-operation';
 import { AsyncIterator } from 'asynciterator';
@@ -38,6 +38,7 @@ interface ILevel {
 export class IndexNestedLoopIterator extends AsyncIterator<Bindings> {
   private readonly levels: ILevel[] = [];
   private pending = false;
+  private pendingStream: BindingsStream | undefined;
 
   /**
    * @param input The stream of bindings to join.
@@ -124,10 +125,12 @@ export class IndexNestedLoopIterator extends AsyncIterator<Bindings> {
     this.levels.push(level);
     this.pending = true;
     const stream = source.queryBindings(bound, context);
+    this.pendingStream = stream;
     stream.on('data', (result: Bindings) => level.results.push(result));
     stream.on('error', error => this.destroy(error));
     stream.on('end', () => {
       this.pending = false;
+      this.pendingStream = undefined;
       this.readable = true;
     });
   }
@@ -140,12 +143,12 @@ export class IndexNestedLoopIterator extends AsyncIterator<Bindings> {
   protected bindOperation(operation: Algebra.Operation, bindings: Bindings): Algebra.Operation {
     // Patterns are bound directly, as they are the most common lookups.
     if (isKnownOperation(operation, Algebra.Types.PATTERN)) {
-      return Object.assign(this.algebraFactory.createPattern(
+      return algebraUtils.copyMetadata(this.algebraFactory.createPattern(
         materializeTerm(operation.subject, bindings),
         materializeTerm(operation.predicate, bindings),
         materializeTerm(operation.object, bindings),
         materializeTerm(operation.graph, bindings),
-      ), { metadata: operation.metadata });
+      ), operation);
     }
     return materializeOperation(operation, bindings, this.algebraFactory, this.bindingsFactory!);
   }
@@ -161,5 +164,6 @@ export class IndexNestedLoopIterator extends AsyncIterator<Bindings> {
   protected override _end(destroy?: boolean): void {
     super._end(destroy);
     this.input.destroy();
+    this.pendingStream?.destroy();
   }
 }
