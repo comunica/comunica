@@ -845,11 +845,88 @@ IActorRdfJoinSelectivityOutput
     });
   });
 
+  describe('boundDistinctValues', () => {
+    function meta(value: number, ...variables: [ string, number? ][]) {
+      return {
+        state: new MetadataValidationState(),
+        cardinality: { type: <const> 'estimate', value },
+        variables: variables.map(([ label, distinctValues ]) =>
+          ({ variable: DF.variable(label), canBeUndef: false, distinctValues })),
+      };
+    }
+    const variables = [ 'a', 'b', 'c' ].map(label => ({ variable: DF.variable(label), canBeUndef: false }));
+
+    it('should bound distinct values by those of all entries binding a variable, and by the cardinality', () => {
+      expect(ActorRdfJoin.boundDistinctValues(variables, [
+        meta(10, [ 'a', 8 ], [ 'b', 9 ]),
+        meta(5, [ 'a' ], [ 'b', 7 ], [ 'c' ]),
+      ], 6)).toEqual([
+        { variable: DF.variable('a'), canBeUndef: false, distinctValues: 5 },
+        { variable: DF.variable('b'), canBeUndef: false, distinctValues: 6 },
+        { variable: DF.variable('c'), canBeUndef: false },
+      ]);
+    });
+  });
+
   describe('constructResultMetadata', () => {
     let instance: Dummy;
 
     beforeEach(() => {
       instance = new Dummy(mediatorJoinSelectivity);
+    });
+
+    it('should bound distinct values by those of the entries', async() => {
+      await expect(instance.constructResultMetadata([], [
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 100 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: false, distinctValues: 10 },
+            { variable: DF.variable('b'), canBeUndef: false, distinctValues: 20 },
+          ],
+        },
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 50 },
+          variables: [
+            { variable: DF.variable('b'), canBeUndef: false, distinctValues: 5 },
+            { variable: DF.variable('c'), canBeUndef: false, distinctValues: 30 },
+          ],
+        },
+      ], action.context, {})).resolves.toMatchObject({
+        variables: [
+          { variable: DF.variable('a'), canBeUndef: false, distinctValues: 10 },
+          { variable: DF.variable('b'), canBeUndef: false, distinctValues: 5 },
+          { variable: DF.variable('c'), canBeUndef: false, distinctValues: 30 },
+        ],
+      });
+    });
+
+    it('should bound distinct values by those of the first entry for optional joins', async() => {
+      await expect(instance.constructResultMetadata([], [
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 100 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: false, distinctValues: 10 },
+            { variable: DF.variable('b'), canBeUndef: false, distinctValues: 20 },
+          ],
+        },
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 50 },
+          variables: [
+            { variable: DF.variable('b'), canBeUndef: false, distinctValues: 5 },
+            { variable: DF.variable('c'), canBeUndef: false, distinctValues: 30 },
+          ],
+        },
+      ], action.context, {}, true)).resolves.toMatchObject({
+        variables: [
+          { variable: DF.variable('a'), canBeUndef: false, distinctValues: 10 },
+          { variable: DF.variable('b'), canBeUndef: false, distinctValues: 20 },
+          { variable: DF.variable('c'), canBeUndef: true },
+        ],
+      });
     });
 
     it('should return partial metadata if it is fully valid', async() => {

@@ -168,6 +168,33 @@ TS
   }
 
   /**
+   * Bound the number of distinct values of the given variables by those of the given metadata,
+   * as a variable takes at most as many values as in any of them, and as there are bindings.
+   * Variables for which none of the metadata reports distinct values are left without them.
+   * @param variables The variables to bound.
+   * @param metadatas Metadata of operations whose bindings the variables take their values from.
+   * @param cardinality The number of bindings.
+   */
+  public static boundDistinctValues(
+    variables: MetadataVariable[],
+    metadatas: MetadataBindings[],
+    cardinality: number,
+  ): MetadataVariable[] {
+    return variables.map((variable) => {
+      let known = false;
+      let distinctValues = cardinality;
+      for (const metadata of metadatas) {
+        const variableEntry = metadata.variables.find(entry => entry.variable.equals(variable.variable));
+        if (variableEntry) {
+          known ||= variableEntry.distinctValues !== undefined;
+          distinctValues = Math.min(distinctValues, variableEntry.distinctValues ?? metadata.cardinality.value);
+        }
+      }
+      return known ? { ...variable, distinctValues } : variable;
+    });
+  }
+
+  /**
    * Returns the result of joining bindings, or `null` if no join is possible.
    * @param {Bindings[]} bindings
    * @returns {Bindings}
@@ -369,7 +396,12 @@ TS
         type: cardinalityJoined.type,
         value: cardinalityJoined.value,
       },
-      variables: ActorRdfJoin.joinVariables(context.getSafe(KeysInitQuery.dataFactory), metadatas, optional),
+      // Optional joins keep the values of their first entry only
+      variables: ActorRdfJoin.boundDistinctValues(
+        ActorRdfJoin.joinVariables(context.getSafe(KeysInitQuery.dataFactory), metadatas, optional),
+        optional ? metadatas.slice(0, 1) : metadatas,
+        cardinalityJoined.value,
+      ),
     };
   }
 
