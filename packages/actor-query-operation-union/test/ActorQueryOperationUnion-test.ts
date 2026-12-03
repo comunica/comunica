@@ -235,6 +235,23 @@ describe('ActorQueryOperationUnion', () => {
         ]);
     });
 
+    it('should sum the distinct values of a variable if all inputs report them', () => {
+      expect(ActorQueryOperationUnion.unionVariables([
+        [
+          { variable: DF.variable('a'), canBeUndef: false, distinctValues: 2 },
+          { variable: DF.variable('b'), canBeUndef: false, distinctValues: 3 },
+        ],
+        [
+          { variable: DF.variable('a'), canBeUndef: false, distinctValues: 4 },
+          { variable: DF.variable('b'), canBeUndef: false },
+        ],
+      ]))
+        .toEqual([
+          { variable: DF.variable('a'), canBeUndef: false, distinctValues: 6 },
+          { variable: DF.variable('b'), canBeUndef: false },
+        ]);
+    });
+
     it('should return a, b and c for a inputs a, b and a, b, c with some undef', () => {
       expect(ActorQueryOperationUnion.unionVariables([
         [{ variable: DF.variable('a'), canBeUndef: false }, { variable: DF.variable('b'), canBeUndef: false }],

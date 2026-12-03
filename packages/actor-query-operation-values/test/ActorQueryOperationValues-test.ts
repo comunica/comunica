@@ -74,7 +74,7 @@ describe('ActorQueryOperationValues', () => {
       await expect(output.metadata()).resolves.toMatchObject({
         cardinality: { type: 'exact', value: 1 },
         variables: [
-          { variable: DF.variable('v'), canBeUndef: false },
+          { variable: DF.variable('v'), canBeUndef: false, distinctValues: 1 },
         ],
       });
       expect(output.type).toBe('bindings');
@@ -96,7 +96,7 @@ describe('ActorQueryOperationValues', () => {
       await expect(output.metadata()).resolves.toMatchObject({
         cardinality: { type: 'exact', value: 2 },
         variables: [
-          { variable: DF.variable('v'), canBeUndef: false },
+          { variable: DF.variable('v'), canBeUndef: false, distinctValues: 2 },
         ],
       });
       expect(output.type).toBe('bindings');
@@ -124,8 +124,8 @@ describe('ActorQueryOperationValues', () => {
       await expect(output.metadata()).resolves.toMatchObject({
         cardinality: { type: 'exact', value: 2 },
         variables: [
-          { variable: DF.variable('v'), canBeUndef: false },
-          { variable: DF.variable('w'), canBeUndef: false },
+          { variable: DF.variable('v'), canBeUndef: false, distinctValues: 2 },
+          { variable: DF.variable('w'), canBeUndef: false, distinctValues: 2 },
         ],
       });
       expect(output.type).toBe('bindings');
@@ -155,8 +155,8 @@ describe('ActorQueryOperationValues', () => {
       await expect(output.metadata()).resolves.toMatchObject({
         cardinality: { type: 'exact', value: 2 },
         variables: [
-          { variable: DF.variable('v'), canBeUndef: false },
-          { variable: DF.variable('w'), canBeUndef: true },
+          { variable: DF.variable('v'), canBeUndef: false, distinctValues: 2 },
+          { variable: DF.variable('w'), canBeUndef: true, distinctValues: 1 },
         ],
       });
       expect(output.type).toBe('bindings');
@@ -169,6 +169,26 @@ describe('ActorQueryOperationValues', () => {
           [ DF.variable('w'), DF.namedNode('w2') ],
         ]),
       ]);
+    });
+
+    it('should count the distinct values of each variable', async() => {
+      const variables = [ DF.variable('v'), DF.variable('w') ];
+      const bindings: Algebra.Values['bindings'] = [
+        { v: DF.namedNode('v1'), w: DF.namedNode('w1') },
+        { v: DF.namedNode('v1'), w: DF.literal('w1') },
+      ];
+      const op: any = {
+        operation: { type: 'values', variables, bindings },
+        context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }),
+      };
+      const output = getSafeBindings(await actor.run(op, undefined));
+      await expect(output.metadata()).resolves.toMatchObject({
+        cardinality: { type: 'exact', value: 2 },
+        variables: [
+          { variable: DF.variable('v'), canBeUndef: false, distinctValues: 1 },
+          { variable: DF.variable('w'), canBeUndef: false, distinctValues: 2 },
+        ],
+      });
     });
   });
 });

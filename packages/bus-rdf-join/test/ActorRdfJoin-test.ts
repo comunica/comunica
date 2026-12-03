@@ -3,7 +3,12 @@ import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import type { Actor, IActorTest, Mediator, TestResult } from '@comunica/core';
 import { passTestWithSideData, ActionContext, Bus } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
-import type { IPhysicalQueryPlanLogger, IPhysicalQueryPlanNode, MetadataVariable } from '@comunica/types';
+import type {
+  IPhysicalQueryPlanLogger,
+  IPhysicalQueryPlanNode,
+  MetadataBindings,
+  MetadataVariable,
+} from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
@@ -572,6 +577,52 @@ IActorRdfJoinSelectivityOutput
     });
   });
 
+  describe('joinVariables with distinct values', () => {
+    function meta(value: number, ...variables: MetadataVariable[]): MetadataBindings {
+      return { state: new MetadataValidationState(), cardinality: { type: 'estimate', value }, variables };
+    }
+
+    it('should take the smallest distinct values, falling back to the cardinality', () => {
+      expect(ActorRdfJoin.joinVariables(DF, [
+        meta(
+          10,
+          { variable: DF.variable('a'), canBeUndef: false, distinctValues: 8 },
+          { variable: DF.variable('b'), canBeUndef: false },
+        ),
+        meta(
+          5,
+          { variable: DF.variable('a'), canBeUndef: false },
+          { variable: DF.variable('b'), canBeUndef: false },
+          { variable: DF.variable('c'), canBeUndef: false, distinctValues: 2 },
+        ),
+      ])).toEqual([
+        { variable: DF.variable('a'), canBeUndef: false, distinctValues: 5 },
+        { variable: DF.variable('b'), canBeUndef: false },
+        { variable: DF.variable('c'), canBeUndef: false, distinctValues: 2 },
+      ]);
+    });
+
+    it('should only take the distinct values of the first entry of an optional join', () => {
+      expect(ActorRdfJoin.joinVariables(DF, [
+        meta(
+          10,
+          { variable: DF.variable('a'), canBeUndef: false, distinctValues: 8 },
+          { variable: DF.variable('b'), canBeUndef: false },
+        ),
+        meta(
+          5,
+          { variable: DF.variable('a'), canBeUndef: false, distinctValues: 2 },
+          { variable: DF.variable('b'), canBeUndef: false, distinctValues: 2 },
+          { variable: DF.variable('c'), canBeUndef: false, distinctValues: 4 },
+        ),
+      ], true)).toEqual([
+        { variable: DF.variable('a'), canBeUndef: false, distinctValues: 8 },
+        { variable: DF.variable('b'), canBeUndef: false },
+        { variable: DF.variable('c'), canBeUndef: true, distinctValues: 4 },
+      ]);
+    });
+  });
+
   describe('joinBindings', () => {
     it('should return for no bindings', () => {
       expect(ActorRdfJoin.joinBindings()).toBeNull();
@@ -765,7 +816,15 @@ IActorRdfJoinSelectivityOutput
       return {
         state: new MetadataValidationState(),
         cardinality: { type: <const> 'estimate', value },
-        variables: names.map(name => ({ variable: DF.variable(name), canBeUndef: false })),
+        variables: names.map((name) => {
+          // Names such as 'a=3' have 3 distinct values
+          const [ label, distinctValues ] = name.split('=');
+          return {
+            variable: DF.variable(label),
+            canBeUndef: false,
+            ...distinctValues === undefined ? {} : { distinctValues: Number(distinctValues) },
+          };
+        }),
       };
     }
 
@@ -784,9 +843,46 @@ IActorRdfJoinSelectivityOutput
         .toBe(5);
     });
 
-    it('should divide by the largest cardinality once per additional entry sharing a variable', () => {
+    it('should join more entries one at a time, starting from the smallest', () => {
       expect(ActorRdfJoin.getSharedVariableJoinCardinality([ meta(10, 'a'), meta(5, 'a'), meta(4, 'a') ]))
-        .toBe(2);
+        .toBe(4);
+    });
+
+    it('should divide by the largest number of distinct values', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([ meta(100, 'a=10'), meta(50, 'a=5') ]))
+        .toBe(500);
+    });
+
+    it('should use the cardinality of entries without distinct values', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([ meta(2, 'a'), meta(1000, 'a=10') ]))
+        .toBe(200);
+    });
+
+    it('should bound distinct values by the cardinality', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([ meta(5, 'a=50'), meta(100, 'a=10') ]))
+        .toBe(50);
+    });
+
+    it('should be zero if an entry is empty', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([ meta(0, 'a'), meta(5, 'a') ]))
+        .toBe(0);
+    });
+
+    it('should estimate a chain of entries by each time adding the entry that yields the smallest result', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        meta(44, 'm'),
+        meta(1000, 'm=500', 'l'),
+        meta(1000, 'l=1000', 'p'),
+        meta(30, 'p'),
+      ])).toBe(30);
+    });
+
+    it('should estimate entries sharing different variables', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        meta(2, 'a=2', 'b'),
+        meta(1000, 'a'),
+        meta(100, 'b=1'),
+      ])).toBe(100);
     });
 
     it('should divide by the most selective shared variable only', () => {

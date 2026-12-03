@@ -162,6 +162,8 @@ TS
 
   /**
    * Returns the variables that will occur in the joined bindings.
+   * If an entry reports the number of distinct values of a variable, the smallest of these numbers is kept,
+   * where the cardinality is used for entries that don't report it.
    * @param dataFactory The data factory.
    * @param {MetadataBindings[]} metadatas An array of metadata objects for the entries.
    * @param optional If an optional join is being performed.
@@ -172,17 +174,33 @@ TS
     metadatas: MetadataBindings[],
     optional = false,
   ): MetadataVariable[] {
-    const variablesIndexed: Record<string, boolean> = {};
-    let first = true;
-    for (const metadata of metadatas) {
+    const variablesIndexed: Record<string, { canBeUndef: boolean; distinctValues: number[]; known: boolean }> = {};
+    for (const [ index, metadata ] of metadatas.entries()) {
       for (const variable of metadata.variables) {
-        variablesIndexed[variable.variable.value] = variablesIndexed[variable.variable.value] || variable.canBeUndef ||
-          (!first && optional && !(variable.variable.value in variablesIndexed));
+        const distinctValues = variable.distinctValues ?? metadata.cardinality.value;
+        const entry = variablesIndexed[variable.variable.value];
+        if (entry) {
+          entry.canBeUndef ||= variable.canBeUndef;
+          // Optional joins keep all bindings of their first entry, so only that one bounds its distinct values
+          if (!optional) {
+            entry.distinctValues.push(distinctValues);
+            entry.known ||= variable.distinctValues !== undefined;
+          }
+        } else {
+          variablesIndexed[variable.variable.value] = {
+            canBeUndef: variable.canBeUndef || (optional && index > 0),
+            distinctValues: [ distinctValues ],
+            known: variable.distinctValues !== undefined,
+          };
+        }
       }
-      first = false;
     }
     return Object.entries(variablesIndexed)
-      .map(([ variableLabel, canBeUndef ]) => ({ variable: dataFactory.variable(variableLabel), canBeUndef }));
+      .map(([ variableLabel, { canBeUndef, distinctValues, known }]) => ({
+        variable: dataFactory.variable(variableLabel),
+        canBeUndef,
+        ...known ? { distinctValues: Math.min(...distinctValues) } : {},
+      }));
   }
 
   /**
@@ -268,43 +286,97 @@ TS
   }
 
   /**
-   * Estimate the cardinality of an equi-join from the cardinalities of its entries.
+   * Estimate the cardinality of an equi-join from the cardinalities of its entries,
+   * and the number of distinct values of their variables.
    *
    * Under the usual uniformity assumption, joining two entries on a shared variable divides their cross product by
-   * the number of distinct values that variable takes. That number is unknown here, so it is approximated by the
-   * cardinality of the largest entry binding the variable, which is its upper bound. For two entries sharing a
-   * variable this yields the cardinality of the smaller entry.
+   * the largest number of distinct values that variable takes in either entry.
+   * If an entry does not report this number, its cardinality is used, which is an upper bound.
+   * Only the most selective shared variable is taken into account, as variables of the same entry are often
+   * correlated, so dividing by each of them would collapse the estimate.
    *
-   * Only the most selective shared variable is taken into account. Entries sharing several variables are more
-   * selective still, but applying the approximation once per variable compounds its error, which would collapse
-   * the estimate far below the smallest entry.
+   * More than two entries are estimated as a sequence of such joins, starting from the smallest entry,
+   * and each time adding the entry that yields the smallest result.
    *
    * @param metadatas Metadata of the join entries.
    * @return The estimated cardinality, or undefined if the entries share no variables.
    */
   public static getSharedVariableJoinCardinality(metadatas: MetadataBindings[]): number | undefined {
-    // Collect, per variable, the cardinalities of the entries binding it and their distinct value counts
-    const valuesByVariable: Record<string, { cardinalities: number[]; distinctValues: (number | undefined)[] }> = {};
-    for (const metadata of metadatas) {
-      for (const { variable, distinctValues } of metadata.variables) {
-        const values = valuesByVariable[variable.value] ??= { cardinalities: [], distinctValues: []};
-        values.cardinalities.push(metadata.cardinality.value);
-        values.distinctValues.push(distinctValues);
+    const estimates = metadatas
+      .map(metadata => ActorRdfJoin.toJoinEstimate(metadata))
+      .sort((left, right) => left.cardinality - right.cardinality);
+    let joined = estimates.shift()!;
+    let shared = false;
+    while (estimates.length > 0) {
+      let bestIndex = 0;
+      let best: IJoinEstimate | undefined;
+      for (const [ index, estimate ] of estimates.entries()) {
+        const candidate = ActorRdfJoin.joinEstimates(joined, estimate);
+        if (candidate && (!best || candidate.cardinality < best.cardinality)) {
+          best = candidate;
+          bestIndex = index;
+        }
       }
+      if (best) {
+        shared = true;
+      } else {
+        // No remaining entry shares a variable, so take the cross product with the smallest one
+        best = {
+          cardinality: joined.cardinality * estimates[0].cardinality,
+          distinctValues: { ...joined.distinctValues, ...estimates[0].distinctValues },
+        };
+      }
+      joined = best;
+      estimates.splice(bestIndex, 1);
     }
+    return shared ? joined.cardinality : undefined;
+  }
 
+  /**
+   * Get the cardinality of the given metadata, and the number of distinct values of its variables.
+   * If a variable does not report this number, the cardinality is used.
+   * @param metadata Metadata of a join entry.
+   */
+  public static toJoinEstimate(metadata: MetadataBindings): IJoinEstimate {
+    const cardinality = metadata.cardinality.value;
+    return {
+      cardinality,
+      distinctValues: Object.fromEntries(metadata.variables
+        .map(({ variable, distinctValues }) => [
+          variable.value,
+          Math.min(distinctValues ?? cardinality, cardinality),
+        ])),
+    };
+  }
+
+  /**
+   * Estimate the join of two estimates on their most selective shared variable.
+   * @param left An estimate.
+   * @param right An estimate.
+   * @return The joined estimate, or undefined if they share no variables.
+   */
+  public static joinEstimates(left: IJoinEstimate, right: IJoinEstimate): IJoinEstimate | undefined {
+    let shared = false;
     let divisor = 0;
-    for (const { cardinalities, distinctValues } of Object.values(valuesByVariable)) {
-      if (cardinalities.length > 1) {
-        // Only usable when every entry reports them; the cardinality assumes one value per binding
-        const values = distinctValues.every(value => value !== undefined) ? distinctValues : cardinalities;
-        divisor = Math.max(divisor, Math.max(...values) ** (values.length - 1));
+    const distinctValues = { ...left.distinctValues };
+    for (const [ variable, valuesRight ] of Object.entries(right.distinctValues)) {
+      const valuesLeft = left.distinctValues[variable];
+      if (valuesLeft === undefined) {
+        distinctValues[variable] = valuesRight;
+      } else {
+        shared = true;
+        divisor = Math.max(divisor, valuesLeft, valuesRight);
+        distinctValues[variable] = Math.min(valuesLeft, valuesRight);
       }
     }
-    if (divisor === 0) {
+    if (!shared) {
       return undefined;
     }
-    return metadatas.reduce((acc, metadata) => acc * metadata.cardinality.value, 1) / divisor;
+    const cardinality = divisor === 0 ? 0 : left.cardinality * right.cardinality / divisor;
+    for (const variable of Object.keys(distinctValues)) {
+      distinctValues[variable] = Math.min(distinctValues[variable], cardinality);
+    }
+    return { cardinality, distinctValues };
   }
 
   /**
@@ -694,3 +766,11 @@ export interface IActorRdfJoinTestSideData {
 }
 
 export type MediatorRdfJoin = Mediate<IActionRdfJoin, IQueryOperationResultBindings, IMediatorTypeJoinCoefficients>;
+
+/**
+ * An estimated cardinality, with the estimated number of distinct values per variable.
+ */
+export interface IJoinEstimate {
+  cardinality: number;
+  distinctValues: Record<string, number>;
+}

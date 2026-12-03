@@ -356,8 +356,9 @@ describe('ActorRdfJoinMultiIndexNestedLoop', () => {
     it('should cap the cardinality by its own estimate', async() => {
       const entries = reviewEntries();
       const action: IActionRdfJoin = { type: 'inner', entries, context };
-      const result = await actor.run(action, (await actor.test(action)).getSideData());
-      await expect(result.metadata()).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 1 }});
+      const sideData = (await actor.test(action)).getSideData();
+      const result = await actor.run(action, <any> { ...sideData, cardinality: 0.5 });
+      await expect(result.metadata()).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 0.5 }});
     });
 
     it('should keep the term order of the first entry', async() => {
@@ -386,7 +387,7 @@ describe('ActorRdfJoinMultiIndexNestedLoop', () => {
       const action: IActionRdfJoin = { type: 'inner', entries, context };
       const sideData = (await actor.test(action)).getSideData();
       const result = await actor.run(action, <any> { ...sideData, cardinality: 1_000 });
-      await expect(result.metadata()).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 2 }});
+      await expect(result.metadata()).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 1 }});
     });
   });
 });

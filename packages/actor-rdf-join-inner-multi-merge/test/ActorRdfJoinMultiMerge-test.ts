@@ -246,8 +246,8 @@ describe('ActorRdfJoinMultiMerge', () => {
         ],
         context,
       })).resolves.toPassTest({
-        // 100 keys from the smallest entry, checked against the next two, of which about 4 remain for the last.
-        iterations: (100 + 100 + 100 + 4) * 0.8,
+        // 100 keys from the smallest entry, which the other entries are only checked for.
+        iterations: (100 + 100 + 100 + 100) * 0.8,
         persistedItems: 0,
         blockingItems: 0,
         requestTime: 0,

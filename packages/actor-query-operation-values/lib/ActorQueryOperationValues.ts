@@ -16,6 +16,7 @@ import { Algebra } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import { ArrayIterator } from 'asynciterator';
+import { termToString } from 'rdf-string';
 
 /**
  * A comunica Values Query Operation Actor.
@@ -46,6 +47,9 @@ export class ActorQueryOperationValues extends ActorQueryOperationTyped<Algebra.
       variables: operation.variables.map(variable => ({
         variable,
         canBeUndef: operation.bindings.some(bindings => !(variable.value in bindings)),
+        distinctValues: new Set(operation.bindings
+          .filter(bindings => variable.value in bindings)
+          .map(bindings => termToString(bindings[variable.value]))).size,
       })),
     });
     return { type: 'bindings', bindingsStream, metadata };

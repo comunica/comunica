@@ -39,7 +39,12 @@ export class ActorQueryOperationUnion extends ActorQueryOperationTypedMediated<A
    * @return {string[]} The union of the given variables.
    */
   public static unionVariables(variables: MetadataVariable[][]): MetadataVariable[] {
-    const variablesIndexed: Record<string, { variable: RDF.Variable; canBeUndef: boolean; occurrences: number }> = {};
+    const variablesIndexed: Record<string, {
+      variable: RDF.Variable;
+      canBeUndef: boolean;
+      occurrences: number;
+      distinctValues: number | undefined;
+    }> = {};
     for (const variablesA of variables) {
       for (const variable of variablesA) {
         if (!variablesIndexed[variable.variable.value]) {
@@ -47,17 +52,24 @@ export class ActorQueryOperationUnion extends ActorQueryOperationTypedMediated<A
             variable: variable.variable,
             canBeUndef: variable.canBeUndef,
             occurrences: 0,
+            distinctValues: 0,
           };
         }
         const entry = variablesIndexed[variable.variable.value];
         entry.canBeUndef = entry.canBeUndef || variable.canBeUndef;
         entry.occurrences++;
+        // The sum of the distinct values of each operand is an upper bound
+        entry.distinctValues = entry.distinctValues === undefined || variable.distinctValues === undefined ?
+          undefined :
+          entry.distinctValues + variable.distinctValues;
       }
     }
     return Object.values(variablesIndexed)
-      .map(entry => entry.occurrences === variables.length ?
-          { variable: entry.variable, canBeUndef: entry.canBeUndef } :
-          { variable: entry.variable, canBeUndef: true });
+      .map(entry => ({
+        variable: entry.variable,
+        canBeUndef: entry.occurrences === variables.length ? entry.canBeUndef : true,
+        ...entry.distinctValues === undefined ? {} : { distinctValues: entry.distinctValues },
+      }));
   }
 
   /**
