@@ -223,21 +223,11 @@ describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
       await expect(optimize(operation)).resolves.toEqual(operation);
     });
 
-    it('joins the entries of a filter of a left join, and keeps its metadata', async() => {
-      const left = pattern('a', 'x');
-      const right = pattern('b', 'y');
-      const expression = strEquals('x', 'y');
-      const operation: Algebra.Operation = AF.createFilter(AF.createJoin([ left, right ]), expression);
+    it('does not change a filter of a left join', async() => {
+      const operation: Algebra.Operation = AF
+        .createFilter(AF.createJoin([ pattern('a', 'x'), pattern('b', 'y') ]), strEquals('x', 'y'));
       operation.metadata = { isHoistedLeftJoinFilter: true };
-      const filter: Algebra.Operation = AF.createFilter(AF.createJoin([
-        AF.createExtend(left, DF.variable(`${KEY}0`), str('x')),
-        AF.createExtend(right, DF.variable(`${KEY}0`), str('y')),
-      ], false), expression);
-      filter.metadata = { isHoistedLeftJoinFilter: true };
-      await expect(optimize(operation)).resolves.toEqual(AF.createProject(
-        filter,
-        [ DF.variable('a'), DF.variable('x'), DF.variable('b'), DF.variable('y') ],
-      ));
+      await expect(optimize(operation)).resolves.toEqual(operation);
     });
 
     it('does not change a filter that is evaluated by a source', async() => {
