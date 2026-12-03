@@ -4,5 +4,4 @@ export * from './Expressions';
 export * from './FragmentSelectorShapes';
 export * from './MaterializeBindings';
 export * from './PhysicalQueryPlan';
-export * from './UnboundedSet';
 export * from './Utils';
