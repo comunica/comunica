@@ -653,13 +653,10 @@ export class QuerySourceSparql implements IQuerySource {
       } },
       [Algebra.Types.LEFT_JOIN]: { preVisitor: (subOperation) => {
         variables.push(...QuerySourceSparql.getOperationUndefs(subOperation.input[0]));
-        const left = algebraUtils.inScopeVariables(subOperation.input[0]);
-        const right = algebraUtils.inScopeVariables(subOperation.input[1]);
-        for (const varRight of right) {
-          if (!left.some(varLeft => varLeft.equals(varRight))) {
-            variables.push(varRight);
-          }
-        }
+        variables.push(...QuerySourceSparql.getVariablesOutOfScope(
+          algebraUtils.inScopeVariables(subOperation.input[1]),
+          subOperation.input[0],
+        ));
         return { continue: false };
       } },
       [Algebra.Types.VALUES]: { preVisitor: (values) => {
@@ -680,8 +677,24 @@ export class QuerySourceSparql implements IQuerySource {
         }
         return {};
       } },
+      [Algebra.Types.PROJECT]: { preVisitor: (project) => {
+        // Projected variables that the input does not bind are always undefined.
+        variables.push(...QuerySourceSparql.getVariablesOutOfScope(project.variables, project.input));
+        return {};
+      } },
     });
     return uniqTerms(variables);
+  }
+
+  /**
+   * Obtain the given variables that are not in scope of the given operation.
+   * @param variables The variables to filter.
+   * @param operation The operation whose in-scope variables are excluded.
+   * @return The variables that are not in scope of the operation.
+   */
+  private static getVariablesOutOfScope(variables: RDF.Variable[], operation: Algebra.Operation): RDF.Variable[] {
+    const scopedVariables = algebraUtils.inScopeVariables(operation);
+    return variables.filter(variable => !scopedVariables.some(scopedVariable => scopedVariable.equals(variable)));
   }
 
   /**

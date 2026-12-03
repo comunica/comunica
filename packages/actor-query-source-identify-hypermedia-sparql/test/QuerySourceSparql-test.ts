@@ -2752,6 +2752,27 @@ describe('QuerySourceSparql', () => {
       )).toEqual([ DF.variable('p2') ]);
     });
 
+    it('should handle a project of variables that its input does not bind', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createProject(
+          AF.createPattern(iriS, DF.variable('p'), iriO),
+          [ DF.variable('p'), DF.variable('unbound') ],
+        ),
+      )).toEqual([ DF.variable('unbound') ]);
+    });
+
+    it('should handle a project of variables that its input does not bind inside a left join', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createLeftJoin(
+          AF.createProject(
+            AF.createPattern(iriS, DF.variable('p1'), iriO),
+            [ DF.variable('p1'), DF.variable('unbound') ],
+          ),
+          AF.createPattern(iriS, DF.variable('p2'), iriO),
+        ),
+      )).toEqual([ DF.variable('unbound'), DF.variable('p2') ]);
+    });
+
     it('should handle values with undefs', () => {
       expect(QuerySourceSparql.getOperationUndefs(
         AF.createValues(
