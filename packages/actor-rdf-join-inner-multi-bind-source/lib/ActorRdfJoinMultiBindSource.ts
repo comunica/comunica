@@ -84,11 +84,12 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     dataFactory: ComunicaDataFactory,
   ): AsyncIterator<RDF.Bindings> {
     if (targets.length === 1) {
-      return this.queryTarget(targets[0], chunk, metadata, context, dataFactory);
+      return ActorRdfJoinMultiBindSource.queryTarget(targets[0], chunk, metadata, context, dataFactory);
     }
     // Each target reads all bindings of the chunk
     return new UnionIterator(
-      targets.map(target => this.queryTarget(target, chunk.clone(), metadata, context, dataFactory)),
+      targets.map(target => ActorRdfJoinMultiBindSource
+        .queryTarget(target, chunk.clone(), metadata, context, dataFactory)),
       { autoStart: false },
     );
   }
@@ -103,7 +104,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
    * connect to the results on our end, even though the source won't need it,
    * so we send dummy IRIs instead.
    */
-  public queryTarget(
+  public static queryTarget(
     target: IBindTarget,
     bindings: AsyncIterator<RDF.Bindings>,
     metadata: IJoinEntryWithMetadata['metadata'],

@@ -1,4 +1,6 @@
 import { ActorRdfJoinMultiBind } from '@comunica/actor-rdf-join-inner-multi-bind';
+import type { IBindTarget } from '@comunica/actor-rdf-join-inner-multi-bind-source';
+import { ActorRdfJoinMultiBindSource } from '@comunica/actor-rdf-join-inner-multi-bind-source';
 import { ActorRdfJoinOptionalBind } from '@comunica/actor-rdf-join-optional-bind';
 import type {
   IActionRdfJoin,
@@ -11,7 +13,7 @@ import { KeysInitQuery } from '@comunica/context-entries';
 import type { TestResult } from '@comunica/core';
 import { failTest, passTestWithSideData } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
-import type { ComunicaDataFactory, IActionContext, IQuerySourceWrapper, MetadataBindings } from '@comunica/types';
+import type { ComunicaDataFactory, IActionContext, MetadataBindings } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { inScopeVariables } from '@comunica/utils-algebra';
 import {
@@ -31,8 +33,6 @@ import { KeyedChunkedIterator } from './KeyedChunkedIterator';
  * Left bindings with the same values for the variables of the right operation are sent once.
  */
 export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
-  public static readonly BLANK_NODE_IRI_PREFIX = 'urn:comunica:optional-bind-source:blank-node:';
-
   public readonly selectivityModifier: number;
   public readonly blockSize: number;
   public readonly maxBlockBindings: number;
@@ -58,12 +58,13 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     // Close the right stream, since its results are obtained by binding
     action.entries[1].output.bindingsStream.close();
 
-    const sourceWrapper = getOperationSource(action.entries[1].operation)!;
-    const operation = ActorRdfJoinOptionalBind.getBindOperation(action);
-    const variables = ActorRdfJoinOptionalBindSource.getVariableNames(operation);
+    const target: IBindTarget = {
+      sourceWrapper: getOperationSource(action.entries[1].operation)!,
+      operation: ActorRdfJoinOptionalBind.getBindOperation(action),
+    };
     const metadata = await action.entries[0].output.metadata();
-    const context = sourceWrapper.context ? action.context.merge(sourceWrapper.context) : action.context;
-    // Left bindings with the same values for the left variables of the operation have the same results
+    // Left bindings with the same values for the left variables in scope of the operation have the same results
+    const variables = new Set(inScopeVariables(target.operation).map(variable => variable.value));
     const keyVariables = metadata.variables
       .map(({ variable }) => variable)
       .filter(variable => variables.has(variable.value));
@@ -82,7 +83,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     // A block is joined as soon as it is read, so that the blocks in the buffer are joined in parallel
     const joinChunk = (chunk: AsyncIterator<RDF.Bindings>): AsyncIterator<RDF.Bindings> => {
       const results = chunk.toArray().then(bindings => ActorRdfJoinOptionalBindSource
-        .joinBlock(sourceWrapper, operation, variables, keyVariables, bindings, metadata, context, dataFactory));
+        .joinBlock(target, keyVariables, bindings, metadata, action.context, dataFactory));
       results.catch(() => {
         // Errors are emitted by the iterator once it is read
       });
@@ -153,10 +154,8 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
    * so only the distinct values are passed to the source.
    * Other bindings are passed as a whole, as values that are not bound match any value in the source.
    *
-   * @param sourceWrapper The source of the operation.
-   * @param operation The operation.
-   * @param variables The names of all variables in the operation.
-   * @param keyVariables The variables of the left bindings that occur in the operation.
+   * @param target The operation and its source.
+   * @param keyVariables The variables of the left bindings that are in scope of the operation.
    * @param bindings The left bindings.
    * @param metadata The metadata of the left bindings.
    * @param context The action context.
@@ -164,9 +163,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
    * @return The joined bindings, and the left bindings without results.
    */
   public static async joinBlock(
-    sourceWrapper: IQuerySourceWrapper,
-    operation: Algebra.Operation,
-    variables: Set<string>,
+    target: IBindTarget,
     keyVariables: RDF.Variable[],
     bindings: RDF.Bindings[],
     metadata: MetadataBindings,
@@ -179,9 +176,8 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
       (ActorRdfJoinOptionalBindSource.getKey(binding, keyVariables) ? keyed : unkeyed).push(binding);
     }
     const [ keyedResults, unkeyedResults ] = await Promise.all([
-      ActorRdfJoinOptionalBindSource.joinBlockOnKeys(sourceWrapper, operation, keyVariables, keyed, metadata, context),
-      ActorRdfJoinOptionalBindSource
-        .joinBlockOnBindings(sourceWrapper, operation, variables, unkeyed, metadata, context, dataFactory),
+      ActorRdfJoinOptionalBindSource.joinBlockOnKeys(target, keyVariables, keyed, metadata, context),
+      ActorRdfJoinOptionalBindSource.joinBlockOnBindings(target, unkeyed, metadata, context, dataFactory),
     ]);
     return [ ...keyedResults, ...unkeyedResults ];
   }
@@ -193,17 +189,15 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
    * Blank nodes can not be passed to a source, as their labels are scoped to the result they came from.
    * So keys with a blank node can not have results.
    *
-   * @param sourceWrapper The source of the operation.
-   * @param operation The operation.
-   * @param keyVariables The variables of the left bindings that occur in the operation.
+   * @param target The operation and its source.
+   * @param keyVariables The variables of the left bindings that are in scope of the operation.
    * @param bindings The left bindings, which bind all key variables.
    * @param metadata The metadata of the left bindings.
    * @param context The action context.
    * @return The joined bindings, and the left bindings without results.
    */
   public static async joinBlockOnKeys(
-    sourceWrapper: IQuerySourceWrapper,
-    operation: Algebra.Operation,
+    target: IBindTarget,
     keyVariables: RDF.Variable[],
     bindings: RDF.Bindings[],
     metadata: MetadataBindings,
@@ -221,7 +215,9 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
 
     const resultsByKey = new Map<string, RDF.Bindings[]>();
     if (keyBindings.size > 0) {
-      const results = await sourceWrapper.source.queryBindings(operation, context, {
+      const { sourceWrapper, operation } = target;
+      const sourceContext = sourceWrapper.context ? context.merge(sourceWrapper.context) : context;
+      const results = await sourceWrapper.source.queryBindings(operation, sourceContext, {
         joinBindings: {
           bindings: new ArrayIterator([ ...keyBindings.values() ], { autoStart: false }),
           metadata: {
@@ -250,14 +246,8 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
 
   /**
    * Left join a block of bindings with an operation in a source, by passing the bindings as a whole.
-   *
-   * Blank nodes can not be passed to a source, as their labels are scoped to the result they came from.
-   * So bindings with a blank node for a variable of the operation can not have results.
-   * Blank nodes for other variables are passed as IRIs, and restored in the results.
-   *
-   * @param sourceWrapper The source of the operation.
-   * @param operation The operation.
-   * @param variables The names of all variables in the operation.
+   * Blank nodes are handled as in {@link ActorRdfJoinMultiBindSource.queryTarget}.
+   * @param target The operation and its source.
    * @param bindings The left bindings.
    * @param metadata The metadata of the left bindings.
    * @param context The action context.
@@ -265,43 +255,18 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
    * @return The joined bindings, and the left bindings without results.
    */
   public static async joinBlockOnBindings(
-    sourceWrapper: IQuerySourceWrapper,
-    operation: Algebra.Operation,
-    variables: Set<string>,
+    target: IBindTarget,
     bindings: RDF.Bindings[],
     metadata: MetadataBindings,
     context: IActionContext,
     dataFactory: ComunicaDataFactory,
   ): Promise<RDF.Bindings[]> {
-    const blankNodes = new Map<string, RDF.Term>();
-    const joinBindings: RDF.Bindings[] = [];
-    for (const binding of bindings) {
-      const isBlankNodeBound = [ ...binding ]
-        .some(([ variable, term ]) => term.termType === 'BlankNode' && variables.has(variable.value));
-      if (!isBlankNodeBound) {
-        joinBindings.push(binding.map((term) => {
-          if (term.termType !== 'BlankNode') {
-            return term;
-          }
-          const iri = `${ActorRdfJoinOptionalBindSource.BLANK_NODE_IRI_PREFIX}${blankNodes.size}`;
-          blankNodes.set(iri, term);
-          return dataFactory.namedNode(iri);
-        }));
-      }
+    if (bindings.length === 0) {
+      return [];
     }
-
-    let results: RDF.Bindings[] = [];
-    if (joinBindings.length > 0) {
-      results = await sourceWrapper.source.queryBindings(
-        operation,
-        context,
-        { joinBindings: { bindings: new ArrayIterator(joinBindings, { autoStart: false }), metadata }},
-      ).toArray();
-      if (blankNodes.size > 0) {
-        results = results.map(result => result
-          .map(term => (term.termType === 'NamedNode' ? blankNodes.get(term.value) : undefined) ?? term));
-      }
-    }
+    const results = await ActorRdfJoinMultiBindSource
+      .queryTarget(target, new ArrayIterator(bindings, { autoStart: false }), metadata, context, dataFactory)
+      .toArray();
 
     // Results contain the values of the left bindings, so the left bindings without results are those that no
     // result agrees with.
