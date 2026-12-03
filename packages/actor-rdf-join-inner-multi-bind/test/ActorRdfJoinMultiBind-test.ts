@@ -1344,7 +1344,7 @@ IQueryOperationResultBindings
         ]);
       });
 
-      it('throws if there are no overlapping variables', async() => {
+      it('fails without overlapping variables, also when variables can be undefined', async() => {
         await expect(ActorRdfJoin.sortJoinEntries(
           mediatorJoinEntriesSort,
           [
@@ -1357,7 +1357,7 @@ IQueryOperationResultBindings
 
                 variables: [
                   { variable: DF.variable('a1'), canBeUndef: false },
-                  { variable: DF.variable('b1'), canBeUndef: false },
+                  { variable: DF.variable('b1'), canBeUndef: true },
                 ],
               },
             },
