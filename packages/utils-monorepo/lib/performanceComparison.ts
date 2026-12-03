@@ -526,11 +526,11 @@ export function renderComparisonComment(
   const compared = rows.filter(row => headSuites.has(row.suite) && baseSuites.has(row.suite));
   const sections: [string, IListedQuery[]][] = [
     [
-      ':warning: Queries much slower in this pull request',
+      ':warning: Queries significantly slower in this pull request',
       timed.filter(({ head, base }) => isMuchSlower(head, base)),
     ],
     [
-      ':rocket: Queries much faster in this pull request',
+      ':rocket: Queries significantly faster in this pull request',
       timed.filter(({ head, base }) => isMuchSlower(base, head)),
     ],
     [

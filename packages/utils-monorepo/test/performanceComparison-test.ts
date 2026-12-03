@@ -352,11 +352,11 @@ Measured by [this CI run](https://ci/1).
 
 \`B\` totals exclude queries that failed or are missing on either side: broken
 
-:warning: Queries much slower in this pull request:
+:warning: Queries significantly slower in this pull request:
 - \`A\`: slower (\`2.51\`)
 - \`B\`: slower (\`3.00\`), fast (\`6.33\`)
 
-:rocket: Queries much faster in this pull request:
+:rocket: Queries significantly faster in this pull request:
 - \`A\`: faster (\`0.40\`)
 
 :warning: Queries failing in this pull request, but not on the base:
