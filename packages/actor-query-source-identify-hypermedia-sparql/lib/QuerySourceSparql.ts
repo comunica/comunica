@@ -21,6 +21,7 @@ import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import {
+  canExpressionBeUndef,
   estimateCardinality,
   getOperationEquivalentQueryString,
   getOriginalSparqlQueryString,
@@ -330,14 +331,9 @@ export class QuerySourceSparql implements IQuerySource {
     new Promise<QueryResultCardinality>(async(resolve, reject) => {
       try {
         const operation = await operationPromise;
-        const variablesScoped = algebraUtils.inScopeVariables(operation);
         const countQuery = await this.operationToNormalizedCountQuery(operation);
 
-        const undefVariables = QuerySourceSparql.getOperationUndefs(operation);
-        variablesCount = variablesScoped.map(variable => ({
-          variable,
-          canBeUndef: undefVariables.some(undefVariable => undefVariable.equals(variable)),
-        }));
+        variablesCount = QuerySourceSparql.getOperationMetadataVariables(operation);
 
         const cachedCardinality = this.cache?.get(countQuery);
         if (cachedCardinality) {
@@ -627,13 +623,36 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   /**
+   * Obtain the in-scope variables of the given operation, annotated with whether they may be undefined.
+   * @param operation A query operation.
+   * @return The metadata variables of the operation.
+   */
+  public static getOperationMetadataVariables(operation: Algebra.Operation): MetadataVariable[] {
+    const undefVariables = QuerySourceSparql.getOperationUndefs(operation);
+    return algebraUtils.inScopeVariables(operation).map(variable => ({
+      variable,
+      canBeUndef: undefVariables.some(undefVariable => undefVariable.equals(variable)),
+    }));
+  }
+
+  /**
    * Check if the given operation may produce undefined values.
    * @param operation
    */
   public static getOperationUndefs(operation: Algebra.Operation): RDF.Variable[] {
     const variables: RDF.Variable[] = [];
     algebraUtils.visitOperation(operation, {
+      [Algebra.Types.EXTEND]: { preVisitor: (extend) => {
+        if (canExpressionBeUndef(
+          extend.expression,
+          () => QuerySourceSparql.getOperationMetadataVariables(extend.input),
+        )) {
+          variables.push(extend.variable);
+        }
+        return {};
+      } },
       [Algebra.Types.LEFT_JOIN]: { preVisitor: (subOperation) => {
+        variables.push(...QuerySourceSparql.getOperationUndefs(subOperation.input[0]));
         const left = algebraUtils.inScopeVariables(subOperation.input[0]);
         const right = algebraUtils.inScopeVariables(subOperation.input[1]);
         for (const varRight of right) {

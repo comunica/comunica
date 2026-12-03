@@ -192,6 +192,16 @@ describe('ActorQueryOperationExtend', () => {
       expect(warn).toHaveBeenCalledTimes(0);
     });
 
+    it('should inherit canBeUndef from the input for variable expressions', async() => {
+      const op: any = { operation: example(AF.createTermExpression(DF.variable('a'))), context };
+      const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
+      await expect(output.metadata()).resolves
+        .toMatchObject({ variables: [
+          { variable: DF.variable('a'), canBeUndef: false },
+          { variable: DF.variable('l'), canBeUndef: false },
+        ]});
+    });
+
     it('throws ia a variable was already bound', async() => {
       const op: any = {
         operation: {
@@ -212,28 +222,6 @@ describe('ActorQueryOperationExtend', () => {
         context,
       };
       await expect(actor.run(op, undefined)).rejects.toThrow(`Illegal binding to variable 'a' that has already been bound`);
-    });
-  });
-
-  describe('canExpressionBeUndef', () => {
-    const inputVariables = [
-      { variable: DF.variable('bound'), canBeUndef: false },
-      { variable: DF.variable('optional'), canBeUndef: true },
-    ];
-
-    it('should be true for non-term expressions', () => {
-      expect(ActorQueryOperationExtend.canExpressionBeUndef(defaultExpression, inputVariables)).toBe(true);
-    });
-
-    it.each([
-      [ 'constant terms', DF.literal('constant'), false ],
-      [ 'quoted triples', DF.quad(DF.variable('bound'), DF.namedNode('p'), DF.literal('o')), true ],
-      [ 'always bound input variables', DF.variable('bound'), false ],
-      [ 'possibly undef input variables', DF.variable('optional'), true ],
-      [ 'variables absent from the input', DF.variable('absent'), true ],
-    ])('should handle %s', (_description, term, canBeUndef) => {
-      expect(ActorQueryOperationExtend.canExpressionBeUndef(AF.createTermExpression(term), inputVariables))
-        .toBe(canBeUndef);
     });
   });
 });
