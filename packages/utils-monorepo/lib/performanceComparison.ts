@@ -522,19 +522,16 @@ export function renderComparisonComment(
         base: row.base.value,
       }] :
       []);
-  const threshold = (slower: string, faster: string): string => `${slower} time ≥ ${TIME_THRESHOLDS
-    .map(({ factor, offset }) => `${factor} × ${faster} time + ${offset} ms`)
-    .join(' or ')}`;
   // Queries with failures per side, for suites that both sides ran
   const compared = rows.filter(row => headSuites.has(row.suite) && baseSuites.has(row.suite));
   const sections: [string, IListedQuery[]][] = [
     [
-      `:warning: Queries slower in this pull request (${threshold('current', 'base')})`,
-      timed.filter(entry => isMuchSlower(entry.head, entry.base)),
+      ':warning: Queries much slower in this pull request',
+      timed.filter(({ head, base }) => isMuchSlower(head, base)),
     ],
     [
-      `:rocket: Queries faster in this pull request (${threshold('base', 'current')})`,
-      timed.filter(entry => isMuchSlower(entry.base, entry.head)),
+      ':rocket: Queries much faster in this pull request',
+      timed.filter(({ head, base }) => isMuchSlower(base, head)),
     ],
     [
       ':warning: Queries failing in this pull request, but not on the base',
