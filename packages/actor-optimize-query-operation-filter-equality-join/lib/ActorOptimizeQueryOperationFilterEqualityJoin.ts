@@ -70,9 +70,8 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
     algebraFactory: AlgebraFactory,
     createKeyVariable: () => RDF.Variable,
   ): Algebra.Operation {
-    // Bind joins can be applied on filters of a left join or of a source, but not on extends, so these are kept
-    if (!isKnownOperation(filter.input, Algebra.Types.JOIN) || filter.metadata?.isHoistedLeftJoinFilter ||
-      getOperationSource(filter)) {
+    // A filter that is evaluated by a source is also joined by it, so it is kept
+    if (!isKnownOperation(filter.input, Algebra.Types.JOIN) || getOperationSource(filter)) {
       return filter;
     }
 

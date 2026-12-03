@@ -276,7 +276,17 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     };
 
     algebraUtils.visitOperation(operation, {
-      [Algebra.Types.EXTEND]: skipHandler,
+      [Algebra.Types.EXTEND]: {
+        preVisitor: (op: Algebra.Extend) => {
+          // EXTENDs are only bound when they don't assign a bound variable, and variables are in scope.
+          if (!boundVariables || boundVarNames.includes(op.variable.value) ||
+            ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(op, boundVarNames)) {
+            valid = false;
+            return { shortcut: true };
+          }
+          return { shortcut: false };
+        },
+      },
       [Algebra.Types.GROUP]: skipHandler,
       [Algebra.Types.LEFT_JOIN]: {
         preVisitor: (op: Algebra.LeftJoin) => {
@@ -348,12 +358,15 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
   }
 
   /**
-   * Check if the expression of the given FILTER uses any of the given variables
-   * that are not in scope of the FILTER's input.
-   * @param filter A FILTER operation.
+   * Check if the expression of the given FILTER or EXTEND uses any of the given variables
+   * that are not in scope of its input.
+   * @param filter A FILTER or EXTEND operation.
    * @param variableNames Variable names.
    */
-  public static filterUsesOutOfScopeVariables(filter: Algebra.Filter, variableNames: string[]): boolean {
+  public static filterUsesOutOfScopeVariables(
+    filter: Algebra.Filter | Algebra.Extend,
+    variableNames: string[],
+  ): boolean {
     let expressionVariables: RDF.Variable[];
     try {
       expressionVariables = getExpressionVariables(filter.expression);
@@ -410,7 +423,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     const boundVariables = metadatas[0].variables.map(variable => variable.variable);
     if (remainingEntries
       .some(entry => !ActorRdfJoinMultiBind.canBindWithOperation(entry.operation, boundVariables))) {
-      return failTest(`Actor ${this.name} can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations`);
+      return failTest(`Actor ${this.name} can not bind on Group, or conflicting Extend/LeftJoin/Minus/Filter operations`);
     }
 
     // Reject binding on modified operations, since using the output directly would be significantly more efficient.
