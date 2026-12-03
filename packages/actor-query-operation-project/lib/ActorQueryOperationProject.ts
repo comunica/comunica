@@ -68,6 +68,7 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
 
       // Make sure that blank nodes with same labels are not reused over different bindings, as required by SPARQL 1.1.
       // Required for the BNODE() function: https://www.w3.org/TR/sparql11-query/#func-bnode
+      // Only blank nodes created by BNODE() are replaced, so blank nodes from sources keep their skolemized value.
       if (!ActorQueryOperationProject.hasScopedBlankNodes(bindings)) {
         return bindings;
       }
