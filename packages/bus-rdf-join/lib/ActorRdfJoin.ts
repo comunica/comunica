@@ -365,12 +365,6 @@ TS
     entries: IJoinEntryWithMetadata[],
     context: IActionContext,
   ): Promise<TestResult<IJoinEntryWithMetadata[]>> {
-    // If there is a stream that can contain undefs, we don't modify the join order.
-    const hasUndefVars = entries.some(entry => entry.metadata.variables.some(variable => variable.canBeUndef));
-    if (hasUndefVars) {
-      return passTest(entries);
-    }
-
     // Calculate number of occurrences of each variable
     const variableOccurrences: Record<string, number> = {};
     for (const entry of entries) {

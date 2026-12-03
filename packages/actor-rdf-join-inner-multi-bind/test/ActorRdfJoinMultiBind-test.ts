@@ -1264,7 +1264,7 @@ IQueryOperationResultBindings
         ]);
       });
 
-      it('does not sort if there is an undef', async() => {
+      it('sorts entries containing undefs', async() => {
         await expect(ActorRdfJoin.sortJoinEntries(
           mediatorJoinEntriesSort,
           [
@@ -1311,7 +1311,7 @@ IQueryOperationResultBindings
             operation: <any> {},
             metadata: {
               state: expect.any(MetadataValidationState),
-              cardinality: { type: 'estimate', value: 3 },
+              cardinality: { type: 'estimate', value: 2 },
 
               variables: [
                 { variable: DF.variable('a'), canBeUndef: false },
@@ -1323,7 +1323,7 @@ IQueryOperationResultBindings
             operation: <any> {},
             metadata: {
               state: expect.any(MetadataValidationState),
-              cardinality: { type: 'estimate', value: 2 },
+              cardinality: { type: 'estimate', value: 3 },
 
               variables: [
                 { variable: DF.variable('a'), canBeUndef: false },
