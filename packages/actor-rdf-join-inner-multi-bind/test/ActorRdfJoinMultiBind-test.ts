@@ -1297,7 +1297,7 @@ IQueryOperationResultBindings
               operation: <any> {},
               metadata: {
                 state: new MetadataValidationState(),
-                cardinality: { type: 'estimate', value: 5 },
+                cardinality: { type: 'estimate', value: 1 },
                 variables: [
                   { variable: DF.variable('a'), canBeUndef: true },
                 ],
@@ -1306,6 +1306,17 @@ IQueryOperationResultBindings
           ],
           context,
         )).resolves.toPassTest([
+          {
+            output: <any> {},
+            operation: <any> {},
+            metadata: {
+              state: expect.any(MetadataValidationState),
+              cardinality: { type: 'estimate', value: 1 },
+              variables: [
+                { variable: DF.variable('a'), canBeUndef: true },
+              ],
+            },
+          },
           {
             output: <any> {},
             operation: <any> {},
@@ -1327,17 +1338,6 @@ IQueryOperationResultBindings
 
               variables: [
                 { variable: DF.variable('a'), canBeUndef: false },
-              ],
-            },
-          },
-          {
-            output: <any> {},
-            operation: <any> {},
-            metadata: {
-              state: expect.any(MetadataValidationState),
-              cardinality: { type: 'estimate', value: 5 },
-              variables: [
-                { variable: DF.variable('a'), canBeUndef: true },
               ],
             },
           },
