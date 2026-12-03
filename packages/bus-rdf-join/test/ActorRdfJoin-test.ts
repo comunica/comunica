@@ -746,11 +746,14 @@ IActorRdfJoinSelectivityOutput
   });
 
   describe('getSharedVariableJoinCardinality', () => {
-    function meta(value: number, ...names: string[]) {
+    function meta(value: number, ...names: (string | [ string, number ])[]) {
       return {
         state: new MetadataValidationState(),
         cardinality: { type: <const> 'estimate', value },
-        variables: names.map(name => ({ variable: DF.variable(name), canBeUndef: false })),
+        variables: names.map((name) => {
+          const [ label, distinctValues ] = typeof name === 'string' ? [ name ] : name;
+          return { variable: DF.variable(label), canBeUndef: false, distinctValues };
+        }),
       };
     }
 
@@ -769,9 +772,9 @@ IActorRdfJoinSelectivityOutput
         .toBe(5);
     });
 
-    it('should divide by the largest cardinality once per additional entry sharing a variable', () => {
+    it('should be the smallest cardinality for more entries sharing a variable', () => {
       expect(ActorRdfJoin.getSharedVariableJoinCardinality([ meta(10, 'a'), meta(5, 'a'), meta(4, 'a') ]))
-        .toBe(2);
+        .toBe(4);
     });
 
     it('should divide by the most selective shared variable only', () => {
@@ -782,6 +785,63 @@ IActorRdfJoinSelectivityOutput
     it('should keep the cross product of entries that share nothing with the others', () => {
       expect(ActorRdfJoin.getSharedVariableJoinCardinality([ meta(10, 'a'), meta(5, 'a'), meta(3, 'b') ]))
         .toBe(15);
+    });
+
+    it('should be zero if an entry is empty', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([ meta(10, [ 'a', 0 ]), meta(0, [ 'a', 0 ]) ]))
+        .toBe(0);
+    });
+
+    it('should divide by the distinct values of all but the entry with the fewest', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        meta(10, [ 'a', 2 ]),
+        meta(20, [ 'a', 5 ]),
+        meta(8, [ 'a', 4 ]),
+      ])).toBe(80);
+    });
+
+    it('should divide by all variables with distinct values', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        meta(10, [ 'a', 10 ]),
+        meta(20, [ 'a', 5 ], [ 'b', 4 ]),
+        meta(8, [ 'b', 2 ]),
+      ])).toBe(40);
+    });
+
+    it('should divide by only one variable without distinct values', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        meta(10, 'a'),
+        meta(20, 'a', 'b'),
+        meta(8, 'b'),
+      ])).toBe(80);
+    });
+
+    it('should approximate the distinct values of entries that do not report them by their cardinality', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([ meta(10, [ 'a', 2 ]), meta(20, 'a') ]))
+        .toBe(10);
+    });
+
+    it('should combine variables with and without distinct values', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        meta(10, [ 'a', 2 ]),
+        meta(20, [ 'a', 5 ], 'b'),
+        meta(8, 'b'),
+      ])).toBe(16);
+    });
+
+    it('should count entries that are already joined as one', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        meta(100, [ 'a', 50 ], [ 'b', 4 ]),
+        meta(100, [ 'a', 50 ], [ 'b', 4 ]),
+        meta(8, [ 'b', 2 ]),
+      ])).toBe(400);
+    });
+
+    it('should skip variables of entries that are already joined', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        meta(10, [ 'a', 10 ], [ 'b', 2 ]),
+        meta(20, [ 'a', 20 ], [ 'b', 4 ]),
+      ])).toBe(10);
     });
   });
 
