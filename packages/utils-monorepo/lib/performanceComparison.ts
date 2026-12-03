@@ -174,6 +174,23 @@ function isFailing(side: IQuerySide | undefined): boolean {
   return side !== undefined && side.failed > 0;
 }
 
+/**
+ * The minimal factor and difference by which the time of a query must exceed that of the other side to be listed.
+ * On 19 pull requests that did not change query evaluation, no query exceeded them: times differed by up to
+ * 2.25 times for queries of a few ms, 148 ms for a query of 130 ms, and 16% for queries of 100 s.
+ */
+export const TIME_MIN_FACTOR = 1.5;
+export const TIME_MIN_DIFFERENCE = 100;
+
+/**
+ * Check if a query time is larger than another by more than times vary across runs of the same commit.
+ * @param slower The time that may be larger.
+ * @param faster The time to compare with.
+ */
+export function isMuchSlower(slower: number, faster: number): boolean {
+  return slower >= TIME_MIN_FACTOR * faster + TIME_MIN_DIFFERENCE;
+}
+
 function formatCell(side: IQuerySide | undefined, hasSuite: boolean): string {
   if (!side) {
     return hasSuite ? 'missing' : '';
@@ -189,6 +206,18 @@ function formatCell(side: IQuerySide | undefined, hasSuite: boolean): string {
 
 function formatRow(cells: string[]): string {
   return `| ${cells.join(' | ')} |`;
+}
+
+/**
+ * A query in a listing of queries per benchmark suite.
+ */
+interface IListedQuery {
+  suite: string;
+  label: string;
+}
+
+function toListedQuery(row: IQueryRow): IListedQuery {
+  return { suite: row.suite, label: row.query };
 }
 
 /**
@@ -481,24 +510,46 @@ export function renderComparisonComment(
     }
   }
 
+  // Queries that succeeded on both sides, labeled with their ratio
+  const timed = rows.flatMap(row => isOk(row.head) && isOk(row.base) ?
+      [{
+        suite: row.suite,
+        label: `${row.query} (\`${formatRatio(row.head.value, row.base.value)}\`)`,
+        head: row.head.value,
+        base: row.base.value,
+      }] :
+      []);
+  const threshold = (slower: string, faster: string): string =>
+    `${slower} time ≥ ${TIME_MIN_FACTOR} × ${faster} time + ${TIME_MIN_DIFFERENCE} ms`;
   // Queries with failures per side, for suites that both sides ran
   const compared = rows.filter(row => headSuites.has(row.suite) && baseSuites.has(row.suite));
-  const failureSections: [string, IQueryRow[]][] = [
+  const sections: [string, IListedQuery[]][] = [
+    [
+      `:warning: Queries slower in this pull request (${threshold('current', 'base')})`,
+      timed.filter(entry => isMuchSlower(entry.head, entry.base)),
+    ],
+    [
+      `:rocket: Queries faster in this pull request (${threshold('base', 'current')})`,
+      timed.filter(entry => isMuchSlower(entry.base, entry.head)),
+    ],
     [
       ':warning: Queries failing in this pull request, but not on the base',
-      compared.filter(row => isFailing(row.head) && !isFailing(row.base)),
+      compared.filter(row => isFailing(row.head) && !isFailing(row.base)).map(toListedQuery),
     ],
     [
       ':white_check_mark: Queries failing on the base, but not in this pull request',
-      compared.filter(row => !isFailing(row.head) && isFailing(row.base)),
+      compared.filter(row => !isFailing(row.head) && isFailing(row.base)).map(toListedQuery),
     ],
-    [ ':x: Queries failing on both sides', compared.filter(row => isFailing(row.head) && isFailing(row.base)) ],
+    [
+      ':x: Queries failing on both sides',
+      compared.filter(row => isFailing(row.head) && isFailing(row.base)).map(toListedQuery),
+    ],
   ];
-  const failures = failureSections
-    .filter(([ , sectionRows ]) => sectionRows.length > 0)
-    .map(([ title, sectionRows ]) => `${title}:\n${suites
-      .filter(suite => sectionRows.some(row => row.suite === suite))
-      .map(suite => `- \`${suite}\`: ${sectionRows.filter(row => row.suite === suite).map(row => row.query).join(', ')}`)
+  const listings = sections
+    .filter(([ , queries ]) => queries.length > 0)
+    .map(([ title, queries ]) => `${title}:\n${suites
+      .filter(suite => queries.some(query => query.suite === suite))
+      .map(suite => `- \`${suite}\`: ${queries.filter(query => query.suite === suite).map(query => query.label).join(', ')}`)
       .join('\n')}`)
     .join('\n\n');
 
@@ -507,6 +558,11 @@ export function renderComparisonComment(
     let ratio = '';
     if (isOk(row.head) && isOk(row.base)) {
       ratio = `\`${formatRatio(row.head.value, row.base.value)}\``;
+      if (isMuchSlower(row.head.value, row.base.value)) {
+        ratio += ' :warning:';
+      } else if (isMuchSlower(row.base.value, row.head.value)) {
+        ratio += ' :rocket:';
+      }
     } else if (hasBase) {
       ratio = 'n/a';
     }
@@ -521,7 +577,7 @@ export function renderComparisonComment(
   return [
     '<!-- performance-comparison -->\n\n# Benchmarks total results\n\n',
     [ ...header, ...totalRows, ...exclusions ].join('\n'),
-    failures ? `\n\n${failures}` : '',
+    listings ? `\n\n${listings}` : '',
     '\n\n<details>\n<summary>Show detailed results</summary>\n\n',
     [ ...header, ...detailRows ].join('\n'),
     '\n\n</details>',
