@@ -451,7 +451,6 @@ jobs:
         # The web benchmark is omitted on pull requests, as its query set varies across runs,
         # which makes its totals incomparable between two runs.
         benchmark: ${{ github.event_name == 'pull_request' && fromJSON('["watdiv-file", "watdiv-tpf", "bsbm-file", "bsbm-file-10k", "bsbm-tpf", "ldbc-snb-file", "ldbc-snb-bi-file", "largerdfbench-file"]') || fromJSON('["watdiv-file", "watdiv-tpf", "bsbm-file", "bsbm-file-10k", "bsbm-tpf", "ldbc-snb-file", "ldbc-snb-bi-file", "largerdfbench-file", "web"]') }}
-        # Other jbr combinations of a benchmark directory, which run as separate benchmarks
         include:
           - benchmark: largerdfbench-file-ask
             directory: largerdfbench-file
