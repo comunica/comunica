@@ -25,7 +25,7 @@ export function estimatePatternCardinality(
 /**
  * Check if the VoID description contains the number of results of the given pattern in the default graph,
  * which is the case for the triples of the dataset, the triples of a property partition,
- * and the entities of a class partition.
+ * Check if a pattern is exact in the VoID description.
  */
 export function isPatternCardinalityExact(dataset: IVoidDataset, pattern: Algebra.Pattern): boolean {
   if (
