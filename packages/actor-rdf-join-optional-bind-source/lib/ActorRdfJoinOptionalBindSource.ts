@@ -281,6 +281,12 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
   ): Promise<TestResult<IMediatorTypeJoinCoefficients, IActorRdfJoinTestSideData>> {
     const { metadatas } = sideData;
 
+    // Fetching an empty right side once is cheaper than one request per block.
+    // This is not captured by the costs below if request times are unknown, as all binding joins would cost 0.
+    if (metadatas[1].cardinality.value === 0) {
+      return failTest(`Actor ${this.name} can not bind on an empty right entry`);
+    }
+
     // The right operation must have a source that accepts bindings for it
     const sourceWrapper = getOperationSource(action.entries[1].operation);
     if (!sourceWrapper) {
