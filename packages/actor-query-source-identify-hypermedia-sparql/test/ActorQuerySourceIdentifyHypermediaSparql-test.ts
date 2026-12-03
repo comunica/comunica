@@ -1,5 +1,5 @@
 import { ActorQuerySourceIdentifyHypermedia } from '@comunica/bus-query-source-identify-hypermedia';
-import { KeysInitQuery } from '@comunica/context-entries';
+import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
 import type { IActionContext } from '@comunica/types';
 import { DataFactory } from 'rdf-data-factory';
@@ -295,6 +295,16 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
         expect((<any> output.source).url).toBe('SERVICE');
         expect((<any> output.source).endpointFetcher.sparqlJsonParser.parseUnsupportedVersions).toBe(false);
         expect((<any> output.source).endpointFetcher.sparqlXmlParser.parseUnsupportedVersions).toBe(false);
+      });
+
+      it('should not disable COUNT queries when identified in a query with a single source', async() => {
+        const output = await actor.run({
+          url: 'URL',
+          metadata: { sparqlService: 'SERVICE' },
+          quads: <any> null,
+          context: context.set(KeysQueryOperation.querySources, [ <any> {} ]),
+        });
+        expect((<any> output.source).cardinalityCountQueries).toBe(true);
       });
 
       it('should pass parseUnsupportedVersions to the parsers', async() => {

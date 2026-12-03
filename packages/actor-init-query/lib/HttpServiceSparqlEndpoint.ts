@@ -67,6 +67,10 @@ export class HttpServiceSparqlEndpoint {
    * The maximum number of distinct request headers for which negotiated media types are cached.
    */
   public static readonly NEGOTIATION_CACHE_SIZE = 1_000;
+  /**
+   * The number of seconds for which clients may reuse a service description.
+   */
+  public static readonly SERVICE_DESCRIPTION_MAX_AGE = 3_600;
 
   public readonly engine: Promise<QueryEngineBase>;
 
@@ -436,6 +440,21 @@ export class HttpServiceSparqlEndpoint {
   }
 
   /**
+   * Check if a request prefers the HTML view over the service description.
+   * @param {module:http.IncomingMessage} request Request object.
+   * @param {string} mediaType The negotiated media type of the service description.
+   */
+  public static prefersHtml(request: http.IncomingMessage, mediaType: string): boolean {
+    const variants = require('negotiate').choose([
+      { type: HttpServiceSparqlEndpoint.MIME_HTML },
+      { type: mediaType },
+    ], request);
+    const html = variants.find((variant: any) => variant.type === HttpServiceSparqlEndpoint.MIME_HTML);
+    const serviceDescription = variants.find((variant: any) => variant.type === mediaType);
+    return html.q > serviceDescription.q;
+  }
+
+  /**
    * Handles an HTTP request.
    * @param {QueryEngineBase} engine A SPARQL engine.
    * @param {{type: string; quality: number}[]} variants Allowed variants.
@@ -756,9 +775,7 @@ export class HttpServiceSparqlEndpoint {
     queryId: number,
   ): Promise<void> {
     if (!queryBody || !queryBody.value) {
-      // Check if HTML is requested
-      const acceptHeader = request.headers.accept ?? '';
-      if (acceptHeader.includes('text/html')) {
+      if (HttpServiceSparqlEndpoint.prefersHtml(request, mediaType)) {
         return this.writeHtmlView(stdout, request, response);
       }
       return this.writeServiceDescription(engine, stdout, stderr, request, response, mediaType, headOnly);
@@ -954,6 +971,8 @@ export class HttpServiceSparqlEndpoint {
       'Access-Control-Allow-Origin': '*',
       // Without this, browser clients are not allowed to read the QUERY advertisement.
       'Access-Control-Expose-Headers': 'Accept-Query, Allow',
+      'Cache-Control': this.getServiceDescriptionCacheControl(),
+      Vary: 'Accept',
     }));
 
     if (headOnly) {
@@ -1053,6 +1072,17 @@ export class HttpServiceSparqlEndpoint {
       return;
     }
     this.stopResponse(response, 0, process.stderr, eventEmitter);
+  }
+
+  /**
+   * Determine the Cache-Control header of service descriptions.
+   */
+  public getServiceDescriptionCacheControl(): string {
+    if (this.emitVoid && (!ActionContext.ensureActionContext(this.context).get(KeysQueryOperation.readOnly) ||
+      this.voidMetadataEmitter.cachedStatistics.length === 0)) {
+      return 'no-cache';
+    }
+    return `max-age=${HttpServiceSparqlEndpoint.SERVICE_DESCRIPTION_MAX_AGE}`;
   }
 
   /**

@@ -5,8 +5,9 @@ import type { IActionContext } from '@comunica/types';
 import { AlgebraFactory, TypesComunica } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
+import type * as RDF from '@rdfjs/types';
 import arrayifyStream from 'arrayify-stream';
-import { ArrayIterator } from 'asynciterator';
+import { ArrayIterator, BufferedIterator } from 'asynciterator';
 import { Store } from 'n3';
 import { DataFactory } from 'rdf-data-factory';
 import { RdfStore } from 'rdf-stores';
@@ -722,6 +723,28 @@ describe('QuerySourceRdfJs', () => {
           ],
           requestTime: 0,
         });
+    });
+
+    it('should stop counting with match once the matches are destroyed', async() => {
+      const streams: BufferedIterator<RDF.Quad>[] = [];
+      source = new QuerySourceRdfJs(<any> {
+        match() {
+          const stream = new BufferedIterator<RDF.Quad>({ autoStart: false });
+          streams.push(stream);
+          return stream;
+        },
+      }, DF, BF);
+
+      const data = source.queryBindings(
+        AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o')),
+        ctx,
+      );
+      expect(streams).toHaveLength(2);
+      data.destroy();
+      streams[1].emit('data', DF.quad(DF.namedNode('s1'), DF.namedNode('p'), DF.namedNode('o1')));
+
+      expect(streams[0].destroyed).toBe(true);
+      expect(streams[1].destroyed).toBe(true);
     });
 
     it('should delegate errors', async() => {
