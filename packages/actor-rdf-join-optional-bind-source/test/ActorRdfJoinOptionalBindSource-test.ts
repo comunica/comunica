@@ -116,6 +116,12 @@ describe('ActorRdfJoinOptionalBindSource', () => {
   }
 
   describe('getJoinCoefficients', () => {
+    it('rejects an empty right entry', async() => {
+      await expect(actor.getJoinCoefficients(getAction([], source), {
+        metadatas: [ meta(10, [ 'a', 'x' ]), meta(0, [ 'a', 'b' ]) ],
+      })).resolves.toFailTest('Actor actor can not bind on an empty right entry');
+    });
+
     it('rejects a right operation without source', async() => {
       await expect(actor.getJoinCoefficients(getAction([], undefined), {
         metadatas: [ meta(10, [ 'a', 'x' ]), meta(100, [ 'a', 'b' ]) ],
