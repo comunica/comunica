@@ -175,12 +175,15 @@ function isFailing(side: IQuerySide | undefined): boolean {
 }
 
 /**
- * The minimal factor and difference by which the time of a query must exceed that of the other side to be listed.
+ * The factors and offsets in ms, of which the time of a query must exceed either to be listed.
+ * The second applies to queries below 60 ms, whose times vary by large factors but small amounts.
  * On 19 pull requests that did not change query evaluation, no query exceeded them: times differed by up to
  * 2.25 times for queries of a few ms, 148 ms for a query of 130 ms, and 16% for queries of 100 s.
  */
-export const TIME_MIN_FACTOR = 1.5;
-export const TIME_MIN_DIFFERENCE = 100;
+export const TIME_THRESHOLDS = [
+  { factor: 1.5, offset: 100 },
+  { factor: 3, offset: 10 },
+];
 
 /**
  * Check if a query time is larger than another by more than times vary across runs of the same commit.
@@ -188,7 +191,7 @@ export const TIME_MIN_DIFFERENCE = 100;
  * @param faster The time to compare with.
  */
 export function isMuchSlower(slower: number, faster: number): boolean {
-  return slower >= TIME_MIN_FACTOR * faster + TIME_MIN_DIFFERENCE;
+  return TIME_THRESHOLDS.some(({ factor, offset }) => slower >= factor * faster + offset);
 }
 
 function formatCell(side: IQuerySide | undefined, hasSuite: boolean): string {
@@ -519,8 +522,9 @@ export function renderComparisonComment(
         base: row.base.value,
       }] :
       []);
-  const threshold = (slower: string, faster: string): string =>
-    `${slower} time ≥ ${TIME_MIN_FACTOR} × ${faster} time + ${TIME_MIN_DIFFERENCE} ms`;
+  const threshold = (slower: string, faster: string): string => `${slower} time ≥ ${TIME_THRESHOLDS
+    .map(({ factor, offset }) => `${factor} × ${faster} time + ${offset} ms`)
+    .join(' or ')}`;
   // Queries with failures per side, for suites that both sides ran
   const compared = rows.filter(row => headSuites.has(row.suite) && baseSuites.has(row.suite));
   const sections: [string, IListedQuery[]][] = [
