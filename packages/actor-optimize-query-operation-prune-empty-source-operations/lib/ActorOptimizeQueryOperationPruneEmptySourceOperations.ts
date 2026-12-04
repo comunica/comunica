@@ -15,6 +15,8 @@ import type {
   QueryResultCardinality,
 } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, isKnownSubType } from '@comunica/utils-algebra';
+import { readFirstItemAndRestream } from '@comunica/utils-iterator';
+import { isCardinalityExactlyEmpty } from '@comunica/utils-metadata';
 import { doesShapeAcceptOperationInContext, getOperationSource } from '@comunica/utils-query-operation';
 
 /**
@@ -245,45 +247,42 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
       return true;
     }
 
+    const askOperation = algebraFactory.createAsk(input);
+    const askSupported = doesShapeAcceptOperationInContext(
+      await source.source.getSelectorShape(mergedContext),
+      askOperation,
+      mergedContext,
+    );
+
     // Prefer ASK over COUNT when instructed to, and the source allows it
-    if (this.useAskIfSupported) {
-      const askOperation = algebraFactory.createAsk(input);
-      const askSupported = doesShapeAcceptOperationInContext(
-        await source.source.getSelectorShape(mergedContext),
-        askOperation,
-        mergedContext,
-      );
-      if (askSupported) {
-        return this.queryAsk(source, askOperation, mergedContext);
-      }
+    if (this.useAskIfSupported && askSupported) {
+      return this.queryAsk(source, askOperation, mergedContext);
     }
 
     // Fall back to sending the full operation, and extracting the cardinality from metadata
     const bindingsStream = source.source.queryBindings(input, mergedContext);
-    const cardinality = await new Promise<QueryResultCardinality>((resolve, reject) => {
-      bindingsStream.on('error', reject);
-      bindingsStream.getProperty('metadata', (metadata: MetadataBindings) => {
-        bindingsStream.destroy();
-        resolve(metadata.cardinality);
+    let cardinality: QueryResultCardinality;
+    try {
+      cardinality = await new Promise<QueryResultCardinality>((resolve, reject) => {
+        bindingsStream.on('error', reject);
+        bindingsStream.getProperty('metadata', (metadata: MetadataBindings) => resolve(metadata.cardinality));
       });
-    });
 
-    // If the cardinality is an estimate, such as from a VoID description,
-    // verify it using ASK if the source supports it.
-    // Since the VoID estimators in Comunica cannot produce false negatives, only positive assignments must be verified.
-    if (cardinality.type === 'estimate' && cardinality.value > 0) {
-      const askOperation = algebraFactory.createAsk(input);
-      const askSupported = doesShapeAcceptOperationInContext(
-        await source.source.getSelectorShape(mergedContext),
-        askOperation,
-        mergedContext,
-      );
-      if (askSupported) {
-        return this.queryAsk(source, askOperation, mergedContext);
+      // Without ASK, an estimated zero is verified by reading the first result, as estimators may underestimate.
+      if (!askSupported && cardinality.type === 'estimate' && cardinality.value === 0) {
+        return await readFirstItemAndRestream(bindingsStream) !== null;
       }
+    } finally {
+      bindingsStream.destroy();
     }
 
-    return cardinality.value > 0;
+    // Estimates may be wrong in either direction, so verify them using ASK if the source supports it.
+    if (askSupported && cardinality.type === 'estimate') {
+      return this.queryAsk(source, askOperation, mergedContext);
+    }
+
+    // Only an exact cardinality of zero proves that the source has no results.
+    return !isCardinalityExactlyEmpty(cardinality);
   }
 
   /**
