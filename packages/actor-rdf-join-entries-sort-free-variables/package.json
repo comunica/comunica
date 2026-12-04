@@ -41,11 +41,11 @@
     "build:components": "componentsjs-generator"
   },
   "dependencies": {
+    "@comunica/actor-rdf-join-selectivity-variable-counting": "^5.5.1",
     "@comunica/bus-rdf-join-entries-sort": "^5.5.1",
     "@comunica/core": "^5.5.1",
     "@comunica/types": "^5.5.1",
     "@comunica/utils-algebra": "^5.5.0",
-    "@comunica/utils-query-operation": "^5.5.1",
-    "@rdfjs/types": "*"
+    "@comunica/utils-query-operation": "^5.5.1"
   }
 }

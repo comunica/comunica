@@ -1,3 +1,4 @@
+import { ActorRdfJoinSelectivityVariableCounting } from '@comunica/actor-rdf-join-selectivity-variable-counting';
 import type {
   IActionRdfJoinEntriesSort,
   IActorRdfJoinEntriesSortArgs,
@@ -10,7 +11,6 @@ import { failTest, passTest } from '@comunica/core';
 import type { IJoinEntryWithMetadata, IQuerySource } from '@comunica/types';
 import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import { getOperationSource } from '@comunica/utils-query-operation';
-import type * as RDF from '@rdfjs/types';
 
 /**
  * An RDF Join Entries Sort actor for entries over sources of which the cardinalities are unknown.
@@ -19,8 +19,9 @@ import type * as RDF from '@rdfjs/types';
  * each time picking the entry that is cheapest given the variables that the earlier entries bind.
  * Entries are compared by, in order:
  * 1. Whether they have variables in common with the earlier entries, as other entries lead to cross products.
- * 2. The lowest cost among their patterns with the variable counting heuristic (Stocker et al., WWW 2008),
- *    in which bound variables count as constants, as an entry can be evaluated from its most selective pattern.
+ * 2. The lowest cost among their patterns with the variable counting heuristic (Stocker et al., WWW 2008)
+ *    of {@link ActorRdfJoinSelectivityVariableCounting}, in which bound variables count as constants,
+ *    as an entry can be evaluated from its most selective pattern.
  * 3. Whether all their patterns have the same subject, as the results of such a star are bounded by its most
  *    selective pattern, while joins over objects can multiply results.
  * 4. The number of sources that evaluate them, as each source is sent a request.
@@ -130,7 +131,7 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
     }
     const patterns = ActorRdfJoinEntriesSortFreeVariables.getPatterns(patternsOperation);
     const patternCost = Math.min(...patterns
-      .map(pattern => ActorRdfJoinEntriesSortFreeVariables.getPatternCost(pattern, boundVariables)));
+      .map(pattern => ActorRdfJoinSelectivityVariableCounting.getPatternCost(pattern, boundVariables)));
     const star = patterns.every(pattern => pattern.subject.equals(patterns[0].subject));
     return [
       disconnected ? 1 : 0,
@@ -174,30 +175,6 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
       } },
     });
     return patterns;
-  }
-
-  /**
-   * Determine the cost of a pattern with the weights of the variable counting heuristic,
-   * in which variables that are bound count as constants.
-   * @param pattern A pattern or path.
-   * @param boundVariables The variables bound by earlier operations.
-   */
-  public static getPatternCost(pattern: Algebra.Pattern | Algebra.Path, boundVariables: Set<string>): number {
-    const isFree = (term: RDF.Term): boolean => term.termType === 'Variable' && !boundVariables.has(term.value);
-    let cost = 1;
-    if (isFree(pattern.subject)) {
-      cost += 4;
-    }
-    if (pattern.type === Algebra.Types.PATH || isFree(pattern.predicate)) {
-      cost += 1;
-    }
-    if (isFree(pattern.object)) {
-      cost += 2;
-    }
-    if (isFree(pattern.graph)) {
-      cost += 1;
-    }
-    return cost / 9;
   }
 
   public static getVariables(operation: Algebra.Operation): string[] {

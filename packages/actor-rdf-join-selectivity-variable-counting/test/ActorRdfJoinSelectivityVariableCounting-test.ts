@@ -67,6 +67,24 @@ describe('ActorRdfJoinSelectivityVariableCounting', () => {
           DF.namedNode('ex:g'),
         ))).toEqual(8 / 9);
       });
+
+      it('should handle bound variables as constants', async() => {
+        expect(ActorRdfJoinSelectivityVariableCounting.getPatternCost(F.createPattern(
+          DF.variable('s'),
+          DF.variable('p'),
+          DF.variable('o'),
+          DF.namedNode('ex:g'),
+        ), new Set([ 's', 'o' ]))).toEqual(2 / 9);
+      });
+
+      it('should handle the predicate of a path as free if its variables are bound', async() => {
+        expect(ActorRdfJoinSelectivityVariableCounting.getPatternCost(F.createPath(
+          DF.variable('s'),
+          <any> {},
+          DF.namedNode('ex:o'),
+          DF.namedNode('ex:g'),
+        ), new Set([ 's' ]))).toEqual(2 / 9);
+      });
     });
 
     describe('getJoinTypes', () => {

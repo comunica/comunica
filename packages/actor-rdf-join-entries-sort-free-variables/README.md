@@ -14,8 +14,9 @@ Entries are compared by, in order:
 
 1. Whether they have variables in common with the earlier entries, as other entries lead to cross products.
 2. The lowest cost among their patterns with the variable counting heuristic
-   ([Stocker et al., WWW 2008](https://doi.org/10.1145/1367497.1367578)), in which bound variables count as constants,
-   as an entry can be evaluated from its most selective pattern.
+   ([Stocker et al., WWW 2008](https://doi.org/10.1145/1367497.1367578)) of
+   [`ActorRdfJoinSelectivityVariableCounting`](https://github.com/comunica/comunica/tree/master/packages/actor-rdf-join-selectivity-variable-counting),
+   in which bound variables count as constants, as an entry can be evaluated from its most selective pattern.
 3. Whether all their patterns have the same subject, as the results of such a star are bounded by its most selective pattern,
    while joins over objects can multiply results.
 4. The number of sources that evaluate them, as each source is sent a request.

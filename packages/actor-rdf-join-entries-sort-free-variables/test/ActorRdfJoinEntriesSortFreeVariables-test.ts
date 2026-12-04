@@ -186,28 +186,6 @@ describe('ActorRdfJoinEntriesSortFreeVariables', () => {
     });
   });
 
-  describe('getPatternCost', () => {
-    const none = new Set<string>();
-
-    it('should weigh free variables by their position', () => {
-      expect(A.getPatternCost(pattern('s', 'p', 'o'), none)).toBe(1 / 9);
-      expect(A.getPatternCost(pattern('?s', 'p', 'o'), none)).toBe(5 / 9);
-      expect(A.getPatternCost(pattern('s', '?p', 'o'), none)).toBe(2 / 9);
-      expect(A.getPatternCost(pattern('s', 'p', '?o'), none)).toBe(3 / 9);
-      expect(A.getPatternCost(AF.createPattern(n('s'), n('p'), n('o'), v('g')), none)).toBe(2 / 9);
-      expect(A.getPatternCost(pattern('?s', '?p', '?o'), none)).toBe(8 / 9);
-    });
-
-    it('should consider bound variables as constants', () => {
-      expect(A.getPatternCost(pattern('?s', '?p', '?o'), new Set([ 's', 'o' ]))).toBe(2 / 9);
-    });
-
-    it('should consider the predicate of paths as free', () => {
-      const path = AF.createPath(v('s'), AF.createLink(n('q')), n('o'), DF.defaultGraph());
-      expect(A.getPatternCost(path, new Set([ 's' ]))).toBe(2 / 9);
-    });
-  });
-
   describe('estimateCost', () => {
     const none = new Set<string>();
 
