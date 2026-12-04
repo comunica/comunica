@@ -597,15 +597,6 @@ module.exports = [
     ],
   },
   {
-    reason: 'Whitespace is not collapsed when casting NaN and INF to xsd:float or xsd:double.',
-    tests: [
-      'K2-SeqExprCast-221',
-      'K2-SeqExprCast-222',
-      'K2-SeqExprCast-223',
-      'K2-SeqExprCast-224',
-    ],
-  },
-  {
     reason: 'Integers and decimals are JavaScript numbers, so they lose precision beyond about 15 significant ' +
       'digits.',
     tests: [
@@ -766,13 +757,6 @@ module.exports = [
       'fn-floor-float-11',
       'xs-double-001',
       'xs-float-001',
-    ],
-  },
-  {
-    reason: 'Casting an empty string to xsd:float or xsd:double results in 0 instead of an error.',
-    tests: [
-      'K-SeqExprCast-441',
-      'K-SeqExprCast-489',
     ],
   },
   {
