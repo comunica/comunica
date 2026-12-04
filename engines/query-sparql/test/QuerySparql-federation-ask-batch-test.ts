@@ -2,6 +2,9 @@ import { join } from 'node:path';
 import { QueryEngineFactory } from '../lib/QueryEngineFactory';
 import { MockFederation } from './util-federation';
 
+// Use an increased timeout, as creating an engine from a config is slow on some CI runners
+jest.setTimeout(60_000);
+
 const A = 'http://a.example.org/sparql';
 const B = 'http://b.example.org/sparql';
 
