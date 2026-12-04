@@ -190,6 +190,7 @@ describe('ActorRdfJoinOptionalBindSource', () => {
         row(DF.namedNode('ex:a2'), 'ex:x3').set(DF.variable('b'), DF.namedNode('ex:b2')),
         row(DF.namedNode('ex:a2'), 'ex:x3').set(DF.variable('b'), DF.namedNode('ex:b3')),
       ], true);
+      expect(action.entries[1].output.bindingsStream.destroyed).toBe(true);
       expect(calls).toHaveLength(2);
       expect(calls[0].operation).toBe(action.entries[1].operation);
       expect(calls[0].bindings).toHaveLength(2);
@@ -299,15 +300,6 @@ describe('ActorRdfJoinOptionalBindSource', () => {
       await expect(result.bindingsStream).toEqualBindingsStream([ row(DF.blankNode('a'), 'ex:x1') ]);
       expect(calls).toHaveLength(1);
       expect(calls[0].bindings).toHaveLength(0);
-    });
-  });
-
-  describe('getVariableNames', () => {
-    it('returns the variables of patterns and expressions, but not of metadata', () => {
-      const pattern = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b'));
-      (<any> pattern).metadata = { x: DF.variable('m') };
-      const operation = AF.createFilter(AF.createJoin([ pattern, pattern ]), AF.createTermExpression(DF.variable('c')));
-      expect([ ...ActorRdfJoinOptionalBindSource.getVariableNames(operation) ].sort()).toEqual([ 'a', 'b', 'c' ]);
     });
   });
 });

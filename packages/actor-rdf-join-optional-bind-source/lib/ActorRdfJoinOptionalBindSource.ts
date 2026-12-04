@@ -14,8 +14,7 @@ import type { TestResult } from '@comunica/core';
 import { failTest, passTestWithSideData } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
 import type { ComunicaDataFactory, IActionContext, MetadataBindings } from '@comunica/types';
-import type { Algebra } from '@comunica/utils-algebra';
-import { inScopeVariables } from '@comunica/utils-algebra';
+import { getVariableNames, inScopeVariables } from '@comunica/utils-algebra';
 import { ChunkedIterator } from '@comunica/utils-iterator';
 import {
   doesShapeAcceptOperationInContext,
@@ -51,8 +50,8 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
   protected async getOutput(action: IActionRdfJoin): Promise<IActorRdfJoinOutputInner> {
     const dataFactory: ComunicaDataFactory = action.context.getSafe(KeysInitQuery.dataFactory);
 
-    // Close the right stream, since its results are obtained by binding
-    action.entries[1].output.bindingsStream.close();
+    // Destroy the right stream, since its results are obtained by binding
+    action.entries[1].output.bindingsStream.destroy();
 
     const target: IBindTarget = {
       sourceWrapper: getOperationSource(action.entries[1].operation)!,
@@ -94,30 +93,6 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
         ),
       },
     };
-  }
-
-  /**
-   * Determine the names of all variables that occur in the given operation, including in expressions.
-   * @param operation An operation.
-   */
-  public static getVariableNames(operation: Algebra.Operation): Set<string> {
-    const names = new Set<string>();
-    const visited = new Set<object>();
-    const visit = (value: any): void => {
-      if (value && typeof value === 'object' && !visited.has(value)) {
-        visited.add(value);
-        if (value.termType === 'Variable') {
-          names.add(value.value);
-        }
-        for (const [ key, child ] of Object.entries(value)) {
-          if (key !== 'metadata') {
-            visit(child);
-          }
-        }
-      }
-    };
-    visit(operation);
-    return names;
   }
 
   /**
@@ -175,7 +150,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     }
     // The source evaluates the expression before joining with the left bindings, so it must not use their variables
     if (action.expression) {
-      const expressionVariables = ActorRdfJoinOptionalBindSource.getVariableNames(action.expression);
+      const expressionVariables = getVariableNames(action.expression);
       if (metadatas[0].variables.some(({ variable }) => expressionVariables.has(variable.value))) {
         return failTest(`Actor ${this.name} can not bind with an expression over variables of the left entry`);
       }
