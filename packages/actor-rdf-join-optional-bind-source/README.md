@@ -8,8 +8,7 @@ and adds the bindings of the block that have no results.
 This requires the second operation to have a single source that accepts join bindings, such as a SPARQL endpoint.
 
 Bindings with the same values for the variables of the second operation have the same results,
-so the source only receives the distinct values of these variables,
-and a block holds the bindings of at most `blockSize` distinct values (and at most `maxBlockBindings` bindings).
+so a block holds the bindings of at most `blockSize` distinct values of these variables (and at most `maxBlockBindings` bindings).
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).

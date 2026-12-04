@@ -10,7 +10,7 @@ import type {
 import {
   ActorQuerySourceIdentifyHypermedia,
 } from '@comunica/bus-query-source-identify-hypermedia';
-import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
+import { KeysInitQuery } from '@comunica/context-entries';
 import type { TestResult } from '@comunica/core';
 import { failTest, passTest } from '@comunica/core';
 import type { ComunicaDataFactory } from '@comunica/types';
@@ -83,7 +83,6 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
 
     const dataFactory: ComunicaDataFactory = action.context.getSafe(KeysInitQuery.dataFactory);
     const algebraFactory = new AlgebraFactory(dataFactory);
-    const isSingularSource = action.context.get(KeysQueryOperation.querySources)?.length === 1;
     const source = new QuerySourceSparql(
       (action.forceSourceType ?? this.forceSourceType) ? action.url : action.metadata.sparqlService || action.url,
       // Pass the original URL as backup, as some endpoints misconfigure their endpoint URL in the service description.
@@ -98,8 +97,7 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
       this.forceHttpGet,
       this.cacheSize,
       this.countTimeout,
-      // Cardinalities can be infinity when we're querying just a single source.
-      this.cardinalityCountQueries && !isSingularSource,
+      this.cardinalityCountQueries,
       this.cardinalityEstimateConstruction,
       this.forceGetIfUrlLengthBelow,
       Boolean(action.context.get(KeysInitQuery.parseUnsupportedVersions)),
@@ -161,9 +159,11 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
    */
   cardinalityCountQueries: boolean;
   /**
-   * If estimates for queries should be constructed locally from sub-query cardinalities.
-   * If set to false, count queries will used for cardinality estimation at all levels.
-   * @default {false}
+   * If estimates for queries should be constructed locally from sub-query cardinalities,
+   * which come from earlier count queries and from VoID descriptions of the endpoint.
+   * If set to false, count queries will used for cardinality estimation at all levels,
+   * and VoID descriptions are not used.
+   * @default {true}
    */
   cardinalityEstimateConstruction: boolean;
   /**

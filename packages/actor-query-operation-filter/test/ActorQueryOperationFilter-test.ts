@@ -67,7 +67,7 @@ describe('ActorQueryOperationFilter', () => {
           BF.bindings([[ DF.variable('a'), DF.literal('3') ]]),
         ], { autoStart: false }),
         metadata: () => Promise.resolve({
-          cardinality: 3,
+          cardinality: { type: 'estimate', value: 3 },
           variables: [{ variable: DF.variable('a'), canBeUndef: false }],
         }),
         operated: arg,
@@ -152,7 +152,10 @@ describe('ActorQueryOperationFilter', () => {
       ]);
       expect(output.type).toBe('bindings');
       await expect(output.metadata()).resolves
-        .toMatchObject({ cardinality: 3, variables: [{ variable: DF.variable('a'), canBeUndef: false }]});
+        .toMatchObject({
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        });
     });
 
     it('should return an empty stream for a falsy filter', async() => {
@@ -163,7 +166,10 @@ describe('ActorQueryOperationFilter', () => {
       const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
       await expect(output.bindingsStream).toEqualBindingsStream([]);
       await expect(output.metadata()).resolves
-        .toMatchObject({ cardinality: 3, variables: [{ variable: DF.variable('a'), canBeUndef: false }]});
+        .toMatchObject({
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        });
       expect(output.type).toBe('bindings');
     });
 
@@ -175,7 +181,10 @@ describe('ActorQueryOperationFilter', () => {
       const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
       await expect(output.bindingsStream).toEqualBindingsStream([]);
       await expect(output.metadata()).resolves
-        .toMatchObject({ cardinality: 3, variables: [{ variable: DF.variable('a'), canBeUndef: false }]});
+        .toMatchObject({
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        });
       expect(output.type).toBe('bindings');
     });
 
@@ -235,7 +244,10 @@ describe('ActorQueryOperationFilter', () => {
       ]);
       expect(output.type).toBe('bindings');
       await expect(output.metadata()).resolves
-        .toMatchObject({ cardinality: 3, variables: [{ variable: DF.variable('a'), canBeUndef: false }]});
+        .toMatchObject({
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        });
     });
   });
 });

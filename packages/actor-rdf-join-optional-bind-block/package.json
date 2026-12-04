@@ -42,7 +42,6 @@
   },
   "dependencies": {
     "@comunica/actor-rdf-join-optional-bind": "^5.4.0",
-    "@comunica/actor-rdf-join-optional-bind-source": "^5.4.0",
     "@comunica/bus-query-operation": "^5.4.0",
     "@comunica/bus-rdf-join": "^5.4.0",
     "@comunica/context-entries": "^5.4.0",

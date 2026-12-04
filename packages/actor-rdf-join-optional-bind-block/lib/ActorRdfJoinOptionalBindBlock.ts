@@ -1,5 +1,4 @@
 import { ActorRdfJoinOptionalBind } from '@comunica/actor-rdf-join-optional-bind';
-import { ActorRdfJoinOptionalBindSource } from '@comunica/actor-rdf-join-optional-bind-source';
 import type { MediatorQueryOperation } from '@comunica/bus-query-operation';
 import type {
   IActionRdfJoin,
@@ -13,7 +12,7 @@ import type { TestResult } from '@comunica/core';
 import { failTest, passTestWithSideData } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
 import type { Bindings, ComunicaDataFactory, IActionContext } from '@comunica/types';
-import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
+import { Algebra, AlgebraFactory, getVariableNames } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { KeyedChunkedIterator } from '@comunica/utils-iterator';
 import { getOperationSource, getSafeBindings, materializeOperation } from '@comunica/utils-query-operation';
@@ -60,8 +59,7 @@ export class ActorRdfJoinOptionalBindBlock extends ActorRdfJoin {
     action.entries[1].output.bindingsStream.close();
 
     // The variables of the left bindings that occur in the right operation or the expression
-    const variables = ActorRdfJoinOptionalBindSource
-      .getVariableNames(ActorRdfJoinOptionalBind.getBindOperation(action));
+    const variables = getVariableNames(ActorRdfJoinOptionalBind.getBindOperation(action));
     const keyVariables = (await action.entries[0].output.metadata()).variables
       .map(({ variable }) => variable)
       .filter(variable => variables.has(variable.value));
