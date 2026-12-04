@@ -197,8 +197,7 @@ export class IntegerLiteral extends NumericLiteral {
   }
 
   protected override specificFormatter(val: number): string {
-    // JS only avoids exponential notation in toFixed below 1e21.
-    // Larger doubles are always whole numbers, so BigInt prints them exactly.
+    // JS uses exponential notation from 1e21 on, in toFixed, so we use BigInt there.
     return Number.isFinite(val) && Math.abs(val) >= 1e21 ? BigInt(val).toString() : val.toFixed(0);
   }
 }
