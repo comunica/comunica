@@ -74,17 +74,16 @@ export function parseXSDFloat(value: string): number | undefined {
   if (!LEXICAL_FLOAT.test(value)) {
     return undefined;
   }
+  const num = Number(value);
+  if (!Number.isNaN(num)) {
+    return num;
+  }
+  // Only NaN and INF remain, which Number does not parse
   const trimmed = value.trim();
   if (trimmed === 'NaN') {
     return Number.NaN;
   }
-  if (trimmed === 'INF' || trimmed === '+INF') {
-    return Number.POSITIVE_INFINITY;
-  }
-  if (trimmed === '-INF') {
-    return Number.NEGATIVE_INFINITY;
-  }
-  return Number(trimmed);
+  return trimmed === '-INF' ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
 }
 
 /**
