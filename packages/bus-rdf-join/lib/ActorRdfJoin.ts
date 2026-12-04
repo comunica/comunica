@@ -20,7 +20,7 @@ import type {
   LogicalJoinType,
 } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
-import { cachifyMetadata, MetadataValidationState } from '@comunica/utils-metadata';
+import { cachifyMetadata, MetadataValidationState, setCardinalityType } from '@comunica/utils-metadata';
 import { getOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 
@@ -140,6 +140,24 @@ TS
     return Object.values(variablesIndexed)
       .filter(entry => entry.occurrences === metadatas.length)
       .map(entry => ({ variable: entry.variable, canBeUndef: entry.canBeUndef }));
+  }
+
+  /**
+   * Check if a variable occurs in more than one of the given metadata objects.
+   * @param metadatas An array of optional metadata objects for the entries.
+   */
+  public static hasSharedVariable(metadatas: MetadataBindings[]): boolean {
+    const variables = new Set<string>();
+    for (const metadata of metadatas) {
+      const entryVariables = new Set(metadata.variables.map(({ variable }) => variable.value));
+      for (const variable of entryVariables) {
+        if (variables.has(variable)) {
+          return true;
+        }
+        variables.add(variable);
+      }
+    }
+    return false;
   }
 
   /**
@@ -323,7 +341,11 @@ TS
         }, { type: 'exact', value: 1 });
       // The cardinality should only be zero if one of the entries has zero cardinality, not due to float overflow
       if (!hasZeroCardinality || optional) {
-        cardinalityJoined.value *= (await this.mediatorJoinSelectivity.mediate({ entries, context })).selectivity;
+        const { selectivity } = await this.mediatorJoinSelectivity.mediate({ entries, context });
+        cardinalityJoined.value *= selectivity;
+        if (selectivity !== 1 || ActorRdfJoin.hasSharedVariable(metadatas)) {
+          cardinalityJoined.type = 'estimate';
+        }
         // The selectivity heuristic is purely structural, so it can only scale down the cross product by a
         // constant factor, no matter how large the entries are. Cap the estimate with one that does look at the
         // cardinalities, so that joining two large entries on a shared variable is not estimated as their product.
@@ -529,6 +551,12 @@ TS
       for (const [ i, entry ] of action.entries.entries()) {
         physicalQueryPlanLogger!.getNodeForOutput(entry.output)?.appendMetadata({ cardinality: cardinalities[i] });
       }
+    }
+
+    // The expression of a left join can drop joined bindings, so the cardinality of its result is not exact
+    if (action.expression) {
+      const metadata = result.metadata;
+      result.metadata = async() => setCardinalityType(await metadata(), 'estimate');
     }
 
     // Cache metadata

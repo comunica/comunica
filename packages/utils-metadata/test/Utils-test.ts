@@ -6,6 +6,7 @@ import {
   getMetadataQuads,
   MetadataValidationState,
   onFirstMetadataRequest,
+  setCardinalityType,
 } from '../lib';
 
 describe('Utils', () => {
@@ -137,6 +138,32 @@ describe('Utils', () => {
 
       expect(it.getProperty('metadata')).toEqual({ a: 'b' });
       expect(onRequest).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('setCardinalityType', () => {
+    it('marks an exact cardinality as an estimate', () => {
+      const metadata = { cardinality: { type: 'exact', value: 3 }, other: true };
+      expect(setCardinalityType(<any> metadata, 'estimate'))
+        .toEqual({ cardinality: { type: 'estimate', value: 3 }, other: true });
+      expect(metadata.cardinality.type).toBe('exact');
+    });
+
+    it('keeps an exact cardinality of zero when marking it as an estimate', () => {
+      const metadata = { cardinality: { type: 'exact', value: 0 }};
+      expect(setCardinalityType(<any> metadata, 'estimate')).toBe(metadata);
+    });
+
+    it('marks an estimated cardinality as exact', () => {
+      const metadata = { cardinality: { type: 'estimate', value: 0 }};
+      expect(setCardinalityType(<any> metadata, 'exact')).toEqual({ cardinality: { type: 'exact', value: 0 }});
+    });
+
+    it('keeps a cardinality of the given type', () => {
+      const estimate = { cardinality: { type: 'estimate', value: 3 }};
+      expect(setCardinalityType(<any> estimate, 'estimate')).toBe(estimate);
+      const exact = { cardinality: { type: 'exact', value: 3 }};
+      expect(setCardinalityType(<any> exact, 'exact')).toBe(exact);
     });
   });
 });

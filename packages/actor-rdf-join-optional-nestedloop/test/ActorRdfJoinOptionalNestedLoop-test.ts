@@ -9,7 +9,7 @@ import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { ExpressionError } from '@comunica/utils-expression-evaluator';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
-import { ArrayIterator } from 'asynciterator';
+import { ArrayIterator, BufferedIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorRdfJoinOptionalNestedLoop } from '../lib/ActorRdfJoinOptionalNestedLoop';
 import '@comunica/utils-jest';
@@ -290,6 +290,20 @@ IActorRdfJoinSelectivityOutput
         BF.bindings([[ DF.variable('t'), DF.literal('t2') ], [ DF.variable('id2'), DF.literal('2') ]]),
         BF.bindings([[ DF.variable('t'), DF.literal('t2b') ], [ DF.variable('id2'), DF.literal('2') ]]),
       ];
+
+      it('should destroy both entries when the output is destroyed while the right entry is read', async() => {
+        const action = makeAction({ left });
+        const rightStream = new BufferedIterator<RDF.Bindings>({ autoStart: false });
+        action.entries[1].output.bindingsStream = rightStream;
+        const result = await actor.run(action, undefined!);
+        result.bindingsStream.on('data', () => {});
+        await new Promise(resolve => setImmediate(resolve));
+
+        result.bindingsStream.destroy();
+
+        expect(rightStream.destroyed).toBe(true);
+        expect(action.entries[0].output.bindingsStream.destroyed).toBe(true);
+      });
 
       it('should keep joined bindings for which the expression holds, and unmatched left bindings', async() => {
         const result = await actor.run(makeAction({ left, right }), undefined!);
