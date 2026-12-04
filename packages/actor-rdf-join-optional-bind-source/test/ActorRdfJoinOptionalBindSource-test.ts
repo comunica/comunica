@@ -46,6 +46,7 @@ describe('ActorRdfJoinOptionalBindSource', () => {
       bus,
       selectivityModifier: 0.000_001,
       blockSize: 2,
+      maxBlockBindings: 1024,
       mediatorJoinSelectivity,
     });
     calls = [];
@@ -263,10 +264,39 @@ describe('ActorRdfJoinOptionalBindSource', () => {
         row(DF.namedNode('ex:a2'), 'ex:x3').set(DF.variable('b'), DF.namedNode('ex:b2')),
         row(DF.namedNode('ex:a2'), 'ex:x3').set(DF.variable('b'), DF.namedNode('ex:b3')),
       ], true);
-      // Blocks of 2 bindings
+      // A block of 2 distinct values
       expect(calls.map(call => call.bindings)).toEqual([
-        [ BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]) ],
-        [ BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ]]) ],
+        [
+          BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]),
+          BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ]]),
+        ],
+      ]);
+    });
+
+    it('fills blocks with distinct values of the operation variables, up to a maximum of bindings', async() => {
+      actor = new ActorRdfJoinOptionalBindSource({
+        name: 'actor',
+        bus,
+        selectivityModifier: 0.000_001,
+        blockSize: 2,
+        maxBlockBindings: 3,
+        mediatorJoinSelectivity,
+      });
+      const action = getAction([
+        row(DF.namedNode('ex:a1'), 'ex:x1'),
+        row(DF.namedNode('ex:a2'), 'ex:x2'),
+        row(DF.namedNode('ex:a1'), 'ex:x3'),
+        row(DF.namedNode('ex:a0'), 'ex:x4'),
+        row(DF.namedNode('ex:a0'), 'ex:x5'),
+        row(DF.namedNode('ex:a0'), 'ex:x6'),
+        row(DF.namedNode('ex:a0'), 'ex:x7'),
+      ], source);
+      const { result } = await (<any> actor).getOutput(action);
+      await expect(result.bindingsStream.toArray()).resolves.toHaveLength(8);
+      expect(calls.map(call => call.bindings.map(binding => binding.get(DF.variable('a'))!.value))).toEqual([
+        [ 'ex:a1', 'ex:a2' ],
+        [ 'ex:a0' ],
+        [ 'ex:a0' ],
       ]);
     });
 
