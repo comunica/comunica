@@ -38,7 +38,7 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
     const algebraFactory = new AlgebraFactory(dataFactory);
 
     // A helper to ensure newly minted variables don't clash with existing ones.
-    const variableNames = ActorOptimizeQueryOperationFilterEqualityJoin.getVariableNames(action.operation);
+    const variableNames = algebraUtils.getVariableNames(action.operation);
     let counter = 0;
     const createKeyVariable = (): RDF.Variable => {
       let name: string;
@@ -116,11 +116,8 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
       return filter;
     }
 
-    const filterJoined: Algebra.Operation = algebraFactory
-      .createFilter(algebraFactory.createJoin(entries, false), filter.expression);
-    if (filter.metadata) {
-      filterJoined.metadata = filter.metadata;
-    }
+    const filterJoined = algebraUtils
+      .copyMetadata(algebraFactory.createFilter(algebraFactory.createJoin(entries, false), filter.expression), filter);
     return algebraFactory.createProject(filterJoined, algebraUtils.inScopeVariables(filter));
   }
 
@@ -156,29 +153,5 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
       return -1;
     }
     return entryVariables.findIndex(names => variables.every(variable => names.has(variable.value)));
-  }
-
-  /**
-   * Determine the names of all variables that occur in the given operation, including in expressions.
-   * @param operation An operation.
-   */
-  public static getVariableNames(operation: Algebra.Operation): Set<string> {
-    const names = new Set<string>();
-    const visited = new Set<object>();
-    const visit = (value: any): void => {
-      if (value && typeof value === 'object' && !visited.has(value)) {
-        visited.add(value);
-        if (value.termType === 'Variable') {
-          names.add(value.value);
-        }
-        for (const [ key, child ] of Object.entries(value)) {
-          if (key !== 'metadata') {
-            visit(child);
-          }
-        }
-      }
-    };
-    visit(operation);
-    return names;
   }
 }
