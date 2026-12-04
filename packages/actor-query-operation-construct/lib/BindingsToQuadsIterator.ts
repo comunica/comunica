@@ -1,4 +1,5 @@
 import type { Bindings, BindingsStream, ComunicaDataFactory } from '@comunica/types';
+import { BlankNodeLocalizer } from '@comunica/utils-data-factory';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator, MultiTransformIterator } from 'asynciterator';
@@ -13,6 +14,10 @@ import { mapTermsNested } from 'rdf-terms';
 export class BindingsToQuadsIterator extends MultiTransformIterator<Bindings, RDF.Quad> {
   protected readonly dataFactory: ComunicaDataFactory;
   protected readonly template: RDF.BaseQuad[];
+  /**
+   * @deprecated Blank nodes are localized with fresh blank nodes of the data factory instead of a counter.
+   * TODO(next major): remove.
+   */
   protected blankNodeCounter: number;
 
   public constructor(dataFactory: ComunicaDataFactory, template: RDF.BaseQuad[], bindingsStream: BindingsStream) {
@@ -63,6 +68,8 @@ export class BindingsToQuadsIterator extends MultiTransformIterator<Bindings, RD
   /**
    * Convert a blank node to a unique blank node in the given context.
    * If the given term is not a blank node, the term itself will be returned.
+   * @deprecated Labels with a counter can clash with other labels, use {@link BlankNodeLocalizer} instead.
+   * TODO(next major): remove.
    * @param dataFactory The data factory.
    * @param             blankNodeCounter A counter value for the blank node.
    * @param {RDF.Term}  term             The term that should be localized.
@@ -81,13 +88,13 @@ export class BindingsToQuadsIterator extends MultiTransformIterator<Bindings, RD
 
   /**
    * Convert the given quad to a quad that only contains unique blank nodes.
+   * @deprecated Labels with a counter can clash with other labels, use {@link BlankNodeLocalizer} instead.
+   * TODO(next major): remove.
    * @param dataFactory The data factory.
    * @param            blankNodeCounter A counter value for the blank node.
    * @param {RDF.BaseQuad} pattern          The pattern that should be localized.
    * @return {RDF.BaseQuad}                 A quad.
-   * @deprecated This is not used anymore, as bindTemplate binds and localizes each pattern in one pass.
    */
-  // TODO: remove in next major
   public static localizeQuad(
     dataFactory: ComunicaDataFactory,
     blankNodeCounter: number,
@@ -104,13 +111,16 @@ export class BindingsToQuadsIterator extends MultiTransformIterator<Bindings, RD
    * Patterns with an unbound variable are skipped.
    * @param {Bindings}    bindings           A bindings object.
    * @param {RDF.Quad[]}  template           A list of quad patterns.
-   * @param               blankNodeCounter   A counter value for the blank node.
+   * @param               _blankNodeCounter  Ignored, as blank nodes are localized with fresh blank nodes.
+   *                                         TODO(next major): remove.
    * @return {RDF.Quad[]}                    A list of quads.
    */
-  public bindTemplate(bindings: Bindings, template: RDF.BaseQuad[], blankNodeCounter: number): RDF.Quad[] {
+  public bindTemplate(bindings: Bindings, template: RDF.BaseQuad[], _blankNodeCounter?: number): RDF.Quad[] {
+    // Make sure the multiple instantiations of the template contain different blank nodes, as required by SPARQL 1.1.
+    const blankNodeLocalizer = new BlankNodeLocalizer(this.dataFactory);
     const quads: RDF.Quad[] = [];
     for (const pattern of template) {
-      const quad = this.instantiatePattern(bindings, pattern, blankNodeCounter);
+      const quad = this.instantiatePattern(bindings, pattern, blankNodeLocalizer);
       if (quad) {
         quads.push(quad);
       }
@@ -120,29 +130,29 @@ export class BindingsToQuadsIterator extends MultiTransformIterator<Bindings, RD
 
   /**
    * Localize the blank nodes and bind the variables of a template pattern in one pass, including in quoted triples.
-   * @param {Bindings}     bindings         A bindings object.
-   * @param {RDF.BaseQuad} pattern          A template quad pattern.
-   * @param                blankNodeCounter A counter value for the blank nodes.
-   * @return {RDF.Quad}                     The instantiated quad, or undefined at the first unbound variable.
+   * @param {Bindings}           bindings           A bindings object.
+   * @param {RDF.BaseQuad}       pattern            A template quad pattern.
+   * @param {BlankNodeLocalizer} blankNodeLocalizer The localizer of the blank nodes of the current solution.
+   * @return {RDF.Quad}                             The instantiated quad, or undefined at the first unbound variable.
    */
   protected instantiatePattern(
     bindings: Bindings,
     pattern: RDF.BaseQuad,
-    blankNodeCounter: number,
+    blankNodeLocalizer: BlankNodeLocalizer,
   ): RDF.Quad | undefined {
-    const subject = this.instantiateTerm(bindings, pattern.subject, blankNodeCounter);
+    const subject = this.instantiateTerm(bindings, pattern.subject, blankNodeLocalizer);
     if (!subject) {
       return;
     }
-    const predicate = this.instantiateTerm(bindings, pattern.predicate, blankNodeCounter);
+    const predicate = this.instantiateTerm(bindings, pattern.predicate, blankNodeLocalizer);
     if (!predicate) {
       return;
     }
-    const object = this.instantiateTerm(bindings, pattern.object, blankNodeCounter);
+    const object = this.instantiateTerm(bindings, pattern.object, blankNodeLocalizer);
     if (!object) {
       return;
     }
-    const graph = this.instantiateTerm(bindings, pattern.graph, blankNodeCounter);
+    const graph = this.instantiateTerm(bindings, pattern.graph, blankNodeLocalizer);
     if (!graph) {
       return;
     }
@@ -157,26 +167,27 @@ export class BindingsToQuadsIterator extends MultiTransformIterator<Bindings, RD
   /**
    * Localize a template blank node, bind a variable, or instantiate a quoted triple.
    * Bound values are not localized, so blank nodes from the bindings keep their label.
-   * @param {Bindings} bindings         A bindings object.
-   * @param {RDF.Term} term             A term of a template pattern.
-   * @param            blankNodeCounter A counter value for the blank nodes.
-   * @return {RDF.Term}                 The instantiated term, or undefined if it is an unbound variable.
+   * @param {Bindings}           bindings           A bindings object.
+   * @param {RDF.Term}           term               A term of a template pattern.
+   * @param {BlankNodeLocalizer} blankNodeLocalizer The localizer of the blank nodes of the current solution.
+   * @return {RDF.Term}                             The instantiated term, or undefined if it is an unbound variable.
    */
-  protected instantiateTerm(bindings: Bindings, term: RDF.Term, blankNodeCounter: number): RDF.Term | undefined {
+  protected instantiateTerm(
+    bindings: Bindings,
+    term: RDF.Term,
+    blankNodeLocalizer: BlankNodeLocalizer,
+  ): RDF.Term | undefined {
     if (term.termType === 'Quad') {
-      return this.instantiatePattern(bindings, term, blankNodeCounter);
+      return this.instantiatePattern(bindings, term, blankNodeLocalizer);
     }
-    return BindingsToQuadsIterator.bindTerm(
-      bindings,
-      BindingsToQuadsIterator.localizeBlankNode(this.dataFactory, blankNodeCounter, term),
-    );
+    if (term.termType === 'BlankNode') {
+      return blankNodeLocalizer.localize(term);
+    }
+    return BindingsToQuadsIterator.bindTerm(bindings, term);
   }
 
   public override _createTransformer(bindings: Bindings): AsyncIterator<RDF.Quad> {
-    return new ArrayIterator(this.bindTemplate(
-      bindings,
-      this.template,
-      this.blankNodeCounter++,
-    ), { autoStart: false });
+    // TODO(next major): stop passing the counter, which is only kept for subclasses overriding bindTemplate.
+    return new ArrayIterator(this.bindTemplate(bindings, this.template, this.blankNodeCounter++), { autoStart: false });
   }
 }
