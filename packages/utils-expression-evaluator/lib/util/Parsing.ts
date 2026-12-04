@@ -37,6 +37,31 @@ export const INTEGER_RANGES: Record<string, [bigint | number, bigint | number]> 
   [TypeURL.XSD_UNSIGNED_BYTE]: [ 0n, 255n ],
 };
 const INTEGER_RANGE_ENTRIES = Object.entries(INTEGER_RANGES);
+// Cache of the combined value range per super type dict, or null if no range applies
+const INTEGER_RANGE_CACHE = new WeakMap<object, [bigint | number, bigint | number] | null>();
+
+function getIntegerRange(superTypeDict: Partial<GeneralSuperTypeDict>): [bigint | number, bigint | number] | null {
+  let range = INTEGER_RANGE_CACHE.get(superTypeDict);
+  if (range === undefined) {
+    let min: bigint | number = Number.NEGATIVE_INFINITY;
+    let max: bigint | number = Number.POSITIVE_INFINITY;
+    let found = false;
+    for (const [ type, [ typeMin, typeMax ]] of INTEGER_RANGE_ENTRIES) {
+      if (type in superTypeDict) {
+        found = true;
+        if (typeMin > min) {
+          min = typeMin;
+        }
+        if (typeMax < max) {
+          max = typeMax;
+        }
+      }
+    }
+    range = found ? [ min, max ] : null;
+    INTEGER_RANGE_CACHE.set(superTypeDict, range);
+  }
+  return range;
+}
 
 /**
  * Parses float datatypes (double, float).
@@ -82,21 +107,20 @@ export function parseXSDDecimal(value: string): number | undefined {
  * @param value the string to interpret as a number
  * @param superTypeDict the super types of the datatype, used to check value ranges
  */
-export function parseXSDInteger(value: string, superTypeDict: Partial<GeneralSuperTypeDict> = {}): number | undefined {
+export function parseXSDInteger(value: string, superTypeDict?: Partial<GeneralSuperTypeDict>): number | undefined {
   if (!LEXICAL_INTEGER.test(value)) {
     return undefined;
   }
-  let bigValue: bigint | undefined;
-  for (const [ type, [ min, max ]] of INTEGER_RANGE_ENTRIES) {
-    if (type in superTypeDict) {
-      // BigInt keeps the bounds of long and unsignedLong exact
-      bigValue ??= BigInt(value);
-      if (bigValue < min || bigValue > max) {
-        return undefined;
-      }
+  const num = Number(value);
+  const range = superTypeDict && getIntegerRange(superTypeDict);
+  if (range) {
+    // Safe integers compare exactly with the bigint bounds, larger values need BigInt to stay exact
+    const exact = Number.isSafeInteger(num) ? num : BigInt(value);
+    if (exact < range[0] || exact > range[1]) {
+      return undefined;
     }
   }
-  return Number(value);
+  return num;
 }
 
 export function parseDateTime(dateTimeStr: string): IDateTimeRepresentation {

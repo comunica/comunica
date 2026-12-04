@@ -31,7 +31,25 @@ describe('Parsing', () => {
       const byte = superTypeDictTable[TypeURL.XSD_BYTE];
       expect(parseXSDInteger('127', byte)).toBe(127);
       expect(parseXSDInteger('128', byte)).toBeUndefined();
+      expect(parseXSDInteger('-129', byte)).toBeUndefined();
       expect(parseXSDInteger('128')).toBe(128);
+      expect(parseXSDInteger('128', superTypeDictTable[TypeURL.XSD_INTEGER])).toBe(128);
+    });
+
+    it('checks ranges beyond the safe integers exactly', () => {
+      const long = superTypeDictTable[TypeURL.XSD_LONG];
+      expect(parseXSDInteger('9223372036854775807', long)).toBe(2 ** 63);
+      expect(parseXSDInteger('9223372036854775808', long)).toBeUndefined();
+      expect(parseXSDInteger('-9223372036854775809', long)).toBeUndefined();
+      expect(parseXSDInteger('1000000000000000000000', superTypeDictTable[TypeURL.XSD_NON_NEGATIVE_INTEGER]))
+        .toBe(1e21);
+    });
+
+    it('combines the ranges of all given super types', () => {
+      expect(parseXSDInteger('0', superTypeDictTable[TypeURL.XSD_NEGATIVE_INTEGER])).toBeUndefined();
+      expect(parseXSDInteger('-1', superTypeDictTable[TypeURL.XSD_NEGATIVE_INTEGER])).toBe(-1);
+      expect(parseXSDInteger('-1', superTypeDictTable[TypeURL.XSD_UNSIGNED_BYTE])).toBeUndefined();
+      expect(parseXSDInteger('256', superTypeDictTable[TypeURL.XSD_UNSIGNED_BYTE])).toBeUndefined();
     });
   });
 
