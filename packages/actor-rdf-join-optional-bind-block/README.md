@@ -18,6 +18,8 @@ Bindings with a blank node for one of these variables have no results, as blank 
 
 Second operations with a single source are left to the [Optional Bind Source RDF Join Actor](https://github.com/comunica/comunica/tree/master/packages/actor-rdf-join-optional-bind-source),
 which passes blocks to that source directly.
+Second operations without a source that accepts bindings, such as a SPARQL endpoint, are left to other actors,
+as blocks only save requests to such sources, and not to local sources such as files.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).

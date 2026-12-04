@@ -26,6 +26,14 @@ function meta(cardinality: number, variables: string[], canBeUndef = false): any
   };
 }
 
+function sourceWithShape(joinBindings: boolean): any {
+  return {
+    source: {
+      getSelectorShape: async() => ({ type: 'operation', operation: { operationType: 'wildcard' }, joinBindings }),
+    },
+  };
+}
+
 describe('ActorRdfJoinOptionalBindBlock', () => {
   let bus: any;
   let context: IActionContext;
@@ -111,8 +119,27 @@ describe('ActorRdfJoinOptionalBindBlock', () => {
         .resolves.toFailTest('Actor actor can only join a right operation without a single source annotation');
     });
 
+    it('should reject a right operation without a source that accepts bindings', async() => {
+      const action = createAction([]);
+      action.entries[1].operation = AF.createJoin([
+        assignOperationSource(right, sourceWithShape(false)),
+        AF.createPattern(DF.variable('b'), DF.namedNode('ex:r'), DF.variable('c')),
+      ]);
+      await expect(actor.getJoinCoefficients(action, { metadatas: [ meta(2, [ 'a' ]), meta(10, [ 'a', 'b' ]) ]}))
+        .resolves.toFailTest('Actor actor can only join a right operation with a source that accepts bindings');
+    });
+
     it('should estimate one request per block', async() => {
-      await expect(actor.getJoinCoefficients(createAction([]), {
+      const action = createAction([]);
+      action.entries[1].operation = AF.createUnion([
+        assignOperationSource(right, sourceWithShape(false)),
+        AF.createExtend(
+          assignOperationSource(right, sourceWithShape(true)),
+          DF.variable('x'),
+          AF.createTermExpression(DF.literal('1')),
+        ),
+      ]);
+      await expect(actor.getJoinCoefficients(action, {
         metadatas: [ meta(4, [ 'a' ]), meta(10, [ 'a', 'b' ]) ],
       })).resolves.toPassTest({
         iterations: 4 * 10 * 0.8 * 0.000_001 / 2,

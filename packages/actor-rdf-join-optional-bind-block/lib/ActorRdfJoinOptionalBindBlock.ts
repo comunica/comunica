@@ -15,7 +15,13 @@ import type { Bindings, ComunicaDataFactory, IActionContext } from '@comunica/ty
 import { Algebra, AlgebraFactory, getVariableNames } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { KeyedChunkedIterator } from '@comunica/utils-iterator';
-import { getOperationSource, getSafeBindings, materializeOperation } from '@comunica/utils-query-operation';
+import {
+  doesShapeAcceptOperationInContext,
+  getOperationSource,
+  getSafeBindings,
+  getSourceSelectorShape,
+  materializeOperation,
+} from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator, MultiTransformIterator, TransformIterator } from 'asynciterator';
@@ -245,6 +251,40 @@ export class ActorRdfJoinOptionalBindBlock extends ActorRdfJoin {
     return algebraFactory.createJoin([ values, ...inputs ], false);
   }
 
+  /**
+   * Determine the operations with a source annotation in the given operation, without descending into them.
+   * @param operation An operation.
+   */
+  public static getSourceOperations(operation: Algebra.Operation): Algebra.Operation[] {
+    if (getOperationSource(operation)) {
+      return [ operation ];
+    }
+    const input: Algebra.Operation | Algebra.Operation[] | undefined = (<any> operation).input;
+    if (!input) {
+      return [];
+    }
+    return (Array.isArray(input) ? input : [ input ])
+      .flatMap(child => ActorRdfJoinOptionalBindBlock.getSourceOperations(child));
+  }
+
+  /**
+   * Check if an operation with a source annotation in the given operation has a source that accepts join bindings.
+   * @param operation An operation.
+   * @param context The action context.
+   */
+  public static async hasSourceAcceptingBindings(
+    operation: Algebra.Operation,
+    context: IActionContext,
+  ): Promise<boolean> {
+    for (const sourceOperation of ActorRdfJoinOptionalBindBlock.getSourceOperations(operation)) {
+      const shape = await getSourceSelectorShape(getOperationSource(sourceOperation)!, context);
+      if (doesShapeAcceptOperationInContext(shape, sourceOperation, context, { joinBindings: true })) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   public async getJoinCoefficients(
     action: IActionRdfJoin,
     sideData: IActorRdfJoinTestSideData,
@@ -254,6 +294,10 @@ export class ActorRdfJoinOptionalBindBlock extends ActorRdfJoin {
     // A right operation over a single source is passed blocks directly by the optional bind source join
     if (getOperationSource(action.entries[1].operation)) {
       return failTest(`Actor ${this.name} can only join a right operation without a single source annotation`);
+    }
+    // Blocks only save requests to sources that accept bindings, e.g., SPARQL endpoints, but not local files
+    if (!await ActorRdfJoinOptionalBindBlock.hasSourceAcceptingBindings(action.entries[1].operation, action.context)) {
+      return failTest(`Actor ${this.name} can only join a right operation with a source that accepts bindings`);
     }
 
     const requestInitialTimes = ActorRdfJoin.getRequestInitialTimes(metadatas);
