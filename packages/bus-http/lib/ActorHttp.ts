@@ -1,7 +1,7 @@
 import type { IAction, IActorArgs, IActorOutput, IActorTest, Mediate } from '@comunica/core';
 import { Actor } from '@comunica/core';
 import type { ICachePolicy } from '@comunica/types';
-import { readableFromWeb } from 'readable-from-web';
+import { Readable } from 'readable-stream';
 
 const isStream = require('is-stream');
 const toWebReadableStream = require('readable-stream-node-to-web');
@@ -37,9 +37,7 @@ export abstract class ActorHttp<TS = undefined> extends Actor<IActionHttp, IActo
    * @returns {NodeJS.ReadableStream} A node stream.
    */
   public static toNodeReadable(body: ReadableStream | null): NodeJS.ReadableStream {
-    return isStream(body) || body === null ?
-      <NodeJS.ReadableStream> <any> body :
-      <NodeJS.ReadableStream> <any> readableFromWeb(body);
+    return isStream(body) || body === null ? <NodeJS.ReadableStream> <any> body : Readable.from(body);
   }
 
   /**
