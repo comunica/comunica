@@ -690,7 +690,6 @@ module.exports = [
       'op-numeric-addlng2args-1',
       'op-numeric-addlng2args-3',
       'op-numeric-divide-big-01',
-      'op-numeric-subtract-big-01',
       'op-numeric-subtractlng2args-2',
       'op-numeric-subtractlng2args-4',
       'op-numeric-subtractpint2args-3',
