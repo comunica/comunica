@@ -3,6 +3,7 @@ import { AggregateEvaluator } from '@comunica/bus-bindings-aggregator-factory';
 import type { IExpressionEvaluator } from '@comunica/types';
 import { typedLiteral, TypeURL } from '@comunica/utils-expression-evaluator';
 import type * as RDF from '@rdfjs/types';
+import { BigSet } from 'big-collections';
 import * as RdfString from 'rdf-string';
 
 export class WildcardCountAggregator extends AggregateEvaluator implements IBindingsAggregator {
@@ -54,7 +55,7 @@ export class WildcardCountAggregator extends AggregateEvaluator implements IBind
 
       // Add to the set:
       if (!set) {
-        this.bindingValues.set(variables, new Set());
+        this.bindingValues.set(variables, new BigSet());
       }
       this.bindingValues.get(variables)!.add(terms);
 
