@@ -220,8 +220,7 @@ export class DecimalLiteral extends NumericLiteral {
   }
 
   protected override specificFormatter(val: number): string {
-    // JS uses exponential notation from 1e21 on, also in toFixed.
-    // Such doubles are always whole numbers, so BigInt prints them exactly.
+    // JS uses exponential notation from 1e21 on, in toFixed, so we use BigInt there.
     if (Number.isFinite(val) && Math.abs(val) >= 1e21) {
       return `${BigInt(val).toString()}.0`;
     }
