@@ -8,7 +8,7 @@ instead of filtering their cross product.
 
 For example, in `{ ?a ?p ?x . ?b ?q ?y . FILTER(STR(?x) = STR(?y)) }`,
 both patterns bind `STR(?x)` and `STR(?y)` to a new variable.
-The query is rewritten to the following, where `?key` stands for a variable that does not occur in the query:
+The query is rewritten to the following:
 
 ```sparql
 SELECT ?a ?p ?x ?b ?q ?y WHERE {
