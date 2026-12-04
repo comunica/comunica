@@ -18,49 +18,25 @@ const LEXICAL_INTEGER = /^[\t\n\r ]*[+-]?\d+[\t\n\r ]*$/u;
 const LEXICAL_DECIMAL = /^[\t\n\r ]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)[\t\n\r ]*$/u;
 const LEXICAL_FLOAT = /^[\t\n\r ]*(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?|[+-]?INF|NaN)[\t\n\r ]*$/u;
 
-// Value ranges of the integer datatypes derived from xsd:integer
-const INTEGER_RANGES: [string, bigint | number, bigint | number][] = [
-  [ TypeURL.XSD_NON_POSITIVE_INTEGER, Number.NEGATIVE_INFINITY, 0n ],
-  [ TypeURL.XSD_NEGATIVE_INTEGER, Number.NEGATIVE_INFINITY, -1n ],
-  [ TypeURL.XSD_LONG, -9_223_372_036_854_775_808n, 9_223_372_036_854_775_807n ],
-  [ TypeURL.XSD_INT, -2_147_483_648n, 2_147_483_647n ],
-  [ TypeURL.XSD_SHORT, -32_768n, 32_767n ],
-  [ TypeURL.XSD_BYTE, -128n, 127n ],
-  [ TypeURL.XSD_NON_NEGATIVE_INTEGER, 0n, Number.POSITIVE_INFINITY ],
-  [ TypeURL.XSD_POSITIVE_INTEGER, 1n, Number.POSITIVE_INFINITY ],
-  [ TypeURL.XSD_UNSIGNED_LONG, 0n, 18_446_744_073_709_551_615n ],
-  [ TypeURL.XSD_UNSIGNED_INT, 0n, 4_294_967_295n ],
-  [ TypeURL.XSD_UNSIGNED_SHORT, 0n, 65_535n ],
-  [ TypeURL.XSD_UNSIGNED_BYTE, 0n, 255n ],
-];
-
 /**
- * Check if a lexical form is valid for a numeric datatype:
- * it must be in the lexical space of the datatype, and its value must be in the range of the datatype.
- * @param value The lexical form.
- * @param superTypeDict The super types of the datatype, which must include xsd:decimal, xsd:float, or xsd:double.
+ * Value ranges of the built-in datatypes derived from xsd:integer, as `[ min, max ]`.
+ * Each such datatype in `extensionTableInput` (TypeHandling.ts) must have an entry here.
  */
-export function isValidXSDNumeric(value: string, superTypeDict: GeneralSuperTypeDict): boolean {
-  if (TypeURL.XSD_INTEGER in superTypeDict) {
-    if (!LEXICAL_INTEGER.test(value)) {
-      return false;
-    }
-    let bigValue: bigint | undefined;
-    for (const [ type, min, max ] of INTEGER_RANGES) {
-      if (type in superTypeDict) {
-        bigValue ??= BigInt(value);
-        if (bigValue < min || bigValue > max) {
-          return false;
-        }
-      }
-    }
-    return true;
-  }
-  if (TypeURL.XSD_DECIMAL in superTypeDict) {
-    return LEXICAL_DECIMAL.test(value);
-  }
-  return LEXICAL_FLOAT.test(value);
-}
+export const INTEGER_RANGES: Record<string, [bigint | number, bigint | number]> = {
+  [TypeURL.XSD_NON_POSITIVE_INTEGER]: [ Number.NEGATIVE_INFINITY, 0n ],
+  [TypeURL.XSD_NEGATIVE_INTEGER]: [ Number.NEGATIVE_INFINITY, -1n ],
+  [TypeURL.XSD_LONG]: [ -9_223_372_036_854_775_808n, 9_223_372_036_854_775_807n ],
+  [TypeURL.XSD_INT]: [ -2_147_483_648n, 2_147_483_647n ],
+  [TypeURL.XSD_SHORT]: [ -32_768n, 32_767n ],
+  [TypeURL.XSD_BYTE]: [ -128n, 127n ],
+  [TypeURL.XSD_NON_NEGATIVE_INTEGER]: [ 0n, Number.POSITIVE_INFINITY ],
+  [TypeURL.XSD_POSITIVE_INTEGER]: [ 1n, Number.POSITIVE_INFINITY ],
+  [TypeURL.XSD_UNSIGNED_LONG]: [ 0n, 18_446_744_073_709_551_615n ],
+  [TypeURL.XSD_UNSIGNED_INT]: [ 0n, 4_294_967_295n ],
+  [TypeURL.XSD_UNSIGNED_SHORT]: [ 0n, 65_535n ],
+  [TypeURL.XSD_UNSIGNED_BYTE]: [ 0n, 255n ],
+};
+const INTEGER_RANGE_ENTRIES = Object.entries(INTEGER_RANGES);
 
 /**
  * Parses float datatypes (double, float).
@@ -70,33 +46,57 @@ export function isValidXSDNumeric(value: string, superTypeDict: GeneralSuperType
  * @param value the string to interpret as a number
  */
 export function parseXSDFloat(value: string): number | undefined {
-  const numb = Number(value);
-  if (Number.isNaN(numb)) {
-    if (value === 'NaN') {
-      return Number.NaN;
-    }
-    if (value === 'INF' || value === '+INF') {
-      return Number.POSITIVE_INFINITY;
-    }
-    if (value === '-INF') {
-      return Number.NEGATIVE_INFINITY;
-    }
+  if (!LEXICAL_FLOAT.test(value)) {
     return undefined;
   }
-  return numb;
+  const trimmed = value.trim();
+  if (trimmed === 'NaN') {
+    return Number.NaN;
+  }
+  if (trimmed === 'INF' || trimmed === '+INF') {
+    return Number.POSITIVE_INFINITY;
+  }
+  if (trimmed === '-INF') {
+    return Number.NEGATIVE_INFINITY;
+  }
+  return Number(trimmed);
 }
 
 /**
- * Parses decimal datatypes (decimal, int, byte, nonPositiveInteger, etc...).
+ * Parses the xsd:decimal datatype.
  *
- * All other values, including NaN, INF, and floating point numbers all
- * return undefined;
+ * All invalid lexical values return undefined, including NaN, INF, and values with an exponent.
  *
  * @param value the string to interpret as a number
  */
 export function parseXSDDecimal(value: string): number | undefined {
-  const numb = Number(value);
-  return Number.isNaN(numb) ? undefined : numb;
+  return LEXICAL_DECIMAL.test(value) ? Number(value) : undefined;
+}
+
+/**
+ * Parses integer datatypes (integer, int, byte, nonPositiveInteger, etc...).
+ *
+ * All invalid lexical values return undefined,
+ * as well as values outside the range of a datatype in the given super types.
+ *
+ * @param value the string to interpret as a number
+ * @param superTypeDict the super types of the datatype, used to check value ranges
+ */
+export function parseXSDInteger(value: string, superTypeDict: Partial<GeneralSuperTypeDict> = {}): number | undefined {
+  if (!LEXICAL_INTEGER.test(value)) {
+    return undefined;
+  }
+  let bigValue: bigint | undefined;
+  for (const [ type, [ min, max ]] of INTEGER_RANGE_ENTRIES) {
+    if (type in superTypeDict) {
+      // BigInt keeps the bounds of long and unsignedLong exact
+      bigValue ??= BigInt(value);
+      if (bigValue < min || bigValue > max) {
+        return undefined;
+      }
+    }
+  }
+  return Number(value);
 }
 
 export function parseDateTime(dateTimeStr: string): IDateTimeRepresentation {

@@ -44,6 +44,8 @@ describe('to double', () => {
         "INF" = "INF"^^xsd:double
         "+INF" = "INF"^^xsd:double
         "-INF" = "-INF"^^xsd:double
+        '" INF "' = "INF"^^xsd:double
+        "\\tNaN\\n" = "NaN"^^xsd:double
       `,
     errorTable: `
         "http://example.org/z"^^xsd:string = 'Invalid cast'
@@ -52,6 +54,9 @@ describe('to double', () => {
         "true"^^xsd:string = 'Invalid cast'
         "false"^^xsd:string = 'Invalid cast'
         "foo"^^xsd:double = 'Invalid lexical form'
+        ""^^xsd:string = 'Invalid cast'
+        "0x10"^^xsd:string = 'Invalid cast'
+        "Infinity"^^xsd:string = 'Invalid cast'
       `,
   });
 });

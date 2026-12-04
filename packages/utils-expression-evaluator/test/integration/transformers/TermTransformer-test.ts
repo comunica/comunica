@@ -343,7 +343,7 @@ describe('TermTransformer', () => {
         [ 'Infinity', DT.XSD_DOUBLE ],
         [ 'inf', DT.XSD_DOUBLE ],
         [ '1e', DT.XSD_FLOAT ],
-        [ ' INF ', DT.XSD_FLOAT ],
+        [ '\u00A0INF', DT.XSD_FLOAT ],
       ])('%j^^%s', (value, dataType) => {
         returnNonLexicalTest(value, dataType);
       });
@@ -372,6 +372,8 @@ describe('TermTransformer', () => {
         [ '+INF', DT.XSD_DOUBLE, Number.POSITIVE_INFINITY ],
         [ '-INF', DT.XSD_FLOAT, Number.NEGATIVE_INFINITY ],
         [ 'NaN', DT.XSD_FLOAT, Number.NaN ],
+        [ ' INF ', DT.XSD_FLOAT, Number.POSITIVE_INFINITY ],
+        [ '\tNaN\n', DT.XSD_DOUBLE, Number.NaN ],
       ])('%j^^%s', (value, dataType, typedValue) => {
         const res = termTransformer.transformLiteral(DF.literal(value, DF.namedNode(dataType)));
         expect(isNonLexicalLiteral(res)).toBeUndefined();
