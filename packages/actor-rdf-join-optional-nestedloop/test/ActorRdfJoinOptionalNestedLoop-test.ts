@@ -109,6 +109,74 @@ IActorRdfJoinSelectivityOutput
           requestTime: 0.8,
         });
       });
+
+      it('should not read the optional entry if the first is empty', async() => {
+        await expect(actor.test({
+          type: 'optional',
+          entries: <any> [
+            {
+              output: {
+                type: 'bindings',
+                metadata: () => Promise.resolve({
+                  cardinality: { type: 'exact', value: 0 },
+                  pageSize: 100,
+                  requestTime: 10,
+                }),
+              },
+            },
+            {
+              output: {
+                type: 'bindings',
+                metadata: () => Promise.resolve({
+                  cardinality: { type: 'estimate', value: 4 },
+                  pageSize: 100,
+                  requestTime: 10,
+                }),
+              },
+            },
+          ],
+          context,
+        })).resolves.toPassTest({
+          iterations: 0,
+          blockingItems: 0,
+          persistedItems: 0,
+          requestTime: 0.4,
+        });
+      });
+
+      it('should count each entry at least once when the other is estimated to be below one', async() => {
+        await expect(actor.test({
+          type: 'optional',
+          entries: <any> [
+            {
+              output: {
+                type: 'bindings',
+                metadata: () => Promise.resolve({
+                  cardinality: { type: 'estimate', value: 0.5 },
+                  pageSize: 100,
+                  requestTime: 10,
+                }),
+              },
+            },
+            {
+              output: {
+                type: 'bindings',
+                metadata: () => Promise.resolve({
+                  cardinality: { type: 'estimate', value: 4 },
+                  pageSize: 100,
+                  requestTime: 10,
+                }),
+              },
+            },
+          ],
+          context,
+        })).resolves.toPassTest({
+          iterations: 4,
+          blockingItems: 0,
+          persistedItems: 0,
+          requestTime: 0.45,
+        });
+      });
     });
 
     describe('run', () => {
