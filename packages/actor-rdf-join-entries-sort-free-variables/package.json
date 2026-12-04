@@ -44,7 +44,7 @@
     "@comunica/bus-rdf-join-entries-sort": "^5.5.1",
     "@comunica/core": "^5.5.1",
     "@comunica/types": "^5.5.1",
-    "@comunica/utils-algebra": "^5.5.1",
+    "@comunica/utils-algebra": "^5.5.0",
     "@comunica/utils-query-operation": "^5.5.1",
     "@rdfjs/types": "*"
   }
