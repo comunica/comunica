@@ -164,11 +164,11 @@ describe('ActorRdfJoinOptionalBindSource', () => {
       })).resolves.toPassTest(expect.anything());
     });
 
-    it('costs one request per block', async() => {
+    it('costs one request per block, and counts each left binding', async() => {
       await expect(actor.getJoinCoefficients(getAction([], source), {
         metadatas: [ meta(10, [ 'a', 'x' ], 2), meta(100, [ 'a', 'b' ], 4) ],
       })).resolves.toPassTest({
-        iterations: 10 * 100 * 0.8 * 0.000_001 / 2,
+        iterations: 10 * (1 + 100 * 0.8 * 0.000_001 / 2),
         persistedItems: 0,
         blockingItems: 0,
         requestTime: 0 + 10 * ((2 / 100) + (0 + 0.8 * 0.000_001 * 100 * (4 / 100)) / 2),
