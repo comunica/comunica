@@ -690,6 +690,84 @@ describe('ActorRdfJoinMultiBindSource', () => {
       });
     });
 
+    describe('createBlocks', () => {
+      const metadata: any = {
+        variables: [
+          { variable: DF.variable('a'), canBeUndef: true },
+          { variable: DF.variable('b'), canBeUndef: false },
+          { variable: DF.variable('c'), canBeUndef: false },
+        ],
+      };
+
+      function binding(a: string | undefined, b: string, c = 'c1'): RDF.Bindings {
+        const entries: [RDF.Variable, RDF.Term][] = [
+          [ DF.variable('b'), DF.namedNode(`ex:${b}`) ],
+          [ DF.variable('c'), DF.namedNode(`ex:${c}`) ],
+        ];
+        if (a) {
+          entries.push([ DF.variable('a'), DF.namedNode(`ex:${a}`) ]);
+        }
+        return BF.bindings(entries);
+      }
+
+      async function getBlocks(bindings: RDF.Bindings[], operations: Algebra.Operation[]): Promise<string[][]> {
+        const blocks = ActorRdfJoinMultiBindSource.createBlocks(
+          new ArrayIterator(bindings, { autoStart: false }),
+          metadata,
+          operations,
+          2,
+          4,
+        );
+        return Promise.all((await blocks.toArray()).map(async block => (await block.toArray())
+          .map(bindings => bindings.get(DF.variable('b'))!.value)));
+      }
+
+      it('fills blocks with distinct values of the variables of the operations', async() => {
+        const operation = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.namedNode('ex:o'));
+        await expect(getBlocks([
+          binding('a1', 'b1'),
+          binding('a2', 'b2'),
+          binding('a1', 'b3'),
+          binding('a1', 'b4'),
+          binding('a2', 'b5'),
+          binding('a3', 'b6'),
+        ], [ operation ])).resolves.toEqual([
+          [ 'ex:b1', 'ex:b2' ],
+          [ 'ex:b3', 'ex:b4', 'ex:b5' ],
+          [ 'ex:b6' ],
+        ]);
+      });
+
+      it('takes the variables of all operations', async() => {
+        const operation1 = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.namedNode('ex:o'));
+        const operation2 = AF.createPattern(DF.variable('c'), DF.namedNode('ex:p'), DF.namedNode('ex:o'));
+        await expect(getBlocks([
+          binding('a1', 'b1'),
+          binding('a1', 'b2'),
+          binding('a1', 'b3', 'c2'),
+          binding('a2', 'b4'),
+        ], [ operation1, operation2 ])).resolves.toEqual([
+          [ 'ex:b1', 'ex:b2' ],
+          [ 'ex:b3', 'ex:b4' ],
+        ]);
+      });
+
+      it('counts bindings without values for these variables as distinct', async() => {
+        const operation = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.namedNode('ex:o'));
+        await expect(getBlocks([
+          binding('a1', 'b1'),
+          binding('a1', 'b2'),
+          binding('a1', 'b3'),
+          binding(undefined, 'b4'),
+          binding('a1', 'b5'),
+        ], [ operation ])).resolves.toEqual([
+          [ 'ex:b1', 'ex:b2' ],
+          [ 'ex:b3', 'ex:b4' ],
+          [ 'ex:b5' ],
+        ]);
+      });
+    });
+
     describe('queryTarget', () => {
       let calls: RDF.Bindings[][];
       let sourceRecording: IQuerySourceWrapper;

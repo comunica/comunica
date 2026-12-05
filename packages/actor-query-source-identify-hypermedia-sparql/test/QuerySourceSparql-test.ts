@@ -2656,9 +2656,9 @@ describe('QuerySourceSparql', () => {
     });
   });
 
-  describe('with a COUNT fallback', () => {
+  describe('with a COUNT avoidance', () => {
     const pattern = AF.createPattern(iriS, DF.variable('p'), iriO);
-    let countFallback: { isActive: jest.Mock; activate: jest.Mock };
+    let countAvoidance: { isActive: jest.Mock; activate: jest.Mock };
 
     function createSource(mediator: any): QuerySourceSparql {
       return new QuerySourceSparql(
@@ -2679,7 +2679,7 @@ describe('QuerySourceSparql', () => {
         0,
         false,
         {},
-        countFallback,
+        countAvoidance,
       );
     }
 
@@ -2688,7 +2688,7 @@ describe('QuerySourceSparql', () => {
     }
 
     beforeEach(() => {
-      countFallback = { isActive: jest.fn(() => false), activate: jest.fn() };
+      countAvoidance = { isActive: jest.fn(() => false), activate: jest.fn() };
     });
 
     afterEach(() => {
@@ -2696,15 +2696,15 @@ describe('QuerySourceSparql', () => {
     });
 
     it('should not send COUNT queries while it is active', async() => {
-      countFallback.isActive.mockReturnValue(true);
+      countAvoidance.isActive.mockReturnValue(true);
       source = createSource(mediatorHttp);
       await expect(getMetadata(source.queryBindings(pattern, ctx))).resolves.toMatchObject({
         cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: url },
       });
       expect(mediatorHttp.mediate.mock.calls.filter((call: any) => isCountQuery(call[0].init.body.toString())))
         .toHaveLength(0);
-      expect(countFallback.isActive).toHaveBeenCalledWith(true);
-      expect(countFallback.activate).not.toHaveBeenCalled();
+      expect(countAvoidance.isActive).toHaveBeenCalledWith(true);
+      expect(countAvoidance.activate).not.toHaveBeenCalled();
     });
 
     it('should still use cached COUNT results while it is active', async() => {
@@ -2712,11 +2712,11 @@ describe('QuerySourceSparql', () => {
       await expect(getMetadata(source.queryBindings(pattern, ctx))).resolves.toMatchObject({
         cardinality: { type: 'exact', value: 3 },
       });
-      countFallback.isActive.mockReturnValue(true);
+      countAvoidance.isActive.mockReturnValue(true);
       await expect(getMetadata(source.queryBindings(pattern, ctx))).resolves.toMatchObject({
         cardinality: { type: 'exact', value: 3 },
       });
-      expect(countFallback.activate).not.toHaveBeenCalled();
+      expect(countAvoidance.activate).not.toHaveBeenCalled();
     });
 
     it('should be activated when a COUNT query times out', async() => {
@@ -2727,8 +2727,8 @@ describe('QuerySourceSparql', () => {
       await expect(metadata).resolves.toMatchObject({
         cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: url },
       });
-      expect(countFallback.activate).toHaveBeenCalledTimes(1);
-      expect(countFallback.activate).toHaveBeenCalledWith(true);
+      expect(countAvoidance.activate).toHaveBeenCalledTimes(1);
+      expect(countAvoidance.activate).toHaveBeenCalledWith(true);
     });
 
     it('should be activated for other operations when a COUNT query over another operation times out', async() => {
@@ -2740,8 +2740,8 @@ describe('QuerySourceSparql', () => {
       await expect(metadata).resolves.toMatchObject({
         cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: url },
       });
-      expect(countFallback.isActive).toHaveBeenCalledWith(false);
-      expect(countFallback.activate).toHaveBeenCalledWith(false);
+      expect(countAvoidance.isActive).toHaveBeenCalledWith(false);
+      expect(countAvoidance.activate).toHaveBeenCalledWith(false);
     });
 
     it('should not be activated when the COUNT query of an aborted query times out', async() => {
@@ -2755,7 +2755,7 @@ describe('QuerySourceSparql', () => {
       await expect(metadata).resolves.toMatchObject({
         cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: url },
       });
-      expect(countFallback.activate).not.toHaveBeenCalled();
+      expect(countAvoidance.activate).not.toHaveBeenCalled();
     });
 
     it('should be activated when a COUNT request fails', async() => {
@@ -2768,7 +2768,7 @@ describe('QuerySourceSparql', () => {
       await expect(getMetadata(source.queryBindings(pattern, ctx))).resolves.toMatchObject({
         cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: url },
       });
-      expect(countFallback.activate).toHaveBeenCalledTimes(1);
+      expect(countAvoidance.activate).toHaveBeenCalledTimes(1);
     });
 
     it('should be activated when a COUNT response fails', async() => {
@@ -2785,7 +2785,7 @@ describe('QuerySourceSparql', () => {
       await expect(getMetadata(source.queryBindings(pattern, ctx))).resolves.toMatchObject({
         cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: url },
       });
-      expect(countFallback.activate).toHaveBeenCalledTimes(1);
+      expect(countAvoidance.activate).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -2904,8 +2904,22 @@ describe('QuerySourceSparql', () => {
       batch.send();
       await expect(answers).resolves.toEqual([ true, false ]);
       expect(queries).toEqual([
-        `SELECT ( EXISTS { <${testUrl('s')}> ?p <${testUrl('o')}> . } AS ?ask0 ) ` +
-        `( EXISTS { ?s <${testUrl('p')}> <${testUrl('o')}> . } AS ?ask1 ) WHERE { }`,
+        `SELECT ( EXISTS { <${testUrl('s')}> ?p_b0 <${testUrl('o')}> . } AS ?ask0 ) ` +
+        `( EXISTS { ?s_b1 <${testUrl('p')}> <${testUrl('o')}> . } AS ?ask1 ) WHERE { }`,
+      ]);
+    });
+
+    it('should use different variables for each ASK query of a single request', async() => {
+      respond = () => askBindings({ ask0: 'true', ask1: 'true' });
+      const answers = Promise.all([
+        source.queryBoolean(AF.createAsk(patternB), ctxBatch),
+        source.queryBoolean(AF.createAsk(AF.createPattern(DF.variable('s'), iriP, DF.variable('o'))), ctxBatch),
+      ]);
+      batch.send();
+      await expect(answers).resolves.toEqual([ true, true ]);
+      expect(queries).toEqual([
+        `SELECT ( EXISTS { ?s_b0 <${testUrl('p')}> <${testUrl('o')}> . } AS ?ask0 ) ` +
+        `( EXISTS { ?s_b1 <${testUrl('p')}> ?o_b1 . } AS ?ask1 ) WHERE { }`,
       ]);
     });
 
