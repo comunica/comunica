@@ -2647,6 +2647,194 @@ describe('QuerySourceSparql', () => {
     });
   });
 
+  describe('queryBoolean with batched ASK queries', () => {
+    const patternA = AF.createPattern(iriS, DF.variable('p'), iriO);
+    const patternB = AF.createPattern(DF.variable('s'), iriP, iriO);
+    let queries: string[];
+    let respond: (query: string) => any;
+    let mediator: any;
+    let batch: { fill: jest.Mock; release: jest.Mock; send: () => void };
+    let ctxBatch: IActionContext;
+
+    function jsonResponse(body: string) {
+      return {
+        headers: new Headers({ 'Content-Type': 'application/sparql-results+json' }),
+        body: Readable.from([ body ]),
+        ok: true,
+        status: 200,
+      };
+    }
+
+    function askBindings(values: Record<string, string>) {
+      const bindings = Object.fromEntries(Object.entries(values)
+        .map(([ key, value ]) => [ key, { type: 'literal', value, datatype: 'http://www.w3.org/2001/XMLSchema#boolean' }]));
+      return jsonResponse(JSON.stringify({ head: { vars: Object.keys(values) }, results: { bindings: [ bindings ]}}));
+    }
+
+    beforeEach(() => {
+      // Stands in for the entries of a batch, which sends its queries once send is called
+      const added: { query: any; resolve: (answer: boolean) => void; reject: (error: unknown) => void }[] = [];
+      let sendQueries: (queries: any[]) => Promise<boolean[]>;
+      batch = {
+        fill: jest.fn((query, send) => new Promise((resolve, reject) => {
+          sendQueries = send;
+          added.push({ query, resolve, reject });
+        })),
+        release: jest.fn(),
+        send() {
+          sendQueries(added.map(({ query }) => query)).then(
+            (answers) => {
+              for (const [ index, { resolve }] of added.entries()) {
+                resolve(answers[index]);
+              }
+            },
+            (error: unknown) => {
+              for (const { reject } of added) {
+                reject(error);
+              }
+            },
+          );
+        },
+      };
+      ctxBatch = ctx.set(KeysQueryOperation.askBatchEntry, batch);
+      queries = [];
+      respond = () => jsonResponse('{ "head": {}, "boolean": true }');
+      mediator = {
+        mediate: jest.fn(async(action: any) => {
+          const query = new URLSearchParams(action.init.body.toString()).get('query')!;
+          queries.push(query);
+          return respond(query);
+        }),
+      };
+      source = new QuerySourceSparql(
+        url,
+        url,
+        ctx,
+        mediator,
+        mediatorQuerySerialize,
+        'values',
+        DF,
+        AF,
+        BF,
+        false,
+        64,
+        10,
+        true,
+        true,
+        0,
+        false,
+        {},
+      );
+    });
+
+    it('should send ASK queries without a batch on their own', async() => {
+      await expect(source.queryBoolean(AF.createAsk(patternA), ctx)).resolves.toBe(true);
+      await expect(source.queryBoolean(AF.createAsk(patternB), ctx)).resolves.toBe(true);
+      expect(queries).toEqual([
+        `ASK WHERE { <${testUrl('s')}> ?p <${testUrl('o')}> . }`,
+        `ASK WHERE { ?s <${testUrl('p')}> <${testUrl('o')}> . }`,
+      ]);
+    });
+
+    it('should send ASK queries with a query string as is', async() => {
+      const operation = AF.createAsk(patternA);
+      jest.spyOn(QuerySourceSparql, 'getQueryStringAsIs').mockReturnValueOnce('ASK { ?s ?p ?o }');
+      await expect(source.queryBoolean(operation, ctxBatch)).resolves.toBe(true);
+      expect(queries).toEqual([ 'ASK { ?s ?p ?o }' ]);
+      expect(batch.fill).not.toHaveBeenCalled();
+    });
+
+    it('should send a single ASK query of a batch as is', async() => {
+      const answer = source.queryBoolean(AF.createAsk(patternA), ctxBatch);
+      expect(batch.fill)
+        .toHaveBeenCalledWith({ operation: AF.createAsk(patternA), context: ctxBatch }, expect.anything());
+      batch.send();
+      await expect(answer).resolves.toBe(true);
+      expect(queries).toEqual([ `ASK WHERE { <${testUrl('s')}> ?p <${testUrl('o')}> . }` ]);
+    });
+
+    it('should send the ASK queries of a batch in a single request', async() => {
+      respond = () => askBindings({ ask0: 'true', ask1: 'false' });
+      const answers = Promise.all([
+        source.queryBoolean(AF.createAsk(patternA), ctxBatch),
+        source.queryBoolean(AF.createAsk(patternB), ctxBatch),
+      ]);
+      batch.send();
+      await expect(answers).resolves.toEqual([ true, false ]);
+      expect(queries).toEqual([
+        `SELECT ( EXISTS { <${testUrl('s')}> ?p <${testUrl('o')}> . } AS ?ask0 ) ` +
+        `( EXISTS { ?s <${testUrl('p')}> <${testUrl('o')}> . } AS ?ask1 ) WHERE { }`,
+      ]);
+    });
+
+    it('should consider numeric false values and assume results without a value', async() => {
+      respond = () => askBindings({ ask0: '0', ask2: 'true' });
+      const answers = Promise.all([
+        source.queryBoolean(AF.createAsk(patternA), ctxBatch),
+        source.queryBoolean(AF.createAsk(patternB), ctxBatch),
+        source.queryBoolean(AF.createAsk(patternB), ctxBatch),
+      ]);
+      batch.send();
+      await expect(answers).resolves.toEqual([ false, true, true ]);
+    });
+
+    it('should assume results without a solution', async() => {
+      respond = () => jsonResponse('{ "head": { "vars": [ "ask0", "ask1" ] }, "results": { "bindings": [] } }');
+      const answers = Promise.all([
+        source.queryBoolean(AF.createAsk(patternA), ctxBatch),
+        source.queryBoolean(AF.createAsk(patternB), ctxBatch),
+      ]);
+      batch.send();
+      await expect(answers).resolves.toEqual([ true, true ]);
+    });
+
+    it('should reject all ASK queries of a failing request', async() => {
+      respond = () => ({ headers: new Headers(), body: Readable.from([ 'failure' ]), ok: false, status: 500 });
+      const answers = Promise.allSettled([
+        source.queryBoolean(AF.createAsk(patternA), ctxBatch),
+        source.queryBoolean(AF.createAsk(patternB), ctxBatch),
+      ]);
+      batch.send();
+      const results = await answers;
+      expect(results.map(result => result.status)).toEqual([ 'rejected', 'rejected' ]);
+    });
+
+    it('should send batched requests with an abort signal if all ASK queries have one', async() => {
+      respond = () => askBindings({ ask0: 'true', ask1: 'true' });
+      const controllerA = new AbortController();
+      const controllerB = new AbortController();
+      const answers = Promise.all([
+        source.queryBoolean(AF.createAsk(patternA), ctxBatch.set(KeysHttp.httpAbortSignal, controllerA.signal)),
+        source.queryBoolean(AF.createAsk(patternB), ctxBatch.set(KeysHttp.httpAbortSignal, controllerB.signal)),
+      ]);
+      batch.send();
+      await expect(answers).resolves.toEqual([ true, true ]);
+      expect(mediator.mediate.mock.calls[0][0].context.get(KeysHttp.httpAbortSignal)).toBeDefined();
+    });
+  });
+
+  describe('abortSignalOfAll', () => {
+    it('should be undefined if a signal is undefined', () => {
+      expect(QuerySourceSparql.abortSignalOfAll([ new AbortController().signal, undefined ])).toBeUndefined();
+    });
+
+    it('should abort once all signals have aborted', () => {
+      const controllerA = new AbortController();
+      const controllerB = new AbortController();
+      const signal = QuerySourceSparql.abortSignalOfAll([ controllerA.signal, controllerB.signal ])!;
+      controllerA.abort();
+      expect(signal.aborted).toBe(false);
+      controllerB.abort();
+      expect(signal.aborted).toBe(true);
+    });
+
+    it('should consider signals that already aborted', () => {
+      const controllerA = new AbortController();
+      controllerA.abort();
+      expect(QuerySourceSparql.abortSignalOfAll([ controllerA.signal ])!.aborted).toBe(true);
+    });
+  });
+
   describe('queryVoid', () => {
     it('should return data', async() => {
       const thisMediator: any = {
