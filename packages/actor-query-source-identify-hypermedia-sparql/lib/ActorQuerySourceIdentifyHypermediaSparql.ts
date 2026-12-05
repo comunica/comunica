@@ -16,7 +16,7 @@ import { failTest, passTest } from '@comunica/core';
 import type { ComunicaDataFactory, IActionContext } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
-import type { ICountFallback } from './QuerySourceSparql';
+import type { ICountAvoidance } from './QuerySourceSparql';
 import { QuerySourceSparql } from './QuerySourceSparql';
 
 /**
@@ -36,13 +36,13 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
   public readonly cardinalityEstimateConstruction: boolean;
   public readonly forceGetIfUrlLengthBelow: number;
   public readonly sparqlServerSoftwarePatterns: RegExp[];
-  public readonly countFallbackDuration: number;
+  public readonly countAvoidDuration: number;
   /**
    * For each endpoint of which a COUNT query failed or took too long,
    * the times until which it is not sent COUNT queries over patterns, and over other operations.
    * This is shared by all queries, as sources are identified again for each query.
    */
-  protected readonly countFallbackUntil = new Map<string, { patterns: number; operations: number }>();
+  protected readonly countAvoidUntil = new Map<string, { patterns: number; operations: number }>();
 
   public constructor(args: IActorQuerySourceIdentifyHypermediaSparqlArgs) {
     super(args, 'sparql');
@@ -61,7 +61,7 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
     this.sparqlServerSoftwarePatterns = (
       args.sparqlServerSoftwarePatterns ?? []
     ).map(pattern => new RegExp(pattern, 'u'));
-    this.countFallbackDuration = args.countFallbackDuration;
+    this.countAvoidDuration = args.countAvoidDuration;
   }
 
   public checkServerSoftware(serverSoftware?: string): boolean {
@@ -111,36 +111,36 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
       this.forceGetIfUrlLengthBelow,
       Boolean(action.context.get(KeysInitQuery.parseUnsupportedVersions)),
       action.metadata,
-      this.createCountFallback(action.url, action.context),
+      this.createCountAvoidance(action.url, action.context),
     );
     return { source };
   }
 
   /**
-   * Create the COUNT fallback of an endpoint, which all sources of the endpoint share.
+   * Create the COUNT avoidance of an endpoint, which all sources of the endpoint share.
    * @param url The URL of the endpoint.
    * @param context The context in which the endpoint is identified.
-   * @return The COUNT fallback, or undefined if disabled.
+   * @return The COUNT avoidance, or undefined if disabled.
    */
-  public createCountFallback(url: string, context: IActionContext): ICountFallback | undefined {
-    if (this.countFallbackDuration <= 0) {
+  public createCountAvoidance(url: string, context: IActionContext): ICountAvoidance | undefined {
+    if (this.countAvoidDuration <= 0) {
       return undefined;
     }
     // A pattern that can not be counted in time means that other operations can not be either, but not vice versa.
     const isActive = (pattern: boolean): boolean => {
-      const until = this.countFallbackUntil.get(url);
+      const until = this.countAvoidUntil.get(url);
       return Boolean(until) && Math.max(until!.patterns, pattern ? 0 : until!.operations) > Date.now();
     };
     return {
       isActive,
       activate: (pattern: boolean) => {
         if (!isActive(pattern)) {
-          this.logWarn(context, `Not sending COUNT queries over ${pattern ? 'patterns' : 'operations other than patterns'} to ${url} for ${this.countFallbackDuration} ms, as one failed or took longer than ${this.countTimeout} ms`);
+          this.logWarn(context, `Not sending COUNT queries over ${pattern ? 'patterns' : 'operations other than patterns'} to ${url} for ${this.countAvoidDuration} ms, as one failed or took longer than ${this.countTimeout} ms`);
         }
-        const until = this.countFallbackUntil.get(url) ?? { patterns: 0, operations: 0 };
-        this.countFallbackUntil.set(url, {
+        const until = this.countAvoidUntil.get(url) ?? { patterns: 0, operations: 0 };
+        this.countAvoidUntil.set(url, {
           ...until,
-          [pattern ? 'patterns' : 'operations']: Date.now() + this.countFallbackDuration,
+          [pattern ? 'patterns' : 'operations']: Date.now() + this.countAvoidDuration,
         });
       },
     };
@@ -217,17 +217,13 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
    */
   sparqlServerSoftwarePatterns?: string[];
   /**
-   * The time in ms during which an endpoint is not sent COUNT queries after one of them failed or took longer than
-   * countTimeout, for this and later queries. Its cardinalities are then unknown, so that, e.g., sources are
-   * selected with ASK queries instead and joins are ordered heuristically. COUNT results that were cached before
-   * are still used. COUNT queries over a single pattern and over other operations are distinguished:
-   * if one over a pattern fails, the endpoint is not sent any COUNT queries,
-   * while if one over another operation fails, it is still sent COUNT queries over patterns.
+   * If a COUNT query times out for an endpoint, no further COUNT queries will be sent anymore to
+   * that specific endpoint for this duration (in ms).
    * A value of 0 or less disables this.
    * @range {integer}
    * @default {3600000}
    */
-  countFallbackDuration: number;
+  countAvoidDuration: number;
 }
 
 export type BindMethod = 'values' | 'union' | 'filter';

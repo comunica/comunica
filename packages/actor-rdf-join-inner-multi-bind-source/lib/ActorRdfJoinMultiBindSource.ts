@@ -17,9 +17,10 @@ import type {
   IQuerySourceWrapper,
   IActionContext,
   ComunicaDataFactory,
+  MetadataBindings,
 } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
-import { ChunkedIterator } from '@comunica/utils-iterator';
+import { KeyedChunkedIterator } from '@comunica/utils-iterator';
 import {
   doesShapeAcceptOperationInContext,
   getOperationSource,
@@ -38,6 +39,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
 
   public readonly selectivityModifier: number;
   public readonly blockSize: number;
+  public readonly maxBlockBindings: number;
   public readonly minMaxCardinalityRatio: number;
   public readonly mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
   public readonly mediatorJoin?: MediatorRdfJoin;
@@ -51,6 +53,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     });
     this.selectivityModifier = args.selectivityModifier;
     this.blockSize = args.blockSize;
+    this.maxBlockBindings = args.maxBlockBindings ?? 1024;
     this.minMaxCardinalityRatio = args.minMaxCardinalityRatio ?? 60;
     this.mediatorJoinEntriesSort = args.mediatorJoinEntriesSort;
     this.mediatorJoin = args.mediatorJoin;
@@ -198,6 +201,39 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     }
   }
 
+  /**
+   * Split bindings into blocks to send to the sources of the given operations.
+   * As the sources receive the distinct values of the variables of these operations,
+   * a block holds the bindings of at most blockSize distinct values of these variables.
+   * Bindings that do not bind all these variables count as distinct, as they are sent as a whole.
+   * @param bindings The bindings.
+   * @param metadata The metadata of the bindings.
+   * @param operations The operations to which the bindings will be sent.
+   * @param blockSize The maximum number of distinct values per block.
+   * @param maxBlockBindings The maximum number of bindings per block.
+   * @return The blocks of bindings.
+   */
+  public static createBlocks(
+    bindings: AsyncIterator<RDF.Bindings>,
+    metadata: MetadataBindings,
+    operations: Algebra.Operation[],
+    blockSize: number,
+    maxBlockBindings: number,
+  ): AsyncIterator<AsyncIterator<RDF.Bindings>> {
+    const variables = new Set(operations
+      .flatMap(operation => algebraUtils.inScopeVariables(operation).map(variable => variable.value)));
+    const keyVariables = metadata.variables
+      .map(({ variable }) => variable)
+      .filter(variable => variables.has(variable.value));
+    return new KeyedChunkedIterator(
+      bindings,
+      blockSize,
+      maxBlockBindings,
+      binding => ActorRdfJoinMultiBindSource.getKey(binding, keyVariables),
+      { autoStart: false },
+    );
+  }
+
   public async getOutput(
     action: IActionRdfJoin,
     sideData: IActorRdfJoinMultiBindSourceTestSideData,
@@ -232,11 +268,13 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       entry.output.bindingsStream.close();
     }
 
-    // Slice the smallest stream into chunks according to the block size, so we avoid blocking too long.
-    const chunkedStreams: AsyncIterator<AsyncIterator<RDF.Bindings>> = new ChunkedIterator(
+    // Slice the smallest stream into blocks, so we avoid blocking too long.
+    const chunkedStreams = ActorRdfJoinMultiBindSource.createBlocks(
       smallestStream.bindingsStream,
+      smallestMetadata,
+      targets.map(target => target.operation),
       this.blockSize,
-      { autoStart: false },
+      this.maxBlockBindings,
     );
 
     // For each chunk, pass the query and the bindings to the sources for execution
@@ -427,6 +465,11 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    * @default {25}
    */
   blockSize: number;
+  /**
+   * The maximum amount of bindings to scan to ensure distinctness within a block.
+   * @default {1024}
+   */
+  maxBlockBindings?: number;
   /**
    * The minimum ratio between the largest and smallest stream to bind on operations of different sources.
    * @range {double}

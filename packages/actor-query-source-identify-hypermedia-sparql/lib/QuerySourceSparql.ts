@@ -70,7 +70,7 @@ export class QuerySourceSparql implements IQuerySource {
    */
   private readonly httpRequestsByPlanNode = new WeakMap<IPhysicalQueryPlanNode, number>();
   private httpQueryMethodRejected = false;
-  private readonly countFallback?: ICountFallback;
+  private readonly countAvoidance?: ICountAvoidance;
 
   public constructor(
     url: string,
@@ -90,7 +90,7 @@ export class QuerySourceSparql implements IQuerySource {
     forceGetIfUrlLengthBelow: number,
     parseUnsupportedVersions: boolean,
     metadata: Record<string, any>,
-    countFallback?: ICountFallback,
+    countAvoidance?: ICountAvoidance,
   ) {
     this.referenceValue = urlBackup;
     this.url = url;
@@ -132,7 +132,7 @@ export class QuerySourceSparql implements IQuerySource {
     this.datasets = metadata.datasets;
     this.extensionFunctions = metadata.extensionFunctions;
     this.propertyFeatures = metadata.propertyFeatures ? new Set(metadata.propertyFeatures) : undefined;
-    this.countFallback = countFallback;
+    this.countAvoidance = countAvoidance;
   }
 
   /**
@@ -460,9 +460,8 @@ export class QuerySourceSparql implements IQuerySource {
 
         // Don't send count queries if disabled, if this is the only source of the query,
         // or if the endpoint did not answer one in time recently.
-        // The latter is determined per query, as the source can be used by queries with different sources.
         if (!this.cardinalityCountQueries || context.get(KeysQueryOperation.querySources)?.length === 1 ||
-          this.countFallback?.isActive(isKnownOperation(operation, Algebra.Types.PATTERN))) {
+          this.countAvoidance?.isActive(isKnownOperation(operation, Algebra.Types.PATTERN))) {
           return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         }
 
@@ -476,7 +475,7 @@ export class QuerySourceSparql implements IQuerySource {
             dataset: this.url,
           });
           abortController.abort();
-          this.activateCountFallback(context, operation);
+          this.activateCountAvoidance(context, operation);
         }, this.countTimeout);
         const varCount = this.dataFactory.variable('count');
         let bindingsStream: BindingsStream;
@@ -484,7 +483,7 @@ export class QuerySourceSparql implements IQuerySource {
           bindingsStream = await this.queryBindingsRemote(this.url, countQuery, [ varCount ], countContext, []);
         } catch {
           clearTimeout(timeoutHandler);
-          this.activateCountFallback(context, operation);
+          this.activateCountAvoidance(context, operation);
           return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         }
         bindingsStream
@@ -509,7 +508,7 @@ export class QuerySourceSparql implements IQuerySource {
           .on('error', () => {
             clearTimeout(timeoutHandler);
             resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
-            this.activateCountFallback(context, operation);
+            this.activateCountAvoidance(context, operation);
           })
           .on('end', () => {
             clearTimeout(timeoutHandler);
@@ -537,9 +536,9 @@ export class QuerySourceSparql implements IQuerySource {
    * @param context The context of the query that sent the COUNT query.
    * @param operation The operation of the COUNT query.
    */
-  protected activateCountFallback(context: IActionContext, operation: Algebra.Operation): void {
+  protected activateCountAvoidance(context: IActionContext, operation: Algebra.Operation): void {
     if (!context.get(KeysHttp.httpAbortSignal)?.aborted) {
-      this.countFallback?.activate(isKnownOperation(operation, Algebra.Types.PATTERN));
+      this.countAvoidance?.activate(isKnownOperation(operation, Algebra.Types.PATTERN));
     }
   }
 
@@ -948,17 +947,16 @@ export class QuerySourceSparql implements IQuerySource {
 }
 
 /**
- * Determines whether an endpoint is not sent COUNT queries, after one failed or took too long.
+ * Determines if COUNT queries should not be sent to an endpoint.
  */
-export interface ICountFallback {
+export interface ICountAvoidance {
   /**
-   * If the endpoint should not be sent COUNT queries over a pattern, or over other operations.
+   * If no COUNT queries should be sent to an endpoint.
    * @param pattern If the COUNT query is over a single pattern.
    */
   isActive: (pattern: boolean) => boolean;
   /**
-   * Stop sending COUNT queries over a pattern, or over other operations, to the endpoint for a while,
-   * as one failed or took too long.
+   * Stop sending COUNT queries to the endpoint for a while.
    * @param pattern If the COUNT query was over a single pattern.
    */
   activate: (pattern: boolean) => void;
