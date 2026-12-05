@@ -1,5 +1,15 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    branches:
+      - master
+      - 'next**'
+      - 'feature**'
+      - 'renovate/**'
+    tags:
+      - '**'
+  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -16,11 +26,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - macos-latest
-          - ubuntu-latest
-          - windows-latest
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["macos-latest", "ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - name: Ensure line endings are consistent
         run: git config --global core.autocrlf input
@@ -51,15 +59,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - macos-latest
-          - ubuntu-latest
-          - windows-latest
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["macos-latest", "ubuntu-latest", "windows-latest"]') }}
         node-version:
           - 22.x
           - 24.x
           - 26.x
+        include:
+          - os: macos-latest
+            node-version: 22.x
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - name: Ensure line endings are consistent
         run: git config --global core.autocrlf input
@@ -87,15 +96,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - macos-latest
-          - ubuntu-latest
-          - windows-latest
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["macos-latest", "ubuntu-latest", "windows-latest"]') }}
         node-version:
           - 22.x
           - 24.x
           - 26.x
+        include:
+          - os: macos-latest
+            node-version: 22.x
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - name: Ensure line endings are consistent
         run: git config --global core.autocrlf input
