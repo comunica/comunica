@@ -1,22 +1,22 @@
-import type { IAskBatchQuery, IAskBatchSlot } from '@comunica/types';
+import type { IAskBatchEntry, IAskBatchQuery } from '@comunica/types';
 
 /**
- * A batch of ASK queries to the same source, with a slot for each query.
- * The queries are sent once each slot is filled with a query or released.
+ * A batch of ASK queries to the same source, with an entry for each query.
+ * The queries are sent once each entry is filled with a query or released.
  */
 export class AskBatch {
   private readonly queries: IPendingAskQuery[] = [];
   private send: ((queries: IAskBatchQuery[]) => Promise<boolean[]>) | undefined;
-  private openSlots = 0;
+  private openEntries = 0;
 
   /**
-   * Create a slot of the batch, to pass in the context of an ASK query.
+   * Create an entry of the batch, to pass in the context of an ASK query.
    * It must be released once that query is answered, in case it was not filled.
-   * All slots must be created before any of them is filled or released.
-   * @return The slot.
+   * All entries must be created before any of them is filled or released.
+   * @return The entry.
    */
-  public createSlot(): IAskBatchSlot {
-    this.openSlots++;
+  public createEntry(): IAskBatchEntry {
+    this.openEntries++;
     let open = true;
     const close = (): boolean => {
       const wasOpen = open;
@@ -25,26 +25,26 @@ export class AskBatch {
     };
     return {
       fill: async(query, send) => {
-        // A slot holds a single query, so any further one is sent on its own
+        // An entry holds a single query, so any further one is sent on its own
         if (!close()) {
           return (await send([ query ]))[0];
         }
         return new Promise<boolean>((resolve, reject) => {
           this.queries.push({ query, resolve, reject });
           this.send ??= send;
-          this.closeSlot();
+          this.closeEntry();
         });
       },
       release: () => {
         if (close()) {
-          this.closeSlot();
+          this.closeEntry();
         }
       },
     };
   }
 
-  protected closeSlot(): void {
-    if (--this.openSlots === 0 && this.send) {
+  protected closeEntry(): void {
+    if (--this.openEntries === 0 && this.send) {
       const queries = this.queries;
       this.send(queries.map(({ query }) => query)).then(
         (answers) => {
