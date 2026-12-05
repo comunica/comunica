@@ -367,8 +367,7 @@ export interface IActorOptimizeQueryOperationPruneEmptySourceOperationsArgs exte
    */
   askTimeout?: number;
   /**
-   * If the ASK queries of a source should be passed to it in a batch,
-   * so that it may send them in a single request.
+   * If the ASK queries to a source should be batched in a single request.
    * @default {true}
    */
   batchAskQueries?: boolean;
