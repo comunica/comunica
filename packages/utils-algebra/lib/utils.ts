@@ -12,7 +12,16 @@ import type {
   VisitContext,
 } from '@traqula/core';
 import { forEveryNodeType, TransformerSubTyped, visitOnlyKnownKeys } from '@traqula/core';
-import type { Construct, DeleteInsert, DistinctTerms, KnownOperation, Nodes, Operation, Path } from './Algebra';
+import type {
+  Construct,
+  DeleteInsert,
+  DistinctTerms,
+  KnownOperation,
+  Nodes,
+  Operation,
+  Path,
+  Values,
+} from './Algebra';
 import { TypesComunica } from './TypesComunica';
 
 export const resolveIRI = algebraUtils.resolveIRI;
@@ -487,6 +496,30 @@ export function getVariableNames(value: object): Set<string> {
     }
   });
   return names;
+}
+
+/**
+ * Rename all variables that occur in the given value, such as operations or expressions,
+ * including the variables of expressions, of the operations of EXISTS expressions, and of quoted triples,
+ * but not those of metadata.
+ * @param value A value, such as an operation, an expression, or an array of these.
+ * @param rename A function that maps each variable to a new variable.
+ * @return A copy of the value with renamed variables.
+ */
+export function renameVariables<T extends object>(value: T, rename: (variable: RDF.Variable) => RDF.Variable): T {
+  return <T> transformer.transformObject(value, (copy: any, original: any) => {
+    if (copy.termType === 'Variable') {
+      return rename(original);
+    }
+    // The bindings of VALUES are keyed by the names of its variables.
+    if (copy.type === Types.VALUES) {
+      const names = new Map((<Values> original).variables
+        .map((variable, index) => [ variable.value, copy.variables[index].value ]));
+      copy.bindings = (<Values> copy).bindings.map(binding => Object.fromEntries(Object.entries(binding)
+        .map(([ name, term ]) => [ names.get(name), term ])));
+    }
+    return copy;
+  });
 }
 
 /**
