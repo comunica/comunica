@@ -68,15 +68,15 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
       [Algebra.Types.FROM]: { preVisitor: () => ({ continue: false }) },
     });
 
-    // Prepare an ASK batch per source with a slot for each operation, so their ASK queries can be sent in bulk.
+    // Prepare an ASK batch per source with an entry for each operation, so their ASK queries can be sent in bulk.
     const batches = new Map<IQuerySourceWrapper, AskBatch>();
-    const slots = this.batchAskQueries ?
+    const batchEntries = this.batchAskQueries ?
       collectedOperations.map((collectedOperation) => {
         const source = getOperationSource(collectedOperation)!;
         if (!batches.has(source)) {
           batches.set(source, new AskBatch());
         }
-        return batches.get(source)!.createSlot();
+        return batches.get(source)!.createEntry();
       }) :
       undefined;
 
@@ -91,12 +91,12 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
           algebraFactory,
           getOperationSource(collectedOperation)!,
           checkOperation,
-          slots ? action.context.set(KeysQueryOperation.askBatchSlot, slots[index]) : action.context,
+          batchEntries ? action.context.set(KeysQueryOperation.askBatchEntry, batchEntries[index]) : action.context,
         )) {
           emptyOperations.add(collectedOperation);
         }
       } finally {
-        slots?.[index].release();
+        batchEntries?.[index].release();
       }
     }));
 

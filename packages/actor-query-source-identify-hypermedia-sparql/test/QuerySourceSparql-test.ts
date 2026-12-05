@@ -2814,7 +2814,7 @@ describe('QuerySourceSparql', () => {
     }
 
     beforeEach(() => {
-      // Stands in for the slots of a batch, which sends its queries once send is called
+      // Stands in for the entries of a batch, which sends its queries once send is called
       const added: { query: any; resolve: (answer: boolean) => void; reject: (error: unknown) => void }[] = [];
       let sendQueries: (queries: any[]) => Promise<boolean[]>;
       batch = {
@@ -2838,7 +2838,7 @@ describe('QuerySourceSparql', () => {
           );
         },
       };
-      ctxBatch = ctx.set(KeysQueryOperation.askBatchSlot, batch);
+      ctxBatch = ctx.set(KeysQueryOperation.askBatchEntry, batch);
       queries = [];
       respond = () => jsonResponse('{ "head": {}, "boolean": true }');
       mediator = {

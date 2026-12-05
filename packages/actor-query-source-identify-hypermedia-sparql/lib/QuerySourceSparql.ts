@@ -320,9 +320,9 @@ export class QuerySourceSparql implements IQuerySource {
     }
     // Without propertyFeature overlap, perform the actual ASK query.
     const queryAsIs = QuerySourceSparql.getQueryStringAsIs(operation, context);
-    const batchSlot = context.get(KeysQueryOperation.askBatchSlot);
-    if (batchSlot && !queryAsIs) {
-      return batchSlot.fill({ operation, context }, queries => this.sendAskQueries(queries));
+    const batchEntry = context.get(KeysQueryOperation.askBatchEntry);
+    if (batchEntry && !queryAsIs) {
+      return batchEntry.fill({ operation, context }, queries => this.sendAskQueries(queries));
     }
     return this.sendAsk(operation, context, queryAsIs);
   }
