@@ -129,6 +129,19 @@ module.exports = config([
     },
   },
   {
+    // Library code also runs in browsers, which lack some Node.js globals
+    files: [ '**/lib/**/*.ts' ],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        { name: 'global', message: 'Use `globalThis` instead.' },
+        { name: 'self', message: 'Use `globalThis` instead.' },
+        { name: 'setImmediate', message: 'Use `setTimeout` instead, as browsers lack `setImmediate`.' },
+        { name: 'clearImmediate', message: 'Use `clearTimeout` instead, as browsers lack `clearImmediate`.' },
+      ],
+    },
+  },
+  {
     // Some packages make use of 'export default'
     files: [
       'packages/actor-http-*/lib/*.ts',

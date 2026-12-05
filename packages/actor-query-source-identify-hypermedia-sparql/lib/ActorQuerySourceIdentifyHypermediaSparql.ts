@@ -36,7 +36,6 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
   public readonly cardinalityEstimateConstruction: boolean;
   public readonly forceGetIfUrlLengthBelow: number;
   public readonly sparqlServerSoftwarePatterns: RegExp[];
-  public readonly batchAskQueries: boolean;
   public readonly countFallbackDuration: number;
   /**
    * For each endpoint of which a COUNT query failed or took too long,
@@ -62,7 +61,6 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
     this.sparqlServerSoftwarePatterns = (
       args.sparqlServerSoftwarePatterns ?? []
     ).map(pattern => new RegExp(pattern, 'u'));
-    this.batchAskQueries = args.batchAskQueries;
     this.countFallbackDuration = args.countFallbackDuration;
   }
 
@@ -113,7 +111,6 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
       this.forceGetIfUrlLengthBelow,
       Boolean(action.context.get(KeysInitQuery.parseUnsupportedVersions)),
       action.metadata,
-      this.batchAskQueries,
       this.createCountFallback(action.url, action.context),
     );
     return { source };
@@ -202,9 +199,11 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
    */
   cardinalityCountQueries: boolean;
   /**
-   * If estimates for queries should be constructed locally from sub-query cardinalities.
-   * If set to false, count queries will used for cardinality estimation at all levels.
-   * @default {false}
+   * If estimates for queries should be constructed locally from sub-query cardinalities,
+   * which come from earlier count queries and from VoID descriptions of the endpoint.
+   * If set to false, count queries will used for cardinality estimation at all levels,
+   * and VoID descriptions are not used.
+   * @default {true}
    */
   cardinalityEstimateConstruction: boolean;
   /**
@@ -229,12 +228,6 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
    * @default {3600000}
    */
   countFallbackDuration: number;
-  /**
-   * If ASK queries that are issued at the same time, such as for source selection,
-   * should be sent to the endpoint in a single SELECT query.
-   * @default {true}
-   */
-  batchAskQueries: boolean;
 }
 
 export type BindMethod = 'values' | 'union' | 'filter';
