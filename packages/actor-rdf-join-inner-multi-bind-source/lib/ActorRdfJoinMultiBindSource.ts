@@ -27,7 +27,8 @@ import {
 } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
-import { UnionIterator } from 'asynciterator';
+import { ArrayIterator, TransformIterator, UnionIterator } from 'asynciterator';
+import { termToString } from 'rdf-string';
 
 /**
  * A comunica Inner Multi Bind Source RDF Join Actor.
@@ -97,6 +98,11 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
   /**
    * Send bindings to a target.
    *
+   * If all bindings bind the relevant variables of the target operation,
+   * this makes sure that only variables that are part of the bound operation
+   * end up in the VALUES clauses.
+   * Otherwise, the bindings are sent as a whole.
+   *
    * Since blank nodes are scoped to sources,
    * we don't send blank nodes bound to variables of the target operation.
    * For blank nodes that are not bound to variables of the target operation,
@@ -111,12 +117,56 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     context: IActionContext,
     dataFactory: ComunicaDataFactory,
   ): AsyncIterator<RDF.Bindings> {
-    const variables = new Set(algebraUtils.inScopeVariables(target.operation).map(variable => variable.value));
-    const blankNodes = new Map<string, RDF.Term>();
-    const joinBindings = bindings
-      .filter(binding => ![ ...binding ]
-        .some(([ variable, term ]) => term.termType === 'BlankNode' && variables.has(variable.value)))
-      .map(binding => binding.map((term) => {
+    return new TransformIterator<RDF.Bindings>(async() => {
+      const variables = new Set(algebraUtils.inScopeVariables(target.operation).map(variable => variable.value));
+      const bindingsWithoutBlankNodes = (await bindings.toArray()).filter(binding => ![ ...binding ]
+        .some(([ variable, term ]) => term.termType === 'BlankNode' && variables.has(variable.value)));
+      if (bindingsWithoutBlankNodes.length === 0) {
+        return new ArrayIterator<RDF.Bindings>([], { autoStart: false });
+      }
+      const targetContext = target.sourceWrapper.context ? context.merge(target.sourceWrapper.context) : context;
+
+      // If all bindings bind the variables of the operation, send their distinct values, and join results locally
+      const keyVariables = metadata.variables
+        .map(({ variable }) => variable)
+        .filter(variable => variables.has(variable.value));
+      const keys = bindingsWithoutBlankNodes.map(binding => ActorRdfJoinMultiBindSource.getKey(binding, keyVariables));
+      if (keys.every(Boolean)) {
+        const bindingsByKey = new Map<string, RDF.Bindings[]>();
+        const keyBindings: RDF.Bindings[] = [];
+        for (const [ index, binding ] of bindingsWithoutBlankNodes.entries()) {
+          const bindingsOfKey = bindingsByKey.get(keys[index]!);
+          if (bindingsOfKey) {
+            bindingsOfKey.push(binding);
+          } else {
+            bindingsByKey.set(keys[index]!, [ binding ]);
+            keyBindings.push(binding
+              .filter((_, variable) => keyVariables.some(keyVariable => keyVariable.equals(variable))));
+          }
+        }
+        return target.sourceWrapper.source.queryBindings(target.operation, targetContext, {
+          joinBindings: {
+            bindings: new ArrayIterator(keyBindings, { autoStart: false }),
+            metadata: {
+              ...metadata,
+              variables: metadata.variables
+                .filter(({ variable }) => keyVariables.some(keyVariable => keyVariable.equals(variable))),
+            },
+          },
+        }).transform<RDF.Bindings>({
+          autoStart: false,
+          transform(result, done, push) {
+            for (const binding of bindingsByKey.get(ActorRdfJoinMultiBindSource.getKey(result, keyVariables)!) ?? []) {
+              push(binding.merge(result)!);
+            }
+            done();
+          },
+        });
+      }
+
+      // Otherwise, send the bindings as a whole, with blank nodes replaced by dummy IRIs
+      const blankNodes = new Map<string, RDF.Term>();
+      const joinBindings = bindingsWithoutBlankNodes.map(binding => binding.map((term) => {
         if (term.termType !== 'BlankNode') {
           return term;
         }
@@ -124,14 +174,28 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
         blankNodes.set(iri, term);
         return dataFactory.namedNode(iri);
       }));
+      const results = target.sourceWrapper.source.queryBindings(target.operation, targetContext, {
+        joinBindings: { bindings: new ArrayIterator(joinBindings, { autoStart: false }), metadata },
+      });
+      if (blankNodes.size === 0) {
+        return results;
+      }
+      return results.map(result => result
+        .map(term => (term.termType === 'NamedNode' ? blankNodes.get(term.value) : undefined) ?? term));
+    }, { autoStart: false });
+  }
 
-    return target.sourceWrapper.source.queryBindings(
-      target.operation,
-      target.sourceWrapper.context ? context.merge(target.sourceWrapper.context) : context,
-      { joinBindings: { bindings: joinBindings, metadata }},
-    ).map(result => blankNodes.size === 0 ?
-      result :
-      result.map(term => (term.termType === 'NamedNode' ? blankNodes.get(term.value) : undefined) ?? term));
+  /**
+   * Create a key from the values of the given variables.
+   * @param binding A binding.
+   * @param keyVariables The variables of the key.
+   * @return The key, or undefined if the binding does not bind all variables.
+   */
+  public static getKey(binding: RDF.Bindings, keyVariables: RDF.Variable[]): string | undefined {
+    const terms = keyVariables.map(variable => binding.get(variable));
+    if (terms.every(Boolean)) {
+      return JSON.stringify(terms.map(term => termToString(term)));
+    }
   }
 
   public async getOutput(
