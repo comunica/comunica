@@ -181,6 +181,27 @@ export interface IQuerySource {
   toString: () => string;
 }
 
+/**
+ * A batch of ASK queries to a source, such as those for source selection,
+ * which the source may send in a single request.
+ * It is passed through the context of each ASK query of the batch.
+ */
+export interface IAskBatch {
+  /**
+   * Add an ASK query to the batch.
+   * Once the batch is complete, the function of the first added query sends all queries of the batch.
+   * @param query The ASK query.
+   * @param send A function that sends the given queries, and returns their answers in the same order.
+   * @return The answer to the ASK query.
+   */
+  add: (query: IAskBatchQuery, send: (queries: IAskBatchQuery[]) => Promise<boolean[]>) => Promise<boolean>;
+}
+
+export interface IAskBatchQuery {
+  operation: Algebra.Ask;
+  context: IActionContext;
+}
+
 export interface IQueryBindingsOptions {
   /**
    * Bindings that must be joined by the source together with the operation.

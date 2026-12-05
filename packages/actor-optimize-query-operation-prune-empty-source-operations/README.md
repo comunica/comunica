@@ -6,6 +6,8 @@ An [Optimize Query Operation](https://github.com/comunica/comunica/tree/master/p
 that removes operations from the query plan that are guaranteed to produce empty results.
 This actor relies on source-based cardinality metadata,
 or may optionally make use of ASK queries if the source supports it.
+The ASK queries of a source are passed in a batch (`KeysQueryOperation.askBatch` in their context),
+so that the source can send them in a single request once all checks of that source have added theirs or were answered.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).
