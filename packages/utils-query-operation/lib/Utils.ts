@@ -16,7 +16,6 @@ import type {
   IServiceExecutor,
 } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
-import { algebraUtils } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
 
 /**
@@ -104,19 +103,6 @@ export function assignOperationSource<O extends Algebra.Operation>(operation: O,
   operation.metadata = operation.metadata ? { ...operation.metadata } : {};
   operation.metadata.scopedSource = source;
   return operation;
-}
-
-/**
- * Obtain the operations with a source annotation in the given operation, without descending into these.
- * Operations within expressions, such as those of EXISTS, are not included.
- * @param operation An algebra operation.
- * @return The given operation if it has a source annotation, or else such operations nested within it.
- */
-export function getSourceOperations(operation: Algebra.Operation): Algebra.Operation[] {
-  if (getOperationSource(operation)) {
-    return [ operation ];
-  }
-  return algebraUtils.getSubOperations(operation).flatMap(subOperation => getSourceOperations(subOperation));
 }
 
 /**

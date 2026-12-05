@@ -12,14 +12,13 @@ import type { TestResult } from '@comunica/core';
 import { failTest, passTestWithSideData } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
 import type { Bindings, ComunicaDataFactory, IActionContext } from '@comunica/types';
-import { Algebra, AlgebraFactory, getVariableNames } from '@comunica/utils-algebra';
+import { Algebra, AlgebraFactory, algebraUtils, getVariableNames } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { KeyedChunkedIterator } from '@comunica/utils-iterator';
 import {
   doesShapeAcceptOperationInContext,
   getOperationSource,
   getSafeBindings,
-  getSourceOperations,
   getSourceSelectorShape,
   materializeOperation,
 } from '@comunica/utils-query-operation';
@@ -288,6 +287,20 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
   }
 
   /**
+   * Obtain the operations with a source annotation in the given operation, without descending into these.
+   * Operations within expressions, such as those of EXISTS, are not included.
+   * @param operation An algebra operation.
+   * @return The given operation if it has a source annotation, or else such operations nested within it.
+   */
+  public static getSourceOperations(operation: Algebra.Operation): Algebra.Operation[] {
+    if (getOperationSource(operation)) {
+      return [ operation ];
+    }
+    return algebraUtils.getSubOperations(operation)
+      .flatMap(subOperation => ActorRdfJoinOptionalBindSource.getSourceOperations(subOperation));
+  }
+
+  /**
    * Check if an operation with a source annotation in the given operation has a source that accepts join bindings.
    * @param operation An operation.
    * @param context The action context.
@@ -296,7 +309,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     operation: Algebra.Operation,
     context: IActionContext,
   ): Promise<boolean> {
-    for (const sourceOperation of getSourceOperations(operation)) {
+    for (const sourceOperation of ActorRdfJoinOptionalBindSource.getSourceOperations(operation)) {
       const shape = await getSourceSelectorShape(getOperationSource(sourceOperation)!, context);
       if (doesShapeAcceptOperationInContext(shape, sourceOperation, context, { joinBindings: true })) {
         return true;

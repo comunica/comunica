@@ -17,7 +17,6 @@ import {
   getSafeQuads,
   getServiceExecutor,
   getServiceExecutorLookup,
-  getSourceOperations,
   removeOperationSource,
   validateQueryOutput,
 } from '../lib/Utils';
@@ -108,32 +107,6 @@ describe('utils', () => {
       expect(getOperationSource(opIn)).toBeUndefined();
       expect(getOperationSource(opOut1)).toBe(source1);
       expect(getOperationSource(opOut2)).toBe(source2);
-    });
-  });
-
-  describe('#getSourceOperations', () => {
-    const sourceA = <IQuerySourceWrapper> <any> { source: 'a' };
-    const sourceB = <IQuerySourceWrapper> <any> { source: 'b' };
-    const pattern = (predicate: string): Algebra.Pattern =>
-      AF.createPattern(DF.variable('s'), DF.namedNode(predicate), DF.variable('o'));
-
-    it('should return an operation with a source without descending into it', () => {
-      const operation = assignOperationSource(AF.createJoin([ assignOperationSource(pattern('p'), sourceB) ]), sourceA);
-      expect(getSourceOperations(operation)).toEqual([ operation ]);
-    });
-
-    it('should return the nested operations with a source', () => {
-      const a = assignOperationSource(pattern('p'), sourceA);
-      const b = assignOperationSource(pattern('q'), sourceB);
-      expect(getSourceOperations(AF.createLeftJoin(
-        AF.createJoin([ a, pattern('r') ]),
-        AF.createFilter(b, AF.createTermExpression(DF.variable('o'))),
-      ))).toEqual([ a, b ]);
-    });
-
-    it('should not return operations within expressions', () => {
-      const exists = AF.createExistenceExpression(false, assignOperationSource(pattern('q'), sourceB));
-      expect(getSourceOperations(AF.createFilter(pattern('p'), exists))).toEqual([]);
     });
   });
 

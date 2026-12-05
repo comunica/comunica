@@ -2,7 +2,7 @@ import type { IActionRdfJoin } from '@comunica/bus-rdf-join';
 import type { MediatorRdfJoinSelectivity } from '@comunica/bus-rdf-join-selectivity';
 import { KeysInitQuery } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
-import type { IActionContext } from '@comunica/types';
+import type { IActionContext, IQuerySourceWrapper } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
@@ -110,6 +110,32 @@ describe('ActorRdfJoinOptionalBindSource', () => {
       context,
     };
   }
+
+  describe('getSourceOperations', () => {
+    const sourceA = <IQuerySourceWrapper> <any> { source: 'a' };
+    const sourceB = <IQuerySourceWrapper> <any> { source: 'b' };
+    const pattern = (predicate: string): Algebra.Pattern =>
+      AF.createPattern(DF.variable('s'), DF.namedNode(predicate), DF.variable('o'));
+
+    it('should return an operation with a source without descending into it', () => {
+      const operation = assignOperationSource(AF.createJoin([ assignOperationSource(pattern('p'), sourceB) ]), sourceA);
+      expect(ActorRdfJoinOptionalBindSource.getSourceOperations(operation)).toEqual([ operation ]);
+    });
+
+    it('should return the nested operations with a source', () => {
+      const a = assignOperationSource(pattern('p'), sourceA);
+      const b = assignOperationSource(pattern('q'), sourceB);
+      expect(ActorRdfJoinOptionalBindSource.getSourceOperations(AF.createLeftJoin(
+        AF.createJoin([ a, pattern('r') ]),
+        AF.createFilter(b, AF.createTermExpression(DF.variable('o'))),
+      ))).toEqual([ a, b ]);
+    });
+
+    it('should not return operations within expressions', () => {
+      const exists = AF.createExistenceExpression(false, assignOperationSource(pattern('q'), sourceB));
+      expect(ActorRdfJoinOptionalBindSource.getSourceOperations(AF.createFilter(pattern('p'), exists))).toEqual([]);
+    });
+  });
 
   describe('getJoinCoefficients', () => {
     it('should reject an empty right entry', async() => {
