@@ -471,7 +471,7 @@ export const KeysQueryOperation = {
     '@comunica/bus-query-operation:sourceAsNamedGraph',
   ),
   /**
-   * The batch of the ASK query of this context, which the source may send with the other queries of the batch.
+   * A batch of ASK queries to send together.
    */
   askBatch: new ActionContextKey<IAskBatch>('@comunica/bus-query-operation:askBatch'),
 };

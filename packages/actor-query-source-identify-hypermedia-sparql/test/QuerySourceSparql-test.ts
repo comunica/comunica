@@ -2723,7 +2723,6 @@ describe('QuerySourceSparql', () => {
         0,
         false,
         {},
-        true,
       );
     });
 
@@ -2741,31 +2740,6 @@ describe('QuerySourceSparql', () => {
       jest.spyOn(QuerySourceSparql, 'getQueryStringAsIs').mockReturnValueOnce('ASK { ?s ?p ?o }');
       await expect(source.queryBoolean(operation, ctxBatch)).resolves.toBe(true);
       expect(queries).toEqual([ 'ASK { ?s ?p ?o }' ]);
-      expect(batch.add).not.toHaveBeenCalled();
-    });
-
-    it('should not add ASK queries to a batch if batching is disabled', async() => {
-      source = new QuerySourceSparql(
-        url,
-        url,
-        ctx,
-        mediator,
-        mediatorQuerySerialize,
-        'values',
-        DF,
-        AF,
-        BF,
-        false,
-        64,
-        10,
-        true,
-        true,
-        0,
-        false,
-        {},
-      );
-      await expect(source.queryBoolean(AF.createAsk(patternA), ctxBatch)).resolves.toBe(true);
-      expect(queries).toHaveLength(1);
       expect(batch.add).not.toHaveBeenCalled();
     });
 

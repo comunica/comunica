@@ -70,7 +70,6 @@ export class QuerySourceSparql implements IQuerySource {
    */
   private readonly httpRequestsByPlanNode = new WeakMap<IPhysicalQueryPlanNode, number>();
   private httpQueryMethodRejected = false;
-  private readonly batchAskQueries: boolean;
 
   public constructor(
     url: string,
@@ -90,7 +89,6 @@ export class QuerySourceSparql implements IQuerySource {
     forceGetIfUrlLengthBelow: number,
     parseUnsupportedVersions: boolean,
     metadata: Record<string, any>,
-    batchAskQueries = false,
   ) {
     this.referenceValue = urlBackup;
     this.url = url;
@@ -132,7 +130,6 @@ export class QuerySourceSparql implements IQuerySource {
     this.datasets = metadata.datasets;
     this.extensionFunctions = metadata.extensionFunctions;
     this.propertyFeatures = metadata.propertyFeatures ? new Set(metadata.propertyFeatures) : undefined;
-    this.batchAskQueries = batchAskQueries;
   }
 
   /**
@@ -321,7 +318,7 @@ export class QuerySourceSparql implements IQuerySource {
     // Without propertyFeature overlap, perform the actual ASK query.
     const queryAsIs = QuerySourceSparql.getQueryStringAsIs(operation, context);
     const batch = context.get(KeysQueryOperation.askBatch);
-    if (this.batchAskQueries && batch && !queryAsIs) {
+    if (batch && !queryAsIs) {
       return batch.add({ operation, context }, queries => this.sendAskQueries(queries));
     }
     return this.sendAsk(operation, context, queryAsIs);
@@ -366,7 +363,7 @@ export class QuerySourceSparql implements IQuerySource {
       this.reportSourceQuery(entry.context, query);
     }
 
-    // Each ASK query may be aborted, e.g., on a timeout, so only abort the request once all of them are.
+    // Each ASK query may be aborted, e.g., on a timeout, so only abort the request once all of them are aborted.
     const abortSignal = QuerySourceSparql
       .abortSignalOfAll(batch.map(entry => entry.context.get(KeysHttp.httpAbortSignal)));
     const context = abortSignal ?

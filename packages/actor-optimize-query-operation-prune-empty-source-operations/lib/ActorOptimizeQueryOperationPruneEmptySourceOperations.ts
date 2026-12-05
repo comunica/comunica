@@ -15,8 +15,7 @@ import type {
   QueryResultCardinality,
 } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, isKnownSubType } from '@comunica/utils-algebra';
-import { doesShapeAcceptOperationInContext, getOperationSource } from '@comunica/utils-query-operation';
-import { AskBatch } from './AskBatch';
+import { AskBatch, doesShapeAcceptOperationInContext, getOperationSource } from '@comunica/utils-query-operation';
 
 /**
  * A comunica Prune Empty Source Operations Optimize Query Operation Actor.
@@ -24,11 +23,13 @@ import { AskBatch } from './AskBatch';
 export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends ActorOptimizeQueryOperation {
   private readonly useAskIfSupported: boolean;
   private readonly askTimeout: number;
+  private readonly batchAskQueries: boolean;
 
   public constructor(args: IActorOptimizeQueryOperationPruneEmptySourceOperationsArgs) {
     super(args);
     this.useAskIfSupported = args.useAskIfSupported;
     this.askTimeout = args.askTimeout ?? 3000;
+    this.batchAskQueries = args.batchAskQueries ?? true;
   }
 
   public async test(action: IActionOptimizeQueryOperation): Promise<TestResult<IActorTest>> {
@@ -67,15 +68,17 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
       [Algebra.Types.FROM]: { preVisitor: () => ({ continue: false }) },
     });
 
-    // The checks of a source share a batch, so that the source can send their ASK queries in a single request
+    // Prepare an ASK batch, so they can be sent in bulk.
     const batches = new Map<IQuerySourceWrapper, AskBatch>();
-    const checks = collectedOperations.map((collectedOperation) => {
-      const source = getOperationSource(collectedOperation)!;
-      if (!batches.has(source)) {
-        batches.set(source, new AskBatch());
-      }
-      return batches.get(source)!.createCheck();
-    });
+    const checks = this.batchAskQueries ?
+      collectedOperations.map((collectedOperation) => {
+        const source = getOperationSource(collectedOperation)!;
+        if (!batches.has(source)) {
+          batches.set(source, new AskBatch());
+        }
+        return batches.get(source)!.createCheck();
+      }) :
+      undefined;
 
     // Determine in an async manner whether or not these sources return non-empty results
     const emptyOperations: Set<Algebra.Operation> = new Set();
@@ -88,12 +91,12 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
           algebraFactory,
           getOperationSource(collectedOperation)!,
           checkOperation,
-          action.context.set(KeysQueryOperation.askBatch, checks[index].batch),
+          checks ? action.context.set(KeysQueryOperation.askBatch, checks[index].batch) : action.context,
         )) {
           emptyOperations.add(collectedOperation);
         }
       } finally {
-        checks[index].done();
+        checks?.[index].done();
       }
     }));
 
@@ -363,4 +366,10 @@ export interface IActorOptimizeQueryOperationPruneEmptySourceOperationsArgs exte
    * @default {3000}
    */
   askTimeout?: number;
+  /**
+   * If the ASK queries of a source should be passed to it in a batch,
+   * so that it may send them in a single request.
+   * @default {true}
+   */
+  batchAskQueries?: boolean;
 }

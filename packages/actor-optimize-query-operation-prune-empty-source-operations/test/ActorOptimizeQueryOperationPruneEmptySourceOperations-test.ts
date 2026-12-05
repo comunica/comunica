@@ -1107,6 +1107,26 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
           expect(send.mock.calls[0][0]).toHaveLength(2);
         });
 
+        it('should not pass a batch to the ASK queries if batching is disabled', async() => {
+          actor = new ActorOptimizeQueryOperationPruneEmptySourceOperations({
+            name: 'actor',
+            bus,
+            useAskIfSupported: true,
+            askTimeout: 0,
+            batchAskQueries: false,
+          });
+          const queryBoolean = jest.fn(async(_operation: Algebra.Ask, context: IActionContext) =>
+            !context.has(KeysQueryOperation.askBatch));
+          sourceAsk.source.queryBoolean = queryBoolean;
+          const opIn = AF.createUnion([
+            pattern('p1', sourceAsk),
+            pattern('p2', sourceAsk),
+          ]);
+          const { operation: opOut } = await actor.run({ operation: opIn, context: ctx });
+          expect(opOut).toEqual(opIn);
+          expect(queryBoolean).toHaveBeenCalledTimes(2);
+        });
+
         it('should send the ASK queries of different sources in different batches', async() => {
           const opIn = AF.createUnion([
             pattern('p1', sourceAsk),
