@@ -188,6 +188,30 @@ IActorRdfJoinSelectivityOutput
         await expect(actor.test(action)).resolves
           .toPassTest({ blockingItems: 0, iterations: 20, persistedItems: 0, requestTime: 1.4 });
       });
+
+      it('should count each entry at least once when the other is estimated to be below one', async() => {
+        action.entries[0].output.metadata = async() => ({
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 0.5 },
+          pageSize: 100,
+          requestTime: 10,
+          variables: [],
+        });
+        await expect(actor.test(action)).resolves
+          .toPassTest({ blockingItems: 0, iterations: 5, persistedItems: 0, requestTime: 1.05 });
+      });
+
+      it('should not read an entry if the other is empty', async() => {
+        action.entries[0].output.metadata = async() => ({
+          state: new MetadataValidationState(),
+          cardinality: { type: 'exact', value: 0 },
+          pageSize: 100,
+          requestTime: 10,
+          variables: [],
+        });
+        await expect(actor.test(action)).resolves
+          .toPassTest({ blockingItems: 0, iterations: 0, persistedItems: 0, requestTime: 1 });
+      });
     });
 
     it('should generate correct metadata', async() => {

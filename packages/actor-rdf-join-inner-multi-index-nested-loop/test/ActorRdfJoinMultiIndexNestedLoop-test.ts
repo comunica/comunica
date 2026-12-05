@@ -157,7 +157,6 @@ describe('ActorRdfJoinMultiIndexNestedLoop', () => {
       expect(ActorRdfJoinMultiIndexNestedLoop.getLookupOrder(entries, 1, 1)).toEqual({
         order: [ 0, 2 ],
         iterations: 2 + 2 * (1 + 1) + 2 * (1 + 1),
-        cardinality: 2,
       });
     });
   });
@@ -175,7 +174,6 @@ describe('ActorRdfJoinMultiIndexNestedLoop', () => {
       const sideData: IActorRdfJoinMultiIndexNestedLoopTestSideData = result.getSideData();
       expect(sideData.first).toBe(2);
       expect(sideData.order).toEqual([ 0, 1 ]);
-      expect(sideData.cardinality).toBe(1);
     });
 
     it('should allow a single entry that can not be looked up as first entry', async() => {
@@ -353,13 +351,6 @@ describe('ActorRdfJoinMultiIndexNestedLoop', () => {
         .toHaveBeenCalledWith(expect.anything(), context.merge(new ActionContext({ x: 'y' })));
     });
 
-    it('should cap the cardinality by its own estimate', async() => {
-      const entries = reviewEntries();
-      const action: IActionRdfJoin = { type: 'inner', entries, context };
-      const result = await actor.run(action, (await actor.test(action)).getSideData());
-      await expect(result.metadata()).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 1 }});
-    });
-
     it('should keep the term order of the first entry', async() => {
       const termOrder = [{ term: DF.variable('reviewer'), direction: <const> 'asc' }];
       const entries = reviewEntries();
@@ -381,11 +372,10 @@ describe('ActorRdfJoinMultiIndexNestedLoop', () => {
       expect((await result.metadata()).termOrder).toBeUndefined();
     });
 
-    it('should keep the default cardinality when it is lower', async() => {
+    it('should estimate the cardinality from the shared variables', async() => {
       const entries = reviewEntries();
       const action: IActionRdfJoin = { type: 'inner', entries, context };
-      const sideData = (await actor.test(action)).getSideData();
-      const result = await actor.run(action, <any> { ...sideData, cardinality: 1_000 });
+      const result = await actor.run(action, (await actor.test(action)).getSideData());
       await expect(result.metadata()).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 2 }});
     });
   });

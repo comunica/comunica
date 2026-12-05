@@ -269,6 +269,35 @@ describe('ActorQueryOperationUnion', () => {
     });
   });
 
+  describe('ActorQueryOperationUnion#unionDistinctValues', () => {
+    it('should bound distinct values by their sum over all inputs, and by the cardinality', () => {
+      const variables = [ 'a', 'b', 'c' ].map(label => ({ variable: DF.variable(label), canBeUndef: false }));
+      expect(ActorQueryOperationUnion.unionDistinctValues(variables, [
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 10 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: false, distinctValues: 4 },
+            { variable: DF.variable('b'), canBeUndef: false, distinctValues: 9 },
+            { variable: DF.variable('c'), canBeUndef: false },
+          ],
+        },
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 5 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: false },
+            { variable: DF.variable('b'), canBeUndef: false, distinctValues: 5 },
+          ],
+        },
+      ], 12)).toEqual([
+        { variable: DF.variable('a'), canBeUndef: false, distinctValues: 9 },
+        { variable: DF.variable('b'), canBeUndef: false, distinctValues: 12 },
+        { variable: DF.variable('c'), canBeUndef: false },
+      ]);
+    });
+  });
+
   describe('ActorQueryOperationUnion#unionMetadata', () => {
     it('should return 0 items for an empty input', async() => {
       await expect(ActorQueryOperationUnion.unionMetadata([], false, context, mediatorRdfMetadataAccumulate)).resolves
