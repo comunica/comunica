@@ -28,9 +28,8 @@ import { getOperationSource, getOperationSources } from '@comunica/utils-query-o
  * 5. The number of their patterns.
  * 6. Their cardinality, if it is known.
  *
- * It applies if all cardinalities are unknown, as the other sorts then keep the order of the query.
- * It also applies if some cardinalities are unknown for entries over multiple sources,
- * as the cardinality-based sort places such entries last, however selective they are.
+ * It applies if all cardinalities are unknown,
+ * or if some cardinalities are unknown for entries over multiple sources.
  */
 export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSort {
   public constructor(args: IActorRdfJoinEntriesSortArgs) {
