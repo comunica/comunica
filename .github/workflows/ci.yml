@@ -1,5 +1,17 @@
 name: CI
-on: [push, pull_request]
+on:
+  # Other branches are tested through their pull requests, to avoid running CI twice per commit.
+  push:
+    branches:
+      - master
+      - 'next**'
+      - 'feature**'
+      # Renovate merges some updates from their branch without a pull request.
+      - 'renovate/**'
+    tags:
+      - '**'
+  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -13,14 +25,15 @@ jobs:
 
   misc:
     name: Tooling checks
+    # Not run on macOS, as these checks do not depend on the OS beyond what Ubuntu covers.
     strategy:
       fail-fast: false
       matrix:
         os:
-          - macos-latest
           - ubuntu-latest
           - windows-latest
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - name: Ensure line endings are consistent
         run: git config --global core.autocrlf input
@@ -51,15 +64,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - macos-latest
-          - ubuntu-latest
-          - windows-latest
+        # macOS is skipped on pull requests, as its few concurrent runners hold up all other runs.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["macos-latest", "ubuntu-latest", "windows-latest"]') }}
         node-version:
           - 22.x
           - 24.x
           - 26.x
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - name: Ensure line endings are consistent
         run: git config --global core.autocrlf input
@@ -87,15 +99,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - macos-latest
-          - ubuntu-latest
-          - windows-latest
+        # macOS is skipped on pull requests, as its few concurrent runners hold up all other runs.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["macos-latest", "ubuntu-latest", "windows-latest"]') }}
         node-version:
           - 22.x
           - 24.x
           - 26.x
     runs-on: ${{ matrix.os }}
+    # Leaves room for the retries of the test steps.
+    timeout-minutes: 45
     steps:
       - name: Ensure line endings are consistent
         run: git config --global core.autocrlf input
