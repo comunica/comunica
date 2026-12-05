@@ -101,7 +101,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
    * If all bindings bind the relevant variables of the target operation,
    * this makes sure that only variables that are part of the bound operation
    * end up in the VALUES clauses.
-   * Otherwise, the bindings are sent as a whole, as unbound variables match any value in the source.
+   * Otherwise, the bindings are sent as a whole.
    *
    * Since blank nodes are scoped to sources,
    * we don't send blank nodes bound to variables of the target operation.
