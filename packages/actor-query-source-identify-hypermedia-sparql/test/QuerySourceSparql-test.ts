@@ -2792,7 +2792,7 @@ describe('QuerySourceSparql', () => {
     let queries: string[];
     let respond: (query: string) => any;
     let mediator: any;
-    let batch: { add: jest.Mock; send: () => void };
+    let batch: { fill: jest.Mock; release: jest.Mock; send: () => void };
     let ctxBatch: IActionContext;
 
     function jsonResponse(body: string) {
@@ -2811,14 +2811,15 @@ describe('QuerySourceSparql', () => {
     }
 
     beforeEach(() => {
-      // Sends its queries once send is called
+      // Stands in for the slots of a batch, which sends its queries once send is called
       const added: { query: any; resolve: (answer: boolean) => void; reject: (error: unknown) => void }[] = [];
       let sendQueries: (queries: any[]) => Promise<boolean[]>;
       batch = {
-        add: jest.fn((query, send) => new Promise((resolve, reject) => {
+        fill: jest.fn((query, send) => new Promise((resolve, reject) => {
           sendQueries = send;
           added.push({ query, resolve, reject });
         })),
+        release: jest.fn(),
         send() {
           sendQueries(added.map(({ query }) => query)).then(
             (answers) => {
@@ -2834,7 +2835,7 @@ describe('QuerySourceSparql', () => {
           );
         },
       };
-      ctxBatch = ctx.set(KeysQueryOperation.askBatch, batch);
+      ctxBatch = ctx.set(KeysQueryOperation.askBatchSlot, batch);
       queries = [];
       respond = () => jsonResponse('{ "head": {}, "boolean": true }');
       mediator = {
@@ -2879,12 +2880,12 @@ describe('QuerySourceSparql', () => {
       jest.spyOn(QuerySourceSparql, 'getQueryStringAsIs').mockReturnValueOnce('ASK { ?s ?p ?o }');
       await expect(source.queryBoolean(operation, ctxBatch)).resolves.toBe(true);
       expect(queries).toEqual([ 'ASK { ?s ?p ?o }' ]);
-      expect(batch.add).not.toHaveBeenCalled();
+      expect(batch.fill).not.toHaveBeenCalled();
     });
 
     it('should send a single ASK query of a batch as is', async() => {
       const answer = source.queryBoolean(AF.createAsk(patternA), ctxBatch);
-      expect(batch.add)
+      expect(batch.fill)
         .toHaveBeenCalledWith({ operation: AF.createAsk(patternA), context: ctxBatch }, expect.anything());
       batch.send();
       await expect(answer).resolves.toBe(true);
