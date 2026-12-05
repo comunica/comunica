@@ -168,16 +168,17 @@ describe('ActorRdfJoinOptionalBindBlock', () => {
         blank.set(DF.variable('b'), DF.namedNode('ex:bx')),
         unbound.set(DF.variable('b'), DF.namedNode('ex:b0')),
       ], true);
-      // Blocks of at most two distinct keys, of which the bindings with the same key share a row
+      // Blocks of at most two distinct keys, of which the bindings with the same key share a row.
+      // The first block holds at most two bindings.
       expect(operations
         .filter(operation => operation.type === Algebra.Types.JOIN)
         .map(operation => (<Algebra.Values> (<Algebra.Join> operation).input[0]).bindings))
         .toEqual([
+          [{ a: DF.namedNode('ex:a1'), [rowVariable.value]: DF.literal('0') }],
           [
-            { a: DF.namedNode('ex:a1'), [rowVariable.value]: DF.literal('0') },
-            { a: DF.namedNode('ex:a2'), [rowVariable.value]: DF.literal('1') },
+            { a: DF.namedNode('ex:a2'), [rowVariable.value]: DF.literal('0') },
+            { a: DF.namedNode('ex:a3'), [rowVariable.value]: DF.literal('1') },
           ],
-          [{ a: DF.namedNode('ex:a3'), [rowVariable.value]: DF.literal('0') }],
           [{ [rowVariable.value]: DF.literal('0') }],
         ]);
       expect((<Algebra.Values> (<Algebra.Join> operations[0]).input[0]).variables)
