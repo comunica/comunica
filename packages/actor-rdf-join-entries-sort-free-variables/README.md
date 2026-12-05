@@ -4,23 +4,22 @@
 
 An [RDF Join Entries Sort](https://github.com/comunica/comunica/tree/master/packages/bus-rdf-join-entries-sort) actor
 for join entries over sources of which the cardinalities are unknown,
-such as SPARQL endpoints that are not sent COUNT queries.
+such as SPARQL endpoints to which no COUNT queries could be sent.
 
-Following the join ordering of FedX
-([Schwarte et al., ISWC 2011](https://doi.org/10.1007/978-3-642-25073-6_38)),
-it orders the entries greedily, each time picking the entry that is cheapest
+This actor implements the join ordering of FedX
+([Schwarte et al., ISWC 2011](https://doi.org/10.1007/978-3-642-25073-6_38)).
+We order join entries greedily, each time picking the entry that is cheapest
 given the variables that the earlier entries bind.
-Entries are compared by, in order:
 
-1. Whether they have variables in common with the earlier entries, as other entries lead to cross products.
+Entries are compared by the following:
+
+1. Whether they have variables in common with the earlier entries, to avoid cross products.
 2. The lowest cost among their patterns with the variable counting heuristic
    ([Stocker et al., WWW 2008](https://doi.org/10.1145/1367497.1367578)) of
-   [`ActorRdfJoinSelectivityVariableCounting`](https://github.com/comunica/comunica/tree/master/packages/actor-rdf-join-selectivity-variable-counting),
-   in which bound variables count as constants, as an entry can be evaluated from its most selective pattern.
-3. Whether all their patterns have the same subject, as the results of such a star are bounded by its most selective pattern,
-   while joins over objects can multiply results.
-4. The number of sources that evaluate them, as each source is sent a request.
-5. The number of their patterns, as more patterns restrict the results further.
+   [`ActorRdfJoinSelectivityVariableCounting`](https://github.com/comunica/comunica/tree/master/packages/actor-rdf-join-selectivity-variable-counting).
+3. Whether all their patterns have the same subject.
+4. The number of sources that evaluate them.
+5. The number of their patterns.
 6. Their cardinality, if it is known.
 
 It only applies to entries of which operations are assigned to multiple sources, if a cardinality is unknown.
