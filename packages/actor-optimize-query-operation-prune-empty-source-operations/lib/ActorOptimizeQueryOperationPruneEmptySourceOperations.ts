@@ -68,15 +68,15 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
       [Algebra.Types.FROM]: { preVisitor: () => ({ continue: false }) },
     });
 
-    // Prepare an ASK batch, so they can be sent in bulk.
+    // Prepare an ASK batch per source with a slot for each operation, so their ASK queries can be sent in bulk.
     const batches = new Map<IQuerySourceWrapper, AskBatch>();
-    const checks = this.batchAskQueries ?
+    const slots = this.batchAskQueries ?
       collectedOperations.map((collectedOperation) => {
         const source = getOperationSource(collectedOperation)!;
         if (!batches.has(source)) {
           batches.set(source, new AskBatch());
         }
-        return batches.get(source)!.createCheck();
+        return batches.get(source)!.createSlot();
       }) :
       undefined;
 
@@ -91,12 +91,12 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
           algebraFactory,
           getOperationSource(collectedOperation)!,
           checkOperation,
-          checks ? action.context.set(KeysQueryOperation.askBatch, checks[index].batch) : action.context,
+          slots ? action.context.set(KeysQueryOperation.askBatchSlot, slots[index]) : action.context,
         )) {
           emptyOperations.add(collectedOperation);
         }
       } finally {
-        checks?.[index].done();
+        slots?.[index].release();
       }
     }));
 
@@ -367,8 +367,7 @@ export interface IActorOptimizeQueryOperationPruneEmptySourceOperationsArgs exte
    */
   askTimeout?: number;
   /**
-   * If the ASK queries of a source should be passed to it in a batch,
-   * so that it may send them in a single request.
+   * If the ASK queries to a source should be batched in a single request.
    * @default {true}
    */
   batchAskQueries?: boolean;
