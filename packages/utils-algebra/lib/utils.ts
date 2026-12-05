@@ -500,9 +500,7 @@ export function getVariableNames(value: object): Set<string> {
 }
 
 /**
- * Rename all variables that occur in the given operation or expression,
- * including the variables of expressions, of the operations of EXISTS expressions, and of quoted triples,
- * but not those of metadata.
+ * Rename all variables that occur in the given operation or expression.
  * @param value An operation or an expression.
  * @param rename A function that maps each variable to a new variable.
  * @return A copy of the operation or expression with renamed variables.
