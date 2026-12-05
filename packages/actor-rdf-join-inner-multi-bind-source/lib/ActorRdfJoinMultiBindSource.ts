@@ -98,7 +98,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
   /**
    * Send bindings to a target.
    *
-   * If all bindings bind the variables of the target operation that they can bind,
+   * If all bindings bind the relevant variables of the target operation,
    * this makes sure that only variables that are part of the bound operation
    * end up in the VALUES clauses.
    * Otherwise, the bindings are sent as a whole, as unbound variables match any value in the source.
