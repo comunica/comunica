@@ -17,8 +17,7 @@
           "@type": "OverrideParameters",
           "overrideValue": {
             "@type": "ActorQuerySourceIdentifyHypermediaSparql",
-            "cardinalityCountQueries": false,
-            "batchAskQueries": true
+            "cardinalityCountQueries": false
           }
         }
       ]
