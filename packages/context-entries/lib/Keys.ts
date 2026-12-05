@@ -7,7 +7,7 @@ import type {
   ExtensionAggregatorCreator,
   FunctionArgumentsCache,
   IActionContext,
-  IAskBatchSlot,
+  IAskBatchEntry,
   ICliArgsHandler,
   IDataDestination,
   IPhysicalQueryPlanLogger,
@@ -471,9 +471,9 @@ export const KeysQueryOperation = {
     '@comunica/bus-query-operation:sourceAsNamedGraph',
   ),
   /**
-   * The slot for an ASK query in a batch of ASK queries to send together.
+   * The entry for an ASK query in a batch of ASK queries to send together.
    */
-  askBatchSlot: new ActionContextKey<IAskBatchSlot>('@comunica/bus-query-operation:askBatchSlot'),
+  askBatchEntry: new ActionContextKey<IAskBatchEntry>('@comunica/bus-query-operation:askBatchEntry'),
 };
 
 export const KeysRdfParseJsonLd = {
