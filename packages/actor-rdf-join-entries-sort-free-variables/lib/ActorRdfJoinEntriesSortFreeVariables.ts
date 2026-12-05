@@ -8,9 +8,9 @@ import type {
 import { ActorRdfJoinEntriesSort } from '@comunica/bus-rdf-join-entries-sort';
 import type { TestResult } from '@comunica/core';
 import { failTest, passTest } from '@comunica/core';
-import type { IJoinEntryWithMetadata, IQuerySource } from '@comunica/types';
+import type { IJoinEntryWithMetadata } from '@comunica/types';
 import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
-import { getOperationSource, getOperationSources } from '@comunica/utils-query-operation';
+import { getOperationSource } from '@comunica/utils-query-operation';
 
 /**
  * An RDF Join Entries Sort actor for entries over sources of which the cardinalities are unknown.
@@ -28,8 +28,7 @@ import { getOperationSource, getOperationSources } from '@comunica/utils-query-o
  * 5. The number of their patterns.
  * 6. Their cardinality, if it is known.
  *
- * It applies if all cardinalities are unknown,
- * or if some cardinalities are unknown for entries over multiple sources.
+ * It applies if a cardinality is unknown.
  */
 export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSort {
   public constructor(args: IActorRdfJoinEntriesSortArgs) {
@@ -37,21 +36,8 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
   }
 
   public async test(action: IActionRdfJoinEntriesSort): Promise<TestResult<IActorRdfJoinEntriesSortTest>> {
-    const unknown = action.entries.filter(entry => !Number.isFinite(entry.metadata.cardinality.value)).length;
-    if (unknown === 0) {
+    if (action.entries.every(entry => Number.isFinite(entry.metadata.cardinality.value))) {
       return failTest(`Actor ${this.name} can only sort entries of which a cardinality is unknown`);
-    }
-    // With some known cardinalities and a single source, e.g., a local file, the existing sorts apply as before.
-    if (unknown < action.entries.length) {
-      const sources = new Set<IQuerySource>();
-      for (const entry of action.entries) {
-        for (const { source } of getOperationSources(entry.operation)) {
-          sources.add(source);
-        }
-      }
-      if (sources.size < 2) {
-        return failTest(`Actor ${this.name} can only sort entries of which some cardinalities are known if their operations are assigned to multiple sources`);
-      }
     }
     return passTest({ accuracy: 1 });
   }

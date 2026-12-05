@@ -54,43 +54,22 @@ describe('ActorRdfJoinEntriesSortFreeVariables', () => {
   });
 
   describe('test', () => {
-    const message = 'Actor actor can only sort entries of which some cardinalities are known ' +
-      'if their operations are assigned to multiple sources';
-
-    it('should pass if all cardinalities are unknown without operations assigned to sources', async() => {
+    it('should pass if all cardinalities are unknown', async() => {
       await expect(actor.test({ entries: [ entry(pattern('?s', 'p', '?o')) ], context })).resolves
         .toPassTest({ accuracy: 1 });
     });
 
-    it('should pass if all cardinalities are unknown for operations assigned to a single source', async() => {
+    it('should pass if some cardinalities are unknown for operations assigned to a single source', async() => {
       const operation = assignOperationSource(pattern('?s', 'p', '?o'), sourceA);
       const other = assignOperationSource(pattern('?s', 'q', '?o'), sourceA);
-      await expect(actor.test({ entries: [ entry(operation), entry(other) ], context })).resolves
+      await expect(actor.test({ entries: [ entry(operation, false, 3), entry(other) ], context })).resolves
         .toPassTest({ accuracy: 1 });
     });
 
-    it('should fail if some cardinalities are known without operations assigned to sources', async() => {
-      await expect(actor.test({
-        entries: [ entry(pattern('?s', 'p', '?o'), false, 3), entry(pattern('?s', 'q', '?o')) ],
-        context,
-      })).resolves.toFailTest(message);
-    });
-
-    it('should fail if some cardinalities are known for operations assigned to a single source', async() => {
-      const operation = AF.createUnion([
-        assignOperationSource(pattern('?s', 'p', '?o'), sourceA),
-        pattern('?s', 'p', '?o'),
-      ]);
-      const other = assignOperationSource(pattern('?s', 'q', '?o'), sourceA);
-      await expect(actor.test({ entries: [ entry(operation, false, 3), entry(other) ], context })).resolves
-        .toFailTest(message);
-    });
-
-    it('should fail if some cardinalities are known for empty unions', async() => {
-      await expect(actor.test({
-        entries: [ entry(AF.createUnion([]), false, 3), entry(AF.createUnion([])) ],
-        context,
-      })).resolves.toFailTest(message);
+    it('should pass if some cardinalities are unknown for operations over multiple sources', async() => {
+      const operation = overSources(pattern('?s', 'p', '?o'));
+      await expect(actor.test({ entries: [ entry(operation, false, 3), entry(operation) ], context }))
+        .resolves.toPassTest({ accuracy: 1 });
     });
 
     it('should fail without entries', async() => {
@@ -102,24 +81,6 @@ describe('ActorRdfJoinEntriesSortFreeVariables', () => {
       const operation = overSources(pattern('?s', 'p', '?o'));
       await expect(actor.test({ entries: [ entry(operation, false, 3), entry(operation, false, 0) ], context }))
         .resolves.toFailTest('Actor actor can only sort entries of which a cardinality is unknown');
-    });
-
-    it('should pass if some cardinalities are unknown for operations over multiple sources', async() => {
-      const operation = overSources(pattern('?s', 'p', '?o'));
-      await expect(actor.test({ entries: [ entry(operation, false, 3), entry(operation) ], context }))
-        .resolves.toPassTest({ accuracy: 1 });
-    });
-
-    it('should pass for operations assigned to different sources', async() => {
-      const operationA = assignOperationSource(pattern('?s', 'p', '?o'), sourceA);
-      const operationB = assignOperationSource(pattern('?s', 'q', '?o'), sourceB);
-      await expect(actor.test({ entries: [ entry(operationA), entry(operationB) ], context })).resolves
-        .toPassTest({ accuracy: 1 });
-    });
-
-    it('should pass for a union of operations assigned to sources', async() => {
-      await expect(actor.test({ entries: [ entry(overSources(pattern('?s', 'p', '?o'))) ], context })).resolves
-        .toPassTest({ accuracy: 1 });
     });
   });
 

@@ -16,7 +16,6 @@ import type {
   IServiceExecutor,
 } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
-import { algebraUtils } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
 
 /**
@@ -91,27 +90,6 @@ export function testReadOnly(context: IActionContext): TestResult<any> {
  */
 export function getOperationSource(operation: Algebra.Operation): IQuerySourceWrapper | undefined {
   return <IQuerySourceWrapper> operation.metadata?.scopedSource;
-}
-
-/**
- * Obtain the query sources attached to the given operation, or to the operations within it.
- * Operations within an operation that has a source are not considered.
- * @param operation An algebra operation.
- */
-export function getOperationSources(operation: Algebra.Operation): IQuerySourceWrapper[] {
-  const sources = new Set<IQuerySourceWrapper>();
-  const addSources = (subOperation: Algebra.Operation): void => {
-    const source = getOperationSource(subOperation);
-    if (source) {
-      sources.add(source);
-    } else {
-      for (const input of algebraUtils.getSubOperations(subOperation)) {
-        addSources(input);
-      }
-    }
-  };
-  addSources(operation);
-  return [ ...sources ];
 }
 
 /**
