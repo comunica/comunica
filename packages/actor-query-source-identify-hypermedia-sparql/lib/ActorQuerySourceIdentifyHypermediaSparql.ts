@@ -39,8 +39,9 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
   public readonly countAvoidDuration: number;
   /**
    * For each endpoint of which a COUNT query failed or took too long,
-   * the times until which it is not sent COUNT queries over patterns, and over other operations.
-   * This is shared by all queries, as sources are identified again for each query.
+   * the times until which no COUNT queries are sent to each endpoint.
+   * Times for patterns and more complex operations are stored separately,
+   * since they usually have different costs for endpoints.
    */
   protected readonly countAvoidUntil = new Map<string, { patterns: number; operations: number }>();
 
