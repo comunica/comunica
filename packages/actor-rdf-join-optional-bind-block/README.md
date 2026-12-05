@@ -13,7 +13,9 @@ so that a branch with a single source can receive the block in one request.
 Each row of the `VALUES` has a row number, so that results are assigned to the bindings that produced them.
 
 Bindings with the same values for the variables of the second operation have the same results,
-so a block only holds their distinct values, at most `blockSize` of them (and at most `maxBlockBindings` bindings).
+so a block only holds their distinct values, at most `blockSize` of them.
+The first block holds at most `blockSize` bindings, and this maximum doubles with each block up to `maxBlockBindings`,
+so that the first results are not delayed by waiting for bindings with new values.
 Bindings with a blank node for one of these variables have no results, as blank nodes can not be passed to another source.
 
 Second operations with a single source are left to the [Optional Bind Source RDF Join Actor](https://github.com/comunica/comunica/tree/master/packages/actor-rdf-join-optional-bind-source),
