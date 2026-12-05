@@ -118,7 +118,7 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
   }
 
   /**
-   * Create the COUNT avoidance of an endpoint, which all sources of the endpoint share.
+   * Create the COUNT avoidance of an endpoint.
    * @param url The URL of the endpoint.
    * @param context The context in which the endpoint is identified.
    * @return The COUNT avoidance, or undefined if disabled.
