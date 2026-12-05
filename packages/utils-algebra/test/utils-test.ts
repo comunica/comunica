@@ -1,3 +1,4 @@
+import type * as RDF from '@rdfjs/types';
 import { DataFactory } from 'rdf-data-factory';
 import type { Operation } from '../lib/Algebra';
 import { Types } from '../lib/Algebra';
@@ -11,6 +12,7 @@ import {
   getVariableNames,
   hasOperationType,
   inScopeVariables,
+  renameVariables,
   transformer,
   visitOperationMembers,
 } from '../lib/utils';
@@ -254,6 +256,124 @@ describe('getVariableNames', () => {
   it('returns no variables for a value without them', () => {
     expect(getVariableNames(AF.createPattern(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o'))))
       .toEqual(new Set());
+  });
+});
+
+describe('renameVariables', () => {
+  const v = (name: string) => DF.variable(name);
+  const iriS = DF.namedNode('ex:s');
+  const iriP = DF.namedNode('ex:p');
+  const iriO = DF.namedNode('ex:o');
+  const rename = (variable: RDF.Variable) => v(`${variable.value}_x`);
+
+  it('should rename variables in patterns, including quoted triples', () => {
+    expect(renameVariables(
+      AF.createPattern(v('s'), iriP, DF.quad(v('a'), iriP, iriO), v('g')),
+      rename,
+    )).toEqual(AF.createPattern(v('s_x'), iriP, DF.quad(v('a_x'), iriP, iriO), v('g_x')));
+  });
+
+  it('should rename variables in paths', () => {
+    expect(renameVariables(
+      AF.createPath(v('s'), AF.createLink(iriP), v('o'), v('g')),
+      rename,
+    )).toEqual(AF.createPath(v('s_x'), AF.createLink(iriP), v('o_x'), v('g_x')));
+  });
+
+  it('should rename variables in extend, project, and term expressions', () => {
+    expect(renameVariables(
+      AF.createProject(
+        AF.createExtend(
+          AF.createPattern(v('s'), iriP, iriO),
+          v('e'),
+          AF.createOperatorExpression('str', [ AF.createTermExpression(v('s')) ]),
+        ),
+        [ v('s'), v('e') ],
+      ),
+      rename,
+    )).toEqual(AF.createProject(
+      AF.createExtend(
+        AF.createPattern(v('s_x'), iriP, iriO),
+        v('e_x'),
+        AF.createOperatorExpression('str', [ AF.createTermExpression(v('s_x')) ]),
+      ),
+      [ v('s_x'), v('e_x') ],
+    ));
+  });
+
+  it('should rename variables in groups and their aggregates', () => {
+    expect(renameVariables(
+      AF.createGroup(
+        AF.createPattern(v('s'), iriP, v('o')),
+        [ v('s') ],
+        [ AF.createBoundAggregate(v('c'), 'count', AF.createTermExpression(v('o')), false) ],
+      ),
+      rename,
+    )).toEqual(AF.createGroup(
+      AF.createPattern(v('s_x'), iriP, v('o_x')),
+      [ v('s_x') ],
+      [ AF.createBoundAggregate(v('c_x'), 'count', AF.createTermExpression(v('o_x')), false) ],
+    ));
+  });
+
+  it('should rename variables in graphs and services', () => {
+    expect(renameVariables(
+      AF.createJoin([
+        AF.createGraph(AF.createPattern(v('s'), iriP, iriO), v('g')),
+        AF.createService(AF.createPattern(v('s'), iriP, iriO), v('service')),
+      ]),
+      rename,
+    )).toEqual(AF.createJoin([
+      AF.createGraph(AF.createPattern(v('s_x'), iriP, iriO), v('g_x')),
+      AF.createService(AF.createPattern(v('s_x'), iriP, iriO), v('service_x')),
+    ]));
+  });
+
+  it('should rename variables in values', () => {
+    expect(renameVariables(
+      AF.createValues([ v('s') ], [{ s: iriS }]),
+      rename,
+    )).toEqual(AF.createValues([ v('s_x') ], [{ s_x: iriS }]));
+  });
+
+  it('should rename variables in values with several variables and partial bindings', () => {
+    expect(renameVariables(
+      AF.createValues([ v('s'), v('o') ], [{ s: iriS, o: iriO }, { o: iriO }]),
+      rename,
+    )).toEqual(AF.createValues([ v('s_x'), v('o_x') ], [{ s_x: iriS, o_x: iriO }, { o_x: iriO }]));
+  });
+
+  it('should rename variables in nodes', () => {
+    expect(renameVariables(AF.createNodes(v('g'), v('n')), rename))
+      .toEqual(AF.createNodes(v('g_x'), v('n_x')));
+  });
+
+  it('should rename variables in existence expressions', () => {
+    expect(renameVariables(
+      AF.createFilter(
+        AF.createPattern(v('s'), iriP, iriO),
+        AF.createExistenceExpression(false, AF.createPattern(v('s'), iriP, v('o'))),
+      ),
+      rename,
+    )).toEqual(AF.createFilter(
+      AF.createPattern(v('s_x'), iriP, iriO),
+      AF.createExistenceExpression(false, AF.createPattern(v('s_x'), iriP, v('o_x'))),
+    ));
+  });
+
+  it('should rename variables in expressions', () => {
+    expect(renameVariables(
+      AF.createOperatorExpression('=', [ AF.createTermExpression(v('s')), AF.createTermExpression(iriO) ]),
+      rename,
+    )).toEqual(AF.createOperatorExpression('=', [ AF.createTermExpression(v('s_x')), AF.createTermExpression(iriO) ]));
+  });
+
+  it('should not rename variables in metadata, nor change the given operation', () => {
+    const pattern = AF.createPattern(v('s'), iriP, iriO);
+    (<any> pattern).metadata = { variable: v('m') };
+    const renamed = renameVariables(pattern, rename);
+    expect(renamed).toEqual(Object.assign(AF.createPattern(v('s_x'), iriP, iriO), { metadata: { variable: v('m') }}));
+    expect(pattern.subject).toEqual(v('s'));
   });
 });
 

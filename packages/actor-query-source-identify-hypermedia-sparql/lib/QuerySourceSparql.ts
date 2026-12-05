@@ -355,10 +355,16 @@ export class QuerySourceSparql implements IQuerySource {
     const variables = batch.map((_, index) => this.dataFactory.variable(`ask${index}`));
     let operation: Algebra.Operation = this.algebraFactory.createBgp([]);
     for (const [ index, entry ] of batch.entries()) {
+      // Some endpoints correlate equally named variables of different EXISTS expressions,
+      // so we make the variables of each ASK query unique.
+      const input = algebraUtils.renameVariables(
+        entry.operation.input,
+        variable => this.dataFactory.variable(`${variable.value}_b${index}`),
+      );
       operation = this.algebraFactory.createExtend(
         operation,
         variables[index],
-        this.algebraFactory.createExistenceExpression(false, entry.operation.input),
+        this.algebraFactory.createExistenceExpression(false, input),
       );
     }
     const query = await this.operationToQuery(this.algebraFactory.createProject(operation, variables));
