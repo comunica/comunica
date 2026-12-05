@@ -8,6 +8,7 @@ import type {
   ComunicaDataFactory,
   FragmentSelectorShape,
   IActionContext,
+  IAskBatchQuery,
   IDataset,
   IPhysicalQueryPlanNode,
   IQueryBindingsOptions,
@@ -315,11 +316,91 @@ export class QuerySourceSparql implements IQuerySource {
       return true;
     }
     // Without propertyFeature overlap, perform the actual ASK query.
-    const query: string = QuerySourceSparql.getQueryStringAsIs(operation, context) ??
-      await this.operationToQuery(operation);
+    const queryAsIs = QuerySourceSparql.getQueryStringAsIs(operation, context);
+    const batchEntry = context.get(KeysQueryOperation.askBatchEntry);
+    if (batchEntry && !queryAsIs) {
+      return batchEntry.fill({ operation, context }, queries => this.sendAskQueries(queries));
+    }
+    return this.sendAsk(operation, context, queryAsIs);
+  }
+
+  protected async sendAsk(operation: Algebra.Ask, context: IActionContext, queryAsIs?: string): Promise<boolean> {
+    const query = queryAsIs ?? await this.operationToQuery(operation);
     this.reportSourceQuery(context, query);
-    const promise = this.endpointFetcher.fetchAsk(this.url, query, this.getRequestOptions(context));
-    return promise;
+    return this.endpointFetcher.fetchAsk(this.url, query, this.getRequestOptions(context));
+  }
+
+  /**
+   * Send the given ASK queries of a batch, in a single SELECT query if there are multiple.
+   * @param queries The ASK queries.
+   * @return The answer to each ASK query.
+   */
+  protected async sendAskQueries(queries: IAskBatchQuery[]): Promise<boolean[]> {
+    if (queries.length === 1) {
+      return [ await this.sendAsk(queries[0].operation, queries[0].context) ];
+    }
+    return this.sendAskQueriesAsSelect(queries);
+  }
+
+  /**
+   * Send the given ASK queries in a single SELECT query,
+   * which binds one variable per ASK query to whether its operation has results.
+   * @param batch The ASK queries.
+   * @return The answer to each ASK query.
+   */
+  protected async sendAskQueriesAsSelect(batch: IAskBatchQuery[]): Promise<boolean[]> {
+    const variables = batch.map((_, index) => this.dataFactory.variable(`ask${index}`));
+    let operation: Algebra.Operation = this.algebraFactory.createBgp([]);
+    for (const [ index, entry ] of batch.entries()) {
+      operation = this.algebraFactory.createExtend(
+        operation,
+        variables[index],
+        this.algebraFactory.createExistenceExpression(false, entry.operation.input),
+      );
+    }
+    const query = await this.operationToQuery(this.algebraFactory.createProject(operation, variables));
+    for (const entry of batch) {
+      this.reportSourceQuery(entry.context, query);
+    }
+
+    // Each ASK query may be aborted, e.g., on a timeout, so only abort the request once all of them are aborted.
+    const abortSignal = QuerySourceSparql
+      .abortSignalOfAll(batch.map(entry => entry.context.get(KeysHttp.httpAbortSignal)));
+    const context = abortSignal ?
+      batch[0].context.set(KeysHttp.httpAbortSignal, abortSignal) :
+      batch[0].context.delete(KeysHttp.httpAbortSignal);
+    const bindings = await (await this.queryBindingsRemote(this.url, query, variables, context, [])).toArray();
+    return variables.map((variable) => {
+      // Without a valid answer, assume that the operation has results, so that it is not pruned.
+      const value = bindings[0]?.get(variable)?.value;
+      return value !== 'false' && value !== '0';
+    });
+  }
+
+  /**
+   * Create an abort signal that aborts once all given signals have aborted.
+   * @param signals Abort signals, of which some may be undefined.
+   * @return An abort signal, or undefined if a signal is undefined, as that one is never aborted.
+   */
+  public static abortSignalOfAll(signals: (AbortSignal | undefined)[]): AbortSignal | undefined {
+    if (signals.some(signal => !signal)) {
+      return undefined;
+    }
+    const abortController = new AbortController();
+    let pending = signals.length;
+    const onAbort = (): void => {
+      if (--pending === 0) {
+        abortController.abort();
+      }
+    };
+    for (const signal of <AbortSignal[]> signals) {
+      if (signal.aborted) {
+        onAbort();
+      } else {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+    }
+    return abortController.signal;
   }
 
   public async queryVoid(operation: Algebra.Operation, context: IActionContext): Promise<void> {

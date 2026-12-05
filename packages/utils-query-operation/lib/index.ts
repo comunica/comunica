@@ -1,3 +1,4 @@
+export * from './AskBatch';
 export * from './CardinalityEstimators';
 export * from './Credentials';
 export * from './Expressions';
