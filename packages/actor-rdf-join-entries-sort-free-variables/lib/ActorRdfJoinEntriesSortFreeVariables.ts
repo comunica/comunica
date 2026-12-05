@@ -28,7 +28,8 @@ import { getOperationSource, getOperationSources } from '@comunica/utils-query-o
  * 5. The number of their patterns.
  * 6. Their cardinality, if it is known.
  *
- * It applies to entries over multiple sources if a cardinality is unknown,
+ * It applies if all cardinalities are unknown, as the other sorts then keep the order of the query.
+ * It also applies if some cardinalities are unknown for entries over multiple sources,
  * as the cardinality-based sort places such entries last, however selective they are.
  */
 export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSort {
@@ -37,19 +38,21 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
   }
 
   public async test(action: IActionRdfJoinEntriesSort): Promise<TestResult<IActorRdfJoinEntriesSortTest>> {
-    // With a single source, e.g., a local file, the existing sorts apply as before.
-    const sources = new Set<IQuerySource>();
-    for (const entry of action.entries) {
-      for (const { source } of getOperationSources(entry.operation)) {
-        sources.add(source);
-      }
-    }
-    if (sources.size < 2) {
-      return failTest(`Actor ${this.name} can only sort entries of which operations are assigned to multiple sources`);
-    }
-    // The cardinality-based sort would place entries with an unknown cardinality last, however selective they are.
-    if (action.entries.every(entry => Number.isFinite(entry.metadata.cardinality.value))) {
+    const unknown = action.entries.filter(entry => !Number.isFinite(entry.metadata.cardinality.value)).length;
+    if (unknown === 0) {
       return failTest(`Actor ${this.name} can only sort entries of which a cardinality is unknown`);
+    }
+    // With some known cardinalities and a single source, e.g., a local file, the existing sorts apply as before.
+    if (unknown < action.entries.length) {
+      const sources = new Set<IQuerySource>();
+      for (const entry of action.entries) {
+        for (const { source } of getOperationSources(entry.operation)) {
+          sources.add(source);
+        }
+      }
+      if (sources.size < 2) {
+        return failTest(`Actor ${this.name} can only sort entries of which some cardinalities are known if their operations are assigned to multiple sources`);
+      }
     }
     return passTest({ accuracy: 1 });
   }

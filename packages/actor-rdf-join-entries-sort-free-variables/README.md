@@ -22,7 +22,10 @@ Entries are compared by the following:
 5. The number of their patterns.
 6. Their cardinality, if it is known.
 
-It only applies to entries of which operations are assigned to multiple sources, if a cardinality is unknown.
+It applies if all cardinalities are unknown, such as for a single SPARQL endpoint for which Comunica joins locally,
+or an interface that reports no counts.
+The other sorts then keep the order of the query.
+It also applies to entries of which operations are assigned to multiple sources, if some cardinalities are unknown.
 In that case, it wins over the cardinality-based sort, as that one places entries with an unknown cardinality last,
 however selective they are.
 
