@@ -10,7 +10,7 @@ import type { TestResult } from '@comunica/core';
 import { failTest, passTest } from '@comunica/core';
 import type { IJoinEntryWithMetadata } from '@comunica/types';
 import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
-import { getOperationSource } from '@comunica/utils-query-operation';
+import { getOperationSource, removeOperationSource } from '@comunica/utils-query-operation';
 
 /**
  * An RDF Join Entries Sort actor for entries over sources of which the cardinalities are unknown.
@@ -43,7 +43,8 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
   }
 
   public async run(action: IActionRdfJoinEntriesSort): Promise<IActorRdfJoinEntriesSortOutput> {
-    // Entries of which the operation was already evaluated come first, and bind their variables.
+    // We handle entries of which the operation was already evaluated first,
+    // for which we bind their variables.
     const sortedEntries: IJoinEntryWithMetadata[] = action.entries.filter(entry => entry.operationModified);
     const remainingEntries = action.entries.filter(entry => !entry.operationModified);
     const boundVariables = new Set<string>();
@@ -51,6 +52,7 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
       ActorRdfJoinEntriesSortFreeVariables.addVariables(entry.operation, boundVariables);
     }
 
+    // Repeatedly add the remaining entry with the lowest cost, given the variables bound by the entries before it.
     while (remainingEntries.length > 0) {
       let minIndex = 0;
       let minCost: number[] | undefined;
@@ -124,12 +126,23 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
     if (union.input.length === 0 || !union.input.every(input => getOperationSource(input))) {
       return false;
     }
-    const first = ActorRdfJoinEntriesSortFreeVariables.serializeWithoutMetadata(union.input[0]);
-    return union.input.every(input => ActorRdfJoinEntriesSortFreeVariables.serializeWithoutMetadata(input) === first);
+    const first = ActorRdfJoinEntriesSortFreeVariables.serializeWithoutSource(union.input[0]);
+    return union.input.every(input => ActorRdfJoinEntriesSortFreeVariables.serializeWithoutSource(input) === first);
   }
 
-  public static serializeWithoutMetadata(operation: Algebra.Operation): string {
-    return JSON.stringify(operation, (key, value) => key === 'metadata' ? undefined : value);
+  /**
+   * Serialize the given operation without the sources of it and its nested operations,
+   * so that it equals the same operation over other sources.
+   * @param operation An operation.
+   */
+  public static serializeWithoutSource(operation: Algebra.Operation): string {
+    return JSON.stringify(operation, (_key, value) => {
+      if (value && getOperationSource(value)) {
+        value = { ...value, metadata: { ...value.metadata }};
+        removeOperationSource(value);
+      }
+      return value;
+    });
   }
 
   /**
