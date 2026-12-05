@@ -4,7 +4,7 @@ import { performance } from 'node:perf_hooks';
 
 /**
  * Restarts a worker that stays busy without requests after a query was stopped.
- * Stopping a query aborts its HTTP requests and destroys its sources and results,
+ * Stopping a query aborts its HTTP requests and destroys its results, which the operations pass on to their inputs,
  * but work that does not read from these keeps running until it ends.
  */
 export class StoppedQueryMonitor {
