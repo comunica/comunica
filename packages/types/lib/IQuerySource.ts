@@ -182,23 +182,23 @@ export interface IQuerySource {
 }
 
 /**
- * A slot for an ASK query in a batch of ASK queries to a source, such as those for source selection,
+ * An entry for an ASK query in a batch of ASK queries to a source, such as those for source selection,
  * which the source may send in a single request.
- * The batch has a slot for each of its queries, and is sent once each slot is filled or released.
+ * The batch has an entry for each of its queries, and is sent once each entry is filled or released.
  * It is passed through the context of an ASK query.
  */
-export interface IAskBatchSlot {
+export interface IAskBatchEntry {
   /**
-   * Fill the slot with an ASK query.
-   * Once the batch is complete, the function of the first filled slot sends all queries of the batch.
-   * If the slot was already filled or released, the query is sent on its own.
+   * Fill the entry with an ASK query.
+   * Once the batch is complete, the function of the first filled entry sends all queries of the batch.
+   * If the entry was already filled or released, the query is sent on its own.
    * @param query The ASK query.
    * @param send A function that sends the given queries, and returns their answers in the same order.
    * @return The answer to the ASK query.
    */
   fill: (query: IAskBatchQuery, send: (queries: IAskBatchQuery[]) => Promise<boolean[]>) => Promise<boolean>;
   /**
-   * Release the slot without a query, if it was not filled yet.
+   * Release the entry without a query, if it was not filled yet.
    */
   release: () => void;
 }

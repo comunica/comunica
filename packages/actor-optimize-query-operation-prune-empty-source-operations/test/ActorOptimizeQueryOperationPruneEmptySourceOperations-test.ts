@@ -36,23 +36,23 @@ function contextWithAbortSignal(context: ActionContext): any {
 }
 
 /**
- * Match a context that equals the given context, extended with an ASK batch slot.
- * @param context The expected context without ASK batch slot.
+ * Match a context that equals the given context, extended with an ASK batch entry.
+ * @param context The expected context without ASK batch entry.
  */
-function contextWithAskBatchSlot(context: ActionContext): any {
+function contextWithAskBatchEntry(context: ActionContext): any {
   return {
     asymmetricMatch(actual: ActionContext): boolean {
-      if (!actual.get(KeysQueryOperation.askBatchSlot)) {
+      if (!actual.get(KeysQueryOperation.askBatchEntry)) {
         return false;
       }
       try {
-        expect(actual.delete(KeysQueryOperation.askBatchSlot)).toEqual(context);
+        expect(actual.delete(KeysQueryOperation.askBatchEntry)).toEqual(context);
         return true;
       } catch {
         return false;
       }
     },
-    toString: () => 'contextWithAskBatchSlot',
+    toString: () => 'contextWithAskBatchEntry',
   };
 }
 
@@ -380,11 +380,11 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
           expect(source1.source.queryBindings).toHaveBeenCalledTimes(2);
           expect(source1.source.queryBindings).toHaveBeenCalledWith(
             AF.createPattern(DF.variable('s'), DF.namedNode('p1'), DF.variable('o')),
-            contextWithAskBatchSlot(ctx),
+            contextWithAskBatchEntry(ctx),
           );
           expect(source1.source.queryBindings).toHaveBeenCalledWith(
             AF.createPattern(DF.variable('s'), DF.namedNode('empty'), DF.variable('o')),
-            contextWithAskBatchSlot(ctx),
+            contextWithAskBatchEntry(ctx),
           );
         });
 
@@ -1085,7 +1085,7 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
           send = jest.fn(async(queries: any[]) => queries
             .map(({ operation }) => operation.input.predicate.value !== 'empty'));
           const queryBoolean = async(operation: Algebra.Ask, context: IActionContext): Promise<boolean> =>
-            context.getSafe(KeysQueryOperation.askBatchSlot).fill({ operation, context }, send);
+            context.getSafe(KeysQueryOperation.askBatchEntry).fill({ operation, context }, send);
           sourceAsk.source.queryBoolean = queryBoolean;
           sourceAsk.source.getSelectorShape = async() => ({
             type: 'operation',
@@ -1107,7 +1107,7 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
           expect(send.mock.calls[0][0]).toHaveLength(2);
         });
 
-        it('should not pass a batch slot to the ASK queries if batching is disabled', async() => {
+        it('should not pass a batch entry to the ASK queries if batching is disabled', async() => {
           actor = new ActorOptimizeQueryOperationPruneEmptySourceOperations({
             name: 'actor',
             bus,
@@ -1116,7 +1116,7 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
             batchAskQueries: false,
           });
           const queryBoolean = jest.fn(async(_operation: Algebra.Ask, context: IActionContext) =>
-            !context.has(KeysQueryOperation.askBatchSlot));
+            !context.has(KeysQueryOperation.askBatchEntry));
           sourceAsk.source.queryBoolean = queryBoolean;
           const opIn = AF.createUnion([
             pattern('p1', sourceAsk),
