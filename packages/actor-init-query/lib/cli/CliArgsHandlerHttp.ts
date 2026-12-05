@@ -39,7 +39,7 @@ export class CliArgsHandlerHttp implements ICliArgsHandler {
           type: 'number',
           describe: 'Restart a worker that stays busy without requests for this many seconds after stopping a query ' +
             '(0 to never restart)',
-          default: 30,
+          default: 5,
         },
         update: {
           alias: 'u',

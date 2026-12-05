@@ -118,7 +118,7 @@ describe('HttpServiceSparqlEndpoint', () => {
       expect(instance.context).toEqual({});
       expect(instance.timeout).toBe(60_000);
       expect(instance.port).toBe(3_000);
-      expect(instance.stoppedQueryTimeout).toBe(30_000);
+      expect(instance.stoppedQueryTimeout).toBe(5_000);
     });
 
     it('should expose the engine from args if present', async() => {
@@ -378,7 +378,7 @@ describe('HttpServiceSparqlEndpoint', () => {
       )).resolves.toMatchObject({ warmup: 0 });
     });
 
-    it('should restart workers that stay busy after a stopped query after 30 seconds by default', async() => {
+    it('should restart workers that stay busy after a stopped query after 5 seconds by default', async() => {
       await expect(HttpServiceSparqlEndpoint.generateConstructorArguments(
         testCommandlineArguments,
         moduleRootPath,
@@ -387,7 +387,7 @@ describe('HttpServiceSparqlEndpoint', () => {
         stderr,
         exit,
         [],
-      )).resolves.toMatchObject({ stoppedQueryTimeout: 30_000 });
+      )).resolves.toMatchObject({ stoppedQueryTimeout: 5_000 });
     });
 
     it('should take the time a worker may stay busy after a stopped query from the commandline arguments', async() => {
@@ -715,7 +715,7 @@ describe('HttpServiceSparqlEndpoint', () => {
         await instance.run(stdout, stderr);
         const server = http.createServer.mock.results[0].value;
         const monitor = instance.stoppedQueryMonitor!;
-        expect(monitor.timeout).toBe(30_000);
+        expect(monitor.timeout).toBe(5_000);
         jest.spyOn(monitor, 'requestStarted');
         jest.spyOn(monitor, 'requestEnded');
 

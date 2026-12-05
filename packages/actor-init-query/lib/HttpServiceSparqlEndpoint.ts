@@ -119,7 +119,7 @@ export class HttpServiceSparqlEndpoint {
     this.contextOverride = Boolean(args.contextOverride);
     this.emitVoid = Boolean(args.emitVoid);
     this.warmup = args.warmup ?? 0;
-    this.stoppedQueryTimeout = args.stoppedQueryTimeout ?? 30_000;
+    this.stoppedQueryTimeout = args.stoppedQueryTimeout ?? 5_000;
     this.voidMetadataEmitter = new VoidMetadataEmitter(this.context);
     this.graphStore = args.graphStore ? new HttpServiceGraphStore(this.context) : undefined;
 
