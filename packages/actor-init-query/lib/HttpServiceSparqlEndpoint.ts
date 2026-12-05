@@ -361,7 +361,7 @@ export class HttpServiceSparqlEndpoint {
     // Restart if stopped queries keep this worker busy without requests
     // eslint-disable-next-line ts/no-misused-promises
     this.stoppedQueryMonitor = new StoppedQueryMonitor(this.stoppedQueryTimeout, async(busyTime) => {
-      stderr.write(`Worker ${process.pid} was busy for ${busyTime} ms without requests after a query was stopped.\n`);
+      stderr.write(`Worker ${process.pid} was still busy for ${busyTime} ms even after a query was stopped.\n`);
       await this.shutdownWorker!();
     });
 
@@ -811,7 +811,7 @@ export class HttpServiceSparqlEndpoint {
     // The worker times out its own queries, as messaging the main process for every query is costly
     stderr.write(`Worker ${process.pid} got assigned a new query (${queryId}).\n`);
 
-    // Stopping a query aborts its HTTP requests and destroys its results, so that the worker can handle other queries
+    // Stopping a query destroys its results, and aborts its HTTP requests, also those that its results do not read
     const abortController = new AbortController();
     let resultStream: { destroy: () => void } | undefined;
     let data: NodeJS.ReadableStream | undefined;
@@ -1335,8 +1335,8 @@ export interface IHttpServiceSparqlEndpointArgs extends IDynamicQueryEngineOptio
    */
   warmup?: number;
   /**
-   * The time in milliseconds that a worker may stay busy without requests after a query was stopped,
-   * before it is restarted, or 0 to never restart.
+   * The time in milliseconds until a worker should be restarted if an aborted query has not stopped,
+   * or 0 to never restart.
    */
   stoppedQueryTimeout?: number;
   graphStore?: boolean;

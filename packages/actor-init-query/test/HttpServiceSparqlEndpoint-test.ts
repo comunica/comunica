@@ -738,7 +738,7 @@ describe('HttpServiceSparqlEndpoint', () => {
 
         expect(instance.shutdownWorker).toHaveBeenCalledTimes(1);
         await expect(stringifyStream(errors)).resolves
-          .toContain(`Worker ${process.pid} was busy for 30123 ms without requests after a query was stopped.\n`);
+          .toContain(`Worker ${process.pid} was still busy for 30123 ms even after a query was stopped.\n`);
       });
 
       it('should end multiple open connections on shutdown messages', async() => {

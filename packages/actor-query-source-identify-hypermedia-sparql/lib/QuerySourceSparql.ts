@@ -932,10 +932,7 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   /**
-   * Return an empty stream instead of the given error if the given stream was destroyed,
-   * as a stream emits the errors of creating its source even after it was destroyed,
-   * when nothing listens to its errors anymore.
-   * For example, the request of a destroyed stream fails when the query that sent it is aborted.
+   * Return an empty stream instead of the given error if the given stream was destroyed.
    * @param stream The stream of which the source could not be created.
    * @param error The error of creating the source.
    */
