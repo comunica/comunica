@@ -2794,10 +2794,12 @@ describe('QuerySourceSparql', () => {
 
     it('should use different variables for each ASK query of a single request', async() => {
       respond = () => askBindings({ ask0: 'true', ask1: 'true' });
-      await expect(Promise.all([
-        source.queryBoolean(AF.createAsk(patternB), ctx),
-        source.queryBoolean(AF.createAsk(AF.createPattern(DF.variable('s'), iriP, DF.variable('o'))), ctx),
-      ])).resolves.toEqual([ true, true ]);
+      const answers = Promise.all([
+        source.queryBoolean(AF.createAsk(patternB), ctxBatch),
+        source.queryBoolean(AF.createAsk(AF.createPattern(DF.variable('s'), iriP, DF.variable('o'))), ctxBatch),
+      ]);
+      batch.send();
+      await expect(answers).resolves.toEqual([ true, true ]);
       expect(queries).toEqual([
         `SELECT ( EXISTS { ?s_b0 <${testUrl('p')}> <${testUrl('o')}> . } AS ?ask0 ) ` +
         `( EXISTS { ?s_b1 <${testUrl('p')}> ?o_b1 . } AS ?ask1 ) WHERE { }`,
