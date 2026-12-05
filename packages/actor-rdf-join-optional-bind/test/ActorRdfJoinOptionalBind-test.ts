@@ -187,21 +187,6 @@ IQueryOperationResultBindings
       });
     });
 
-    describe('getOperationSources', () => {
-      it('should collect the sources of the operations within an operation', () => {
-        const AF0 = new AlgebraFactory(DF);
-        const sourceA = <any> { source: 'a' };
-        const sourceB = <any> { source: 'b' };
-        const pattern = AF0.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'));
-        const operation = AF0.createJoin([
-          AF0.createUnion([ assignOperationSource(pattern, sourceA), assignOperationSource(pattern, sourceB) ]),
-          AF0.createFilter(assignOperationSource(pattern, sourceA), AF0.createTermExpression(DF.literal('true'))),
-          pattern,
-        ]);
-        expect(ActorRdfJoinOptionalBind.getOperationSources(operation)).toEqual(new Set([ 'a', 'b' ]));
-      });
-    });
-
     describe('getJoinCoefficients with unknown cardinalities', () => {
       const AF0 = new AlgebraFactory(DF);
       const pattern = AF0.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('o'));
@@ -320,7 +305,7 @@ IQueryOperationResultBindings
             ],
           },
         )).resolves.toPassTest({
-          iterations: 0.480_000_000_000_000_1,
+          iterations: 3.480_000_000_000_000_4,
           persistedItems: 0,
           blockingItems: 0,
           requestTime: 0.396,
@@ -372,7 +357,7 @@ IQueryOperationResultBindings
             ],
           },
         )).resolves.toPassTest({
-          iterations: 0.480_000_000_000_000_1,
+          iterations: 3.480_000_000_000_000_4,
           persistedItems: 0,
           blockingItems: 0,
           requestTime: 0.396,
@@ -549,7 +534,7 @@ IQueryOperationResultBindings
             ],
           },
         )).resolves.toPassTest({
-          iterations: 0.480_000_000_000_000_1,
+          iterations: 3.480_000_000_000_000_4,
           persistedItems: 0,
           blockingItems: 0,
           requestTime: 0.396,
@@ -595,7 +580,7 @@ IQueryOperationResultBindings
             ],
           },
         )).resolves.toPassTest({
-          iterations: 48.00000000000001,
+          iterations: 50.000_000_000_000_01,
           persistedItems: 0,
           blockingItems: 0,
           requestTime: 9.8,
@@ -684,7 +669,7 @@ IQueryOperationResultBindings
             ],
           },
         )).resolves.toPassTest({
-          iterations: 48.00000000000001,
+          iterations: 50.000_000_000_000_01,
           persistedItems: 0,
           blockingItems: 0,
           requestTime: 9.8,
@@ -773,7 +758,7 @@ IQueryOperationResultBindings
             ],
           },
         )).resolves.toPassTest({
-          iterations: 48.00000000000001,
+          iterations: 50.000_000_000_000_01,
           persistedItems: 0,
           blockingItems: 0,
           requestTime: 9.8,

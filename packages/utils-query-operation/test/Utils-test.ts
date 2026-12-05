@@ -11,6 +11,7 @@ import {
   getExtensionAggregatorLookup,
   getOperationEquivalentQueryString,
   getOperationSource,
+  getOperationSources,
   getOriginalSparqlQueryString,
   getSafeBindings,
   getSafeBoolean,
@@ -86,6 +87,35 @@ describe('utils', () => {
       const op: Algebra.Nop = AF.createNop();
       op.metadata = { scopedSource: { source: 'abc' }};
       expect(getOperationSource(op)).toEqual({ source: 'abc' });
+    });
+  });
+
+  describe('#getOperationSources', () => {
+    const source1 = <IQuerySourceWrapper> <any> { source: 'abc' };
+    const source2 = <IQuerySourceWrapper> <any> { source: 'def' };
+    const pattern = (source?: IQuerySourceWrapper): Algebra.Pattern => {
+      const op = AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'));
+      return source ? assignOperationSource(op, source) : op;
+    };
+
+    it('should return no sources for an operation without sources', () => {
+      expect(getOperationSources(AF.createJoin([ pattern(), pattern() ]))).toEqual([]);
+    });
+
+    it('should return the source of an operation', () => {
+      expect(getOperationSources(pattern(source1))).toEqual([ source1 ]);
+    });
+
+    it('should return the distinct sources of the operations within an operation', () => {
+      expect(getOperationSources(AF.createJoin([
+        pattern(source1),
+        AF.createUnion([ pattern(source1), pattern(source2) ]),
+      ]))).toEqual([ source1, source2 ]);
+    });
+
+    it('should not return the sources of operations within an operation with a source', () => {
+      expect(getOperationSources(assignOperationSource(AF.createJoin([ pattern(source2) ]), source1)))
+        .toEqual([ source1 ]);
     });
   });
 

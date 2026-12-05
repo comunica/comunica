@@ -46,6 +46,7 @@ describe('ActorRdfJoinOptionalBindSource', () => {
       bus,
       selectivityModifier: 0.000_001,
       blockSize: 2,
+      maxBlockBindings: 1024,
       mediatorJoinSelectivity,
     });
     calls = [];
@@ -164,11 +165,11 @@ describe('ActorRdfJoinOptionalBindSource', () => {
       })).resolves.toPassTest(expect.anything());
     });
 
-    it('costs one request per block', async() => {
+    it('costs one request per block, and counts each left binding', async() => {
       await expect(actor.getJoinCoefficients(getAction([], source), {
         metadatas: [ meta(10, [ 'a', 'x' ], 2), meta(100, [ 'a', 'b' ], 4) ],
       })).resolves.toPassTest({
-        iterations: 10 * 100 * 0.8 * 0.000_001 / 2,
+        iterations: 10 * (1 + 100 * 0.8 * 0.000_001 / 2),
         persistedItems: 0,
         blockingItems: 0,
         requestTime: 0 + 10 * ((2 / 100) + (0 + 0.8 * 0.000_001 * 100 * (4 / 100)) / 2),
@@ -250,14 +251,69 @@ describe('ActorRdfJoinOptionalBindSource', () => {
       expect(calls[0].context.get(<any> { name: 'x' })).toBe('y');
     });
 
-    it('does not pass bindings with blank nodes for operation variables, and passes others as IRIs', async() => {
+    it('only passes the distinct values of the operation variables if all bindings bind them', async() => {
       const action = getAction([
-        row(DF.blankNode('a'), 'ex:x1'),
+        row(DF.namedNode('ex:a1'), 'ex:x1'),
+        row(DF.namedNode('ex:a1'), 'ex:x2'),
+        row(DF.namedNode('ex:a2'), 'ex:x3'),
+      ], source);
+      const { result } = await (<any> actor).getOutput(action);
+      await expect(result.bindingsStream).toEqualBindingsStream([
+        row(DF.namedNode('ex:a1'), 'ex:x1').set(DF.variable('b'), DF.namedNode('ex:b1')),
+        row(DF.namedNode('ex:a1'), 'ex:x2').set(DF.variable('b'), DF.namedNode('ex:b1')),
+        row(DF.namedNode('ex:a2'), 'ex:x3').set(DF.variable('b'), DF.namedNode('ex:b2')),
+        row(DF.namedNode('ex:a2'), 'ex:x3').set(DF.variable('b'), DF.namedNode('ex:b3')),
+      ], true);
+      // The first block holds 2 bindings with the same value
+      expect(calls.map(call => call.bindings)).toEqual([
+        [ BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]) ],
+        [ BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ]]) ],
+      ]);
+    });
+
+    it('fills blocks with distinct values of the operation variables, up to a maximum of bindings', async() => {
+      actor = new ActorRdfJoinOptionalBindSource({
+        name: 'actor',
+        bus,
+        selectivityModifier: 0.000_001,
+        blockSize: 2,
+        maxBlockBindings: 4,
+        mediatorJoinSelectivity,
+      });
+      const action = getAction([
+        row(DF.namedNode('ex:a1'), 'ex:x1'),
+        row(DF.namedNode('ex:a1'), 'ex:x2'),
+        row(DF.namedNode('ex:a2'), 'ex:x3'),
+        row(DF.namedNode('ex:a1'), 'ex:x4'),
+        row(DF.namedNode('ex:a2'), 'ex:x5'),
+        row(DF.namedNode('ex:a0'), 'ex:x6'),
+        row(DF.namedNode('ex:a0'), 'ex:x7'),
+        row(DF.namedNode('ex:a0'), 'ex:x8'),
+        row(DF.namedNode('ex:a0'), 'ex:x9'),
+        row(DF.namedNode('ex:a0'), 'ex:x10'),
+      ], source);
+      const { result } = await (<any> actor).getOutput(action);
+      await expect(result.bindingsStream.toArray()).resolves.toHaveLength(12);
+      // The first block holds at most 2 bindings, and this maximum doubles up to 4
+      expect(calls.map(call => call.bindings.map(binding => binding.get(DF.variable('a'))!.value))).toEqual([
+        [ 'ex:a1' ],
+        [ 'ex:a2', 'ex:a1' ],
+        [ 'ex:a0' ],
+        [ 'ex:a0' ],
+      ]);
+    });
+
+    it('does not pass bindings with blank nodes for operation variables, and passes others as IRIs', async() => {
+      // The binding without ?a makes the first block of 2 bindings be passed as a whole
+      const withoutA = BF.bindings([[ DF.variable('y'), DF.literal('no a') ]]);
+      const action = getAction([
         BF.bindings([
           [ DF.variable('a'), DF.namedNode('ex:a1') ],
           [ DF.variable('x'), DF.blankNode('x') ],
           [ DF.variable('y'), DF.literal('y') ],
         ]),
+        withoutA,
+        row(DF.blankNode('a'), 'ex:x1'),
       ], source);
       const { result } = await (<any> actor).getOutput(action);
       await expect(result.bindingsStream).toEqualBindingsStream([
@@ -268,14 +324,15 @@ describe('ActorRdfJoinOptionalBindSource', () => {
           [ DF.variable('y'), DF.literal('y') ],
           [ DF.variable('b'), DF.namedNode('ex:b1') ],
         ]),
+        withoutA,
       ], true);
       expect(calls).toHaveLength(1);
-      expect(calls[0].bindings).toHaveLength(1);
+      expect(calls[0].bindings).toHaveLength(2);
       expect(calls[0].bindings[0].get(DF.variable('x')))
         .toEqual(DF.namedNode(`${ActorRdfJoinMultiBindSource.BLANK_NODE_IRI_PREFIX}0`));
     });
 
-    it('passes blank nodes for variables that are not in scope of the operation as IRIs', async() => {
+    it('does not pass variables that are not in scope of the operation', async() => {
       const left = BF.bindings([
         [ DF.variable('a'), DF.namedNode('ex:a1') ],
         [ DF.variable('x'), DF.blankNode('x') ],
@@ -290,16 +347,14 @@ describe('ActorRdfJoinOptionalBindSource', () => {
       await expect(result.bindingsStream).toEqualBindingsStream([
         left.set(DF.variable('b'), DF.namedNode('ex:b1')),
       ]);
-      expect(calls[0].bindings[0].get(DF.variable('x')))
-        .toEqual(DF.namedNode(`${ActorRdfJoinMultiBindSource.BLANK_NODE_IRI_PREFIX}0`));
+      expect(calls[0].bindings).toEqual([ BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]) ]);
     });
 
-    it('passes no bindings if all bindings of a block have blank nodes for operation variables', async() => {
+    it('does not query if all bindings of a block have blank nodes for operation variables', async() => {
       const action = getAction([ row(DF.blankNode('a'), 'ex:x1') ], source);
       const { result } = await (<any> actor).getOutput(action);
       await expect(result.bindingsStream).toEqualBindingsStream([ row(DF.blankNode('a'), 'ex:x1') ]);
-      expect(calls).toHaveLength(1);
-      expect(calls[0].bindings).toHaveLength(0);
+      expect(calls).toHaveLength(0);
     });
   });
 });
