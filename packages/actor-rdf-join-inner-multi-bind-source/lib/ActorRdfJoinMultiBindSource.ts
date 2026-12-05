@@ -461,12 +461,12 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    */
   selectivityModifier: number;
   /**
-   * The maximum amount of distinct values of the variables of the bound operations to send to the source per block.
+   * The maximum amount of bindings to send to the source per block.
    * @default {25}
    */
   blockSize: number;
   /**
-   * The maximum amount of bindings per block, which may share their values for these variables.
+   * The maximum amount of bindings to scan to ensure distinctness within a block.
    * @default {1024}
    */
   maxBlockBindings?: number;

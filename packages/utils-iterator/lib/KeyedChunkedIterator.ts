@@ -2,12 +2,13 @@ import type { AsyncIterator, TransformIteratorOptions } from 'asynciterator';
 import { ChunkedIterator } from './ChunkedIterator';
 
 /**
- * Splits an iterator into chunks with at most a given number of distinct keys,
- * so that items with the same key can share a chunk.
+ * Splits an iterator into chunks with at most a given number of distinct keys.
  *
+ * In contrast to ChunkedIterator, this tries to fill up chunks based on distinct keys,
+ * instead of just any items.
  * Items without key count as distinct, as do all items of a chunk with such an item.
  *
- * The number of items per chunk is limited as well.
+ * The number of items that is considered per chunk is limited.
  * This limit starts at the number of distinct keys, and doubles with each chunk up to a maximum,
  * so that the first chunks are not delayed by waiting for items with new keys.
  */
@@ -21,7 +22,7 @@ export class KeyedChunkedIterator<T> extends ChunkedIterator<T> {
   /**
    * @param source The iterator to split.
    * @param blockSize The maximum number of distinct keys per chunk.
-   * @param maxChunkSize The maximum number of items per chunk.
+   * @param maxChunkSize The maximum number of items to consider per chunk.
    * @param getKey The key of an item, or undefined if it has none.
    * @param options The options of the iterator.
    */
