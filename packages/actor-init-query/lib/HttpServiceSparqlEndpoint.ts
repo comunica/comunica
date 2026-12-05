@@ -26,6 +26,7 @@ import { CliArgsHandlerBase } from './cli/CliArgsHandlerBase';
 import { CliArgsHandlerHttp } from './cli/CliArgsHandlerHttp';
 import type { IGraphStoreResult } from './HttpServiceGraphStore';
 import { HttpServiceGraphStore } from './HttpServiceGraphStore';
+import { StoppedQueryMonitor } from './StoppedQueryMonitor';
 import { VoidMetadataEmitter } from './VoidMetadataEmitter';
 
 // Use require instead of import for default exports, to be compatible with variants of esModuleInterop in tsconfig.
@@ -83,6 +84,7 @@ export class HttpServiceSparqlEndpoint {
   public readonly contextOverride: boolean;
   public readonly emitVoid: boolean;
   public readonly warmup: number;
+  public readonly stoppedQueryTimeout: number;
 
   public readonly voidMetadataEmitter: VoidMetadataEmitter;
   public readonly graphStore: HttpServiceGraphStore | undefined;
@@ -93,6 +95,10 @@ export class HttpServiceSparqlEndpoint {
    * Ends all open connections and stops this worker, once it runs as a worker.
    */
   public shutdownWorker: (() => Promise<void>) | undefined;
+  /**
+   * Restarts this worker if it stays busy without requests after a query was stopped, once it runs as a worker.
+   */
+  public stoppedQueryMonitor: StoppedQueryMonitor | undefined;
 
   /**
    * Serialized service descriptions of the endpoint URL, by media type.
@@ -113,6 +119,7 @@ export class HttpServiceSparqlEndpoint {
     this.contextOverride = Boolean(args.contextOverride);
     this.emitVoid = Boolean(args.emitVoid);
     this.warmup = args.warmup ?? 0;
+    this.stoppedQueryTimeout = args.stoppedQueryTimeout ?? 30_000;
     this.voidMetadataEmitter = new VoidMetadataEmitter(this.context);
     this.graphStore = args.graphStore ? new HttpServiceGraphStore(this.context) : undefined;
 
@@ -218,6 +225,7 @@ export class HttpServiceSparqlEndpoint {
     const graphStore: boolean = args.graphStore;
     const port = args.port;
     const timeout = args.timeout * 1_000;
+    const stoppedQueryTimeout = args.stoppedQueryTimeout * 1_000;
     const workers = args.workers;
     context[KeysQueryOperation.readOnly.name] = !args.u;
 
@@ -234,6 +242,7 @@ export class HttpServiceSparqlEndpoint {
       moduleRootPath,
       mainModulePath: moduleRootPath,
       port,
+      stoppedQueryTimeout,
       timeout,
       warmup,
       workers,
@@ -349,12 +358,21 @@ export class HttpServiceSparqlEndpoint {
     server.listen(this.port);
     stderr.write(`Server worker (${process.pid}) running on http://localhost:${this.port}/sparql\n`);
 
+    // Restart if stopped queries keep this worker busy without requests
+    // eslint-disable-next-line ts/no-misused-promises
+    this.stoppedQueryMonitor = new StoppedQueryMonitor(this.stoppedQueryTimeout, async(busyTime) => {
+      stderr.write(`Worker ${process.pid} was busy for ${busyTime} ms without requests after a query was stopped.\n`);
+      await this.shutdownWorker!();
+    });
+
     // Keep track of all open connections
     const openConnections: Set<ServerResponse> = new Set();
     server.on('request', (request: IncomingMessage, response: ServerResponse) => {
       openConnections.add(response);
+      this.stoppedQueryMonitor!.requestStarted();
       response.on('close', () => {
         openConnections.delete(response);
+        this.stoppedQueryMonitor!.requestEnded();
       });
     });
 
@@ -803,6 +821,7 @@ export class HttpServiceSparqlEndpoint {
       abortController.abort();
       data?.unpipe(response);
       resultStream?.destroy();
+      this.stoppedQueryMonitor?.queryStopped();
     };
 
     let timedOut = false;
@@ -1315,6 +1334,11 @@ export interface IHttpServiceSparqlEndpointArgs extends IDynamicQueryEngineOptio
    * The number of query executions with which each worker warms up before it accepts requests.
    */
   warmup?: number;
+  /**
+   * The time in milliseconds that a worker may stay busy without requests after a query was stopped,
+   * before it is restarted, or 0 to never restart.
+   */
+  stoppedQueryTimeout?: number;
   graphStore?: boolean;
   moduleRootPath: string;
   defaultConfigPath: string;
