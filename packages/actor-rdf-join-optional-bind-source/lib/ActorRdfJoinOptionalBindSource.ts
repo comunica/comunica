@@ -23,7 +23,6 @@ import {
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator, MultiTransformIterator, TransformIterator } from 'asynciterator';
-import { KeyedChunkedIterator } from './KeyedChunkedIterator';
 
 /**
  * A comunica Optional Bind Source RDF Join Actor.
@@ -60,22 +59,13 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
       operation: ActorRdfJoinOptionalBind.getBindOperation(action),
     };
     const metadata = await action.entries[0].output.metadata();
-    // The source receives the distinct values of the left variables in scope of the operation
-    const variables = new Set(inScopeVariables(target.operation).map(variable => variable.value));
-    const keyVariables = metadata.variables
-      .map(({ variable }) => variable)
-      .filter(variable => variables.has(variable.value));
-    let unkeyedCounter = 0;
-    const getKey = (binding: RDF.Bindings): string => ActorRdfJoinMultiBindSource
-      .getKey(binding, keyVariables) ?? `unkeyed:${unkeyedCounter++}`;
-
-    // Slice the left stream into blocks of distinct values, and join each block with the right operation in the source
-    const chunks: AsyncIterator<AsyncIterator<RDF.Bindings>> = new KeyedChunkedIterator(
+    // Slice the left stream into blocks, and join each block with the right operation in the source
+    const chunks = ActorRdfJoinMultiBindSource.createBlocks(
       action.entries[0].output.bindingsStream,
+      metadata,
+      [ target.operation ],
       this.blockSize,
       this.maxBlockBindings,
-      getKey,
-      { autoStart: false },
     );
     // A block is joined as soon as it is read, so that the blocks in the buffer are joined in parallel
     const joinChunk = (chunk: AsyncIterator<RDF.Bindings>): AsyncIterator<RDF.Bindings> => {
