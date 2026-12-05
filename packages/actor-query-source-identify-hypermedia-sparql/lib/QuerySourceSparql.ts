@@ -8,6 +8,7 @@ import type {
   ComunicaDataFactory,
   FragmentSelectorShape,
   IActionContext,
+  IAskBatchQuery,
   IDataset,
   IPhysicalQueryPlanNode,
   IQueryBindingsOptions,
@@ -70,10 +71,6 @@ export class QuerySourceSparql implements IQuerySource {
   private readonly httpRequestsByPlanNode = new WeakMap<IPhysicalQueryPlanNode, number>();
   private httpQueryMethodRejected = false;
   private readonly batchAskQueries: boolean;
-  /**
-   * The ASK queries that wait to be sent in a single request, if ASK queries are batched.
-   */
-  private askBatch: IAskBatchEntry[] | undefined;
 
   public constructor(
     url: string,
@@ -323,14 +320,9 @@ export class QuerySourceSparql implements IQuerySource {
     }
     // Without propertyFeature overlap, perform the actual ASK query.
     const queryAsIs = QuerySourceSparql.getQueryStringAsIs(operation, context);
-    if (this.batchAskQueries && !queryAsIs) {
-      return new Promise<boolean>((resolve, reject) => {
-        if (!this.askBatch) {
-          this.askBatch = [];
-          setImmediate(() => this.sendAskBatch());
-        }
-        this.askBatch.push({ operation, context, resolve, reject });
-      });
+    const batch = context.get(KeysQueryOperation.askBatch);
+    if (this.batchAskQueries && batch && !queryAsIs) {
+      return batch.add({ operation, context }, queries => this.sendAskQueries(queries));
     }
     return this.sendAsk(operation, context, queryAsIs);
   }
@@ -342,35 +334,24 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   /**
-   * Send the ASK queries that were issued in the same tick, such as for source selection, in a single SELECT query,
-   * which binds one variable per ASK query to whether its operation has results.
+   * Send the given ASK queries of a batch, in a single SELECT query if there are multiple.
+   * @param queries The ASK queries.
+   * @return The answer to each ASK query.
    */
-  protected sendAskBatch(): void {
-    const batch = this.askBatch!;
-    this.askBatch = undefined;
-    const answers = batch.length === 1 ?
-      this.sendAsk(batch[0].operation, batch[0].context).then(answer => [ answer ]) :
-      this.sendAskQueriesAsSelect(batch);
-    answers.then(
-      (values) => {
-        for (const [ index, entry ] of batch.entries()) {
-          entry.resolve(values[index]);
-        }
-      },
-      (error: unknown) => {
-        for (const entry of batch) {
-          entry.reject(error);
-        }
-      },
-    );
+  protected async sendAskQueries(queries: IAskBatchQuery[]): Promise<boolean[]> {
+    if (queries.length === 1) {
+      return [ await this.sendAsk(queries[0].operation, queries[0].context) ];
+    }
+    return this.sendAskQueriesAsSelect(queries);
   }
 
   /**
-   * Send the given ASK queries in a single SELECT query.
+   * Send the given ASK queries in a single SELECT query,
+   * which binds one variable per ASK query to whether its operation has results.
    * @param batch The ASK queries.
    * @return The answer to each ASK query.
    */
-  protected async sendAskQueriesAsSelect(batch: IAskBatchEntry[]): Promise<boolean[]> {
+  protected async sendAskQueriesAsSelect(batch: IAskBatchQuery[]): Promise<boolean[]> {
     const variables = batch.map((_, index) => this.dataFactory.variable(`ask${index}`));
     let operation: Algebra.Operation = this.algebraFactory.createBgp([]);
     for (const [ index, entry ] of batch.entries()) {
@@ -1018,11 +999,4 @@ export class QuerySourceSparql implements IQuerySource {
   public toString(): string {
     return `QuerySourceSparql(${this.url})`;
   }
-}
-
-interface IAskBatchEntry {
-  operation: Algebra.Ask;
-  context: IActionContext;
-  resolve: (value: boolean) => void;
-  reject: (error: unknown) => void;
 }

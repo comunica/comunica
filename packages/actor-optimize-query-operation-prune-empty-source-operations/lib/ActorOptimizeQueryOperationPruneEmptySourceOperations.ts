@@ -16,6 +16,7 @@ import type {
 } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, isKnownSubType } from '@comunica/utils-algebra';
 import { doesShapeAcceptOperationInContext, getOperationSource } from '@comunica/utils-query-operation';
+import { AskBatch } from './AskBatch';
 
 /**
  * A comunica Prune Empty Source Operations Optimize Query Operation Actor.
@@ -66,19 +67,33 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
       [Algebra.Types.FROM]: { preVisitor: () => ({ continue: false }) },
     });
 
+    // The checks of a source share a batch, so that the source can send their ASK queries in a single request
+    const batches = new Map<IQuerySourceWrapper, AskBatch>();
+    const checks = collectedOperations.map((collectedOperation) => {
+      const source = getOperationSource(collectedOperation)!;
+      if (!batches.has(source)) {
+        batches.set(source, new AskBatch());
+      }
+      return batches.get(source)!.createCheck();
+    });
+
     // Determine in an async manner whether or not these sources return non-empty results
     const emptyOperations: Set<Algebra.Operation> = new Set();
-    await Promise.all(collectedOperations.map(async(collectedOperation) => {
+    await Promise.all(collectedOperations.map(async(collectedOperation, index) => {
       const checkOperation = collectedOperation.type === Algebra.Types.LINK ?
         algebraFactory.createPattern(dataFactory.variable('s'), collectedOperation.iri, dataFactory.variable('o')) :
         collectedOperation;
-      if (!await this.hasSourceResults(
-        algebraFactory,
-        getOperationSource(collectedOperation)!,
-        checkOperation,
-        action.context,
-      )) {
-        emptyOperations.add(collectedOperation);
+      try {
+        if (!await this.hasSourceResults(
+          algebraFactory,
+          getOperationSource(collectedOperation)!,
+          checkOperation,
+          action.context.set(KeysQueryOperation.askBatch, checks[index].batch),
+        )) {
+          emptyOperations.add(collectedOperation);
+        }
+      } finally {
+        checks[index].done();
       }
     }));
 

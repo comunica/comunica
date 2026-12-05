@@ -180,7 +180,7 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
    */
   sparqlServerSoftwarePatterns?: string[];
   /**
-   * If ASK queries that are issued at the same time, such as for source selection,
+   * If the ASK queries of a batch in the context, such as those of source selection,
    * should be sent to the endpoint in a single SELECT query.
    * @default {true}
    */
