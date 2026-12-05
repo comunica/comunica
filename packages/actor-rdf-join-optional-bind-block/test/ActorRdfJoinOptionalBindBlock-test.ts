@@ -129,7 +129,7 @@ describe('ActorRdfJoinOptionalBindBlock', () => {
         .resolves.toFailTest('Actor actor can only join a right operation with a source that accepts bindings');
     });
 
-    it('should estimate one request per block', async() => {
+    it('should estimate one request per block, and count each left binding', async() => {
       const action = createAction([]);
       action.entries[1].operation = AF.createUnion([
         assignOperationSource(right, sourceWithShape(false)),
@@ -142,7 +142,7 @@ describe('ActorRdfJoinOptionalBindBlock', () => {
       await expect(actor.getJoinCoefficients(action, {
         metadatas: [ meta(4, [ 'a' ]), meta(10, [ 'a', 'b' ]) ],
       })).resolves.toPassTest({
-        iterations: 4 * 10 * 0.8 * 0.000_001 / 2,
+        iterations: 4 * (1 + 10 * 0.8 * 0.000_001 / 2),
         persistedItems: 0,
         blockingItems: 0,
         requestTime: 0,

@@ -309,7 +309,7 @@ export class ActorRdfJoinOptionalBindBlock extends ActorRdfJoin {
 
     // As the optional bind source join, but a block is planned and may be sent to multiple sources
     return passTestWithSideData({
-      iterations: metadatas[0].cardinality.value * metadatas[1].cardinality.value * selectivity / this.blockSize,
+      iterations: metadatas[0].cardinality.value * (1 + metadatas[1].cardinality.value * selectivity / this.blockSize),
       persistedItems: 0,
       blockingItems: 0,
       requestTime: requestInitialTimes[0] +
