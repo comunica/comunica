@@ -339,12 +339,12 @@ export interface IActorRdfJoinOptionalBindBlockArgs extends IActorRdfJoinArgs {
    */
   selectivityModifier: number;
   /**
-   * The maximum amount of distinct values of the left bindings for the variables of the right operation per block.
+   * The maximum amount of bindings to send to the source per block.
    * @default {64}
    */
   blockSize: number;
   /**
-   * The maximum amount of left bindings per block, which may share their values for these variables.
+   * The maximum amount of left bindings to scan to ensure distinctness within a block.
    * @default {1024}
    */
   maxBlockBindings: number;

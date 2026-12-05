@@ -12,10 +12,11 @@ If the second operation is a union, such as for a pattern over multiple sources,
 so that a branch with a single source can receive the block in one request.
 Each row of the `VALUES` has a row number, so that results are assigned to the bindings that produced them.
 
-Bindings with the same values for the variables of the second operation have the same results,
-so a block only holds their distinct values, at most `blockSize` of them.
-The first block holds at most `blockSize` bindings, and this maximum doubles with each block up to `maxBlockBindings`,
-so that the first results are not delayed by waiting for bindings with new values.
+Each block will contain distinct values of the variables of the second operation.
+Since bindings with the same values for these variables are only sent once,
+this actor may read more than `blockSize` bindings from the first stream for a block.
+For determining the first block, we read at most `blockSize` bindings.
+This maximum doubles with each block up to `maxBlockBindings`.
 Bindings with a blank node for one of these variables have no results, as blank nodes can not be passed to another source.
 
 Second operations with a single source are left to the [Optional Bind Source RDF Join Actor](https://github.com/comunica/comunica/tree/master/packages/actor-rdf-join-optional-bind-source),
@@ -60,5 +61,5 @@ After installing, this package can be added to your engine's configuration as fo
 * `mediatorJoinSelectivity`: A mediator over the [RDF Join Selectivity bus](https://github.com/comunica/comunica/tree/master/packages/bus-rdf-join-selectivity).
 * `mediatorQueryOperation`: A mediator over the [Query Operation bus](https://github.com/comunica/comunica/tree/master/packages/bus-query-operation).
 * `selectivityModifier`: Multiplier for selectivity values. _(defaults to `0.000001`)_
-* `blockSize`: The maximum amount of distinct values of the variables of the second operation per block. _(defaults to `64`)_
-* `maxBlockBindings`: The maximum amount of bindings per block, which may share their values for these variables. _(defaults to `1024`)_
+* `blockSize`: The maximum amount of bindings to send to the source per block. _(defaults to `64`)_
+* `maxBlockBindings`: The maximum amount of bindings of the first stream to scan to ensure distinctness within a block. _(defaults to `1024`)_
