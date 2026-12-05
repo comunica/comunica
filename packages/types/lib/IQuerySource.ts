@@ -182,10 +182,9 @@ export interface IQuerySource {
 }
 
 /**
- * An entry for an ASK query in a batch of ASK queries to a source, such as those for source selection,
- * which the source may send in a single request.
- * The batch has an entry for each of its queries, and is sent once each entry is filled or released.
- * It is passed through the context of an ASK query.
+ * An entry for an ASK query in a batch of ASK queries to send to a source.
+ * When such an entry is sent to a source, the source can store an ASK query
+ * within it, together with the logic to execute it, or the source could release the entry.
  */
 export interface IAskBatchEntry {
   /**
@@ -198,7 +197,7 @@ export interface IAskBatchEntry {
    */
   fill: (query: IAskBatchQuery, send: (queries: IAskBatchQuery[]) => Promise<boolean[]>) => Promise<boolean>;
   /**
-   * Release the entry without a query, if it was not filled yet.
+   * Release the entry without a query.
    */
   release: () => void;
 }
