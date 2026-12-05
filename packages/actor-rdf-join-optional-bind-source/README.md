@@ -26,6 +26,30 @@ In contrast to the inner bind-source join, unbound values are passed as `UNDEF` 
 and bindings with a blank node for one of these variables are bound into the second operation one by one,
 as blank nodes can not be passed in `VALUES`.
 
+For example, take the following query over three SPARQL endpoints, of which only the second and third contain `foaf:mbox` triples:
+
+```sparql
+SELECT * WHERE {
+  ?person foaf:knows ?friend .
+  OPTIONAL { ?friend foaf:mbox ?mbox }
+}
+```
+
+If the first pattern produces the bindings `{ ?person: ex:alice, ?friend: ex:bob }`, `{ ?person: ex:alice, ?friend: ex:carol }`
+and `{ ?person: ex:dave, ?friend: ex:bob }`, these form one block with two distinct values for `?friend`.
+This block is joined with the OPTIONAL pattern of each of these two endpoints,
+so that the inner bind-source join sends the following query to both endpoints:
+
+```sparql
+SELECT ?friend ?mbox WHERE {
+  VALUES ?friend { <http://example.org/bob> <http://example.org/carol> }
+  ?friend <http://xmlns.com/foaf/0.1/mbox> ?mbox .
+}
+```
+
+The results for `ex:bob` are added to both bindings with `ex:bob`,
+and the binding with `ex:carol` is kept without `?mbox`, as there are no results for it.
+
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).
 
