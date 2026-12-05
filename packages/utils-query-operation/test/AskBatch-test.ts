@@ -22,52 +22,52 @@ describe('AskBatch', () => {
     send = jest.fn(async(queries: any[]) => queries.map(({ operation }) => operation.input.predicate.value === 'a'));
   });
 
-  it('should send the queries of all checks in a single request', async() => {
-    const checkA = batch.createCheck();
-    const checkB = batch.createCheck();
+  it('should send the queries of all slots in a single request', async() => {
+    const slotA = batch.createSlot();
+    const slotB = batch.createSlot();
     await expect(Promise.all([
-      checkA.batch.add(queryA, send),
-      checkB.batch.add(queryB, send),
+      slotA.fill(queryA, send),
+      slotB.fill(queryB, send),
     ])).resolves.toEqual([ true, false ]);
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith([ queryA, queryB ]);
   });
 
-  it('should send the queries once the other checks are done', async() => {
-    const checkA = batch.createCheck();
-    const checkB = batch.createCheck();
-    const answer = checkA.batch.add(queryA, send);
+  it('should send the queries once the other slots are released', async() => {
+    const slotA = batch.createSlot();
+    const slotB = batch.createSlot();
+    const answer = slotA.fill(queryA, send);
     await new Promise(resolve => setTimeout(resolve));
     expect(send).not.toHaveBeenCalled();
-    checkB.done();
+    slotB.release();
     await expect(answer).resolves.toBe(true);
     expect(send).toHaveBeenCalledWith([ queryA ]);
   });
 
-  it('should not send anything if no check adds a query', () => {
-    const checkA = batch.createCheck();
-    const checkB = batch.createCheck();
-    checkA.done();
-    checkB.done();
+  it('should not send anything if no slot is filled', () => {
+    const slotA = batch.createSlot();
+    const slotB = batch.createSlot();
+    slotA.release();
+    slotB.release();
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('should ignore checks that are done after adding their query', async() => {
-    const checkA = batch.createCheck();
-    const checkB = batch.createCheck();
-    const answer = checkA.batch.add(queryA, send);
-    checkA.done();
+  it('should ignore slots that are released after being filled', async() => {
+    const slotA = batch.createSlot();
+    const slotB = batch.createSlot();
+    const answer = slotA.fill(queryA, send);
+    slotA.release();
     await new Promise(resolve => setTimeout(resolve));
     expect(send).not.toHaveBeenCalled();
-    checkB.done();
+    slotB.release();
     await expect(answer).resolves.toBe(true);
   });
 
-  it('should send further queries of a check on their own', async() => {
-    const checkA = batch.createCheck();
-    batch.createCheck();
-    checkA.done();
-    await expect(checkA.batch.add(queryB, send)).resolves.toBe(false);
+  it('should send further queries of a slot on their own', async() => {
+    const slotA = batch.createSlot();
+    batch.createSlot();
+    slotA.release();
+    await expect(slotA.fill(queryB, send)).resolves.toBe(false);
     expect(send).toHaveBeenCalledWith([ queryB ]);
   });
 
@@ -75,11 +75,11 @@ describe('AskBatch', () => {
     send = jest.fn(async() => {
       throw new Error('send failed');
     });
-    const checkA = batch.createCheck();
-    const checkB = batch.createCheck();
+    const slotA = batch.createSlot();
+    const slotB = batch.createSlot();
     const results = await Promise.allSettled([
-      checkA.batch.add(queryA, send),
-      checkB.batch.add(queryB, send),
+      slotA.fill(queryA, send),
+      slotB.fill(queryB, send),
     ]);
     expect(results.map(result => result.status)).toEqual([ 'rejected', 'rejected' ]);
   });
