@@ -46,13 +46,39 @@ SELECT ?friend ?mbox WHERE {
 }
 ```
 
+The results for `ex:bob` are added to both bindings with `ex:bob`,
+and the binding with `ex:carol` is kept without `?mbox`, as there are no results for it.
 The row numbers of the `VALUES` are not part of this query,
 as the inner bind-source join only sends the values of the variables that the block shares with the pattern,
 and joins the results with the rows of the block itself.
+
 If a row of the block leaves one of these variables unbound, as `UNDEF`,
-the inner bind-source join sends the rows as a whole instead, including their row numbers.
-The results for `ex:bob` are added to both bindings with `ex:bob`,
-and the binding with `ex:carol` is kept without `?mbox`, as there are no results for it.
+the inner bind-source join sends the rows as a whole instead, including their row numbers,
+which the source then returns with each result.
+For example, in the following query, `?place` is unbound after the first OPTIONAL for persons without a known place:
+
+```sparql
+SELECT * WHERE {
+  ?person foaf:knows ?friend .
+  OPTIONAL { ?person foaf:based_near ?place }
+  OPTIONAL { ?friend foaf:based_near ?place }
+}
+```
+
+If the first OPTIONAL produces the bindings `{ ?person: ex:alice, ?friend: ex:bob, ?place: ex:ghent }`
+and `{ ?person: ex:dave, ?friend: ex:carol }`, the second OPTIONAL leads to the following query:
+
+```sparql
+SELECT ?friend ?place ?__comunica_optional_bind_source_row WHERE {
+  VALUES ( ?friend ?place ?__comunica_optional_bind_source_row ) {
+    ( <http://example.org/bob> <http://example.org/ghent> "0" )
+    ( <http://example.org/carol> UNDEF "1" )
+  }
+  ?friend <http://xmlns.com/foaf/0.1/based_near> ?place .
+}
+```
+
+So `ex:bob` only matches if it is near `ex:ghent`, while any place of `ex:carol` is added to the binding with `ex:dave`.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).
