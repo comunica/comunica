@@ -9,8 +9,8 @@ import { ActorRdfJoinEntriesSort } from '@comunica/bus-rdf-join-entries-sort';
 import type { TestResult } from '@comunica/core';
 import { failTest, passTest } from '@comunica/core';
 import type { IJoinEntryWithMetadata } from '@comunica/types';
-import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
-import { getOperationSource, removeOperationSource } from '@comunica/utils-query-operation';
+import { Algebra, algebraUtils, areOperationsEqual, isKnownOperation } from '@comunica/utils-algebra';
+import { getOperationSource } from '@comunica/utils-query-operation';
 
 /**
  * An RDF Join Entries Sort actor for entries over sources of which the cardinalities are unknown.
@@ -126,23 +126,7 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
     if (union.input.length === 0 || !union.input.every(input => getOperationSource(input))) {
       return false;
     }
-    const first = ActorRdfJoinEntriesSortFreeVariables.serializeWithoutSource(union.input[0]);
-    return union.input.every(input => ActorRdfJoinEntriesSortFreeVariables.serializeWithoutSource(input) === first);
-  }
-
-  /**
-   * Serialize the given operation without the sources of it and its nested operations,
-   * so that it equals the same operation over other sources.
-   * @param operation An operation.
-   */
-  public static serializeWithoutSource(operation: Algebra.Operation): string {
-    return JSON.stringify(operation, (_key, value) => {
-      if (value && getOperationSource(value)) {
-        value = { ...value, metadata: { ...value.metadata }};
-        removeOperationSource(value);
-      }
-      return value;
-    });
+    return union.input.every(input => areOperationsEqual(input, union.input[0]));
   }
 
   /**

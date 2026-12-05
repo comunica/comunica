@@ -235,12 +235,12 @@ describe('ActorRdfJoinEntriesSortFreeVariables', () => {
       ], false))).toBe(false);
     });
 
-    it('should be false for the same operation with different metadata besides the source', () => {
+    it('should be true for the same operation with different metadata besides the source', () => {
       const operation = pattern('?s', 'p', '?o');
       expect(A.isSameOperationOverSources(AF.createUnion([
         assignOperationSource({ ...operation, metadata: { other: 'a' }}, sourceA),
         assignOperationSource({ ...operation, metadata: { other: 'b' }}, sourceB),
-      ], false))).toBe(false);
+      ], false))).toBe(true);
     });
 
     it('should be true for the same operation over sources, of which nested operations have the same source', () => {
