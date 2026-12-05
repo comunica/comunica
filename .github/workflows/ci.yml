@@ -105,7 +105,6 @@ jobs:
           - 24.x
           - 26.x
     runs-on: ${{ matrix.os }}
-    # Leaves room for the retries of the test steps.
     timeout-minutes: 45
     steps:
       - name: Ensure line endings are consistent
