@@ -15,7 +15,6 @@ import { failTest, passTestWithSideData } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
 import type { ComunicaDataFactory, IActionContext, MetadataBindings } from '@comunica/types';
 import { getVariableNames, inScopeVariables } from '@comunica/utils-algebra';
-import { ChunkedIterator } from '@comunica/utils-iterator';
 import {
   doesShapeAcceptOperationInContext,
   getOperationSource,
@@ -32,6 +31,7 @@ import { ArrayIterator, MultiTransformIterator, TransformIterator } from 'asynci
 export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
   public readonly selectivityModifier: number;
   public readonly blockSize: number;
+  public readonly maxBlockBindings: number;
 
   public constructor(args: IActorRdfJoinOptionalBindSourceArgs) {
     super(args, {
@@ -45,6 +45,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     });
     this.selectivityModifier = args.selectivityModifier;
     this.blockSize = args.blockSize;
+    this.maxBlockBindings = args.maxBlockBindings;
   }
 
   protected async getOutput(action: IActionRdfJoin): Promise<IActorRdfJoinOutputInner> {
@@ -58,12 +59,13 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
       operation: ActorRdfJoinOptionalBind.getBindOperation(action),
     };
     const metadata = await action.entries[0].output.metadata();
-
     // Slice the left stream into blocks, and join each block with the right operation in the source
-    const chunks: AsyncIterator<AsyncIterator<RDF.Bindings>> = new ChunkedIterator(
+    const chunks = ActorRdfJoinMultiBindSource.createBlocks(
       action.entries[0].output.bindingsStream,
+      metadata,
+      [ target.operation ],
       this.blockSize,
-      { autoStart: false },
+      this.maxBlockBindings,
     );
     // A block is joined as soon as it is read, so that the blocks in the buffer are joined in parallel
     const joinChunk = (chunk: AsyncIterator<RDF.Bindings>): AsyncIterator<RDF.Bindings> => {
@@ -186,8 +188,14 @@ export interface IActorRdfJoinOptionalBindSourceArgs extends IActorRdfJoinArgs {
    */
   selectivityModifier: number;
   /**
-   * The maximum amount of left bindings to send to the source per request.
+   * The maximum amount of distinct values of the left bindings for the variables of the right operation
+   * to send to the source per request.
    * @default {16}
    */
   blockSize: number;
+  /**
+   * The maximum amount of left bindings per request, which may share their values for these variables.
+   * @default {1024}
+   */
+  maxBlockBindings: number;
 }
