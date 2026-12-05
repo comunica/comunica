@@ -596,36 +596,15 @@ export function copyMetadata<T extends Operation>(op: T, original: Operation): T
 /**
  * Check if two operations are equal, ignoring the metadata of them and of their nested operations,
  * such as source annotations.
- * RDF terms are compared with their equals method.
  * @param operationA An operation.
  * @param operationB An operation.
  */
 export function areOperationsEqual(operationA: Operation, operationB: Operation): boolean {
-  return areValuesEqual(operationA, operationB);
+  return serializeWithoutMetadata(operationA) === serializeWithoutMetadata(operationB);
 }
 
-function areValuesEqual(valueA: unknown, valueB: unknown): boolean {
-  if (valueA === valueB) {
-    return true;
-  }
-  if (typeof valueA !== 'object' || typeof valueB !== 'object' || valueA === null || valueB === null) {
-    return false;
-  }
-  if (Array.isArray(valueA) || Array.isArray(valueB)) {
-    return Array.isArray(valueA) && Array.isArray(valueB) && valueA.length === valueB.length &&
-      valueA.every((element, index) => areValuesEqual(element, valueB[index]));
-  }
-  if (typeof (<RDF.Term> valueA).equals === 'function') {
-    return (<RDF.Term> valueA).equals(<RDF.Term> valueB);
-  }
-  const keysA = getComparedKeys(valueA);
-  const keysB = getComparedKeys(valueB);
-  return keysA.length === keysB.length &&
-    keysA.every(key => areValuesEqual((<any> valueA)[key], (<any> valueB)[key]));
-}
-
-function getComparedKeys(value: object): string[] {
-  return Object.keys(value).filter(key => key !== 'metadata' && (<any> value)[key] !== undefined);
+function serializeWithoutMetadata(operation: Operation): string {
+  return JSON.stringify(operation, (key, value) => key === 'metadata' ? undefined : value);
 }
 
 /**

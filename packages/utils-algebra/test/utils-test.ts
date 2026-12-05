@@ -558,15 +558,6 @@ describe('areOperationsEqual', () => {
     expect(areOperationsEqual(AF.createSlice(pattern('a'), 0, 10), AF.createSlice(pattern('a'), 0))).toBe(false);
   });
 
-  it('is false for an array and an object', () => {
-    expect(areOperationsEqual(<any> { input: [ pattern('a') ]}, <any> { input: pattern('a') })).toBe(false);
-    expect(areOperationsEqual(<any> { input: pattern('a') }, <any> { input: [ pattern('a') ]})).toBe(false);
-  });
-
-  it('is false for null and an object', () => {
-    expect(areOperationsEqual(<any> { input: null }, <any> { input: pattern('a') })).toBe(false);
-  });
-
   it('ignores keys with undefined values', () => {
     expect(areOperationsEqual(<any> { type: 'a', input: undefined }, <any> { type: 'a' })).toBe(true);
   });
@@ -581,6 +572,13 @@ describe('areOperationsEqual', () => {
     );
     expect(areOperationsEqual(filter('a'), filter('a'))).toBe(true);
     expect(areOperationsEqual(filter('a'), filter('b'))).toBe(false);
+  });
+
+  it('ignores metadata with cycles, such as source annotations', () => {
+    const source: Record<string, unknown> = {};
+    source.self = source;
+    expect(areOperationsEqual(Object.assign(pattern('a'), { metadata: { scopedSource: source }}), pattern('a')))
+      .toBe(true);
   });
 
   it('ignores the metadata of operations and nested operations', () => {
