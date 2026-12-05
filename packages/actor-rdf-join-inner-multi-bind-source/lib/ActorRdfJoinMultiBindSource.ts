@@ -98,14 +98,17 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
   /**
    * Send bindings to a target.
    *
-   * If all bindings bind the variables of the target operation that the bindings can bind,
-   * only the distinct values of these variables are passed, and the results are joined with the bindings locally.
-   * Otherwise, the bindings are passed as a whole, as unbound variables match any value in the source.
+   * If all bindings bind the variables of the target operation that they can bind,
+   * this makes sure that only variables that are part of the bound operation
+   * end up in the VALUES clauses.
+   * Otherwise, the bindings are sent as a whole, as unbound variables match any value in the source.
    *
-   * Blank nodes can not be passed to a source, as their labels are scoped to the result they came from.
-   * So bindings with a blank node for a variable of the target operation can not produce results, and are skipped.
-   * Blank nodes for other variables of bindings that are passed as a whole are passed as IRIs,
-   * and restored in the results.
+   * Since blank nodes are scoped to sources,
+   * we don't send blank nodes bound to variables of the target operation.
+   * For blank nodes that are not bound to variables of the target operation,
+   * we will need to send them because we need to keep track of how they
+   * connect to the results on our end, even though the source won't need it,
+   * so we send dummy IRIs instead.
    */
   public static queryTarget(
     target: IBindTarget,
@@ -123,6 +126,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       }
       const targetContext = target.sourceWrapper.context ? context.merge(target.sourceWrapper.context) : context;
 
+      // If all bindings bind the variables of the operation, send their distinct values, and join results locally
       const keyVariables = metadata.variables
         .map(({ variable }) => variable)
         .filter(variable => variables.has(variable.value));
@@ -160,6 +164,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
         });
       }
 
+      // Otherwise, send the bindings as a whole, with blank nodes replaced by dummy IRIs
       const blankNodes = new Map<string, RDF.Term>();
       const joinBindings = bindingsWithoutBlankNodes.map(binding => binding.map((term) => {
         if (term.termType !== 'BlankNode') {
