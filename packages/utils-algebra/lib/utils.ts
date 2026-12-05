@@ -16,6 +16,7 @@ import type {
   Construct,
   DeleteInsert,
   DistinctTerms,
+  Expression,
   KnownOperation,
   Nodes,
   Operation,
@@ -499,14 +500,17 @@ export function getVariableNames(value: object): Set<string> {
 }
 
 /**
- * Rename all variables that occur in the given value, such as operations or expressions,
+ * Rename all variables that occur in the given operation or expression,
  * including the variables of expressions, of the operations of EXISTS expressions, and of quoted triples,
  * but not those of metadata.
- * @param value A value, such as an operation, an expression, or an array of these.
+ * @param value An operation or an expression.
  * @param rename A function that maps each variable to a new variable.
- * @return A copy of the value with renamed variables.
+ * @return A copy of the operation or expression with renamed variables.
  */
-export function renameVariables<T extends object>(value: T, rename: (variable: RDF.Variable) => RDF.Variable): T {
+export function renameVariables<T extends Operation | Expression>(
+  value: T,
+  rename: (variable: RDF.Variable) => RDF.Variable,
+): T {
   return <T> transformer.transformObject(value, (copy: any, original: any) => {
     if (copy.termType === 'Variable') {
       return rename(original);

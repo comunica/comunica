@@ -361,6 +361,13 @@ describe('renameVariables', () => {
     ));
   });
 
+  it('should rename variables in expressions', () => {
+    expect(renameVariables(
+      AF.createOperatorExpression('=', [ AF.createTermExpression(v('s')), AF.createTermExpression(iriO) ]),
+      rename,
+    )).toEqual(AF.createOperatorExpression('=', [ AF.createTermExpression(v('s_x')), AF.createTermExpression(iriO) ]));
+  });
+
   it('should not rename variables in metadata, nor change the given operation', () => {
     const pattern = AF.createPattern(v('s'), iriP, iriO);
     (<any> pattern).metadata = { variable: v('m') };
