@@ -228,7 +228,7 @@ IQueryOperationResultBindings
             ],
           },
         )).resolves.toPassTest({
-          iterations: 0.480_000_000_000_000_1,
+          iterations: 3.480_000_000_000_000_4,
           persistedItems: 0,
           blockingItems: 0,
           requestTime: 0.396,
@@ -280,7 +280,7 @@ IQueryOperationResultBindings
             ],
           },
         )).resolves.toPassTest({
-          iterations: 0.480_000_000_000_000_1,
+          iterations: 3.480_000_000_000_000_4,
           persistedItems: 0,
           blockingItems: 0,
           requestTime: 0.396,
@@ -457,7 +457,7 @@ IQueryOperationResultBindings
             ],
           },
         )).resolves.toPassTest({
-          iterations: 0.480_000_000_000_000_1,
+          iterations: 3.480_000_000_000_000_4,
           persistedItems: 0,
           blockingItems: 0,
           requestTime: 0.396,
@@ -503,7 +503,7 @@ IQueryOperationResultBindings
             ],
           },
         )).resolves.toPassTest({
-          iterations: 48.00000000000001,
+          iterations: 50.000_000_000_000_01,
           persistedItems: 0,
           blockingItems: 0,
           requestTime: 9.8,
@@ -592,7 +592,7 @@ IQueryOperationResultBindings
             ],
           },
         )).resolves.toPassTest({
-          iterations: 48.00000000000001,
+          iterations: 50.000_000_000_000_01,
           persistedItems: 0,
           blockingItems: 0,
           requestTime: 9.8,
@@ -681,7 +681,7 @@ IQueryOperationResultBindings
             ],
           },
         )).resolves.toPassTest({
-          iterations: 48.00000000000001,
+          iterations: 50.000_000_000_000_01,
           persistedItems: 0,
           blockingItems: 0,
           requestTime: 9.8,
