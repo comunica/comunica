@@ -62,6 +62,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
         cardinalityCountQueries: true,
         cardinalityEstimateConstruction: false,
         forceGetIfUrlLengthBelow: 600,
+        countAvoidDuration: 1_000,
         sparqlServerSoftwarePatterns: [ 'Virtuoso', 'Fuseki' ],
       });
     });
@@ -129,6 +130,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
           cardinalityEstimateConstruction: false,
           cacheSize: 0,
           forceGetIfUrlLengthBelow: 0,
+          countAvoidDuration: 1_000,
         });
         await expect(actor.test({ url: 'URL/sparql', metadata: {}, quads: <any> null, context })).resolves
           .toFailTest('Actor actor could not detect a SPARQL service description or URL ending on /sparql.');
@@ -149,6 +151,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
           cardinalityEstimateConstruction: false,
           cacheSize: 0,
           forceGetIfUrlLengthBelow: 0,
+          countAvoidDuration: 1_000,
         });
         await expect(actor
           .test({ url: 'URL/sparql', metadata: {}, quads: <any> null, forceSourceType: 'file', context }))
@@ -170,6 +173,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
           cardinalityEstimateConstruction: false,
           cacheSize: 0,
           forceGetIfUrlLengthBelow: 0,
+          countAvoidDuration: 1_000,
         });
         await expect(actor.test({
           url: 'URL',
@@ -195,6 +199,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
           cardinalityEstimateConstruction: false,
           cacheSize: 0,
           forceGetIfUrlLengthBelow: 0,
+          countAvoidDuration: 1_000,
         });
         await expect(actor.test({
           url: 'URL',
@@ -250,6 +255,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
           cardinalityEstimateConstruction: false,
           cacheSize: 0,
           forceGetIfUrlLengthBelow: 0,
+          countAvoidDuration: 1_000,
           sparqlServerSoftwarePatterns: [ 'Custom' ],
         });
         await expect(actor.test({
@@ -276,6 +282,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
           cardinalityEstimateConstruction: false,
           cacheSize: 0,
           forceGetIfUrlLengthBelow: 0,
+          countAvoidDuration: 1_000,
         });
         await expect(actor.test({
           url: 'URL',
@@ -287,7 +294,79 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
       });
     });
 
+    describe('createCountAvoidance', () => {
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      it('should be undefined if disabled', () => {
+        actor = new ActorQuerySourceIdentifyHypermediaSparql({ ...(<any> actor), countAvoidDuration: 0 });
+        expect(actor.createCountAvoidance('URL', context)).toBeUndefined();
+      });
+
+      it('should be active for the duration after its activation for patterns', () => {
+        const now = jest.spyOn(Date, 'now').mockReturnValue(10_000);
+        const countAvoidance = actor.createCountAvoidance('URL', context)!;
+        expect(countAvoidance.isActive(true)).toBe(false);
+        expect(countAvoidance.isActive(false)).toBe(false);
+        countAvoidance.activate(true);
+        expect(countAvoidance.isActive(true)).toBe(true);
+        expect(countAvoidance.isActive(false)).toBe(true);
+        now.mockReturnValue(10_999);
+        expect(countAvoidance.isActive(true)).toBe(true);
+        expect(countAvoidance.isActive(false)).toBe(true);
+        now.mockReturnValue(11_000);
+        expect(countAvoidance.isActive(true)).toBe(false);
+        expect(countAvoidance.isActive(false)).toBe(false);
+      });
+
+      it('should only be active for other operations after its activation for other operations', () => {
+        const now = jest.spyOn(Date, 'now').mockReturnValue(10_000);
+        const countAvoidance = actor.createCountAvoidance('URL', context)!;
+        countAvoidance.activate(false);
+        expect(countAvoidance.isActive(true)).toBe(false);
+        expect(countAvoidance.isActive(false)).toBe(true);
+        now.mockReturnValue(10_500);
+        countAvoidance.activate(true);
+        now.mockReturnValue(11_200);
+        expect(countAvoidance.isActive(true)).toBe(true);
+        expect(countAvoidance.isActive(false)).toBe(true);
+        now.mockReturnValue(11_500);
+        expect(countAvoidance.isActive(true)).toBe(false);
+        expect(countAvoidance.isActive(false)).toBe(false);
+      });
+
+      it('should be shared by the sources of an endpoint', () => {
+        actor.createCountAvoidance('URL', context)!.activate(true);
+        expect(actor.createCountAvoidance('URL', context)!.isActive(true)).toBe(true);
+        expect(actor.createCountAvoidance('OTHER', context)!.isActive(true)).toBe(false);
+      });
+
+      it('should log a warning when it becomes active', () => {
+        const logWarn = jest.spyOn(<any> actor, 'logWarn').mockImplementation(() => {
+          // Do nothing
+        });
+        const countAvoidance = actor.createCountAvoidance('URL', context)!;
+        countAvoidance.activate(false);
+        countAvoidance.activate(false);
+        countAvoidance.activate(true);
+        countAvoidance.activate(true);
+        expect(logWarn).toHaveBeenCalledTimes(2);
+        expect(logWarn).toHaveBeenNthCalledWith(1, context, 'Not sending COUNT queries over operations other than ' +
+          'patterns to URL for 1000 ms, as one failed or took longer than 3000 ms');
+        expect(logWarn).toHaveBeenNthCalledWith(2, context, 'Not sending COUNT queries over patterns to URL ' +
+          'for 1000 ms, as one failed or took longer than 3000 ms');
+      });
+    });
+
     describe('#run', () => {
+      it('should return sources that share the COUNT avoidance of their endpoint', async() => {
+        const output1 = await actor.run({ url: 'URL', metadata: {}, quads: <any> null, context });
+        const output2 = await actor.run({ url: 'URL', metadata: {}, quads: <any> null, context });
+        (<any> output1.source).countAvoidance.activate(true);
+        expect((<any> output2.source).countAvoidance.isActive(true)).toBe(true);
+      });
+
       it('should return a source', async() => {
         const output = await actor
           .run({ url: 'URL', metadata: { sparqlService: 'SERVICE' }, quads: <any> null, context });

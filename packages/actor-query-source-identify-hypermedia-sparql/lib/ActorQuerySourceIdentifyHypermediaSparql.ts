@@ -13,9 +13,10 @@ import {
 import { KeysInitQuery } from '@comunica/context-entries';
 import type { TestResult } from '@comunica/core';
 import { failTest, passTest } from '@comunica/core';
-import type { ComunicaDataFactory } from '@comunica/types';
+import type { ComunicaDataFactory, IActionContext } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import type { ICountAvoidance } from './QuerySourceSparql';
 import { QuerySourceSparql } from './QuerySourceSparql';
 
 /**
@@ -35,6 +36,14 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
   public readonly cardinalityEstimateConstruction: boolean;
   public readonly forceGetIfUrlLengthBelow: number;
   public readonly sparqlServerSoftwarePatterns: RegExp[];
+  public readonly countAvoidDuration: number;
+  /**
+   * For each endpoint of which a COUNT query failed or took too long,
+   * the times until which no COUNT queries are sent to each endpoint.
+   * Times for patterns and more complex operations are stored separately,
+   * since they usually have different costs for endpoints.
+   */
+  protected readonly countAvoidUntil = new Map<string, { patterns: number; operations: number }>();
 
   public constructor(args: IActorQuerySourceIdentifyHypermediaSparqlArgs) {
     super(args, 'sparql');
@@ -53,6 +62,7 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
     this.sparqlServerSoftwarePatterns = (
       args.sparqlServerSoftwarePatterns ?? []
     ).map(pattern => new RegExp(pattern, 'u'));
+    this.countAvoidDuration = args.countAvoidDuration;
   }
 
   public checkServerSoftware(serverSoftware?: string): boolean {
@@ -102,8 +112,39 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
       this.forceGetIfUrlLengthBelow,
       Boolean(action.context.get(KeysInitQuery.parseUnsupportedVersions)),
       action.metadata,
+      this.createCountAvoidance(action.url, action.context),
     );
     return { source };
+  }
+
+  /**
+   * Create the COUNT avoidance of an endpoint.
+   * @param url The URL of the endpoint.
+   * @param context The context in which the endpoint is identified.
+   * @return The COUNT avoidance, or undefined if disabled.
+   */
+  public createCountAvoidance(url: string, context: IActionContext): ICountAvoidance | undefined {
+    if (this.countAvoidDuration <= 0) {
+      return undefined;
+    }
+    // A pattern that can not be counted in time means that other operations can not be either, but not vice versa.
+    const isActive = (pattern: boolean): boolean => {
+      const until = this.countAvoidUntil.get(url);
+      return Boolean(until) && Math.max(until!.patterns, pattern ? 0 : until!.operations) > Date.now();
+    };
+    return {
+      isActive,
+      activate: (pattern: boolean) => {
+        if (!isActive(pattern)) {
+          this.logWarn(context, `Not sending COUNT queries over ${pattern ? 'patterns' : 'operations other than patterns'} to ${url} for ${this.countAvoidDuration} ms, as one failed or took longer than ${this.countTimeout} ms`);
+        }
+        const until = this.countAvoidUntil.get(url) ?? { patterns: 0, operations: 0 };
+        this.countAvoidUntil.set(url, {
+          ...until,
+          [pattern ? 'patterns' : 'operations']: Date.now() + this.countAvoidDuration,
+        });
+      },
+    };
   }
 }
 
@@ -176,6 +217,14 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
    * Regexes to match against the server header to identify SPARQL endpoints.
    */
   sparqlServerSoftwarePatterns?: string[];
+  /**
+   * If a COUNT query times out for an endpoint, no further COUNT queries will be sent anymore to
+   * that specific endpoint for this duration (in ms).
+   * A value of 0 or less disables this.
+   * @range {integer}
+   * @default {3600000}
+   */
+  countAvoidDuration: number;
 }
 
 export type BindMethod = 'values' | 'union' | 'filter';
