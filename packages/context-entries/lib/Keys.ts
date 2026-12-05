@@ -7,6 +7,7 @@ import type {
   ExtensionAggregatorCreator,
   FunctionArgumentsCache,
   IActionContext,
+  IAskBatchEntry,
   ICliArgsHandler,
   IDataDestination,
   IPhysicalQueryPlanLogger,
@@ -470,6 +471,10 @@ export const KeysQueryOperation = {
   sourceAsNamedGraph: new ActionContextKey<RDF.NamedNode>(
     '@comunica/bus-query-operation:sourceAsNamedGraph',
   ),
+  /**
+   * The entry for an ASK query in a batch of ASK queries to send together.
+   */
+  askBatchEntry: new ActionContextKey<IAskBatchEntry>('@comunica/bus-query-operation:askBatchEntry'),
 };
 
 export const KeysRdfParseJsonLd = {

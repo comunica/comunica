@@ -17,9 +17,10 @@ import type {
   IQuerySourceWrapper,
   IActionContext,
   ComunicaDataFactory,
+  MetadataBindings,
 } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
-import { ChunkedIterator } from '@comunica/utils-iterator';
+import { KeyedChunkedIterator } from '@comunica/utils-iterator';
 import {
   doesShapeAcceptOperationInContext,
   getOperationSource,
@@ -27,7 +28,8 @@ import {
 } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
-import { UnionIterator } from 'asynciterator';
+import { ArrayIterator, TransformIterator, UnionIterator } from 'asynciterator';
+import { termToString } from 'rdf-string';
 
 /**
  * A comunica Inner Multi Bind Source RDF Join Actor.
@@ -37,6 +39,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
 
   public readonly selectivityModifier: number;
   public readonly blockSize: number;
+  public readonly maxBlockBindings: number;
   public readonly minMaxCardinalityRatio: number;
   public readonly mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
   public readonly mediatorJoin?: MediatorRdfJoin;
@@ -50,6 +53,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     });
     this.selectivityModifier = args.selectivityModifier;
     this.blockSize = args.blockSize;
+    this.maxBlockBindings = args.maxBlockBindings ?? 1024;
     this.minMaxCardinalityRatio = args.minMaxCardinalityRatio ?? 60;
     this.mediatorJoinEntriesSort = args.mediatorJoinEntriesSort;
     this.mediatorJoin = args.mediatorJoin;
@@ -97,6 +101,11 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
   /**
    * Send bindings to a target.
    *
+   * If all bindings bind the relevant variables of the target operation,
+   * this makes sure that only variables that are part of the bound operation
+   * end up in the VALUES clauses.
+   * Otherwise, the bindings are sent as a whole.
+   *
    * Since blank nodes are scoped to sources,
    * we don't send blank nodes bound to variables of the target operation.
    * For blank nodes that are not bound to variables of the target operation,
@@ -111,12 +120,56 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     context: IActionContext,
     dataFactory: ComunicaDataFactory,
   ): AsyncIterator<RDF.Bindings> {
-    const variables = new Set(algebraUtils.inScopeVariables(target.operation).map(variable => variable.value));
-    const blankNodes = new Map<string, RDF.Term>();
-    const joinBindings = bindings
-      .filter(binding => ![ ...binding ]
-        .some(([ variable, term ]) => term.termType === 'BlankNode' && variables.has(variable.value)))
-      .map(binding => binding.map((term) => {
+    return new TransformIterator<RDF.Bindings>(async() => {
+      const variables = new Set(algebraUtils.inScopeVariables(target.operation).map(variable => variable.value));
+      const bindingsWithoutBlankNodes = (await bindings.toArray()).filter(binding => ![ ...binding ]
+        .some(([ variable, term ]) => term.termType === 'BlankNode' && variables.has(variable.value)));
+      if (bindingsWithoutBlankNodes.length === 0) {
+        return new ArrayIterator<RDF.Bindings>([], { autoStart: false });
+      }
+      const targetContext = target.sourceWrapper.context ? context.merge(target.sourceWrapper.context) : context;
+
+      // If all bindings bind the variables of the operation, send their distinct values, and join results locally
+      const keyVariables = metadata.variables
+        .map(({ variable }) => variable)
+        .filter(variable => variables.has(variable.value));
+      const keys = bindingsWithoutBlankNodes.map(binding => ActorRdfJoinMultiBindSource.getKey(binding, keyVariables));
+      if (keys.every(Boolean)) {
+        const bindingsByKey = new Map<string, RDF.Bindings[]>();
+        const keyBindings: RDF.Bindings[] = [];
+        for (const [ index, binding ] of bindingsWithoutBlankNodes.entries()) {
+          const bindingsOfKey = bindingsByKey.get(keys[index]!);
+          if (bindingsOfKey) {
+            bindingsOfKey.push(binding);
+          } else {
+            bindingsByKey.set(keys[index]!, [ binding ]);
+            keyBindings.push(binding
+              .filter((_, variable) => keyVariables.some(keyVariable => keyVariable.equals(variable))));
+          }
+        }
+        return target.sourceWrapper.source.queryBindings(target.operation, targetContext, {
+          joinBindings: {
+            bindings: new ArrayIterator(keyBindings, { autoStart: false }),
+            metadata: {
+              ...metadata,
+              variables: metadata.variables
+                .filter(({ variable }) => keyVariables.some(keyVariable => keyVariable.equals(variable))),
+            },
+          },
+        }).transform<RDF.Bindings>({
+          autoStart: false,
+          transform(result, done, push) {
+            for (const binding of bindingsByKey.get(ActorRdfJoinMultiBindSource.getKey(result, keyVariables)!) ?? []) {
+              push(binding.merge(result)!);
+            }
+            done();
+          },
+        });
+      }
+
+      // Otherwise, send the bindings as a whole, with blank nodes replaced by dummy IRIs
+      const blankNodes = new Map<string, RDF.Term>();
+      const joinBindings = bindingsWithoutBlankNodes.map(binding => binding.map((term) => {
         if (term.termType !== 'BlankNode') {
           return term;
         }
@@ -124,14 +177,61 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
         blankNodes.set(iri, term);
         return dataFactory.namedNode(iri);
       }));
+      const results = target.sourceWrapper.source.queryBindings(target.operation, targetContext, {
+        joinBindings: { bindings: new ArrayIterator(joinBindings, { autoStart: false }), metadata },
+      });
+      if (blankNodes.size === 0) {
+        return results;
+      }
+      return results.map(result => result
+        .map(term => (term.termType === 'NamedNode' ? blankNodes.get(term.value) : undefined) ?? term));
+    }, { autoStart: false });
+  }
 
-    return target.sourceWrapper.source.queryBindings(
-      target.operation,
-      target.sourceWrapper.context ? context.merge(target.sourceWrapper.context) : context,
-      { joinBindings: { bindings: joinBindings, metadata }},
-    ).map(result => blankNodes.size === 0 ?
-      result :
-      result.map(term => (term.termType === 'NamedNode' ? blankNodes.get(term.value) : undefined) ?? term));
+  /**
+   * Create a key from the values of the given variables.
+   * @param binding A binding.
+   * @param keyVariables The variables of the key.
+   * @return The key, or undefined if the binding does not bind all variables.
+   */
+  public static getKey(binding: RDF.Bindings, keyVariables: RDF.Variable[]): string | undefined {
+    const terms = keyVariables.map(variable => binding.get(variable));
+    if (terms.every(Boolean)) {
+      return JSON.stringify(terms.map(term => termToString(term)));
+    }
+  }
+
+  /**
+   * Split bindings into blocks to send to the sources of the given operations.
+   * As the sources receive the distinct values of the variables of these operations,
+   * a block holds the bindings of at most blockSize distinct values of these variables.
+   * Bindings that do not bind all these variables count as distinct, as they are sent as a whole.
+   * @param bindings The bindings.
+   * @param metadata The metadata of the bindings.
+   * @param operations The operations to which the bindings will be sent.
+   * @param blockSize The maximum number of distinct values per block.
+   * @param maxBlockBindings The maximum number of bindings per block.
+   * @return The blocks of bindings.
+   */
+  public static createBlocks(
+    bindings: AsyncIterator<RDF.Bindings>,
+    metadata: MetadataBindings,
+    operations: Algebra.Operation[],
+    blockSize: number,
+    maxBlockBindings: number,
+  ): AsyncIterator<AsyncIterator<RDF.Bindings>> {
+    const variables = new Set(operations
+      .flatMap(operation => algebraUtils.inScopeVariables(operation).map(variable => variable.value)));
+    const keyVariables = metadata.variables
+      .map(({ variable }) => variable)
+      .filter(variable => variables.has(variable.value));
+    return new KeyedChunkedIterator(
+      bindings,
+      blockSize,
+      maxBlockBindings,
+      binding => ActorRdfJoinMultiBindSource.getKey(binding, keyVariables),
+      { autoStart: false },
+    );
   }
 
   public async getOutput(
@@ -168,11 +268,13 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       entry.output.bindingsStream.close();
     }
 
-    // Slice the smallest stream into chunks according to the block size, so we avoid blocking too long.
-    const chunkedStreams: AsyncIterator<AsyncIterator<RDF.Bindings>> = new ChunkedIterator(
+    // Slice the smallest stream into blocks, so we avoid blocking too long.
+    const chunkedStreams = ActorRdfJoinMultiBindSource.createBlocks(
       smallestStream.bindingsStream,
+      smallestMetadata,
+      targets.map(target => target.operation),
       this.blockSize,
-      { autoStart: false },
+      this.maxBlockBindings,
     );
 
     // For each chunk, pass the query and the bindings to the sources for execution
@@ -363,6 +465,11 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    * @default {25}
    */
   blockSize: number;
+  /**
+   * The maximum amount of bindings to scan to ensure distinctness within a block.
+   * @default {1024}
+   */
+  maxBlockBindings?: number;
   /**
    * The minimum ratio between the largest and smallest stream to bind on operations of different sources.
    * @range {double}

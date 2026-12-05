@@ -8,6 +8,7 @@ import type {
   ComunicaDataFactory,
   FragmentSelectorShape,
   IActionContext,
+  IAskBatchQuery,
   IDataset,
   IPhysicalQueryPlanNode,
   IQueryBindingsOptions,
@@ -69,6 +70,7 @@ export class QuerySourceSparql implements IQuerySource {
    */
   private readonly httpRequestsByPlanNode = new WeakMap<IPhysicalQueryPlanNode, number>();
   private httpQueryMethodRejected = false;
+  private readonly countAvoidance?: ICountAvoidance;
 
   public constructor(
     url: string,
@@ -88,6 +90,7 @@ export class QuerySourceSparql implements IQuerySource {
     forceGetIfUrlLengthBelow: number,
     parseUnsupportedVersions: boolean,
     metadata: Record<string, any>,
+    countAvoidance?: ICountAvoidance,
   ) {
     this.referenceValue = urlBackup;
     this.url = url;
@@ -129,6 +132,7 @@ export class QuerySourceSparql implements IQuerySource {
     this.datasets = metadata.datasets;
     this.extensionFunctions = metadata.extensionFunctions;
     this.propertyFeatures = metadata.propertyFeatures ? new Set(metadata.propertyFeatures) : undefined;
+    this.countAvoidance = countAvoidance;
   }
 
   /**
@@ -315,11 +319,97 @@ export class QuerySourceSparql implements IQuerySource {
       return true;
     }
     // Without propertyFeature overlap, perform the actual ASK query.
-    const query: string = QuerySourceSparql.getQueryStringAsIs(operation, context) ??
-      await this.operationToQuery(operation);
+    const queryAsIs = QuerySourceSparql.getQueryStringAsIs(operation, context);
+    const batchEntry = context.get(KeysQueryOperation.askBatchEntry);
+    if (batchEntry && !queryAsIs) {
+      return batchEntry.fill({ operation, context }, queries => this.sendAskQueries(queries));
+    }
+    return this.sendAsk(operation, context, queryAsIs);
+  }
+
+  protected async sendAsk(operation: Algebra.Ask, context: IActionContext, queryAsIs?: string): Promise<boolean> {
+    const query = queryAsIs ?? await this.operationToQuery(operation);
     this.reportSourceQuery(context, query);
-    const promise = this.endpointFetcher.fetchAsk(this.url, query, this.getRequestOptions(context));
-    return promise;
+    return this.endpointFetcher.fetchAsk(this.url, query, this.getRequestOptions(context));
+  }
+
+  /**
+   * Send the given ASK queries of a batch, in a single SELECT query if there are multiple.
+   * @param queries The ASK queries.
+   * @return The answer to each ASK query.
+   */
+  protected async sendAskQueries(queries: IAskBatchQuery[]): Promise<boolean[]> {
+    if (queries.length === 1) {
+      return [ await this.sendAsk(queries[0].operation, queries[0].context) ];
+    }
+    return this.sendAskQueriesAsSelect(queries);
+  }
+
+  /**
+   * Send the given ASK queries in a single SELECT query,
+   * which binds one variable per ASK query to whether its operation has results.
+   * @param batch The ASK queries.
+   * @return The answer to each ASK query.
+   */
+  protected async sendAskQueriesAsSelect(batch: IAskBatchQuery[]): Promise<boolean[]> {
+    const variables = batch.map((_, index) => this.dataFactory.variable(`ask${index}`));
+    let operation: Algebra.Operation = this.algebraFactory.createBgp([]);
+    for (const [ index, entry ] of batch.entries()) {
+      // Some endpoints correlate equally named variables of different EXISTS expressions,
+      // so we make the variables of each ASK query unique.
+      const input = algebraUtils.renameVariables(
+        entry.operation.input,
+        variable => this.dataFactory.variable(`${variable.value}_b${index}`),
+      );
+      operation = this.algebraFactory.createExtend(
+        operation,
+        variables[index],
+        this.algebraFactory.createExistenceExpression(false, input),
+      );
+    }
+    const query = await this.operationToQuery(this.algebraFactory.createProject(operation, variables));
+    for (const entry of batch) {
+      this.reportSourceQuery(entry.context, query);
+    }
+
+    // Each ASK query may be aborted, e.g., on a timeout, so only abort the request once all of them are aborted.
+    const abortSignal = QuerySourceSparql
+      .abortSignalOfAll(batch.map(entry => entry.context.get(KeysHttp.httpAbortSignal)));
+    const context = abortSignal ?
+      batch[0].context.set(KeysHttp.httpAbortSignal, abortSignal) :
+      batch[0].context.delete(KeysHttp.httpAbortSignal);
+    const bindings = await (await this.queryBindingsRemote(this.url, query, variables, context, [])).toArray();
+    return variables.map((variable) => {
+      // Without a valid answer, assume that the operation has results, so that it is not pruned.
+      const value = bindings[0]?.get(variable)?.value;
+      return value !== 'false' && value !== '0';
+    });
+  }
+
+  /**
+   * Create an abort signal that aborts once all given signals have aborted.
+   * @param signals Abort signals, of which some may be undefined.
+   * @return An abort signal, or undefined if a signal is undefined, as that one is never aborted.
+   */
+  public static abortSignalOfAll(signals: (AbortSignal | undefined)[]): AbortSignal | undefined {
+    if (signals.some(signal => !signal)) {
+      return undefined;
+    }
+    const abortController = new AbortController();
+    let pending = signals.length;
+    const onAbort = (): void => {
+      if (--pending === 0) {
+        abortController.abort();
+      }
+    };
+    for (const signal of <AbortSignal[]> signals) {
+      if (signal.aborted) {
+        onAbort();
+      } else {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+    }
+    return abortController.signal;
   }
 
   public async queryVoid(operation: Algebra.Operation, context: IActionContext): Promise<void> {
@@ -374,8 +464,10 @@ export class QuerySourceSparql implements IQuerySource {
           }
         }
 
-        // Don't send count queries if disabled, or if this is the only source of the query.
-        if (!this.cardinalityCountQueries || context.get(KeysQueryOperation.querySources)?.length === 1) {
+        // Don't send count queries if disabled, if this is the only source of the query,
+        // or if the endpoint did not answer one in time recently.
+        if (!this.cardinalityCountQueries || context.get(KeysQueryOperation.querySources)?.length === 1 ||
+          this.countAvoidance?.isActive(isKnownOperation(operation, Algebra.Types.PATTERN))) {
           return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         }
 
@@ -389,10 +481,17 @@ export class QuerySourceSparql implements IQuerySource {
             dataset: this.url,
           });
           abortController.abort();
+          this.activateCountAvoidance(context, operation);
         }, this.countTimeout);
         const varCount = this.dataFactory.variable('count');
-        const bindingsStream: BindingsStream = await this
-          .queryBindingsRemote(this.url, countQuery, [ varCount ], countContext, []);
+        let bindingsStream: BindingsStream;
+        try {
+          bindingsStream = await this.queryBindingsRemote(this.url, countQuery, [ varCount ], countContext, []);
+        } catch {
+          clearTimeout(timeoutHandler);
+          this.activateCountAvoidance(context, operation);
+          return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
+        }
         bindingsStream
           .on('data', (bindings: Bindings) => {
             clearTimeout(timeoutHandler);
@@ -415,6 +514,7 @@ export class QuerySourceSparql implements IQuerySource {
           .on('error', () => {
             clearTimeout(timeoutHandler);
             resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
+            this.activateCountAvoidance(context, operation);
           })
           .on('end', () => {
             clearTimeout(timeoutHandler);
@@ -434,6 +534,18 @@ export class QuerySourceSparql implements IQuerySource {
         cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url },
         variables: variablesCount,
       }));
+  }
+
+  /**
+   * Stop sending COUNT queries to the endpoint for a while, after one failed or took too long,
+   * unless the query that sent it was aborted.
+   * @param context The context of the query that sent the COUNT query.
+   * @param operation The operation of the COUNT query.
+   */
+  protected activateCountAvoidance(context: IActionContext, operation: Algebra.Operation): void {
+    if (!context.get(KeysHttp.httpAbortSignal)?.aborted) {
+      this.countAvoidance?.activate(isKnownOperation(operation, Algebra.Types.PATTERN));
+    }
   }
 
   /**
@@ -838,4 +950,20 @@ export class QuerySourceSparql implements IQuerySource {
   public toString(): string {
     return `QuerySourceSparql(${this.url})`;
   }
+}
+
+/**
+ * Determines if COUNT queries should not be sent to an endpoint.
+ */
+export interface ICountAvoidance {
+  /**
+   * If no COUNT queries should be sent to an endpoint.
+   * @param pattern If the COUNT query is over a single pattern.
+   */
+  isActive: (pattern: boolean) => boolean;
+  /**
+   * Stop sending COUNT queries to the endpoint for a while.
+   * @param pattern If the COUNT query was over a single pattern.
+   */
+  activate: (pattern: boolean) => void;
 }
