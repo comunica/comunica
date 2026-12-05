@@ -10,7 +10,7 @@ import type { TestResult } from '@comunica/core';
 import { failTest, passTest } from '@comunica/core';
 import type { IJoinEntryWithMetadata, IQuerySource } from '@comunica/types';
 import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
-import { getOperationSource } from '@comunica/utils-query-operation';
+import { getOperationSource, getOperationSources } from '@comunica/utils-query-operation';
 
 /**
  * An RDF Join Entries Sort actor for entries over sources of which the cardinalities are unknown.
@@ -40,7 +40,9 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
     // With a single source, e.g., a local file, the existing sorts apply as before.
     const sources = new Set<IQuerySource>();
     for (const entry of action.entries) {
-      ActorRdfJoinEntriesSortFreeVariables.addSources(entry.operation, sources);
+      for (const { source } of getOperationSources(entry.operation)) {
+        sources.add(source);
+      }
     }
     if (sources.size < 2) {
       return failTest(`Actor ${this.name} can only sort entries of which operations are assigned to multiple sources`);
@@ -80,22 +82,6 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
     }
 
     return { entries: sortedEntries };
-  }
-
-  /**
-   * Add the sources that the given operation, or the inputs of the given union, are assigned to.
-   * @param operation An operation.
-   * @param sources The sources to add to.
-   */
-  public static addSources(operation: Algebra.Operation, sources: Set<IQuerySource>): void {
-    const source = getOperationSource(operation);
-    if (source) {
-      sources.add(source.source);
-    } else if (isKnownOperation(operation, Algebra.Types.UNION)) {
-      for (const input of operation.input) {
-        ActorRdfJoinEntriesSortFreeVariables.addSources(input, sources);
-      }
-    }
   }
 
   /**
