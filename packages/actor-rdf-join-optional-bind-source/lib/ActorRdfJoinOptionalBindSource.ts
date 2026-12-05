@@ -19,6 +19,7 @@ import {
   doesShapeAcceptOperationInContext,
   getOperationSource,
   getSafeBindings,
+  getSourceOperations,
   getSourceSelectorShape,
   materializeOperation,
 } from '@comunica/utils-query-operation';
@@ -157,8 +158,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
    * Left join a block of bindings with the right operation.
    *
    * The distinct values of the bindings for the key variables are joined with the right operation as VALUES,
-   * each with a row number, so that results can be assigned to the rows that produced them,
-   * even if a row with unbound values produces results that agree with another row.
+   * each with a row number, so that results can be traced back to their producing rows.
    *
    * Blank nodes can not be passed in VALUES, so bindings with a blank node for a key variable
    * are bound into the right operation one by one instead, as by the optional bind join.
@@ -177,6 +177,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     algebraFactory: AlgebraFactory,
     dataFactory: ComunicaDataFactory,
   ): Promise<Bindings[]> {
+    // Turn the distinct keys of the block into VALUES rows, and keep those with blank nodes to bind one by one
     const rowVariable = dataFactory.variable(ActorRdfJoinOptionalBindSource.ROW_VARIABLE);
     const keys = new Set<string>();
     const rowKeys: string[] = [];
@@ -204,6 +205,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
       }
     }
 
+    // Group the results by the key of the left bindings that produced them
     const resultsByKey = new Map<string, Bindings[]>();
     const addResult = (key: string, result: Bindings): void => {
       const keyResults = resultsByKey.get(key);
@@ -215,7 +217,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     };
     const evaluations: Promise<void>[] = [];
     if (rows.length > 0) {
-      // The block is joined with each branch of a union, so that each branch with a single source receives it at once
+      // The block is joined with each branch of a union, so that each branch with a single source receives it together
       const values = algebraFactory.createValues([ ...keyVariables, rowVariable ], rows);
       const right = action.entries[1].operation;
       let operation: Algebra.Operation = right.type === Algebra.Types.UNION && !getOperationSource(right) ?
@@ -247,6 +249,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     }
     await Promise.all(evaluations);
 
+    // Merge each left binding with the results for its key, or keep it as is if none of these are compatible
     return bindings.flatMap((binding) => {
       const joined = (resultsByKey.get(ActorRdfJoinOptionalBindSource.getKey(binding, keyVariables)) ?? [])
         .map(result => binding.merge(result))
@@ -285,22 +288,6 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
   }
 
   /**
-   * Determine the operations with a source annotation in the given operation, without descending into them.
-   * @param operation An operation.
-   */
-  public static getSourceOperations(operation: Algebra.Operation): Algebra.Operation[] {
-    if (getOperationSource(operation)) {
-      return [ operation ];
-    }
-    const input: Algebra.Operation | Algebra.Operation[] | undefined = (<any> operation).input;
-    if (!input) {
-      return [];
-    }
-    return (Array.isArray(input) ? input : [ input ])
-      .flatMap(child => ActorRdfJoinOptionalBindSource.getSourceOperations(child));
-  }
-
-  /**
    * Check if an operation with a source annotation in the given operation has a source that accepts join bindings.
    * @param operation An operation.
    * @param context The action context.
@@ -309,7 +296,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     operation: Algebra.Operation,
     context: IActionContext,
   ): Promise<boolean> {
-    for (const sourceOperation of ActorRdfJoinOptionalBindSource.getSourceOperations(operation)) {
+    for (const sourceOperation of getSourceOperations(operation)) {
       const shape = await getSourceSelectorShape(getOperationSource(sourceOperation)!, context);
       if (doesShapeAcceptOperationInContext(shape, sourceOperation, context, { joinBindings: true })) {
         return true;

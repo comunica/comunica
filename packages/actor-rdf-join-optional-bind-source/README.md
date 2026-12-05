@@ -13,8 +13,7 @@ so that each branch with a single source can receive the block in one request.
 Each row of the `VALUES` has a row number, so that results are assigned to the bindings that produced them.
 
 This actor can only work if a source of the second operation accepts pushing down joins (selector shape must allow `joinBindings`),
-such as a SPARQL endpoint, as blocks only save requests to such sources, and not to local sources such as files.
-Empty second operations are left to other actors, as fetching them once is cheaper than a request per block.
+such as a SPARQL endpoint.
 
 Each block will contain distinct values of the variables of the second operation.
 Since bindings with the same values for these variables are only sent once,
@@ -47,6 +46,11 @@ SELECT ?friend ?mbox WHERE {
 }
 ```
 
+The row numbers of the `VALUES` are not part of this query,
+as the inner bind-source join only sends the values of the variables that the block shares with the pattern,
+and joins the results with the rows of the block itself.
+If a row of the block leaves one of these variables unbound, as `UNDEF`,
+the inner bind-source join sends the rows as a whole instead, including their row numbers.
 The results for `ex:bob` are added to both bindings with `ex:bob`,
 and the binding with `ex:carol` is kept without `?mbox`, as there are no results for it.
 
