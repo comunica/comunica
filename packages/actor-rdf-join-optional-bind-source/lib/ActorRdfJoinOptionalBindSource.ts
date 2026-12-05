@@ -1,7 +1,5 @@
-import { ActorRdfJoinMultiBind } from '@comunica/actor-rdf-join-inner-multi-bind';
-import type { IBindTarget } from '@comunica/actor-rdf-join-inner-multi-bind-source';
-import { ActorRdfJoinMultiBindSource } from '@comunica/actor-rdf-join-inner-multi-bind-source';
 import { ActorRdfJoinOptionalBind } from '@comunica/actor-rdf-join-optional-bind';
+import type { MediatorQueryOperation } from '@comunica/bus-query-operation';
 import type {
   IActionRdfJoin,
   IActorRdfJoinArgs,
@@ -13,25 +11,42 @@ import { KeysInitQuery } from '@comunica/context-entries';
 import type { TestResult } from '@comunica/core';
 import { failTest, passTestWithSideData } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
-import type { ComunicaDataFactory, IActionContext, MetadataBindings } from '@comunica/types';
-import { getVariableNames, inScopeVariables } from '@comunica/utils-algebra';
+import type { Bindings, ComunicaDataFactory, IActionContext } from '@comunica/types';
+import { Algebra, AlgebraFactory, getVariableNames } from '@comunica/utils-algebra';
+import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { KeyedChunkedIterator } from '@comunica/utils-iterator';
 import {
   doesShapeAcceptOperationInContext,
   getOperationSource,
+  getSafeBindings,
   getSourceSelectorShape,
+  materializeOperation,
 } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator, MultiTransformIterator, TransformIterator } from 'asynciterator';
+import { termToString } from 'rdf-string';
 
 /**
  * A comunica Optional Bind Source RDF Join Actor.
- * It sends blocks of left bindings to the source of the right operation, and adds the left bindings without results.
+ *
+ * As the inner bind-source join, it slices the left stream into blocks of distinct values,
+ * and passes each block to the sources of the right operation.
+ * Instead of querying these sources directly, it joins each block with the right operation as VALUES,
+ * which is planned like any other inner join, so that the inner bind-source join passes the block
+ * to the source of the right operation, or to each of its sources.
+ * It then adds the left bindings without results.
  */
 export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
+  /**
+   * The variable that numbers the rows of a block, which is removed from the results.
+   */
+  public static readonly ROW_VARIABLE = '__comunica_optional_bind_source_row';
+
   public readonly selectivityModifier: number;
   public readonly blockSize: number;
   public readonly maxBlockBindings: number;
+  public readonly mediatorQueryOperation: MediatorQueryOperation;
 
   public constructor(args: IActorRdfJoinOptionalBindSourceArgs) {
     super(args, {
@@ -41,36 +56,77 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
       canHandleUndefs: true,
       requiresVariableOverlap: true,
       canHandleExpression: true,
-      pushesBindingsToSource: true,
     });
     this.selectivityModifier = args.selectivityModifier;
     this.blockSize = args.blockSize;
     this.maxBlockBindings = args.maxBlockBindings;
+    this.mediatorQueryOperation = args.mediatorQueryOperation;
+  }
+
+  /**
+   * Create a key from the values of the given variables.
+   * In contrast to the inner bind-source join, unbound variables are part of the key,
+   * as they are passed as UNDEF in VALUES.
+   * @param binding A binding.
+   * @param keyVariables The variables of the key.
+   * @return The key.
+   */
+  public static getKey(binding: RDF.Bindings, keyVariables: RDF.Variable[]): string {
+    return JSON.stringify(keyVariables.map((variable) => {
+      const term = binding.get(variable);
+      return term ? termToString(term) : null;
+    }));
+  }
+
+  /**
+   * Split bindings into blocks to join with the right operation.
+   * As the right operation is joined with the distinct values of the given variables,
+   * a block holds the bindings of at most blockSize distinct values of these variables.
+   * @param bindings The bindings.
+   * @param keyVariables The variables of the bindings that occur in the right operation or the expression.
+   * @param blockSize The maximum number of distinct values per block.
+   * @param maxBlockBindings The maximum number of bindings per block.
+   * @return The blocks of bindings.
+   */
+  public static createBlocks(
+    bindings: AsyncIterator<Bindings>,
+    keyVariables: RDF.Variable[],
+    blockSize: number,
+    maxBlockBindings: number,
+  ): AsyncIterator<AsyncIterator<Bindings>> {
+    return new KeyedChunkedIterator(
+      bindings,
+      blockSize,
+      maxBlockBindings,
+      binding => ActorRdfJoinOptionalBindSource.getKey(binding, keyVariables),
+      { autoStart: false },
+    );
   }
 
   protected async getOutput(action: IActionRdfJoin): Promise<IActorRdfJoinOutputInner> {
     const dataFactory: ComunicaDataFactory = action.context.getSafe(KeysInitQuery.dataFactory);
+    const algebraFactory = new AlgebraFactory(dataFactory);
 
-    // Destroy the right stream, since its results are obtained by binding
+    // Destroy the right stream, since its results are obtained per block
     action.entries[1].output.bindingsStream.destroy();
 
-    const target: IBindTarget = {
-      sourceWrapper: getOperationSource(action.entries[1].operation)!,
-      operation: ActorRdfJoinOptionalBind.getBindOperation(action),
-    };
-    const metadata = await action.entries[0].output.metadata();
-    // Slice the left stream into blocks, and join each block with the right operation in the source
-    const chunks = ActorRdfJoinMultiBindSource.createBlocks(
+    // The variables of the left bindings that occur in the right operation or the expression
+    const variables = getVariableNames(ActorRdfJoinOptionalBind.getBindOperation(action));
+    const keyVariables = (await action.entries[0].output.metadata()).variables
+      .map(({ variable }) => variable)
+      .filter(variable => variables.has(variable.value));
+
+    // Slice the left stream into blocks, so we avoid blocking too long.
+    const chunks = ActorRdfJoinOptionalBindSource.createBlocks(
       action.entries[0].output.bindingsStream,
-      metadata,
-      [ target.operation ],
+      keyVariables,
       this.blockSize,
       this.maxBlockBindings,
     );
     // A block is joined as soon as it is read, so that the blocks in the buffer are joined in parallel
-    const joinChunk = (chunk: AsyncIterator<RDF.Bindings>): AsyncIterator<RDF.Bindings> => {
-      const results = chunk.toArray().then(bindings => ActorRdfJoinOptionalBindSource
-        .joinBlock(target, bindings, metadata, action.context, dataFactory));
+    const joinChunk = (chunk: AsyncIterator<Bindings>): AsyncIterator<Bindings> => {
+      const results = chunk.toArray()
+        .then(bindings => this.joinBlock(action, keyVariables, bindings, algebraFactory, dataFactory));
       results.catch(() => {
         // Errors are emitted by the iterator once it is read
       });
@@ -98,31 +154,168 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
   }
 
   /**
-   * Left join a block of bindings with an operation in a source.
-   * Blank nodes are handled as in {@link ActorRdfJoinMultiBindSource.queryTarget}.
-   * @param target The operation and its source.
+   * Left join a block of bindings with the right operation.
+   *
+   * The distinct values of the bindings for the key variables are joined with the right operation as VALUES,
+   * each with a row number, so that results can be assigned to the rows that produced them,
+   * even if a row with unbound values produces results that agree with another row.
+   *
+   * Blank nodes can not be passed in VALUES, so bindings with a blank node for a key variable
+   * are bound into the right operation one by one instead, as by the optional bind join.
+   *
+   * @param action The join action.
+   * @param keyVariables The variables of the left bindings that occur in the right operation or the expression.
    * @param bindings The left bindings.
-   * @param metadata The metadata of the left bindings.
-   * @param context The action context.
+   * @param algebraFactory The algebra factory.
    * @param dataFactory The data factory.
    * @return The joined bindings, and the left bindings without results.
    */
-  public static async joinBlock(
-    target: IBindTarget,
-    bindings: RDF.Bindings[],
-    metadata: MetadataBindings,
-    context: IActionContext,
+  public async joinBlock(
+    action: IActionRdfJoin,
+    keyVariables: RDF.Variable[],
+    bindings: Bindings[],
+    algebraFactory: AlgebraFactory,
     dataFactory: ComunicaDataFactory,
-  ): Promise<RDF.Bindings[]> {
-    const results = await ActorRdfJoinMultiBindSource
-      .queryTarget(target, new ArrayIterator(bindings, { autoStart: false }), metadata, context, dataFactory)
-      .toArray();
+  ): Promise<Bindings[]> {
+    const rowVariable = dataFactory.variable(ActorRdfJoinOptionalBindSource.ROW_VARIABLE);
+    const keys = new Set<string>();
+    const rowKeys: string[] = [];
+    const rows: Record<string, RDF.NamedNode | RDF.Literal>[] = [];
+    const blankNodeBindings: [ string, Bindings ][] = [];
+    for (const binding of bindings) {
+      const key = ActorRdfJoinOptionalBindSource.getKey(binding, keyVariables);
+      if (!keys.has(key)) {
+        keys.add(key);
+        if (keyVariables.some(variable => binding.get(variable)?.termType === 'BlankNode')) {
+          blankNodeBindings.push([ key, binding ]);
+        } else {
+          const row: Record<string, RDF.NamedNode | RDF.Literal> = {
+            [rowVariable.value]: dataFactory.literal(`${rows.length}`),
+          };
+          for (const variable of keyVariables) {
+            const term = binding.get(variable);
+            if (term) {
+              row[variable.value] = <RDF.NamedNode | RDF.Literal> term;
+            }
+          }
+          rowKeys.push(key);
+          rows.push(row);
+        }
+      }
+    }
 
-    // Results contain the values of the left bindings, so the left bindings without results are those that no
-    // result agrees with.
-    const unmatched = bindings.filter(binding => !results
-      .some(result => [ ...binding ].every(([ variable, term ]) => result.get(variable)?.equals(term))));
-    return [ ...results, ...unmatched ];
+    const resultsByKey = new Map<string, Bindings[]>();
+    const addResult = (key: string, result: Bindings): void => {
+      const keyResults = resultsByKey.get(key);
+      if (keyResults) {
+        keyResults.push(result);
+      } else {
+        resultsByKey.set(key, [ result ]);
+      }
+    };
+    const evaluations: Promise<void>[] = [];
+    if (rows.length > 0) {
+      // The block is joined with each branch of a union, so that each branch with a single source receives it at once
+      const values = algebraFactory.createValues([ ...keyVariables, rowVariable ], rows);
+      const right = action.entries[1].operation;
+      let operation: Algebra.Operation = right.type === Algebra.Types.UNION && !getOperationSource(right) ?
+        algebraFactory.createUnion((<Algebra.Union> right).input
+          .map(branch => ActorRdfJoinOptionalBindSource.joinValues(algebraFactory, values, branch)), false) :
+        ActorRdfJoinOptionalBindSource.joinValues(algebraFactory, values, right);
+      if (action.expression) {
+        operation = algebraFactory.createFilter(operation, action.expression);
+      }
+      evaluations.push(this.evaluate(operation, action.context).then((results) => {
+        for (const result of results) {
+          addResult(rowKeys[Number.parseInt(result.get(rowVariable)!.value, 10)], result.delete(rowVariable));
+        }
+      }));
+    }
+    if (blankNodeBindings.length > 0) {
+      const bindOperation = ActorRdfJoinOptionalBind.getBindOperation(action);
+      const bindingsFactory = new BindingsFactory(dataFactory);
+      for (const [ key, binding ] of blankNodeBindings) {
+        const operation = materializeOperation(bindOperation, binding, algebraFactory, bindingsFactory, {
+          bindFilter: true,
+        });
+        evaluations.push(this.evaluate(operation, action.context).then((results) => {
+          for (const result of results) {
+            addResult(key, result);
+          }
+        }));
+      }
+    }
+    await Promise.all(evaluations);
+
+    return bindings.flatMap((binding) => {
+      const joined = (resultsByKey.get(ActorRdfJoinOptionalBindSource.getKey(binding, keyVariables)) ?? [])
+        .map(result => binding.merge(result))
+        .filter((result): result is Bindings => result !== undefined);
+      return joined.length > 0 ? joined : [ binding ];
+    });
+  }
+
+  /**
+   * Evaluate an operation into an array of bindings.
+   * @param operation An operation.
+   * @param context The action context.
+   */
+  protected async evaluate(operation: Algebra.Operation, context: IActionContext): Promise<Bindings[]> {
+    return await getSafeBindings(await this.mediatorQueryOperation.mediate({ operation, context }))
+      .bindingsStream.toArray();
+  }
+
+  /**
+   * Join values with an operation.
+   * The inputs of a join without source annotation become inputs of the new join, so they are planned together,
+   * but a join with a source annotation is kept as a whole, so that it is still sent to its source.
+   * @param algebraFactory The algebra factory.
+   * @param values The values.
+   * @param operation The operation.
+   */
+  public static joinValues(
+    algebraFactory: AlgebraFactory,
+    values: Algebra.Values,
+    operation: Algebra.Operation,
+  ): Algebra.Operation {
+    const inputs = operation.type === Algebra.Types.JOIN && !getOperationSource(operation) ?
+        (<Algebra.Join> operation).input :
+        [ operation ];
+    return algebraFactory.createJoin([ values, ...inputs ], false);
+  }
+
+  /**
+   * Determine the operations with a source annotation in the given operation, without descending into them.
+   * @param operation An operation.
+   */
+  public static getSourceOperations(operation: Algebra.Operation): Algebra.Operation[] {
+    if (getOperationSource(operation)) {
+      return [ operation ];
+    }
+    const input: Algebra.Operation | Algebra.Operation[] | undefined = (<any> operation).input;
+    if (!input) {
+      return [];
+    }
+    return (Array.isArray(input) ? input : [ input ])
+      .flatMap(child => ActorRdfJoinOptionalBindSource.getSourceOperations(child));
+  }
+
+  /**
+   * Check if an operation with a source annotation in the given operation has a source that accepts join bindings.
+   * @param operation An operation.
+   * @param context The action context.
+   */
+  public static async hasSourceAcceptingBindings(
+    operation: Algebra.Operation,
+    context: IActionContext,
+  ): Promise<boolean> {
+    for (const sourceOperation of ActorRdfJoinOptionalBindSource.getSourceOperations(operation)) {
+      const shape = await getSourceSelectorShape(getOperationSource(sourceOperation)!, context);
+      if (doesShapeAcceptOperationInContext(shape, sourceOperation, context, { joinBindings: true })) {
+        return true;
+      }
+    }
+    return false;
   }
 
   public async getJoinCoefficients(
@@ -136,26 +329,9 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     if (metadatas[1].cardinality.value === 0) {
       return failTest(`Actor ${this.name} can not bind on an empty right entry`);
     }
-
-    // The right operation must have a source that accepts bindings for it
-    const sourceWrapper = getOperationSource(action.entries[1].operation);
-    if (!sourceWrapper) {
-      return failTest(`Actor ${this.name} can only bind on a right operation with a source annotation`);
-    }
-    const operation = ActorRdfJoinOptionalBind.getBindOperation(action);
-    const selectorShape = await getSourceSelectorShape(sourceWrapper, action.context);
-    if (!doesShapeAcceptOperationInContext(selectorShape, operation, action.context, { joinBindings: true })) {
-      return failTest(`Actor ${this.name} detected a source that can not handle passing down join bindings`);
-    }
-    if (!ActorRdfJoinMultiBind.canBindWithOperation(operation, inScopeVariables(action.entries[0].operation))) {
-      return failTest(`Actor ${this.name} can not bind on Extend, Group, or conflicting LeftJoin/Minus operations`);
-    }
-    // The source evaluates the expression before joining with the left bindings, so it must not use their variables
-    if (action.expression) {
-      const expressionVariables = getVariableNames(action.expression);
-      if (metadatas[0].variables.some(({ variable }) => expressionVariables.has(variable.value))) {
-        return failTest(`Actor ${this.name} can not bind with an expression over variables of the left entry`);
-      }
+    // Blocks only save requests to sources that accept bindings, e.g., SPARQL endpoints, but not local files
+    if (!await ActorRdfJoinOptionalBindSource.hasSourceAcceptingBindings(action.entries[1].operation, action.context)) {
+      return failTest(`Actor ${this.name} detected no source that can handle passing down join bindings`);
     }
 
     const requestInitialTimes = ActorRdfJoin.getRequestInitialTimes(metadatas);
@@ -165,7 +341,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
       context: action.context,
     })).selectivity * this.selectivityModifier;
 
-    // As the optional bind join, but with one request per block of left bindings
+    // As the optional bind join, but with one request per block of left bindings to each source
     return passTestWithSideData({
       iterations: metadatas[0].cardinality.value * (1 + metadatas[1].cardinality.value * selectivity / this.blockSize),
       persistedItems: 0,
@@ -189,12 +365,16 @@ export interface IActorRdfJoinOptionalBindSourceArgs extends IActorRdfJoinArgs {
   selectivityModifier: number;
   /**
    * The maximum amount of bindings to send to the source per block.
-   * @default {16}
+   * @default {25}
    */
   blockSize: number;
   /**
-   * The maximum amount of left bindings to scan to ensure distinctness within a block.
+   * The maximum amount of bindings to scan to ensure distinctness within a block.
    * @default {1024}
    */
   maxBlockBindings: number;
+  /**
+   * The query operation mediator
+   */
+  mediatorQueryOperation: MediatorQueryOperation;
 }
