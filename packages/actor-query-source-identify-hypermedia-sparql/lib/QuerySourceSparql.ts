@@ -471,8 +471,6 @@ export class QuerySourceSparql implements IQuerySource {
           return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         }
 
-        // The count timeout applies from when the request is sent, as it may first wait in the HTTP layer,
-        // such as for the retry of a rate-limited request.
         // On timeout, the request is aborted, so that it does not keep occupying the endpoint.
         const httpTimeout = context.get(KeysHttp.httpTimeout);
         const countContext = context
