@@ -19,10 +19,11 @@ The federation is benchmarked in three modes, as three jbr combinations of the h
 |---|---|---|---|
 | `combination_0` | COUNT | Estimates cardinalities with COUNT queries (the default configuration) | Default |
 | `combination_1` | ASK | Sends no COUNT queries, and prunes sources without results with ASK queries | Default |
-| `combination_2` | VoID | Estimates cardinalities from the VoID descriptions of the endpoints | With `--emitVoid` |
+| `combination_2` | VoID | Estimates cardinalities from the VoID descriptions of the endpoints (the default configuration) | With `--emitVoid` |
 
-The configurations of the federation in `config/` import the default configuration of the engine,
-and only override the parameters of the mode, so they follow changes to the default configuration.
+The COUNT and VoID modes both use the default configuration of the federation engine.
+The configuration of the ASK mode in `config/` imports the default configuration of the engine,
+and only overrides the parameters of this mode.
 
 ## Running
 
