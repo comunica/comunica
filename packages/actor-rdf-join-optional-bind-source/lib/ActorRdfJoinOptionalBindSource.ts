@@ -249,7 +249,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     }
     await Promise.all(evaluations);
 
-    // Merge each left binding with the results for its key, or keep it as is if none of these are compatible
+    // Merge each left binding with the results for its key
     return bindings.flatMap((binding) => {
       const joined = (resultsByKey.get(ActorRdfJoinOptionalBindSource.getKey(binding, keyVariables)) ?? [])
         .map(result => binding.merge(result))
