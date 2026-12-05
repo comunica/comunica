@@ -43,6 +43,7 @@
     "@comunica/utils-algebra": "^5.5.0",
     "@comunica/utils-expression-evaluator": "^5.5.1",
     "@rdfjs/types": "*",
+    "big-collections": "^1.0.1",
     "rdf-string": "^2.0.1"
   }
 }

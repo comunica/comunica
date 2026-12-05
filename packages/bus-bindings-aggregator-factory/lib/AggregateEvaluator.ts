@@ -2,6 +2,7 @@ import { KeysExpressionEvaluator } from '@comunica/context-entries';
 import type { IExpressionEvaluator, ISuperTypeProvider } from '@comunica/types';
 import * as Eval from '@comunica/utils-expression-evaluator';
 import type * as RDF from '@rdfjs/types';
+import { BigSet } from 'big-collections';
 import * as RdfString from 'rdf-string';
 
 /**
@@ -30,7 +31,7 @@ export abstract class AggregateEvaluator {
     this.superTypeProvider = evaluator.context.getSafe(KeysExpressionEvaluator.superTypeProvider);
     this.termTransformer = new Eval.TermTransformer(this.superTypeProvider);
 
-    this.variableValues = new Set();
+    this.variableValues = new BigSet();
   }
 
   protected abstract putTerm(term: RDF.Term): void;
