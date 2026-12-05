@@ -134,7 +134,6 @@ export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
     })).selectivity * this.selectivityModifier;
 
     return passTestWithSideData({
-      // Each left binding is bound and joined, as in the hash join, which also counts its inputs
       iterations: metadatas[0].cardinality.value * (1 + metadatas[1].cardinality.value * selectivity),
       persistedItems: 0,
       blockingItems: 0,
