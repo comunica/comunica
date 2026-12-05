@@ -177,7 +177,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
 
     // As the optional bind join, but with one request per block of left bindings
     return passTestWithSideData({
-      iterations: metadatas[0].cardinality.value * metadatas[1].cardinality.value * selectivity / this.blockSize,
+      iterations: metadatas[0].cardinality.value * (1 + metadatas[1].cardinality.value * selectivity / this.blockSize),
       persistedItems: 0,
       blockingItems: 0,
       requestTime: requestInitialTimes[0] +
