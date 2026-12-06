@@ -44,6 +44,7 @@
     "@comunica/bus-rdf-join-selectivity": "^5.5.1",
     "@comunica/core": "^5.5.1",
     "@comunica/mediatortype-accuracy": "^5.5.1",
-    "@comunica/utils-algebra": "^5.5.0"
+    "@comunica/utils-algebra": "^5.5.0",
+    "@rdfjs/types": "*"
   }
 }
