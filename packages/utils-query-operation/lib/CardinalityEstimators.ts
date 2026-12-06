@@ -141,34 +141,40 @@ export async function estimateInputBoundedCardinality(
 }
 
 /**
- * Estimate the cardinality of a minus, by taking into account the input cardinalities.
+ * Estimate the cardinality of a minus.
+ * @param minus The minus operation.
+ * @param dataset The dataset to estimate the cardinality in.
+ * @return The estimated cardinality of the minus.
  */
 export async function estimateMinusCardinality(
   minus: Algebra.Minus,
   dataset: IDataset,
 ): Promise<QueryResultCardinality> {
   const estimateFirst = await estimateCardinality(minus.input[0], dataset);
-  const estimateSecond = await estimateCardinality(minus.input[1], dataset);
-  return {
-    type: 'estimate',
-    value: Math.max(estimateFirst.value - estimateSecond.value, 0),
-    dataset: dataset.uri,
-  };
+  if (estimateFirst.value === 0) {
+    return estimateFirst;
+  }
+  return { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: dataset.uri };
 }
 
 /**
  * Estimate the cardinality of a slice operation, taking into account the input cardinality and the slice range.
+ * The offset is only subtracted from exact cardinalities, as an estimate minus the offset can be too low.
+ * @param slice The slice operation.
+ * @param dataset The dataset to estimate the cardinality in.
+ * @return The estimated cardinality of the slice.
  */
 export async function estimateSliceCardinality(
   slice: Algebra.Slice,
   dataset: IDataset,
 ): Promise<QueryResultCardinality> {
-  const estimate = await estimateCardinality(slice.input, dataset);
-  if (estimate.value > 0) {
+  // The input's cardinality may be cached, so it must not be modified.
+  const estimate = { ...await estimateCardinality(slice.input, dataset) };
+  if (estimate.type === 'exact') {
     estimate.value = Math.max(estimate.value - slice.start, 0);
-    if (slice.length !== undefined) {
-      estimate.value = Math.min(estimate.value, slice.length);
-    }
+  }
+  if (slice.length !== undefined) {
+    estimate.value = Math.min(estimate.value, slice.length);
   }
   return estimate;
 }

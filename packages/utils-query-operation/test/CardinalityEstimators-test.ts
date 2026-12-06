@@ -215,11 +215,21 @@ describe('CardinalityEstimators', () => {
       expect(dataset.getCardinality).toHaveBeenNthCalledWith(3, (<any> operation).patterns[1]);
     });
 
-    it('should return estimate for slice', async() => {
-      const operation = AF.createSlice(pattern1, 1, 2);
+    it.each([
+      [ 'with offset and length', 1, 1, 1 ],
+      [ 'with offset and a length above the estimate', 1, 3, 2 ],
+      [ 'with offset without length', 1, undefined, 2 ],
+      [ 'with an offset above the estimate', 5, undefined, 2 ],
+    ])('should return estimate for slice over an estimate %s, without subtracting the offset', async(
+      _description,
+      start,
+      length,
+      value,
+    ) => {
+      const operation = AF.createSlice(pattern1, start, length);
       await expect(estimateCardinality(operation, dataset)).resolves.toEqual({
         type: 'estimate',
-        value: 1,
+        value,
         dataset: datasetUri,
       });
       expect(dataset.getCardinality).toHaveBeenCalledTimes(2);
@@ -227,16 +237,31 @@ describe('CardinalityEstimators', () => {
       expect(dataset.getCardinality).toHaveBeenNthCalledWith(2, operation.input);
     });
 
-    it('should return estimate for slice without length', async() => {
-      const operation = AF.createSlice(pattern1, 1);
+    it.each([
+      [ 'with offset and length', 1, 1, 1 ],
+      [ 'with offset and a length above the remainder', 1, 3, 2 ],
+      [ 'with offset without length', 1, undefined, 2 ],
+      [ 'with an offset above the cardinality', 5, undefined, 0 ],
+    ])('should return exact for slice over an exact cardinality %s', async(_description, start, length, value) => {
+      const operation = AF.createSlice(AF.createValues([], [{}, {}, {}]), start, length);
       await expect(estimateCardinality(operation, dataset)).resolves.toEqual({
-        type: 'estimate',
+        type: 'exact',
+        value,
+        dataset: datasetUri,
+      });
+    });
+
+    it('should not modify the cardinality of the input of a slice', async() => {
+      const inputCardinality: QueryResultCardinality = { type: 'exact', value: 3, dataset: datasetUri };
+      jest.spyOn(dataset, 'getCardinality')
+        .mockImplementation(async operation => operation.type === Algebra.Types.PATTERN ? inputCardinality : undefined);
+      const operation = AF.createSlice(pattern1, 1, 1);
+      await expect(estimateCardinality(operation, dataset)).resolves.toEqual({
+        type: 'exact',
         value: 1,
         dataset: datasetUri,
       });
-      expect(dataset.getCardinality).toHaveBeenCalledTimes(2);
-      expect(dataset.getCardinality).toHaveBeenNthCalledWith(1, operation);
-      expect(dataset.getCardinality).toHaveBeenNthCalledWith(2, operation.input);
+      expect(inputCardinality).toEqual({ type: 'exact', value: 3, dataset: datasetUri });
     });
 
     it('should return estimate for slice over nop', async() => {
@@ -251,17 +276,28 @@ describe('CardinalityEstimators', () => {
       expect(dataset.getCardinality).toHaveBeenNthCalledWith(2, operation.input);
     });
 
-    it('should return estimate for minus', async() => {
+    it('should return estimated infinity for minus', async() => {
       const operation = AF.createMinus(pattern1, pattern2);
       await expect(estimateCardinality(operation, dataset)).resolves.toEqual({
         type: 'estimate',
+        value: Number.POSITIVE_INFINITY,
+        dataset: datasetUri,
+      });
+      expect(dataset.getCardinality).toHaveBeenCalledTimes(2);
+      expect(dataset.getCardinality).toHaveBeenNthCalledWith(1, operation);
+      expect(dataset.getCardinality).toHaveBeenNthCalledWith(2, operation.input[0]);
+    });
+
+    it('should return exact 0 for minus over an empty first input', async() => {
+      const operation = AF.createMinus(AF.createNop(), pattern2);
+      await expect(estimateCardinality(operation, dataset)).resolves.toEqual({
+        type: 'exact',
         value: 0,
         dataset: datasetUri,
       });
-      expect(dataset.getCardinality).toHaveBeenCalledTimes(3);
+      expect(dataset.getCardinality).toHaveBeenCalledTimes(2);
       expect(dataset.getCardinality).toHaveBeenNthCalledWith(1, operation);
       expect(dataset.getCardinality).toHaveBeenNthCalledWith(2, operation.input[0]);
-      expect(dataset.getCardinality).toHaveBeenNthCalledWith(3, operation.input[1]);
     });
 
     it('should return estimate for pattern', async() => {
