@@ -74,7 +74,7 @@ export async function estimateCardinality(
     case Algebra.Types.SLICE:
       return estimateSliceCardinality((<Algebra.Slice> operation), dataset);
     case Algebra.Types.MINUS:
-      return estimateMinusCardinality((<Algebra.Minus> operation), dataset);
+      return estimateInputBoundedCardinality((<Algebra.Minus> operation).input[0], dataset);
     case Algebra.Types.VALUES:
       return { type: 'exact', value: (<Algebra.Values> operation).bindings.length, dataset: dataset.uri };
     case Algebra.Types.SERVICE:
@@ -142,6 +142,7 @@ export async function estimateInputBoundedCardinality(
 
 /**
  * Estimate the cardinality of a minus.
+ * @deprecated Use {@link estimateInputBoundedCardinality} with the first input of the minus instead.
  * @param minus The minus operation.
  * @param dataset The dataset to estimate the cardinality in.
  * @return The estimated cardinality of the minus.
