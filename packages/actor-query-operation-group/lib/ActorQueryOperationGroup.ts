@@ -54,7 +54,7 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
     const bindingsFactory = await BindingsFactory.create(this.mediatorMergeBindingsContext, context, dataFactory);
 
-    // Get result stream for the input query, of which only the cardinality is needed for a count-star
+    // Get result stream for the input query
     const { input, aggregates } = operation;
     const countAll = ActorQueryOperationGroup.isCountAll(operation);
     const outputRaw = await this.mediatorQueryOperation.mediate({
