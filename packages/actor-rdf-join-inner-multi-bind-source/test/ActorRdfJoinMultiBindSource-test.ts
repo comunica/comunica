@@ -367,6 +367,58 @@ describe('ActorRdfJoinMultiBindSource', () => {
     });
 
     describe('getJoinCoefficients', () => {
+      it('should charge a request per block to the source of the remaining entries', async() => {
+        const metadata = (cardinality: number, requestTime: number): any => ({
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: cardinality },
+          requestTime,
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        });
+        // Three blocks of at most two bindings, each sent in a single request for both remaining entries
+        await expect(actor.getJoinCoefficients(
+          {
+            type: 'inner',
+            entries: [
+              { output: <any>{}, operation: assignOperationSource(AF.createNop(), source1) },
+              { output: <any>{}, operation: assignOperationSource(AF.createNop(), source1) },
+              { output: <any>{}, operation: assignOperationSource(AF.createNop(), source1) },
+            ],
+            context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }),
+          },
+          { metadatas: [ metadata(5, 10), metadata(10, 20), metadata(20, 20) ]},
+        )).resolves.toPassTest({
+          iterations: 1,
+          persistedItems: 5,
+          blockingItems: 5,
+          requestTime: 10 + 3 * 20,
+        });
+      });
+
+      it('should not charge requests for empty entries', async() => {
+        const metadata = (cardinality: number): any => ({
+          state: new MetadataValidationState(),
+          cardinality: { type: 'exact', value: cardinality },
+          requestTime: 10,
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        });
+        await expect(actor.getJoinCoefficients(
+          {
+            type: 'inner',
+            entries: [
+              { output: <any>{}, operation: assignOperationSource(AF.createNop(), source1) },
+              { output: <any>{}, operation: assignOperationSource(AF.createNop(), source1) },
+            ],
+            context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }),
+          },
+          { metadatas: [ metadata(0), metadata(10) ]},
+        )).resolves.toPassTest({
+          iterations: 1,
+          persistedItems: 0,
+          blockingItems: 0,
+          requestTime: 10,
+        });
+      });
+
       it('should handle three entries', async() => {
         await expect(actor.getJoinCoefficients(
           {
@@ -1027,6 +1079,22 @@ describe('ActorRdfJoinMultiBindSource', () => {
           expect(sideData.targets[0].operation).toBe(unionInputs[0]);
           expect(sideData.targets[1].sourceWrapper).toBe(sourceOther);
           expect(sideData.targets[1].operation).toBe(unionInputs[1]);
+        });
+
+        it('charges a request per block to each source of the operation it binds on', async() => {
+          // Three blocks of at most two bindings, each sent to both sources of the union
+          await expect(makeActor().getJoinCoefficients(getAction(), {
+            metadatas: [
+              { ...meta(5, [ 'a' ]), requestTime: 10 },
+              { ...meta(300, [ 'a', 'c' ]), requestTime: 30 },
+              { ...meta(400, [ 'd' ]), requestTime: 1_000 },
+            ],
+          })).resolves.toPassTest({
+            iterations: 1,
+            persistedItems: 5,
+            blockingItems: 5,
+            requestTime: 10 + 3 * 30,
+          });
         });
 
         it('skips remaining operations that do not share a variable', async() => {

@@ -71,6 +71,11 @@ export class QuerySourceSparql implements IQuerySource {
   private readonly httpRequestsByPlanNode = new WeakMap<IPhysicalQueryPlanNode, number>();
   private httpQueryMethodRejected = false;
   private readonly countAvoidance?: ICountAvoidance;
+  /**
+   * The time until the first byte of a response of the endpoint in milliseconds, as reported in metadata,
+   * from the service description, or else measured on the first successful request.
+   */
+  private requestTime: number | undefined;
 
   public constructor(
     url: string,
@@ -133,6 +138,7 @@ export class QuerySourceSparql implements IQuerySource {
     this.extensionFunctions = metadata.extensionFunctions;
     this.propertyFeatures = metadata.propertyFeatures ? new Set(metadata.propertyFeatures) : undefined;
     this.countAvoidance = countAvoidance;
+    this.requestTime = typeof metadata.requestTime === 'number' ? metadata.requestTime : undefined;
   }
 
   /**
@@ -159,7 +165,11 @@ export class QuerySourceSparql implements IQuerySource {
     }
 
     this.countHttpRequest(context);
+    const start = performance.now();
     let response = await this.mediatorHttp.mediate({ input, init, context });
+    if (this.requestTime === undefined && response.ok) {
+      this.requestTime = performance.now() - start;
+    }
     // If we encounter a 404, try our backup URL.
     // After retrying the request with the new URL, we replace the URL for future requests.
     if (response.status === 404 && this.url !== this.urlBackup) {
@@ -525,12 +535,21 @@ export class QuerySourceSparql implements IQuerySource {
         state: new MetadataValidationState(),
         cardinality,
         variables: variablesCount,
+        ...this.getRequestTimeMetadata(),
       }))
       .catch(() => target.setProperty('metadata', {
         state: new MetadataValidationState(),
         cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url },
         variables: variablesCount,
+        ...this.getRequestTimeMetadata(),
       }));
+  }
+
+  /**
+   * The request time to report in metadata, so that joins can take the cost of requests into account.
+   */
+  protected getRequestTimeMetadata(): { requestTime?: number } {
+    return this.requestTime === undefined ? {} : { requestTime: this.requestTime };
   }
 
   /**

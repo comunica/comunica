@@ -601,6 +601,7 @@ describe('QuerySourceSparql', () => {
       await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves
         .toEqual({
           state: expect.any(MetadataValidationState),
+          requestTime: expect.any(Number),
           cardinality: { type: 'exact', value: 3, dataset: url },
           variables: [
             { variable: DF.variable('p'), canBeUndef: false },
@@ -735,6 +736,7 @@ describe('QuerySourceSparql', () => {
       await expect(new Promise(resolve => stream1.getProperty('metadata', resolve))).resolves
         .toEqual({
           state: expect.any(MetadataValidationState),
+          requestTime: expect.any(Number),
           cardinality: { type: 'exact', value: 3, dataset: url },
           variables: [
             { variable: DF.variable('p'), canBeUndef: false },
@@ -753,6 +755,7 @@ describe('QuerySourceSparql', () => {
       await expect(new Promise(resolve => stream2.getProperty('metadata', resolve))).resolves
         .toEqual({
           state: expect.any(MetadataValidationState),
+          requestTime: expect.any(Number),
           cardinality: { type: 'exact', value: 3, dataset: url },
           variables: [
             { variable: DF.variable('p'), canBeUndef: false },
@@ -773,6 +776,7 @@ describe('QuerySourceSparql', () => {
       await expect(new Promise(resolve => stream1.getProperty('metadata', resolve))).resolves
         .toEqual({
           state: expect.any(MetadataValidationState),
+          requestTime: expect.any(Number),
           cardinality: { type: 'exact', value: 3, dataset: url },
           variables: [
             { variable: DF.variable('p'), canBeUndef: false },
@@ -791,6 +795,7 @@ describe('QuerySourceSparql', () => {
       await expect(new Promise(resolve => stream2.getProperty('metadata', resolve))).resolves
         .toEqual({
           state: expect.any(MetadataValidationState),
+          requestTime: expect.any(Number),
           cardinality: { type: 'exact', value: 3, dataset: url },
 
           variables: [
@@ -833,6 +838,7 @@ describe('QuerySourceSparql', () => {
       await expect(new Promise(resolve => stream1.getProperty('metadata', resolve))).resolves
         .toEqual({
           state: expect.any(MetadataValidationState),
+          requestTime: expect.any(Number),
           cardinality: { type: 'exact', value: 3, dataset: url },
           variables: [
             { variable: DF.variable('p'), canBeUndef: false },
@@ -851,6 +857,7 @@ describe('QuerySourceSparql', () => {
       await expect(new Promise(resolve => stream2.getProperty('metadata', resolve))).resolves
         .toEqual({
           state: expect.any(MetadataValidationState),
+          requestTime: expect.any(Number),
           cardinality: { type: 'exact', value: 3, dataset: url },
 
           variables: [
@@ -1165,6 +1172,7 @@ describe('QuerySourceSparql', () => {
       await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves
         .toEqual({
           state: expect.any(MetadataValidationState),
+          requestTime: expect.any(Number),
           cardinality: { type: 'exact', value: 3, dataset: url },
           variables: [
             { variable: DF.variable('p1'), canBeUndef: false },
@@ -1323,6 +1331,7 @@ describe('QuerySourceSparql', () => {
       await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves
         .toEqual({
           state: expect.any(MetadataValidationState),
+          requestTime: expect.any(Number),
           cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: url },
 
           variables: [
@@ -1397,6 +1406,7 @@ describe('QuerySourceSparql', () => {
       await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves
         .toEqual({
           state: expect.any(MetadataValidationState),
+          requestTime: expect.any(Number),
 
           cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: url },
 
@@ -2520,6 +2530,7 @@ describe('QuerySourceSparql', () => {
       await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves
         .toEqual({
           state: expect.any(MetadataValidationState),
+          requestTime: expect.any(Number),
           cardinality: { type: 'exact', value: 3, dataset: url },
 
           variables: [
@@ -2716,6 +2727,66 @@ describe('QuerySourceSparql', () => {
       jest.spyOn((<any>source).endpointFetcher, 'fetchAsk');
       await expect(source.queryBoolean(AF.createAsk(AF.createNop()), ctx)).resolves.toBeTruthy();
       expect((<any>source).endpointFetcher.fetchAsk).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('request time', () => {
+    const patternA = AF.createPattern(iriS, DF.variable('p'), iriO);
+    const patternB = AF.createPattern(DF.variable('s'), iriP, iriO);
+
+    function createSource(mediator: any, metadata: Record<string, any> = {}): QuerySourceSparql {
+      return new QuerySourceSparql(
+        url,
+        url,
+        ctx,
+        mediator,
+        mediatorQuerySerialize,
+        'values',
+        DF,
+        AF,
+        BF,
+        false,
+        64,
+        10,
+        true,
+        false,
+        0,
+        false,
+        metadata,
+      );
+    }
+
+    async function getMetadata(operation: Algebra.Operation): Promise<any> {
+      return new Promise(resolve => source.queryBindings(operation, ctx).getProperty('metadata', resolve));
+    }
+
+    it('should report the request time of the service description', async() => {
+      source = createSource(mediatorHttp, { requestTime: 123 });
+      await expect(getMetadata(patternA)).resolves.toMatchObject({ requestTime: 123 });
+    });
+
+    it('should report the time until the first successful response', async() => {
+      source = createSource({
+        mediate: jest.fn(async(action: any) => {
+          await new Promise(resolve => setTimeout(resolve, 50));
+          return mediatorHttp.mediate(action);
+        }),
+      });
+      const { requestTime } = await getMetadata(patternA);
+      expect(requestTime).toBeGreaterThanOrEqual(40);
+      expect(requestTime).toBeLessThan(10_000);
+    });
+
+    it('should not measure the request time on failed responses', async() => {
+      let fail = true;
+      source = createSource({
+        mediate: jest.fn(async(action: any) => fail ?
+            { headers: new Headers(), body: Readable.from([ 'failure' ]), ok: false, status: 500 } :
+          mediatorHttp.mediate(action)),
+      });
+      await expect(getMetadata(patternA)).resolves.not.toHaveProperty('requestTime');
+      fail = false;
+      await expect(getMetadata(patternB)).resolves.toHaveProperty('requestTime');
     });
   });
 

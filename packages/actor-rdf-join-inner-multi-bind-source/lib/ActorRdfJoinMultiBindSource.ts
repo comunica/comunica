@@ -432,12 +432,22 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       .map((entry, i) => entry.metadata.cardinality.value * selectivities[i])
       .reduce((sum, element) => sum + element, 0);
 
+    // Each block of bindings is sent in a request to each source it is bound into.
+    // A single source receives the remaining entries together, and multiple sources receive the entry at bindIndex,
+    // of which the request time is summed over its sources if it is a union.
+    const requestTimeBlock = bindIndex < 0 ?
+      Math.max(...remainingRequestInitialTimes) :
+      remainingRequestInitialTimes[bindIndex];
+    const requestTimeBlocks = requestTimeBlock > 0 ?
+      Math.ceil(metadatas[0].cardinality.value / this.blockSize) * requestTimeBlock :
+      0;
+
     return passTestWithSideData({
       iterations: 1,
       persistedItems: metadatas[0].cardinality.value,
       blockingItems: metadatas[0].cardinality.value,
       requestTime: requestInitialTimes[0] + metadatas[0].cardinality.value * requestItemTimes[0] +
-        requestInitialTimes[1] + cardinalityRemaining * requestItemTimes[1],
+        requestTimeBlocks + cardinalityRemaining * requestItemTimes[1],
     }, { ...sideData, entriesUnsorted, entriesSorted, targets, bindIndex });
   }
 
