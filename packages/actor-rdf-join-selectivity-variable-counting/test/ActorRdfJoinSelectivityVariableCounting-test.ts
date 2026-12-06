@@ -637,6 +637,80 @@ describe('ActorRdfJoinSelectivityVariableCounting', () => {
         ])).toEqual((1 - 12 / ActorRdfJoinSelectivityVariableCounting.MAX_PAIRWISE_COST) * (1 / 9) * (2 / 9));
       });
 
+      it('should count copies of patterns that only differ in metadata once within an operation', async() => {
+        const pattern1 = (source: string): Algebra.Pattern => Object.assign(F.createPattern(
+          DF.variable('s'),
+          DF.namedNode('ex:p1'),
+          DF.namedNode('ex:o1'),
+          DF.namedNode('ex:g'),
+        ), { metadata: { source }});
+        const pattern2 = (source: string): Algebra.Pattern => Object.assign(F.createPattern(
+          DF.variable('s'),
+          DF.namedNode('ex:p2'),
+          DF.variable('o'),
+          DF.namedNode('ex:g'),
+        ), { metadata: { source }});
+        const sources = [ 'a', 'b', 'c' ];
+        expect(ActorRdfJoinSelectivityVariableCounting.getOperationsJoinCost([
+          F.createUnion(sources.map(pattern1)),
+          F.createUnion(sources.map(pattern2)),
+        ])).toEqual(ActorRdfJoinSelectivityVariableCounting.getOperationsJoinCost([
+          pattern1('a'),
+          pattern2('a'),
+        ]));
+      });
+
+      it('should count copies of paths that only differ in metadata once within an operation', async() => {
+        const path = (source: string): Algebra.Path => Object.assign(F.createPath(
+          DF.variable('s'),
+          F.createNps([ DF.namedNode('ex:p1') ]),
+          DF.namedNode('ex:o1'),
+          DF.namedNode('ex:g'),
+        ), { metadata: { source }});
+        const pattern = F.createPattern(
+          DF.variable('s'),
+          DF.namedNode('ex:p2'),
+          DF.variable('o'),
+          DF.namedNode('ex:g'),
+        );
+        expect(ActorRdfJoinSelectivityVariableCounting.getOperationsJoinCost([
+          F.createUnion([ path('a'), path('b') ]),
+          pattern,
+        ])).toEqual(ActorRdfJoinSelectivityVariableCounting.getOperationsJoinCost([
+          path('a'),
+          pattern,
+        ]));
+      });
+
+      it('should count distinct patterns within an operation separately', async() => {
+        const pattern1 = F.createPattern(
+          DF.variable('s'),
+          DF.namedNode('ex:p1'),
+          DF.namedNode('ex:o1'),
+          DF.namedNode('ex:g'),
+        );
+        const pattern2 = F.createPattern(
+          DF.variable('s'),
+          DF.namedNode('ex:p2'),
+          DF.variable('o'),
+          DF.namedNode('ex:g'),
+        );
+        const pattern3 = F.createPattern(
+          DF.variable('o'),
+          DF.namedNode('ex:p3'),
+          DF.variable('x'),
+          DF.namedNode('ex:g'),
+        );
+        expect(ActorRdfJoinSelectivityVariableCounting.getOperationsJoinCost([
+          F.createUnion([ pattern1, pattern2 ]),
+          pattern3,
+        ])).toEqual(ActorRdfJoinSelectivityVariableCounting.getOperationsJoinCost([
+          pattern1,
+          pattern2,
+          pattern3,
+        ]));
+      });
+
       it('should handle non-quad-patterns', async() => {
         expect(ActorRdfJoinSelectivityVariableCounting.getOperationsJoinCost([
           F.createPattern(

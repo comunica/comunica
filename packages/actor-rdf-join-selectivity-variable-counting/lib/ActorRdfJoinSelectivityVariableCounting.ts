@@ -286,16 +286,26 @@ export class ActorRdfJoinSelectivityVariableCounting extends ActorRdfJoinSelecti
   }
 
   public static getOperationsJoinCost(operations: Algebra.Operation[]): number {
-    // Determine all operations that select values (patterns and paths)
+    // Determine all operations that select values (patterns and paths).
+    // Within an operation, copies that only differ in metadata count once,
+    // such as the per-source branches of a federated union.
     const patterns: (Algebra.Pattern | Algebra.Path)[] = [];
     for (const operation of operations) {
+      const patternKeys = new Set<string>();
+      const addPattern = (pattern: Algebra.Pattern | Algebra.Path): void => {
+        const key = JSON.stringify(pattern, (property, value) => property === 'metadata' ? undefined : value);
+        if (!patternKeys.has(key)) {
+          patternKeys.add(key);
+          patterns.push(pattern);
+        }
+      };
       algebraUtils.visitOperation(operation, {
         [Algebra.Types.PATTERN]: { preVisitor: (pattern) => {
-          patterns.push(pattern);
+          addPattern(pattern);
           return { continue: false };
         } },
         [Algebra.Types.PATH]: { preVisitor: (path) => {
-          patterns.push(path);
+          addPattern(path);
           return { continue: false };
         } },
       });
