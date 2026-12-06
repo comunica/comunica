@@ -1,15 +1,14 @@
-import { ActorRdfJoinMultiBindSource } from '@comunica/actor-rdf-join-inner-multi-bind-source';
 import type { IActionRdfJoin } from '@comunica/bus-rdf-join';
 import type { MediatorRdfJoinSelectivity } from '@comunica/bus-rdf-join-selectivity';
-import { KeysInitQuery } from '@comunica/context-entries';
+import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
 import type { IActionContext, IQuerySourceWrapper } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
-import { assignOperationSource } from '@comunica/utils-query-operation';
+import { assignOperationSource, getOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import { ArrayIterator, TransformIterator } from 'asynciterator';
+import { ArrayIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorRdfJoinOptionalBindSource } from '../lib/ActorRdfJoinOptionalBindSource';
 import '@comunica/utils-jest';
@@ -17,14 +16,21 @@ import '@comunica/utils-jest';
 const DF = new DataFactory();
 const BF = new BindingsFactory(DF);
 const AF = new AlgebraFactory(DF);
+const rowVariable = DF.variable(ActorRdfJoinOptionalBindSource.ROW_VARIABLE);
 
-function meta(cardinality: number, variables: string[], requestTime?: number): any {
+function meta(cardinality: number, variables: string[], canBeUndef = false): any {
   return {
     state: new MetadataValidationState(),
     cardinality: { type: 'estimate', value: cardinality },
-    requestTime,
-    pageSize: requestTime === undefined ? undefined : 100,
-    variables: variables.map(variable => ({ variable: DF.variable(variable), canBeUndef: false })),
+    variables: variables.map(variable => ({ variable: DF.variable(variable), canBeUndef })),
+  };
+}
+
+function sourceWithShape(joinBindings: boolean): any {
+  return {
+    source: {
+      getSelectorShape: async() => ({ type: 'operation', operation: { operationType: 'wildcard' }, joinBindings }),
+    },
   };
 }
 
@@ -32,61 +38,54 @@ describe('ActorRdfJoinOptionalBindSource', () => {
   let bus: any;
   let context: IActionContext;
   let mediatorJoinSelectivity: MediatorRdfJoinSelectivity;
+  let mediatorQueryOperation: any;
   let actor: ActorRdfJoinOptionalBindSource;
-  let calls: { operation: Algebra.Operation; bindings: RDF.Bindings[]; context: IActionContext }[];
-  let source: IQuerySourceWrapper;
-  let sourceTriplePattern: IQuerySourceWrapper;
+  let operations: Algebra.Operation[];
+  const right = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b'));
 
   beforeEach(() => {
     bus = new Bus({ name: 'bus' });
     context = new ActionContext({ [KeysInitQuery.dataFactory.name]: DF });
     mediatorJoinSelectivity = <any> { mediate: async() => ({ selectivity: 0.8 }) };
+    operations = [];
+    // Joins each VALUES row with data that has a match for ex:a1, two for ex:a2, and ex:b0 for an unbound ?a
+    const data: Record<string, string[]> = { 'ex:a1': [ 'ex:b1' ], 'ex:a2': [ 'ex:b2', 'ex:b3' ], '': [ 'ex:b0' ]};
+    mediatorQueryOperation = {
+      mediate: jest.fn(async({ operation }: { operation: Algebra.Operation }) => {
+        operations.push(operation);
+        // A materialized pattern of a binding with a blank node has a match for _:x, and a conflicting one for _:y
+        if (operation.type === Algebra.Types.PATTERN) {
+          const subject = (<Algebra.Pattern> operation).subject;
+          const results = subject.equals(DF.blankNode('x')) ?
+              [ BF.bindings([[ DF.variable('b'), DF.namedNode('ex:bx') ]]) ] :
+              [ BF.bindings([
+                [ DF.variable('a'), DF.namedNode('ex:other') ],
+                [ DF.variable('b'), DF.namedNode('ex:by') ],
+              ]) ];
+          return { type: 'bindings', bindingsStream: new ArrayIterator(results, { autoStart: false }) };
+        }
+        const join = operation.type === Algebra.Types.FILTER ? (<Algebra.Filter> operation).input : operation;
+        const values = <Algebra.Values> (<Algebra.Join> join).input[0];
+        const results = values.bindings.flatMap(row => (data[row.a?.value ?? ''] ?? [])
+          .map(value => BF.bindings([
+            ...Object.entries(row).map(([ key, term ]) => <[RDF.Variable, RDF.Term]> [ DF.variable(key), term ]),
+            [ DF.variable('b'), DF.namedNode(value) ],
+          ])));
+        return { type: 'bindings', bindingsStream: new ArrayIterator(results, { autoStart: false }) };
+      }),
+    };
     actor = new ActorRdfJoinOptionalBindSource({
       name: 'actor',
       bus,
       selectivityModifier: 0.000_001,
       blockSize: 2,
-      maxBlockBindings: 1024,
+      maxBlockBindings: 4,
       mediatorJoinSelectivity,
+      mediatorQueryOperation,
     });
-    calls = [];
-    // A source with a match for ex:a1 and two matches for ex:a2, as a SPARQL endpoint joins VALUES
-    const data: Record<string, string[]> = { 'ex:a1': [ 'ex:b1' ], 'ex:a2': [ 'ex:b2', 'ex:b3' ]};
-    source = <any> {
-      source: {
-        getSelectorShape: async() => ({
-          type: 'operation',
-          operation: { operationType: 'wildcard' },
-          joinBindings: true,
-        }),
-        queryBindings(operation: Algebra.Operation, ctx: IActionContext, options: any) {
-          return new TransformIterator(async() => {
-            const bindings: RDF.Bindings[] = await options.joinBindings.bindings.toArray();
-            calls.push({ operation, bindings, context: ctx });
-            const results = bindings.flatMap(binding => (data[binding.get(DF.variable('a'))?.value ?? ''] ?? [])
-              .map(value => binding.set(DF.variable('b'), DF.namedNode(value))));
-            return new ArrayIterator(results, { autoStart: false });
-          }, { autoStart: false });
-        },
-      },
-    };
-    sourceTriplePattern = <any> {
-      source: {
-        getSelectorShape: async() => ({
-          type: 'operation',
-          operation: { operationType: 'type', type: Algebra.Types.PATTERN },
-          joinBindings: true,
-        }),
-      },
-    };
   });
 
-  function getAction(
-    left: RDF.Bindings[],
-    rightSource: IQuerySourceWrapper | undefined,
-    expression?: Algebra.Expression,
-  ): IActionRdfJoin {
-    const right = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b'));
+  function createAction(left: RDF.Bindings[], expression?: Algebra.Expression): IActionRdfJoin {
     return {
       type: 'optional',
       entries: [
@@ -94,17 +93,17 @@ describe('ActorRdfJoinOptionalBindSource', () => {
           output: <any> {
             type: 'bindings',
             bindingsStream: new ArrayIterator(left, { autoStart: false }),
-            metadata: async() => meta(left.length, [ 'a', 'x' ]),
+            metadata: async() => meta(left.length, [ 'a', 'c' ], true),
           },
-          operation: AF.createPattern(DF.variable('x'), DF.namedNode('ex:q'), DF.variable('a')),
+          operation: AF.createPattern(DF.variable('a'), DF.namedNode('ex:q'), DF.variable('c')),
         },
         {
           output: <any> {
             type: 'bindings',
-            bindingsStream: new ArrayIterator<RDF.Bindings>([], { autoStart: false }),
-            metadata: async() => meta(100, [ 'a', 'b' ]),
+            bindingsStream: new ArrayIterator([], { autoStart: false }),
+            metadata: async() => meta(10, [ 'a', 'b' ]),
           },
-          operation: rightSource ? assignOperationSource(right, rightSource) : right,
+          operation: right,
         },
       ],
       expression,
@@ -112,249 +111,320 @@ describe('ActorRdfJoinOptionalBindSource', () => {
     };
   }
 
-  function row(a: RDF.Term, x: string): RDF.Bindings {
-    return BF.bindings([[ DF.variable('a'), a ], [ DF.variable('x'), DF.namedNode(x) ]]);
-  }
+  describe('getSourceOperations', () => {
+    const sourceA = <IQuerySourceWrapper> <any> { source: 'a' };
+    const sourceB = <IQuerySourceWrapper> <any> { source: 'b' };
+    const pattern = (predicate: string): Algebra.Pattern =>
+      AF.createPattern(DF.variable('s'), DF.namedNode(predicate), DF.variable('o'));
+
+    it('should return an operation with a source without descending into it', () => {
+      const operation = assignOperationSource(AF.createJoin([ assignOperationSource(pattern('p'), sourceB) ]), sourceA);
+      expect(ActorRdfJoinOptionalBindSource.getSourceOperations(operation)).toEqual([ operation ]);
+    });
+
+    it('should return the nested operations with a source', () => {
+      const a = assignOperationSource(pattern('p'), sourceA);
+      const b = assignOperationSource(pattern('q'), sourceB);
+      expect(ActorRdfJoinOptionalBindSource.getSourceOperations(AF.createLeftJoin(
+        AF.createJoin([ a, pattern('r') ]),
+        AF.createFilter(b, AF.createTermExpression(DF.variable('o'))),
+      ))).toEqual([ a, b ]);
+    });
+
+    it('should not return operations within expressions', () => {
+      const exists = AF.createExistenceExpression(false, assignOperationSource(pattern('q'), sourceB));
+      expect(ActorRdfJoinOptionalBindSource.getSourceOperations(AF.createFilter(pattern('p'), exists))).toEqual([]);
+    });
+  });
+
+  describe('test', () => {
+    it('should reject a right operation with the target of a SERVICE SILENT clause as source', async() => {
+      const action = createAction([]);
+      action.entries[1].operation = assignOperationSource(right, {
+        ...sourceWithShape(true),
+        context: new ActionContext({ [KeysQueryOperation.silent.name]: true }),
+      });
+      await expect(actor.test(action)).resolves
+        .toFailTest('actor can not push bindings into the target of a SERVICE SILENT clause.');
+    });
+  });
 
   describe('getJoinCoefficients', () => {
-    it('rejects an empty right entry', async() => {
-      await expect(actor.getJoinCoefficients(getAction([], source), {
-        metadatas: [ meta(10, [ 'a', 'x' ]), meta(0, [ 'a', 'b' ]) ],
-      })).resolves.toFailTest('Actor actor can not bind on an empty right entry');
+    it('should reject an empty right entry', async() => {
+      const action = createAction([]);
+      action.entries[1].operation = assignOperationSource(right, sourceWithShape(true));
+      await expect(actor.getJoinCoefficients(action, { metadatas: [ meta(2, [ 'a' ]), meta(0, [ 'a', 'b' ]) ]}))
+        .resolves.toFailTest('Actor actor can not bind on an empty right entry');
     });
 
-    it('rejects a right operation without source', async() => {
-      await expect(actor.getJoinCoefficients(getAction([], undefined), {
-        metadatas: [ meta(10, [ 'a', 'x' ]), meta(100, [ 'a', 'b' ]) ],
-      })).resolves.toFailTest('Actor actor can only bind on a right operation with a source annotation');
+    it('should accept a right operation with a single source that accepts bindings', async() => {
+      const action = createAction([]);
+      action.entries[1].operation = assignOperationSource(right, sourceWithShape(true));
+      await expect(actor.getJoinCoefficients(action, { metadatas: [ meta(2, [ 'a' ]), meta(10, [ 'a', 'b' ]) ]}))
+        .resolves.toPassTest({
+          iterations: 2 * (1 + 10 * 0.8 * 0.000_001 / 2),
+          persistedItems: 0,
+          blockingItems: 0,
+          requestTime: 0,
+        });
     });
 
-    it('rejects a source that can not handle join bindings for the operation', async() => {
-      const action = getAction([], sourceTriplePattern, AF.createTermExpression(DF.literal('true')));
+    it('should reject a right operation with a single source that does not accept bindings', async() => {
+      const action = createAction([]);
+      action.entries[1].operation = assignOperationSource(right, sourceWithShape(false));
+      await expect(actor.getJoinCoefficients(action, { metadatas: [ meta(2, [ 'a' ]), meta(10, [ 'a', 'b' ]) ]}))
+        .resolves.toFailTest('Actor actor detected no source that can handle passing down join bindings');
+    });
+
+    it('should reject a right operation without a source that accepts bindings', async() => {
+      const action = createAction([]);
+      action.entries[1].operation = AF.createJoin([
+        assignOperationSource(right, sourceWithShape(false)),
+        AF.createPattern(DF.variable('b'), DF.namedNode('ex:r'), DF.variable('c')),
+      ]);
+      await expect(actor.getJoinCoefficients(action, { metadatas: [ meta(2, [ 'a' ]), meta(10, [ 'a', 'b' ]) ]}))
+        .resolves.toFailTest('Actor actor detected no source that can handle passing down join bindings');
+    });
+
+    it('should estimate one request per block, and count each left binding', async() => {
+      const action = createAction([]);
+      action.entries[1].operation = AF.createUnion([
+        assignOperationSource(right, sourceWithShape(false)),
+        AF.createExtend(
+          assignOperationSource(right, sourceWithShape(true)),
+          DF.variable('x'),
+          AF.createTermExpression(DF.literal('1')),
+        ),
+      ]);
       await expect(actor.getJoinCoefficients(action, {
-        metadatas: [ meta(10, [ 'a', 'x' ]), meta(100, [ 'a', 'b' ]) ],
-      })).resolves.toFailTest('Actor actor detected a source that can not handle passing down join bindings');
-    });
-
-    it('rejects operations that can not be bound', async() => {
-      const action = getAction([], source);
-      action.entries[1].operation = assignOperationSource(
-        AF.createExtend(action.entries[1].operation, DF.variable('c'), AF.createTermExpression(DF.literal('c'))),
-        source,
-      );
-      await expect(actor.getJoinCoefficients(action, {
-        metadatas: [ meta(10, [ 'a', 'x' ]), meta(100, [ 'a', 'b' ]) ],
-      })).resolves.toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus operations');
-    });
-
-    it('rejects expressions over variables of the left entry', async() => {
-      await expect(actor.getJoinCoefficients(getAction([], source, AF.createOperatorExpression('>', [
-        AF.createTermExpression(DF.variable('b')),
-        AF.createTermExpression(DF.variable('x')),
-      ])), {
-        metadatas: [ meta(10, [ 'a', 'x' ]), meta(100, [ 'a', 'b' ]) ],
-      })).resolves.toFailTest('Actor actor can not bind with an expression over variables of the left entry');
-    });
-
-    it('accepts expressions over variables of the right entry only', async() => {
-      await expect(actor.getJoinCoefficients(getAction([], source, AF.createOperatorExpression('>', [
-        AF.createTermExpression(DF.variable('b')),
-        AF.createTermExpression(DF.literal('1')),
-      ])), {
-        metadatas: [ meta(10, [ 'a', 'x' ]), meta(100, [ 'a', 'b' ]) ],
-      })).resolves.toPassTest(expect.anything());
-    });
-
-    it('costs one request per block, and counts each left binding', async() => {
-      await expect(actor.getJoinCoefficients(getAction([], source), {
-        metadatas: [ meta(10, [ 'a', 'x' ], 2), meta(100, [ 'a', 'b' ], 4) ],
+        metadatas: [ meta(4, [ 'a' ]), meta(10, [ 'a', 'b' ]) ],
       })).resolves.toPassTest({
-        iterations: 10 * (1 + 100 * 0.8 * 0.000_001 / 2),
+        iterations: 4 * (1 + 10 * 0.8 * 0.000_001 / 2),
         persistedItems: 0,
         blockingItems: 0,
-        requestTime: 0 + 10 * ((2 / 100) + (0 + 0.8 * 0.000_001 * 100 * (4 / 100)) / 2),
+        requestTime: 0,
       });
     });
   });
 
   describe('getOutput', () => {
-    it('joins blocks of left bindings in the source, and adds the left bindings without results', async() => {
-      const action = getAction([
-        row(DF.namedNode('ex:a1'), 'ex:x1'),
-        row(DF.namedNode('ex:a0'), 'ex:x2'),
-        row(DF.namedNode('ex:a2'), 'ex:x3'),
-      ], source);
+    it('should join blocks with the right operation, and add left bindings without results', async() => {
+      const a1 = BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ], [ DF.variable('c'), DF.literal('1') ]]);
+      const a1Again = BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ], [ DF.variable('c'), DF.literal('2') ]]);
+      const a2 = BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ]]);
+      const a3 = BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a3') ]]);
+      const blank = BF.bindings([[ DF.variable('a'), DF.blankNode('x') ]]);
+      const unbound = BF.bindings([[ DF.variable('c'), DF.literal('3') ]]);
+      const action = createAction([ a1, a1Again, a2, a3, blank, unbound ]);
       const { result } = await (<any> actor).getOutput(action);
-      await expect(result.bindingsStream).toEqualBindingsStream([
-        row(DF.namedNode('ex:a1'), 'ex:x1').set(DF.variable('b'), DF.namedNode('ex:b1')),
-        row(DF.namedNode('ex:a0'), 'ex:x2'),
-        row(DF.namedNode('ex:a2'), 'ex:x3').set(DF.variable('b'), DF.namedNode('ex:b2')),
-        row(DF.namedNode('ex:a2'), 'ex:x3').set(DF.variable('b'), DF.namedNode('ex:b3')),
-      ], true);
       expect(action.entries[1].output.bindingsStream.destroyed).toBe(true);
-      expect(calls).toHaveLength(2);
-      expect(calls[0].operation).toBe(action.entries[1].operation);
-      expect(calls[0].bindings).toHaveLength(2);
-      expect(calls[0].context).toBe(context);
-      await expect(result.metadata()).resolves.toEqual({
+      await expect((result).bindingsStream.toArray()).resolves.toEqualBindingsArray([
+        a1.set(DF.variable('b'), DF.namedNode('ex:b1')),
+        a1Again.set(DF.variable('b'), DF.namedNode('ex:b1')),
+        a2.set(DF.variable('b'), DF.namedNode('ex:b2')),
+        a2.set(DF.variable('b'), DF.namedNode('ex:b3')),
+        a3,
+        blank.set(DF.variable('b'), DF.namedNode('ex:bx')),
+        unbound.set(DF.variable('b'), DF.namedNode('ex:b0')),
+      ], true);
+      // Blocks of at most two distinct keys, of which the bindings with the same key share a row.
+      // The first block holds at most two bindings.
+      expect(operations
+        .filter(operation => operation.type === Algebra.Types.JOIN)
+        .map(operation => (<Algebra.Values> (<Algebra.Join> operation).input[0]).bindings))
+        .toEqual([
+          [{ a: DF.namedNode('ex:a1'), [rowVariable.value]: DF.literal('0') }],
+          [
+            { a: DF.namedNode('ex:a2'), [rowVariable.value]: DF.literal('0') },
+            { a: DF.namedNode('ex:a3'), [rowVariable.value]: DF.literal('1') },
+          ],
+          [{ [rowVariable.value]: DF.literal('0') }],
+        ]);
+      expect((<Algebra.Values> (<Algebra.Join> operations[0]).input[0]).variables)
+        .toEqual([ DF.variable('a'), rowVariable ]);
+      expect((<Algebra.Join> operations[0]).input[1]).toBe(right);
+      await expect((result).metadata()).resolves.toEqual({
         state: expect.any(MetadataValidationState),
         cardinality: { type: 'estimate', value: expect.any(Number) },
         variables: [
-          { variable: DF.variable('a'), canBeUndef: false },
-          { variable: DF.variable('x'), canBeUndef: false },
+          { variable: DF.variable('a'), canBeUndef: true },
+          { variable: DF.variable('c'), canBeUndef: true },
           { variable: DF.variable('b'), canBeUndef: true },
         ],
       });
     });
 
-    it('joins the blocks in the buffer in parallel', async() => {
-      const action = getAction([
-        row(DF.namedNode('ex:a1'), 'ex:x1'),
-        row(DF.namedNode('ex:a0'), 'ex:x2'),
-        row(DF.namedNode('ex:a2'), 'ex:x3'),
-      ], source);
-      const queryBindings = source.source.queryBindings.bind(source.source);
+    it('should join the blocks in the buffer in parallel', async() => {
+      const mediate = mediatorQueryOperation.mediate.getMockImplementation();
       let pending = 0;
       let maxPending = 0;
-      source.source.queryBindings = <any> ((operation: any, ctx: any, options: any) => {
+      mediatorQueryOperation.mediate.mockImplementation(async(action: any) => {
         pending++;
         maxPending = Math.max(maxPending, pending);
-        return new TransformIterator(async() => {
-          await new Promise(resolve => setTimeout(resolve, 10));
-          const results = await queryBindings(operation, ctx, options).toArray();
-          pending--;
-          return new ArrayIterator(results, { autoStart: false });
-        }, { autoStart: false });
+        await new Promise(resolve => setTimeout(resolve, 10));
+        pending--;
+        return mediate(action);
       });
-      const { result } = await (<any> actor).getOutput(action);
+      const a1 = BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]);
+      const a2 = BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ]]);
+      const a3 = BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a3') ]]);
+      const { result } = await (<any> actor).getOutput(createAction([ a1, a2, a3 ]));
       await expect(result.bindingsStream.toArray()).resolves.toHaveLength(4);
       expect(maxPending).toBe(2);
     });
 
-    it('emits errors of the source', async() => {
-      const action = getAction([ row(DF.namedNode('ex:a1'), 'ex:x1') ], source);
-      source.source.queryBindings = <any> (() => new TransformIterator(
-        () => Promise.reject(new Error('source error')),
-        { autoStart: false },
-      ));
+    it('should join blocks with a right operation with a single source as a whole', async() => {
+      const source = <any> { source: {}};
+      const union = assignOperationSource(AF.createUnion([
+        AF.createPattern(DF.variable('a'), DF.namedNode('ex:p1'), DF.variable('b')),
+        AF.createPattern(DF.variable('a'), DF.namedNode('ex:p2'), DF.variable('b')),
+      ]), source);
+      const action = createAction([ BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]) ]);
+      action.entries[1].operation = union;
+      jest.spyOn(mediatorQueryOperation, 'mediate').mockImplementation(async() => ({
+        type: 'bindings',
+        bindingsStream: new ArrayIterator([], { autoStart: false }),
+      }));
       const { result } = await (<any> actor).getOutput(action);
-      await expect(result.bindingsStream.toArray()).rejects.toThrow('source error');
+      await expect(result.bindingsStream.toArray()).resolves.toHaveLength(1);
+      const operation = mediatorQueryOperation.mediate.mock.calls[0][0].operation;
+      expect(operation.type).toBe(Algebra.Types.JOIN);
+      expect(operation.input).toHaveLength(2);
+      expect(operation.input[1]).toBe(union);
+      expect(getOperationSource(operation.input[1])).toBe(source);
     });
 
-    it('passes the join expression to the source as a filter, and the source context', async() => {
-      source.context = new ActionContext({ x: 'y' });
-      const expression = AF.createTermExpression(DF.literal('true'));
-      const action = getAction([ row(DF.namedNode('ex:a1'), 'ex:x1') ], source, expression);
-      const { result } = await (<any> actor).getOutput(action);
-      await result.bindingsStream.toArray();
-      expect(calls[0].operation.type).toBe(Algebra.Types.FILTER);
-      expect(calls[0].context.get(<any> { name: 'x' })).toBe('y');
+    it('should filter the joined block by the expression', async() => {
+      const expression = AF.createTermExpression(DF.variable('c'));
+      const a1 = BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ], [ DF.variable('c'), DF.literal('1') ]]);
+      const { result } = await (<any> actor).getOutput(createAction([ a1 ], expression));
+      await expect((result).bindingsStream.toArray()).resolves.toHaveLength(1);
+      expect(operations[0].type).toBe(Algebra.Types.FILTER);
+      expect((<Algebra.Filter> operations[0]).expression).toBe(expression);
+      // Variables of the expression are passed as well
+      expect((<Algebra.Values> (<Algebra.Join> (<Algebra.Filter> operations[0]).input).input[0]).variables)
+        .toEqual([ DF.variable('a'), DF.variable('c'), rowVariable ]);
     });
 
-    it('only passes the distinct values of the operation variables if all bindings bind them', async() => {
-      const action = getAction([
-        row(DF.namedNode('ex:a1'), 'ex:x1'),
-        row(DF.namedNode('ex:a1'), 'ex:x2'),
-        row(DF.namedNode('ex:a2'), 'ex:x3'),
-      ], source);
+    it('should join blocks with each branch of a union', async() => {
+      const branch1 = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p1'), DF.variable('b'));
+      const branch2 = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p2'), DF.variable('b'));
+      const action = createAction([
+        BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]),
+        BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ]]),
+      ]);
+      action.entries[1].operation = AF.createUnion([ branch1, branch2 ]);
+      jest.spyOn(mediatorQueryOperation, 'mediate').mockImplementation(async() => ({
+        type: 'bindings',
+        bindingsStream: new ArrayIterator([
+          BF.bindings([
+            [ DF.variable('a'), DF.namedNode('ex:a2') ],
+            [ DF.variable('b'), DF.namedNode('ex:b2') ],
+            [ rowVariable, DF.literal('1') ],
+          ]),
+        ], { autoStart: false }),
+      }));
       const { result } = await (<any> actor).getOutput(action);
-      await expect(result.bindingsStream).toEqualBindingsStream([
-        row(DF.namedNode('ex:a1'), 'ex:x1').set(DF.variable('b'), DF.namedNode('ex:b1')),
-        row(DF.namedNode('ex:a1'), 'ex:x2').set(DF.variable('b'), DF.namedNode('ex:b1')),
-        row(DF.namedNode('ex:a2'), 'ex:x3').set(DF.variable('b'), DF.namedNode('ex:b2')),
-        row(DF.namedNode('ex:a2'), 'ex:x3').set(DF.variable('b'), DF.namedNode('ex:b3')),
-      ], true);
-      // The first block holds 2 bindings with the same value
-      expect(calls.map(call => call.bindings)).toEqual([
-        [ BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]) ],
-        [ BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ]]) ],
+      await expect(result.bindingsStream.toArray()).resolves.toEqualBindingsArray([
+        BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]),
+        BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ], [ DF.variable('b'), DF.namedNode('ex:b2') ]]),
+      ]);
+      const operation = mediatorQueryOperation.mediate.mock.calls[0][0].operation;
+      const values = AF.createValues([ DF.variable('a'), rowVariable ], [
+        { a: DF.namedNode('ex:a1'), [rowVariable.value]: DF.literal('0') },
+        { a: DF.namedNode('ex:a2'), [rowVariable.value]: DF.literal('1') },
+      ]);
+      expect(operation).toEqual(AF.createUnion([
+        AF.createJoin([ values, branch1 ]),
+        AF.createJoin([ values, branch2 ]),
+      ]));
+    });
+
+    it('should keep the source annotation of union branches that are joins', async() => {
+      const source = <any> { source: {}};
+      const branch1 = assignOperationSource(AF.createJoin([
+        AF.createPattern(DF.variable('a'), DF.namedNode('ex:p1'), DF.variable('x')),
+        AF.createPattern(DF.variable('x'), DF.namedNode('ex:p2'), DF.variable('b')),
+      ]), source);
+      const branch2 = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p3'), DF.variable('b'));
+      const action = createAction([ BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]) ]);
+      action.entries[1].operation = AF.createUnion([ branch1, branch2 ]);
+      jest.spyOn(mediatorQueryOperation, 'mediate').mockImplementation(async() => ({
+        type: 'bindings',
+        bindingsStream: new ArrayIterator([], { autoStart: false }),
+      }));
+      const { result } = await (<any> actor).getOutput(action);
+      await expect(result.bindingsStream.toArray()).resolves.toHaveLength(1);
+      const operation = mediatorQueryOperation.mediate.mock.calls[0][0].operation;
+      expect(operation.input[0].input).toHaveLength(2);
+      expect(operation.input[0].input[1]).toBe(branch1);
+      expect(getOperationSource(operation.input[0].input[1])).toBe(source);
+    });
+
+    it('should join the inputs of a right operation that is a join without source with the block', async() => {
+      const pattern1 = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p1'), DF.variable('x'));
+      const pattern2 = AF.createPattern(DF.variable('x'), DF.namedNode('ex:p2'), DF.variable('b'));
+      const action = createAction([ BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]) ]);
+      action.entries[1].operation = AF.createJoin([ pattern1, pattern2 ]);
+      jest.spyOn(mediatorQueryOperation, 'mediate').mockImplementation(async() => ({
+        type: 'bindings',
+        bindingsStream: new ArrayIterator([], { autoStart: false }),
+      }));
+      const { result } = await (<any> actor).getOutput(action);
+      await expect(result.bindingsStream.toArray()).resolves.toHaveLength(1);
+      const operation = mediatorQueryOperation.mediate.mock.calls[0][0].operation;
+      expect(operation.type).toBe(Algebra.Types.JOIN);
+      expect(operation.input).toHaveLength(3);
+      expect(operation.input[1]).toBe(pattern1);
+      expect(operation.input[2]).toBe(pattern2);
+    });
+
+    it('should bind bindings with blank nodes into the right operation one by one', async() => {
+      const blank = BF.bindings([[ DF.variable('a'), DF.blankNode('x') ], [ DF.variable('c'), DF.literal('1') ]]);
+      const blankAgain = BF.bindings([[ DF.variable('a'), DF.blankNode('x') ], [ DF.variable('c'), DF.literal('2') ]]);
+      const { result } = await (<any> actor).getOutput(createAction([ blank, blankAgain ]));
+      await expect((result).bindingsStream.toArray()).resolves.toEqualBindingsArray([
+        blank.set(DF.variable('b'), DF.namedNode('ex:bx')),
+        blankAgain.set(DF.variable('b'), DF.namedNode('ex:bx')),
+      ]);
+      // Bindings with the same values share the evaluation, and no VALUES are evaluated
+      expect(operations).toEqual([
+        AF.createPattern(DF.blankNode('x'), DF.namedNode('ex:p'), DF.variable('b')),
       ]);
     });
 
-    it('fills blocks with distinct values of the operation variables, up to a maximum of bindings', async() => {
-      actor = new ActorRdfJoinOptionalBindSource({
-        name: 'actor',
-        bus,
-        selectivityModifier: 0.000_001,
-        blockSize: 2,
-        maxBlockBindings: 4,
-        mediatorJoinSelectivity,
+    it('should bind bindings with blank nodes into the right operation and the expression', async() => {
+      const expression = AF.createOperatorExpression('bound', [ AF.createTermExpression(DF.variable('c')) ]);
+      const blank = BF.bindings([[ DF.variable('a'), DF.blankNode('x') ], [ DF.variable('c'), DF.literal('1') ]]);
+      mediatorQueryOperation.mediate.mockImplementation(async() => ({
+        type: 'bindings',
+        bindingsStream: new ArrayIterator([ BF.bindings([[ DF.variable('b'), DF.namedNode('ex:bx') ]]) ], {
+          autoStart: false,
+        }),
+      }));
+      const { result } = await (<any> actor).getOutput(createAction([ blank ], expression));
+      await expect((result).bindingsStream.toArray()).resolves.toEqualBindingsArray([
+        blank.set(DF.variable('b'), DF.namedNode('ex:bx')),
+      ]);
+      // The filter is materialized as by the optional bind join
+      expect(mediatorQueryOperation.mediate).toHaveBeenCalledTimes(1);
+      const operation = mediatorQueryOperation.mediate.mock.calls[0][0].operation;
+      expect(operation.type).toBe(Algebra.Types.FILTER);
+    });
+
+    it('should keep left bindings of which all results conflict', async() => {
+      const blank = BF.bindings([[ DF.variable('a'), DF.blankNode('y') ]]);
+      const { result } = await (<any> actor).getOutput(createAction([ blank ]));
+      await expect((result).bindingsStream.toArray()).resolves.toEqualBindingsArray([ blank ]);
+    });
+
+    it('should emit errors of evaluating a block', async() => {
+      jest.spyOn(mediatorQueryOperation, 'mediate').mockImplementation(async() => {
+        throw new Error('block failed');
       });
-      const action = getAction([
-        row(DF.namedNode('ex:a1'), 'ex:x1'),
-        row(DF.namedNode('ex:a1'), 'ex:x2'),
-        row(DF.namedNode('ex:a2'), 'ex:x3'),
-        row(DF.namedNode('ex:a1'), 'ex:x4'),
-        row(DF.namedNode('ex:a2'), 'ex:x5'),
-        row(DF.namedNode('ex:a0'), 'ex:x6'),
-        row(DF.namedNode('ex:a0'), 'ex:x7'),
-        row(DF.namedNode('ex:a0'), 'ex:x8'),
-        row(DF.namedNode('ex:a0'), 'ex:x9'),
-        row(DF.namedNode('ex:a0'), 'ex:x10'),
-      ], source);
-      const { result } = await (<any> actor).getOutput(action);
-      await expect(result.bindingsStream.toArray()).resolves.toHaveLength(12);
-      // The first block holds at most 2 bindings, and this maximum doubles up to 4
-      expect(calls.map(call => call.bindings.map(binding => binding.get(DF.variable('a'))!.value))).toEqual([
-        [ 'ex:a1' ],
-        [ 'ex:a2', 'ex:a1' ],
-        [ 'ex:a0' ],
-        [ 'ex:a0' ],
-      ]);
-    });
-
-    it('does not pass bindings with blank nodes for operation variables, and passes others as IRIs', async() => {
-      // The binding without ?a makes the first block of 2 bindings be passed as a whole
-      const withoutA = BF.bindings([[ DF.variable('y'), DF.literal('no a') ]]);
-      const action = getAction([
-        BF.bindings([
-          [ DF.variable('a'), DF.namedNode('ex:a1') ],
-          [ DF.variable('x'), DF.blankNode('x') ],
-          [ DF.variable('y'), DF.literal('y') ],
-        ]),
-        withoutA,
-        row(DF.blankNode('a'), 'ex:x1'),
-      ], source);
-      const { result } = await (<any> actor).getOutput(action);
-      await expect(result.bindingsStream).toEqualBindingsStream([
-        row(DF.blankNode('a'), 'ex:x1'),
-        BF.bindings([
-          [ DF.variable('a'), DF.namedNode('ex:a1') ],
-          [ DF.variable('x'), DF.blankNode('x') ],
-          [ DF.variable('y'), DF.literal('y') ],
-          [ DF.variable('b'), DF.namedNode('ex:b1') ],
-        ]),
-        withoutA,
-      ], true);
-      expect(calls).toHaveLength(1);
-      expect(calls[0].bindings).toHaveLength(2);
-      expect(calls[0].bindings[0].get(DF.variable('x')))
-        .toEqual(DF.namedNode(`${ActorRdfJoinMultiBindSource.BLANK_NODE_IRI_PREFIX}0`));
-    });
-
-    it('does not pass variables that are not in scope of the operation', async() => {
-      const left = BF.bindings([
-        [ DF.variable('a'), DF.namedNode('ex:a1') ],
-        [ DF.variable('x'), DF.blankNode('x') ],
-      ]);
-      const action = getAction([ left ], source);
-      // The operation only projects ?a and ?b, so its ?x is not the ?x of the left bindings
-      action.entries[1].operation = assignOperationSource(AF.createProject(AF.createJoin([
-        AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b')),
-        AF.createPattern(DF.variable('a'), DF.namedNode('ex:r'), DF.variable('x')),
-      ]), [ DF.variable('a'), DF.variable('b') ]), source);
-      const { result } = await (<any> actor).getOutput(action);
-      await expect(result.bindingsStream).toEqualBindingsStream([
-        left.set(DF.variable('b'), DF.namedNode('ex:b1')),
-      ]);
-      expect(calls[0].bindings).toEqual([ BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]) ]);
-    });
-
-    it('does not query if all bindings of a block have blank nodes for operation variables', async() => {
-      const action = getAction([ row(DF.blankNode('a'), 'ex:x1') ], source);
-      const { result } = await (<any> actor).getOutput(action);
-      await expect(result.bindingsStream).toEqualBindingsStream([ row(DF.blankNode('a'), 'ex:x1') ]);
-      expect(calls).toHaveLength(0);
+      const a1 = BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]);
+      const { result } = await (<any> actor).getOutput(createAction([ a1 ]));
+      await expect((result).bindingsStream.toArray()).rejects.toThrow('block failed');
     });
   });
 });

@@ -14,7 +14,8 @@
     {
       "@id": "urn:comunica:default:rdf-join/actors#optional-bind-source",
       "@type": "ActorRdfJoinOptionalBindSource",
-      "mediatorJoinSelectivity": { "@id": "urn:comunica:default:rdf-join-selectivity/mediators#main" }
+      "mediatorJoinSelectivity": { "@id": "urn:comunica:default:rdf-join-selectivity/mediators#main" },
+      "mediatorQueryOperation": { "@id": "urn:comunica:default:query-operation/mediators#main" }
     },
     {
       "@id": "urn:comunica:default:rdf-join/actors#optional-bind",

@@ -1,7 +1,7 @@
 /* eslint-disable jest/prefer-spy-on,jest/no-mocks-import */
 import type { Cluster } from 'node:cluster';
 import { PassThrough } from 'node:stream';
-import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
+import { KeysHttp, KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
 import { LoggerPretty } from '@comunica/logger-pretty';
 import type { BindingsStream } from '@comunica/types';
@@ -96,12 +96,19 @@ describe('HttpServiceSparqlEndpoint', () => {
     });
 
     it('should set fields with values from args if present', () => {
-      const args = { context: { test: 'test' }, timeout: 4_321, port: 24_321, invalidateCacheBeforeQuery: true };
+      const args = {
+        context: { test: 'test' },
+        timeout: 4_321,
+        port: 24_321,
+        invalidateCacheBeforeQuery: true,
+        stoppedQueryTimeout: 1_234,
+      };
       const instance = new HttpServiceSparqlEndpoint({ ...argsDefault, ...args });
 
       expect(instance.context).toEqual({ test: 'test' });
       expect(instance.timeout).toBe(4_321);
       expect(instance.port).toBe(24_321);
+      expect(instance.stoppedQueryTimeout).toBe(1_234);
     });
 
     it('should set default field values for fields that aren\'t in args', () => {
@@ -111,6 +118,7 @@ describe('HttpServiceSparqlEndpoint', () => {
       expect(instance.context).toEqual({});
       expect(instance.timeout).toBe(60_000);
       expect(instance.port).toBe(3_000);
+      expect(instance.stoppedQueryTimeout).toBe(5_000);
     });
 
     it('should expose the engine from args if present', async() => {
@@ -368,6 +376,31 @@ describe('HttpServiceSparqlEndpoint', () => {
         exit,
         [],
       )).resolves.toMatchObject({ warmup: 0 });
+    });
+
+    it('should restart workers that stay busy after a stopped query after 5 seconds by default', async() => {
+      await expect(HttpServiceSparqlEndpoint.generateConstructorArguments(
+        testCommandlineArguments,
+        moduleRootPath,
+        env,
+        defaultConfigPath,
+        stderr,
+        exit,
+        [],
+      )).resolves.toMatchObject({ stoppedQueryTimeout: 5_000 });
+    });
+
+    it('should take the time a worker may stay busy after a stopped query from the commandline arguments', async() => {
+      testCommandlineArguments.push('--stoppedQueryTimeout', '5');
+      await expect(HttpServiceSparqlEndpoint.generateConstructorArguments(
+        testCommandlineArguments,
+        moduleRootPath,
+        env,
+        defaultConfigPath,
+        stderr,
+        exit,
+        [],
+      )).resolves.toMatchObject({ stoppedQueryTimeout: 5_000 });
     });
 
     it('should take the number of warm-up executions from the commandline arguments', async() => {
@@ -660,21 +693,52 @@ describe('HttpServiceSparqlEndpoint', () => {
         expect(process.exit).toHaveBeenCalledTimes(1);
       });
 
-      it('should end an open connection when a query times out', async() => {
+      it('should not shut down the worker or end other connections when a query times out', async() => {
         // Start server
         await instance.run(stdout, stderr);
         const server = http.createServer.mock.results[0].value;
 
         // Open new connection
         const response1 = new EventEmitter();
-        (response1).end = jest.fn((message, resolve) => resolve());
+        (response1).end = jest.fn();
         server.emit('request', undefined, response1);
 
-        instance.timeOutQuery(0, stderr);
+        instance.timeOutQuery(0, <any> { writableEnded: true }, jest.fn(), stderr);
 
-        expect((response1).end).toHaveBeenCalledWith('!TIMEDOUT!', expect.anything());
         await new Promise(setImmediate);
-        expect(process.exit).toHaveBeenCalledTimes(1);
+        expect((response1).end).not.toHaveBeenCalled();
+        expect(server.close).not.toHaveBeenCalled();
+        expect(process.exit).not.toHaveBeenCalled();
+      });
+
+      it('should track the open requests for restarting the worker after a stopped query', async() => {
+        await instance.run(stdout, stderr);
+        const server = http.createServer.mock.results[0].value;
+        const monitor = instance.stoppedQueryMonitor!;
+        expect(monitor.timeout).toBe(5_000);
+        jest.spyOn(monitor, 'requestStarted');
+        jest.spyOn(monitor, 'requestEnded');
+
+        const response1 = new EventEmitter();
+        server.emit('request', undefined, response1);
+        expect(monitor.requestStarted).toHaveBeenCalledTimes(1);
+        expect(monitor.requestEnded).not.toHaveBeenCalled();
+
+        response1.emit('close');
+        expect(monitor.requestEnded).toHaveBeenCalledTimes(1);
+      });
+
+      it('should shut down the worker if a stopped query keeps it busy without requests', async() => {
+        const errors = new PassThrough();
+        await instance.run(stdout, errors);
+        instance.shutdownWorker = jest.fn(async() => {});
+
+        await (<any> instance.stoppedQueryMonitor).restart(30_123);
+        errors.end();
+
+        expect(instance.shutdownWorker).toHaveBeenCalledTimes(1);
+        await expect(stringifyStream(errors)).resolves
+          .toContain(`Worker ${process.pid} was still busy for 30123 ms even after a query was stopped.\n`);
       });
 
       it('should end multiple open connections on shutdown messages', async() => {
@@ -2295,12 +2359,149 @@ INSERT DATA {
         expect(responseString).toBe('test_query_result');
       });
 
-      it('should only log a query timeout outside of a worker', async() => {
+      it('should stop a query that timed out, and end its response', async() => {
         const stderr = new PassThrough();
-        instance.timeOutQuery(3, stderr);
+        const stopQuery = jest.fn();
+        instance.timeOutQuery(3, response, stopQuery, stderr);
         stderr.end();
         await expect(stringifyStream(stderr)).resolves.toBe(`Worker ${process.pid} timed out for query 3.\n`);
+        expect(stopQuery).toHaveBeenCalledTimes(1);
+        expect(response.end).toHaveBeenCalledWith('!TIMEDOUT!');
         expect(process.exit).not.toHaveBeenCalled();
+      });
+
+      it('should not end the response of a query that timed out if it has ended already', () => {
+        Object.defineProperty(response, 'writableEnded', { value: true });
+        instance.timeOutQuery(3, response, jest.fn(), new PassThrough());
+        expect(response.end).not.toHaveBeenCalled();
+      });
+
+      describe('when a query is stopped', () => {
+        let engine: any;
+        let stream: ArrayIterator<RDF.Bindings>;
+        let contexts: any[];
+
+        beforeEach(async() => {
+          engine = await new QueryEngineFactoryBase().create();
+          stream = new ArrayIterator<RDF.Bindings>([], { autoStart: false });
+          contexts = [];
+          engine.query = jest.fn(async(_: string, context: any) => {
+            contexts.push(context);
+            return { resultType: 'bindings', execute: async() => stream };
+          });
+          engine.resultToString = jest.fn(async(result: any) => {
+            await result.execute();
+            return { data: new PassThrough() };
+          });
+        });
+
+        async function write(): Promise<void> {
+          await instance.writeQueryResult(
+            engine,
+            new PassThrough(),
+            new PassThrough(),
+            request,
+            response,
+            query,
+            '',
+            false,
+            true,
+            0,
+          );
+        }
+
+        it('should abort the HTTP requests and destroy the results of a query that times out', async() => {
+          await write();
+          const signal: AbortSignal = contexts[0][KeysHttp.httpAbortSignal.name];
+          expect(signal.aborted).toBe(false);
+          expect(stream.destroyed).toBe(false);
+
+          jest.runAllTimers();
+          expect(signal.aborted).toBe(true);
+          expect(stream.destroyed).toBe(true);
+          expect(response.end).toHaveBeenCalledWith('!TIMEDOUT!');
+        });
+
+        it('should stop a query of which the response is closed before it was finished', async() => {
+          await write();
+          response.emit('close');
+          expect(contexts[0][KeysHttp.httpAbortSignal.name].aborted).toBe(true);
+          expect(stream.destroyed).toBe(true);
+        });
+
+        it('should check whether a stopped query keeps the worker busy', async() => {
+          instance.stoppedQueryMonitor = <any> { queryStopped: jest.fn() };
+          await write();
+          response.emit('close');
+          expect(instance.stoppedQueryMonitor!.queryStopped).toHaveBeenCalledTimes(1);
+        });
+
+        it('should not stop a query of which the response was finished', async() => {
+          await write();
+          Object.defineProperty(response, 'writableFinished', { value: true });
+          response.emit('close');
+          expect(contexts[0][KeysHttp.httpAbortSignal.name].aborted).toBe(false);
+          expect(stream.destroyed).toBe(false);
+        });
+
+        it('should not write the results of a query that timed out before it was executed', async() => {
+          let resolveQuery: (result: any) => void;
+          engine.query = () => new Promise(resolve => resolveQuery = resolve);
+          const written = write();
+          await new Promise(setImmediate);
+          jest.runAllTimers();
+          resolveQuery!({ resultType: 'bindings', execute: async() => stream });
+          await written;
+          expect(engine.resultToString).not.toHaveBeenCalled();
+          expect(response.writeHead).not.toHaveBeenCalled();
+          expect(response.end).toHaveBeenCalledTimes(1);
+        });
+
+        it('should not report the failure of a query that timed out', async() => {
+          let rejectQuery: (error: Error) => void;
+          engine.query = () => new Promise((_, reject) => rejectQuery = reject);
+          const written = write();
+          await new Promise(setImmediate);
+          jest.runAllTimers();
+          rejectQuery!(new Error('aborted'));
+          await written;
+          expect(response.writeHead).not.toHaveBeenCalled();
+          expect(response.end).toHaveBeenCalledTimes(1);
+        });
+
+        it('should destroy results of a query that are created after it timed out', async() => {
+          engine.resultToString = jest.fn(async(result: any) => {
+            jest.runAllTimers();
+            await result.execute();
+            return { data: new PassThrough() };
+          });
+          await write();
+          expect(stream.destroyed).toBe(true);
+          expect(response.writeHead).not.toHaveBeenCalled();
+        });
+
+        it('should not report a serialization failure of a query that timed out', async() => {
+          engine.resultToString = jest.fn(async() => {
+            jest.runAllTimers();
+            throw new Error('serialization failure');
+          });
+          await write();
+          expect(response.writeHead).not.toHaveBeenCalled();
+          expect(response.end).toHaveBeenCalledTimes(1);
+        });
+
+        it('should abort the HTTP requests of a query if the abort signal of the context aborts', async() => {
+          const abortController = new AbortController();
+          instance = new HttpServiceSparqlEndpoint({
+            ...argsDefault,
+            context: { [KeysHttp.httpAbortSignal.name]: abortController.signal },
+          });
+          await write();
+          const signal: AbortSignal = contexts[0][KeysHttp.httpAbortSignal.name];
+          expect(signal.aborted).toBe(false);
+          abortController.abort();
+          expect(signal.aborted).toBe(true);
+        });
       });
 
       it('should time out the query in the worker', async() => {
@@ -2325,7 +2526,7 @@ INSERT DATA {
         expect(setTimeout).toHaveBeenCalledWith(expect.any(Function), 60_000);
         expect(instance.timeOutQuery).not.toHaveBeenCalled();
         jest.runAllTimers();
-        expect(instance.timeOutQuery).toHaveBeenCalledWith(0, stderr);
+        expect(instance.timeOutQuery).toHaveBeenCalledWith(0, response, expect.any(Function), stderr);
 
         // A query that timed out is not reported as completed
         response.emit('close');
@@ -2505,6 +2706,7 @@ INSERT DATA {
         expect(engine.query).toHaveBeenCalledWith('default_test_query', {
           '@comunica/actor-init-query:baseIRI': 'http://localhost:3000/sparql',
           [KeysQueryOperation.readOnly.name]: true,
+          [KeysHttp.httpAbortSignal.name]: expect.any(AbortSignal),
         });
       });
 
@@ -2526,7 +2728,10 @@ INSERT DATA {
         );
 
         await expect(endCalledPromise).resolves.toBeFalsy();
-        expect(engine.query).toHaveBeenCalledWith('default_test_query', { '@comunica/actor-init-query:baseIRI': 'http://localhost:3000/sparql' });
+        expect(engine.query).toHaveBeenCalledWith('default_test_query', {
+          '@comunica/actor-init-query:baseIRI': 'http://localhost:3000/sparql',
+          [KeysHttp.httpAbortSignal.name]: expect.any(AbortSignal),
+        });
       });
 
       it('should not override context entries by default', async() => {
@@ -2549,7 +2754,10 @@ INSERT DATA {
         );
 
         await expect(endCalledPromise).resolves.toBeFalsy();
-        expect(engine.query).toHaveBeenCalledWith('default_test_query', { '@comunica/actor-init-query:baseIRI': 'http://localhost:3000/sparql' });
+        expect(engine.query).toHaveBeenCalledWith('default_test_query', {
+          '@comunica/actor-init-query:baseIRI': 'http://localhost:3000/sparql',
+          [KeysHttp.httpAbortSignal.name]: expect.any(AbortSignal),
+        });
       });
 
       it('should override context entries if contextOverride is enabled', async() => {
@@ -2576,6 +2784,7 @@ INSERT DATA {
         expect(engine.query).toHaveBeenCalledWith('default_test_query', {
           '@comunica/actor-init-query:baseIRI': 'http://localhost:3000/sparql',
           overrideKey: 'overrideValue',
+          [KeysHttp.httpAbortSignal.name]: expect.any(AbortSignal),
         });
       });
 
@@ -2681,6 +2890,7 @@ INSERT DATA {
 
         expect(engine.query).toHaveBeenCalledWith('default_test_query', {
           '@comunica/actor-init-query:baseIRI': 'https://example.org/sparql',
+          [KeysHttp.httpAbortSignal.name]: expect.any(AbortSignal),
         });
       });
     });
