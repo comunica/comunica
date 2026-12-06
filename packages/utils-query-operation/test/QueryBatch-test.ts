@@ -2,23 +2,23 @@ import { ActionContext } from '@comunica/core';
 import type { Algebra } from '@comunica/utils-algebra';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
-import { AskBatch } from '../lib/AskBatch';
+import { QueryBatch } from '../lib/QueryBatch';
 import '@comunica/utils-jest';
 
 const AF = new AlgebraFactory();
 const DF = new DataFactory();
 
-describe('AskBatch', () => {
+describe('QueryBatch', () => {
   const context = new ActionContext();
   const ask = (predicate: string): Algebra.Ask =>
     AF.createAsk(AF.createPattern(DF.variable('s'), DF.namedNode(predicate), DF.variable('o')));
   const queryA = { operation: ask('a'), context };
   const queryB = { operation: ask('b'), context };
-  let batch: AskBatch;
+  let batch: QueryBatch<{ operation: Algebra.Ask; context: ActionContext }, boolean>;
   let send: jest.Mock;
 
   beforeEach(() => {
-    batch = new AskBatch();
+    batch = new QueryBatch();
     send = jest.fn(async(queries: any[]) => queries.map(({ operation }) => operation.input.predicate.value === 'a'));
   });
 

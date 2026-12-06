@@ -182,28 +182,47 @@ export interface IQuerySource {
 }
 
 /**
- * An entry for an ASK query in a batch of ASK queries to send to a source.
- * When such an entry is sent to a source, the source can store an ASK query
+ * An entry for a query in a batch of queries to send to a source together.
+ * When such an entry is sent to a source, the source can store a query
  * within it, together with the logic to execute it, or the source could release the entry.
  */
-export interface IAskBatchEntry {
+export interface IQueryBatchEntry<Q, A> {
   /**
-   * Fill the entry with an ASK query.
+   * Fill the entry with a query.
    * Once the batch is complete, the function of the first filled entry sends all queries of the batch.
    * If the entry was already filled or released, the query is sent on its own.
-   * @param query The ASK query.
+   * @param query The query.
    * @param send A function that sends the given queries, and returns their answers in the same order.
-   * @return The answer to the ASK query.
+   * @return The answer to the query.
    */
-  fill: (query: IAskBatchQuery, send: (queries: IAskBatchQuery[]) => Promise<boolean[]>) => Promise<boolean>;
+  fill: (query: Q, send: (queries: Q[]) => Promise<A[]>) => Promise<A>;
   /**
    * Release the entry without a query.
    */
   release: () => void;
 }
 
+/**
+ * An entry for an ASK query in a batch of ASK queries, which is answered with whether the query has results.
+ */
+export type IAskBatchEntry = IQueryBatchEntry<IAskBatchQuery, boolean>;
+
 export interface IAskBatchQuery {
   operation: Algebra.Ask;
+  context: IActionContext;
+}
+
+/**
+ * An entry for a COUNT query in a batch of COUNT queries,
+ * which is answered with the number of results of the operation, or undefined if no valid count was returned.
+ */
+export type ICountBatchEntry = IQueryBatchEntry<ICountBatchQuery, number | undefined>;
+
+export interface ICountBatchQuery {
+  /**
+   * The operation of which the results must be counted.
+   */
+  operation: Algebra.Operation;
   context: IActionContext;
 }
 
