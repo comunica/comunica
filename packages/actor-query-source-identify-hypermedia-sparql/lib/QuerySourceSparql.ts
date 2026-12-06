@@ -30,7 +30,7 @@ import {
 import type * as RDF from '@rdfjs/types';
 import { Parser as SparqlParser } from '@traqula/parser-sparql-1-2';
 import type { AsyncIterator } from 'asynciterator';
-import { ArrayIterator, TransformIterator, wrap } from 'asynciterator';
+import { TransformIterator, wrap } from 'asynciterator';
 import type { ISparqlEndpointFetcherRequestOptions } from 'fetch-sparql-endpoint';
 import { SparqlEndpointFetcher } from 'fetch-sparql-endpoint';
 import { LRUCache } from 'lru-cache';
@@ -47,6 +47,7 @@ export class QuerySourceSparql implements IQuerySource {
   public readonly referenceValue: string;
   private url: string;
   private readonly urlBackup: string;
+  private readonly urlInitial: string;
   private readonly context: IActionContext;
   private readonly mediatorHttp: MediatorHttp;
   private readonly mediatorQuerySerialize: MediatorQuerySerialize;
@@ -95,6 +96,7 @@ export class QuerySourceSparql implements IQuerySource {
   ) {
     this.referenceValue = urlBackup;
     this.url = url;
+    this.urlInitial = url;
     this.urlBackup = urlBackup;
     this.context = context;
     this.mediatorHttp = mediatorHttp;
@@ -163,9 +165,10 @@ export class QuerySourceSparql implements IQuerySource {
     let response = await this.mediatorHttp.mediate({ input, init, context });
     // If we encounter a 404, try our backup URL.
     // After retrying the request with the new URL, we replace the URL for future requests.
-    if (response.status === 404 && this.url !== this.urlBackup) {
-      Actor.getContextLogger(this.context)?.warn(`Encountered a 404 when requesting ${this.url} according to the service description of ${this.urlBackup}. This is a server configuration issue. Retrying the current and modifying future requests to ${this.urlBackup} instead.`);
-      input = (<string> input).replace(this.url, this.urlBackup);
+    if (response.status === 404 && this.urlInitial !== this.urlBackup &&
+      typeof input === 'string' && input.startsWith(this.urlInitial)) {
+      Actor.getContextLogger(this.context)?.warn(`Encountered a 404 when requesting ${this.urlInitial} according to the service description of ${this.urlBackup}. This is a server configuration issue. Retrying the current and modifying future requests to ${this.urlBackup} instead.`);
+      input = `${this.urlBackup}${input.slice(this.urlInitial.length)}`;
       this.url = this.urlBackup;
       this.countHttpRequest(context);
       response = await this.mediatorHttp.mediate({ input, init, context });
@@ -284,24 +287,20 @@ export class QuerySourceSparql implements IQuerySource {
       operationPromise = Promise.resolve(operationIn);
     }
 
-    const bindings: BindingsStream = new TransformIterator(async() => {
-      try {
-        // Prepare queries
-        const operation = await operationPromise;
-        const variables: RDF.Variable[] = algebraUtils.inScopeVariables(operation);
-        // Join bindings modify the operation, so it is no longer equivalent to the original query string.
-        const queryString = options?.joinBindings ?
-          undefined :
-          QuerySourceSparql.getQueryStringAsIs(operation, context);
-        const selectQuery: string = queryString ??
-          await this.operationToSelectQuery(this.algebraFactory, operation, variables);
-        const undefVariables = QuerySourceSparql.getOperationUndefs(operation);
+    const bindings: BindingsStream = new EndedErrorIgnoringIterator(async() => {
+      // Prepare queries
+      const operation = await operationPromise;
+      const variables: RDF.Variable[] = algebraUtils.inScopeVariables(operation);
+      // Join bindings modify the operation, so it is no longer equivalent to the original query string.
+      const queryString = options?.joinBindings ?
+        undefined :
+        QuerySourceSparql.getQueryStringAsIs(operation, context);
+      const selectQuery: string = queryString ??
+        await this.operationToSelectQuery(this.algebraFactory, operation, variables);
+      const undefVariables = QuerySourceSparql.getOperationUndefs(operation);
 
-        this.reportSourceQuery(context, selectQuery);
-        return await this.queryBindingsRemote(this.url, selectQuery, variables, context, undefVariables);
-      } catch (error: unknown) {
-        return QuerySourceSparql.emptyIfDestroyed(bindings, error);
-      }
+      this.reportSourceQuery(context, selectQuery);
+      return this.queryBindingsRemote(this.url, selectQuery, variables, context, undefVariables);
     }, { autoStart: false });
     this.attachMetadata(bindings, context, operationPromise);
 
@@ -309,12 +308,16 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   public queryQuads(operation: Algebra.Operation, context: IActionContext): AsyncIterator<RDF.Quad> {
-    const quads: AsyncIterator<RDF.Quad> = wrap<any>((async() => {
+    const request = (async() => {
       const query: string = QuerySourceSparql.getQueryStringAsIs(operation, context) ??
         await this.operationToQuery(operation);
       this.reportSourceQuery(context, query);
-      return this.endpointFetcher.fetchTriples(this.url, query, this.getRequestOptions(context));
-    })().catch((error: unknown) => QuerySourceSparql.emptyIfDestroyed(quads, error)), {
+      return wrap<RDF.Quad>(await this.endpointFetcher.fetchTriples(this.url, query, this.getRequestOptions(context)));
+    })();
+    request.catch(() => {
+      // Errors are emitted by the stream
+    });
+    const quads: AsyncIterator<RDF.Quad> = new EndedErrorIgnoringIterator<RDF.Quad>(() => request, {
       autoStart: false,
       maxBufferSize: Number.POSITIVE_INFINITY,
     });
@@ -979,18 +982,6 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   /**
-   * Return an empty stream instead of the given error if the given stream was destroyed.
-   * @param stream The stream of which the source could not be created.
-   * @param error The error of creating the source.
-   */
-  public static emptyIfDestroyed<T>(stream: AsyncIterator<T>, error: unknown): AsyncIterator<T> {
-    if (stream.done) {
-      return new ArrayIterator<T>([], { autoStart: false });
-    }
-    throw error;
-  }
-
-  /**
    * Add an abort signal to a context, in addition to its existing abort signal, if any.
    * @param context A context.
    * @param signal An abort signal.
@@ -1022,4 +1013,16 @@ export interface ICountAvoidance {
    * @param pattern If the COUNT query was over a single pattern.
    */
   activate: (pattern: boolean) => void;
+}
+
+/**
+ * A transform iterator that emits no errors once it has ended or was destroyed.
+ */
+class EndedErrorIgnoringIterator<S, D = S> extends TransformIterator<S, D> {
+  public override emit(event: string | symbol, ...args: any[]): boolean {
+    if (event === 'error' && this.done) {
+      return false;
+    }
+    return super.emit(event, ...args);
+  }
 }

@@ -1010,6 +1010,56 @@ describe('QuerySourceSparql', () => {
       expect((<any> source).url).toBe(`${url}backup`);
     });
 
+    it('should fallback to backup URL on server 404 for requests sent before an earlier fallback', async() => {
+      const thisMediator: any = {
+        async mediate(action: any) {
+          if (!(<string> action.input).includes('backup')) {
+            // Both requests are sent before the first one fails
+            await new Promise(resolve => setTimeout(resolve, 10));
+            return {
+              headers: new Headers({ 'Content-Type': 'application/sparql-results+json' }),
+              body: Readable.from([ `empty body` ]),
+              ok: false,
+              status: 404,
+              statusText: 'Error!',
+            };
+          }
+          return {
+            headers: new Headers({ 'Content-Type': 'application/sparql-results+json' }),
+            body: Readable.from([ `{ "head": { "vars": [ "p" ] }, "results": { "bindings": [
+              { "p": { "type": "uri" , "value": "p1" } }
+            ] } }` ]),
+            ok: true,
+          };
+        },
+      };
+      source = new QuerySourceSparql(
+        url,
+        `${url}backup`,
+        ctx,
+        thisMediator,
+        mediatorQuerySerialize,
+        'values',
+        DF,
+        AF,
+        BF,
+        false,
+        64,
+        10,
+        false,
+        false,
+        0,
+        false,
+        {},
+      );
+      const operation = AF.createPattern(iriS, DF.variable(testUrl('p')), iriO, DF.defaultGraph());
+      await expect(Promise.all([
+        source.queryBindings(operation, ctx).toArray(),
+        source.queryBindings(operation, ctx).toArray(),
+      ])).resolves.toHaveLength(2);
+      expect((<any> source).url).toBe(`${url}backup`);
+    });
+
     it('should not fallback to identical backup URL on server 404', async() => {
       const thisMediator: any = {
         mediate() {
@@ -1047,6 +1097,35 @@ describe('QuerySourceSparql', () => {
         ctx,
       ).toArray())
         .rejects.toThrow(new Error(`Invalid SPARQL endpoint response from ${url} (HTTP status 404):\nempty body`));
+      expect(logger.warn).toHaveBeenCalledTimes(0);
+      expect((<any> source).url).toBe(url);
+    });
+
+    it('should not fallback to backup URL on server 404 for request objects', async() => {
+      const thisMediator: any = {
+        mediate: jest.fn(() => ({ headers: new Headers(), ok: false, status: 404 })),
+      };
+      source = new QuerySourceSparql(
+        url,
+        `${url}backup`,
+        ctx,
+        thisMediator,
+        mediatorQuerySerialize,
+        'values',
+        DF,
+        AF,
+        BF,
+        false,
+        64,
+        10,
+        true,
+        true,
+        0,
+        false,
+        {},
+      );
+      await expect((<any> source).fetch(new Request(url), undefined, ctx)).resolves.toMatchObject({ status: 404 });
+      expect(thisMediator.mediate).toHaveBeenCalledTimes(1);
       expect(logger.warn).toHaveBeenCalledTimes(0);
       expect((<any> source).url).toBe(url);
     });
@@ -1943,6 +2022,25 @@ describe('QuerySourceSparql', () => {
       expect(onError).not.toHaveBeenCalled();
     });
 
+    it('should not emit errors once the stream was destroyed, also if its request failed before that', async() => {
+      source = createSourceWithMediator({
+        mediate: () => Promise.reject(new Error('failed')),
+      });
+      const stream = source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO), ctx);
+      stream.destroy();
+      // Like the error of a request that failed before the stream was destroyed, which is only emitted after it
+      expect(() => stream.emit('error', new Error('failed'))).not.toThrow();
+      expect(stream.emit('error', new Error('failed'))).toBe(false);
+    });
+
+    it('should emit errors while the stream is not destroyed', async() => {
+      source = createSourceWithMediator({
+        mediate: () => Promise.reject(new Error('failed')),
+      });
+      const stream = source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO), ctx);
+      await expect(stream.toArray()).rejects.toThrow('failed');
+    });
+
     it('should abort the request when its results are not read until the end', async() => {
       let requestContext: IActionContext | undefined;
       const body = new Readable({
@@ -2408,6 +2506,33 @@ describe('QuerySourceSparql', () => {
   });
 
   describe('queryQuads', () => {
+    it('should emit errors until the stream is destroyed', async() => {
+      source = new QuerySourceSparql(
+        url,
+        url,
+        ctx,
+        <any> { mediate: () => Promise.reject(new Error('failed')) },
+        mediatorQuerySerialize,
+        'values',
+        DF,
+        AF,
+        BF,
+        false,
+        64,
+        10,
+        true,
+        true,
+        0,
+        false,
+        {},
+      );
+      const stream = source.queryQuads(AF.createConstruct(AF.createPattern(iriS, DF.variable('p'), iriO), []), ctx);
+      await expect(stream.toArray()).rejects.toThrow('failed');
+      stream.destroy();
+      // Like the error of a request that failed before the stream was destroyed, which is only emitted after it
+      expect(stream.emit('error', new Error('failed'))).toBe(false);
+    });
+
     it('should not emit an error of a request that fails after the stream was destroyed', async() => {
       let rejectRequest: (error: Error) => void = () => {};
       const thisMediator: any = {
