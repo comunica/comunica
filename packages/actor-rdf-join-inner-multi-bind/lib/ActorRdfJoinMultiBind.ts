@@ -325,6 +325,8 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
           }
           // Other FILTERs are only bound when they are evaluated by a source or directly over a source's output,
           // and variables are in scope.
+          // Each binding then costs one source request, as bind join costs assume, whereas binding into a local
+          // FILTER over other operations would re-evaluate all of these for each binding.
           if (!boundVariables || !(getOperationSource(op) ?? getOperationSource(op.input)) ||
             ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(op, boundVarNames)) {
             valid = false;
