@@ -1073,6 +1073,35 @@ describe('QuerySourceSparql', () => {
       expect((<any> source).url).toBe(url);
     });
 
+    it('should not fallback to backup URL on server 404 for request objects', async() => {
+      const thisMediator: any = {
+        mediate: jest.fn(() => ({ headers: new Headers(), ok: false, status: 404 })),
+      };
+      source = new QuerySourceSparql(
+        url,
+        `${url}backup`,
+        ctx,
+        thisMediator,
+        mediatorQuerySerialize,
+        'values',
+        DF,
+        AF,
+        BF,
+        false,
+        64,
+        10,
+        true,
+        true,
+        0,
+        false,
+        {},
+      );
+      await expect((<any> source).fetch(new Request(url), undefined, ctx)).resolves.toMatchObject({ status: 404 });
+      expect(thisMediator.mediate).toHaveBeenCalledTimes(1);
+      expect(logger.warn).toHaveBeenCalledTimes(0);
+      expect((<any> source).url).toBe(url);
+    });
+
     it('should emit a warning error for unexpected undefs', async() => {
       const thisMediator: any = {
         mediate(action: any) {

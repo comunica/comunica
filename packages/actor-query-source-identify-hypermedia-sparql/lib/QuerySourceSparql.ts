@@ -46,9 +46,6 @@ export class QuerySourceSparql implements IQuerySource {
   public readonly referenceValue: string;
   private url: string;
   private readonly urlBackup: string;
-  /**
-   * The URL of the endpoint according to its service description, which requests are sent to until it fails.
-   */
   private readonly urlInitial: string;
   private readonly context: IActionContext;
   private readonly mediatorHttp: MediatorHttp;
@@ -167,11 +164,10 @@ export class QuerySourceSparql implements IQuerySource {
     let response = await this.mediatorHttp.mediate({ input, init, context });
     // If we encounter a 404, try our backup URL.
     // After retrying the request with the new URL, we replace the URL for future requests.
-    // Requests that were sent to the URL of the service description before an earlier one replaced it are retried too.
     if (response.status === 404 && this.urlInitial !== this.urlBackup &&
-      (<string> input).startsWith(this.urlInitial)) {
+      typeof input === 'string' && input.startsWith(this.urlInitial)) {
       Actor.getContextLogger(this.context)?.warn(`Encountered a 404 when requesting ${this.urlInitial} according to the service description of ${this.urlBackup}. This is a server configuration issue. Retrying the current and modifying future requests to ${this.urlBackup} instead.`);
-      input = `${this.urlBackup}${(<string> input).slice(this.urlInitial.length)}`;
+      input = `${this.urlBackup}${input.slice(this.urlInitial.length)}`;
       this.url = this.urlBackup;
       this.countHttpRequest(context);
       response = await this.mediatorHttp.mediate({ input, init, context });
@@ -311,7 +307,6 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   public queryQuads(operation: Algebra.Operation, context: IActionContext): AsyncIterator<RDF.Quad> {
-    // The request is sent right away, and its errors are emitted by the stream once it is read
     const request = (async() => {
       const query: string = QuerySourceSparql.getQueryStringAsIs(operation, context) ??
         await this.operationToQuery(operation);
@@ -975,10 +970,6 @@ export interface ICountAvoidance {
 
 /**
  * A transform iterator that emits no errors once it has ended or was destroyed.
- * Its source can still fail after that, such as a request that fails after the query failed for another reason,
- * and its consumer no longer listens to it then, so emitting the error would crash the process.
- * Checking whether the iterator was destroyed when its source fails does not suffice,
- * as the iterator can be destroyed after that, before the error is emitted.
  */
 class EndedErrorIgnoringIterator<S, D = S> extends TransformIterator<S, D> {
   public override emit(event: string | symbol, ...args: any[]): boolean {
