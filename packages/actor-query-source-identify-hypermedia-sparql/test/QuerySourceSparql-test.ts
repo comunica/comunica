@@ -3035,6 +3035,8 @@ describe('QuerySourceSparql', () => {
   describe('metadata with batched COUNT queries', () => {
     const patternA = AF.createPattern(iriS, DF.variable('x'), iriO);
     const patternB = AF.createPattern(DF.variable('y'), iriP, iriO);
+    const patternC = AF.createPattern(iriS, iriP, DF.variable('z'));
+    const patternD = AF.createPattern(DF.variable('y'), iriP, DF.variable('z'));
     let queries: string[];
     let respond: (query: string) => any;
     let mediator: any;
@@ -3049,6 +3051,10 @@ describe('QuerySourceSparql', () => {
         ok: true,
         status: 200,
       };
+    }
+
+    function failure() {
+      return { headers: new Headers(), body: Readable.from([ 'failure' ]), ok: false, status: 500 };
     }
 
     function countBindings(values: Record<string, string>) {
@@ -3069,11 +3075,11 @@ describe('QuerySourceSparql', () => {
       return Promise.all(promises);
     }
 
-    beforeEach(() => {
-      // Stands in for the entries of a batch, which sends its queries once send is called
+    // Stands in for the entries of a batch, which sends its queries once send is called
+    function createBatch(): typeof batch {
       const added: { query: any; resolve: (answer: any) => void; reject: (error: unknown) => void }[] = [];
       let sendQueries: (queries: any[]) => Promise<any[]>;
-      batch = {
+      return {
         fill: jest.fn((query, send) => new Promise((resolve, reject) => {
           sendQueries = send;
           added.push({ query, resolve, reject });
@@ -3094,6 +3100,10 @@ describe('QuerySourceSparql', () => {
           );
         },
       };
+    }
+
+    beforeEach(() => {
+      batch = createBatch();
       ctxBatch = ctx.set(KeysQueryOperation.countBatchEntry, batch);
       queries = [];
       respond = () => countBindings({ count: '3' });
@@ -3170,13 +3180,83 @@ describe('QuerySourceSparql', () => {
       expect(countAvoidance.activate).not.toHaveBeenCalled();
     });
 
-    it('should assume infinite counts for all COUNT queries of a failing request', async() => {
-      respond = () => ({ headers: new Headers(), body: Readable.from([ 'failure' ]), ok: false, status: 500 });
+    it('should assume infinite counts for COUNT queries that also fail on their own', async() => {
+      respond = () => failure();
       await expect(cardinalities([ patternA, patternB ], ctxBatch)).resolves.toEqual([
         { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: url },
         { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: url },
       ]);
+      expect(queries).toHaveLength(3);
+      expect(countAvoidance.activate).toHaveBeenCalledTimes(2);
       expect(countAvoidance.activate).toHaveBeenCalledWith(true);
+    });
+
+    it('should send the COUNT queries of a failing batch on their own', async() => {
+      respond = query => query.includes('?count0') ? failure() : countBindings({ count: '3' });
+      await expect(cardinalities([ patternA, patternB ], ctxBatch)).resolves.toEqual([
+        { type: 'exact', value: 3, dataset: url },
+        { type: 'exact', value: 3, dataset: url },
+      ]);
+      expect(queries).toEqual([
+        expect.stringContaining('?count0'),
+        `SELECT ( COUNT( * ) AS ?count ) WHERE { <${testUrl('s')}> ?p <${testUrl('o')}> . }`,
+        `SELECT ( COUNT( * ) AS ?count ) WHERE { ?s <${testUrl('p')}> <${testUrl('o')}> . }`,
+      ]);
+      expect(countAvoidance.activate).not.toHaveBeenCalled();
+    });
+
+    it('should send the COUNT queries of a batch on their own if it returns no counts', async() => {
+      respond = query => query.includes('?count0') ?
+        jsonResponse(JSON.stringify({ head: { vars: [ 'count0', 'count1' ]}, results: { bindings: []}})) :
+        countBindings({ count: '3' });
+      await expect(cardinalities([ patternA, patternB ], ctxBatch)).resolves.toEqual([
+        { type: 'exact', value: 3, dataset: url },
+        { type: 'exact', value: 3, dataset: url },
+      ]);
+      expect(queries).toHaveLength(3);
+    });
+
+    it('should only assume infinite counts for COUNT queries that fail on their own', async() => {
+      respond = query => query.includes('?count0') || query.includes(`<${testUrl('p')}>`) ?
+        failure() :
+        countBindings({ count: '3' });
+      await expect(cardinalities([ patternA, patternB ], ctxBatch)).resolves.toEqual([
+        { type: 'exact', value: 3, dataset: url },
+        { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: url },
+      ]);
+      expect(countAvoidance.activate).toHaveBeenCalledTimes(1);
+    });
+
+    it('should send the COUNT queries of later batches on their own after a batch failed', async() => {
+      respond = query => query.includes('?count0') ? failure() : countBindings({ count: '3' });
+      await cardinalities([ patternA, patternB ], ctxBatch);
+      queries.splice(0);
+
+      batch = createBatch();
+      await expect(cardinalities([ patternC, patternD ], ctx.set(KeysQueryOperation.countBatchEntry, batch)))
+        .resolves.toEqual([
+          { type: 'exact', value: 3, dataset: url },
+          { type: 'exact', value: 3, dataset: url },
+        ]);
+      expect(queries).toHaveLength(2);
+      expect(queries.some(query => query.includes('?count0'))).toBe(false);
+    });
+
+    it('should keep batching after a batch that was aborted as a whole', async() => {
+      respond = query => query.includes('?count0') ? failure() : countBindings({ count: '3' });
+      const abortController = new AbortController();
+      abortController.abort();
+      await cardinalities([ patternA, patternB ], ctxBatch.set(KeysHttp.httpAbortSignal, abortController.signal));
+      queries.splice(0);
+
+      respond = () => countBindings({ count0: '3', count1: '0' });
+      batch = createBatch();
+      await expect(cardinalities([ patternC, patternD ], ctx.set(KeysQueryOperation.countBatchEntry, batch)))
+        .resolves.toEqual([
+          { type: 'exact', value: 3, dataset: url },
+          { type: 'exact', value: 0, dataset: url },
+        ]);
+      expect(queries).toEqual([ expect.stringContaining('?count0') ]);
     });
 
     it('should send batched requests with the COUNT timeout and a combined abort signal', async() => {

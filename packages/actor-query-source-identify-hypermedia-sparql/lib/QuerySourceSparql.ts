@@ -71,6 +71,10 @@ export class QuerySourceSparql implements IQuerySource {
   private readonly httpRequestsByPlanNode = new WeakMap<IPhysicalQueryPlanNode, number>();
   private httpQueryMethodRejected = false;
   private readonly countAvoidance?: ICountAvoidance;
+  /**
+   * If a batch of COUNT queries failed, after which COUNT queries are sent on their own.
+   */
+  private countBatchFailed = false;
 
   public constructor(
     url: string,
@@ -555,15 +559,47 @@ export class QuerySourceSparql implements IQuerySource {
 
   /**
    * Send the given COUNT queries of a batch, in a single SELECT query if there are multiple.
+   * Some endpoints evaluate the subqueries of such a query one after another, so it can time out
+   * where the COUNT queries on their own would not, and some endpoints do not support subqueries.
+   * So if it fails or returns no valid count, the COUNT queries are sent on their own,
+   * and so are those of later batches.
    * @param queries The COUNT queries.
    * @return The count of each COUNT query, or undefined if the endpoint returned no valid count.
    */
   protected async sendCountQueries(queries: ICountBatchQuery[]): Promise<(number | undefined)[]> {
-    if (queries.length === 1) {
-      const query = await this.operationToCountQuery(this.dataFactory, this.algebraFactory, queries[0].operation);
-      return [ await this.sendCount(query, queries[0].context) ];
+    if (queries.length > 1 && !this.countBatchFailed) {
+      let counts: (number | undefined)[] | undefined;
+      try {
+        counts = await this.sendCountQueriesAsSelect(queries);
+      } catch {
+        // Sent on their own below
+      }
+      if (counts?.some(count => count !== undefined)) {
+        return counts;
+      }
+      // A batch that was aborted as a whole says nothing about the endpoint
+      if (!queries.every(query => query.context.get(KeysHttp.httpAbortSignal)?.aborted)) {
+        this.countBatchFailed = true;
+      }
     }
-    return this.sendCountQueriesAsSelect(queries);
+    return Promise.all(queries.map(query => this.sendCountQuery(query)));
+  }
+
+  /**
+   * Send a COUNT query of a batch on its own.
+   * @param query The COUNT query.
+   * @return The count, or undefined if the query failed or the endpoint returned no valid count.
+   */
+  protected async sendCountQuery(query: ICountBatchQuery): Promise<number | undefined> {
+    try {
+      return await this.sendCount(
+        await this.operationToCountQuery(this.dataFactory, this.algebraFactory, query.operation),
+        query.context,
+      );
+    } catch {
+      this.activateCountAvoidance(query.context, query.operation);
+      return undefined;
+    }
   }
 
   /**
