@@ -490,9 +490,22 @@ describe('QuerySourceHypermedia', () => {
         expect((<any> directSource).mediators.mediatorRdfResolveHypermediaLinks.mediate).not.toHaveBeenCalled();
       });
 
+      it('should delegate queryBindings if the source has the cardinality of its default graph', async() => {
+        sourceMetadata = {
+          ...sourceMetadata,
+          defaultGraph: 'graph',
+          cardinality: { type: 'estimate', value: 100, dataset: 'graph' },
+        };
+        await probe();
+        expect(directSource.queryBindings(operation, context)).toBe(inner.queryBindings.mock.results.at(-1).value);
+      });
+
       it.each([
         { cardinality: { type: 'exact', value: 1 }},
+        { cardinality: { type: 'exact', value: 1, dataset: 'graph' }},
+        { cardinality: { type: 'exact', value: 1, dataset: 'other' }, defaultGraph: 'graph' },
         { pageSize: 10 },
+        { pageSize: 10, cardinality: { type: 'exact', value: 1, dataset: 'graph' }, defaultGraph: 'graph' },
       ])('should not delegate queryBindings if the source metadata must be accumulated: %o', async(extra) => {
         sourceMetadata = { ...sourceMetadata, ...extra };
         await probe();

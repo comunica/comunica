@@ -155,18 +155,30 @@ export class QuerySourceHypermedia implements IQuerySource {
 
   /**
    * Check if operations can be delegated directly to the given source.
-   * This is the case if no links can be followed from it.
+   * This is the case if no links can be followed from it,
+   * and if its metadata would not be accumulated into the metadata of operations over it.
    * @param sourceState The state of a source.
    * @param context The action context.
    */
   protected async canDelegateTo(sourceState: ISourceState, context: IActionContext): Promise<boolean> {
     const metadata: Record<string, any> = sourceState.metadata;
-    if ('cardinality' in metadata || 'pageSize' in metadata) {
+    if (('cardinality' in metadata && !QuerySourceHypermedia.isDefaultGraphCardinality(metadata)) ||
+      'pageSize' in metadata) {
       return false;
     }
     sourceState.hasSourceLinks ??= this.mediators.mediatorRdfResolveHypermediaLinks.mediate({ context, metadata })
       .then(({ links }) => links.length > 0, () => false);
     return !await sourceState.hasSourceLinks;
+  }
+
+  /**
+   * Check if the cardinality in the given metadata is that of the default graph of the source,
+   * such as the size of a SPARQL endpoint in its service description.
+   * The cardinality of operations over the source replaces it when accumulating metadata.
+   * @param metadata The metadata of a source.
+   */
+  public static isDefaultGraphCardinality(metadata: Record<string, any>): boolean {
+    return metadata.cardinality?.dataset !== undefined && metadata.cardinality.dataset === metadata.defaultGraph;
   }
 
   /**
