@@ -66,11 +66,12 @@ export class ActorRdfJoinMultiSequential extends ActorRdfJoin {
         metadatas.slice(2).reduce((acc, metadata) => acc * metadata.cardinality.value, 1),
       persistedItems: 0,
       blockingItems: 0,
-      requestTime: requestInitialTimes[0] + metadatas[0].cardinality.value * requestItemTimes[0] +
-        requestInitialTimes[1] + metadatas[1].cardinality.value * requestItemTimes[1] +
+      requestTime: requestInitialTimes[0] +
+        ActorRdfJoin.getRequestItemsTime(metadatas[0].cardinality.value, requestItemTimes[0]) +
+        requestInitialTimes[1] + ActorRdfJoin.getRequestItemsTime(metadatas[1].cardinality.value, requestItemTimes[1]) +
         metadatas.slice(2)
           .reduce((sum, metadata, i) => sum + requestInitialTimes[i] +
-            metadata.cardinality.value * requestItemTimes[i], 0),
+            ActorRdfJoin.getRequestItemsTime(metadata.cardinality.value, requestItemTimes[i]), 0),
     }, sideData);
   }
 }
