@@ -289,6 +289,7 @@
     "@comunica/actor-query-source-identify-serialized": "^5.5.1",
     "@comunica/actor-query-source-identify-service-executor": "^5.5.1",
     "@comunica/actor-rdf-join-entries-sort-cardinality": "^5.5.1",
+    "@comunica/actor-rdf-join-entries-sort-free-variables": "^5.5.1",
     "@comunica/actor-rdf-join-entries-sort-selectivity": "^5.5.1",
     "@comunica/actor-rdf-join-inner-hash": "^5.5.1",
     "@comunica/actor-rdf-join-inner-merge": "^5.5.1",

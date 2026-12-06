@@ -6,6 +6,7 @@ import { AlgebraFactory } from '../lib/AlgebraFactory';
 import type { AlgebraTransformer } from '../lib/utils';
 import {
   algebraTransformer,
+  areOperationsEqual,
   copyMetadata,
   getBoundVariableNames,
   getSubOperations,
@@ -516,5 +517,78 @@ describe('copyMetadata', () => {
   it('keeps the metadata of the operation if the original has none', () => {
     const op = Object.assign(AF.createNop(), { metadata: { a: 'b' }});
     expect(copyMetadata(op, AF.createNop()).metadata).toEqual({ a: 'b' });
+  });
+});
+
+describe('areOperationsEqual', () => {
+  const pattern = (object: string) =>
+    AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.literal(object), DF.defaultGraph());
+
+  it('is true for the same operation', () => {
+    const op = AF.createJoin([ pattern('a'), pattern('b') ]);
+    expect(areOperationsEqual(op, op)).toBe(true);
+  });
+
+  it('is true for equal operations that are different objects', () => {
+    expect(areOperationsEqual(
+      AF.createProject(AF.createJoin([ pattern('a'), pattern('b') ]), [ DF.variable('s') ]),
+      AF.createProject(AF.createJoin([ pattern('a'), pattern('b') ]), [ DF.variable('s') ]),
+    )).toBe(true);
+  });
+
+  it('is false for operations with different terms', () => {
+    expect(areOperationsEqual(AF.createJoin([ pattern('a') ]), AF.createJoin([ pattern('b') ]))).toBe(false);
+    expect(areOperationsEqual(
+      AF.createValues([ DF.variable('s') ], [{ s: DF.literal('1') }]),
+      AF.createValues([ DF.variable('s') ], [{ s: DF.literal('1', DF.namedNode('ex:d')) }]),
+    )).toBe(false);
+  });
+
+  it('is false for operations of different types', () => {
+    expect(areOperationsEqual(AF.createJoin([ pattern('a') ]), AF.createUnion([ pattern('a') ]))).toBe(false);
+  });
+
+  it('is false for operations with different numbers of inputs', () => {
+    expect(areOperationsEqual(AF.createJoin([ pattern('a') ]), AF.createJoin([ pattern('a'), pattern('a') ])))
+      .toBe(false);
+  });
+
+  it('is false for operations with different values', () => {
+    expect(areOperationsEqual(AF.createSlice(pattern('a'), 0, 10), AF.createSlice(pattern('a'), 0, 20))).toBe(false);
+    expect(areOperationsEqual(AF.createSlice(pattern('a'), 0, 10), AF.createSlice(pattern('a'), 0))).toBe(false);
+  });
+
+  it('ignores keys with undefined values', () => {
+    expect(areOperationsEqual(<any> { type: 'a', input: undefined }, <any> { type: 'a' })).toBe(true);
+  });
+
+  it('compares expressions', () => {
+    const filter = (value: string) => AF.createFilter(
+      pattern('a'),
+      AF.createOperatorExpression('=', [
+        AF.createTermExpression(DF.variable('s')),
+        AF.createTermExpression(DF.literal(value)),
+      ]),
+    );
+    expect(areOperationsEqual(filter('a'), filter('a'))).toBe(true);
+    expect(areOperationsEqual(filter('a'), filter('b'))).toBe(false);
+  });
+
+  it('ignores metadata with cycles, such as source annotations', () => {
+    const source: Record<string, unknown> = {};
+    source.self = source;
+    expect(areOperationsEqual(Object.assign(pattern('a'), { metadata: { scopedSource: source }}), pattern('a')))
+      .toBe(true);
+  });
+
+  it('ignores the metadata of operations and nested operations', () => {
+    expect(areOperationsEqual(
+      Object.assign(AF.createJoin([ Object.assign(pattern('a'), { metadata: { s: 'x' }}) ]), { metadata: { a: 1 }}),
+      Object.assign(AF.createJoin([ Object.assign(pattern('a'), { metadata: { s: 'y' }}) ]), { metadata: { b: 2 }}),
+    )).toBe(true);
+    expect(areOperationsEqual(
+      Object.assign(AF.createJoin([ <Operation> { ...pattern('a'), metadata: { s: 'x' }} ]), { metadata: { a: 1 }}),
+      AF.createJoin([{ ...pattern('a') }]),
+    )).toBe(true);
   });
 });

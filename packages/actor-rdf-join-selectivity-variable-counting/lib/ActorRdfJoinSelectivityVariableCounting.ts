@@ -4,6 +4,7 @@ import type { IActorArgs, TestResult } from '@comunica/core';
 import { passTest } from '@comunica/core';
 import type { IMediatorTypeAccuracy } from '@comunica/mediatortype-accuracy';
 import { Algebra, algebraUtils } from '@comunica/utils-algebra';
+import type * as RDF from '@rdfjs/types';
 
 /**
  * A comunica Variable Counting RDF Join Selectivity Actor.
@@ -24,19 +25,24 @@ export class ActorRdfJoinSelectivityVariableCounting extends ActorRdfJoinSelecti
     return passTest({ accuracy: 0.5 });
   }
 
-  public static getPatternCost(pattern: Algebra.Pattern | Algebra.Path): number {
+  /**
+   * Determine the cost of a pattern or path, in which free variables weigh by their position.
+   * @param pattern A pattern or path.
+   * @param boundVariables Names of variables that count as constants, e.g., as earlier operations bind them.
+   */
+  public static getPatternCost(pattern: Algebra.Pattern | Algebra.Path, boundVariables?: Set<string>): number {
+    const isFree = (term: RDF.Term): boolean => term.termType === 'Variable' && !boundVariables?.has(term.value);
     let cost = 1;
-    if (pattern.subject.termType === 'Variable') {
+    if (isFree(pattern.subject)) {
       cost += 4;
     }
-    if (('termType' in pattern.predicate && pattern.predicate.termType === 'Variable') ||
-      pattern.type === Algebra.Types.PATH) {
+    if (pattern.type === Algebra.Types.PATH || isFree(pattern.predicate)) {
       cost += 1;
     }
-    if (pattern.object.termType === 'Variable') {
+    if (isFree(pattern.object)) {
       cost += 2;
     }
-    if (pattern.graph.termType === 'Variable') {
+    if (isFree(pattern.graph)) {
       cost += 1;
     }
     return cost / 9;
