@@ -760,6 +760,20 @@ IActorRdfJoinSelectivityOutput
     });
   });
 
+  describe('getRequestItemsTime', () => {
+    it('should multiply the number of items by their time', () => {
+      expect(ActorRdfJoin.getRequestItemsTime(10, 2)).toBe(20);
+    });
+
+    it('should be infinite for an unknown number of items that take time', () => {
+      expect(ActorRdfJoin.getRequestItemsTime(Number.POSITIVE_INFINITY, 2)).toBe(Number.POSITIVE_INFINITY);
+    });
+
+    it('should be zero for an unknown number of items that take no time', () => {
+      expect(ActorRdfJoin.getRequestItemsTime(Number.POSITIVE_INFINITY, 0)).toBe(0);
+    });
+  });
+
   describe('getSharedVariableJoinCardinality', () => {
     function meta(value: number, ...names: string[]) {
       return {
@@ -797,6 +811,46 @@ IActorRdfJoinSelectivityOutput
     it('should keep the cross product of entries that share nothing with the others', () => {
       expect(ActorRdfJoin.getSharedVariableJoinCardinality([ meta(10, 'a'), meta(5, 'a'), meta(3, 'b') ]))
         .toBe(15);
+    });
+
+    it('should be the known cardinality for a known and an unknown entry sharing a variable', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([ meta(6, 'a'), meta(Number.POSITIVE_INFINITY, 'a') ]))
+        .toBe(6);
+    });
+
+    it('should be infinite for two unknown entries sharing a variable', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        meta(Number.POSITIVE_INFINITY, 'a'),
+        meta(Number.POSITIVE_INFINITY, 'a'),
+      ])).toBe(Number.POSITIVE_INFINITY);
+    });
+
+    it('should divide by an unknown cardinality as by a very large one', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        meta(10, 'a'),
+        meta(5, 'a'),
+        meta(Number.POSITIVE_INFINITY, 'a'),
+      ])).toBe(50 / 2 ** 50);
+    });
+
+    it('should be infinite for an unknown entry with known distinct values', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        { ...meta(6, 'a'), variables: [{ variable: DF.variable('a'), canBeUndef: false, distinctValues: 3 }]},
+        {
+          ...meta(Number.POSITIVE_INFINITY, 'a'),
+          variables: [{ variable: DF.variable('a'), canBeUndef: false, distinctValues: 100 }],
+        },
+      ])).toBe(Number.POSITIVE_INFINITY);
+    });
+
+    it('should treat unknown distinct values as larger than known ones', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        { ...meta(6, 'a'), variables: [{ variable: DF.variable('a'), canBeUndef: false, distinctValues: 3 }]},
+        {
+          ...meta(Number.POSITIVE_INFINITY, 'a'),
+          variables: [{ variable: DF.variable('a'), canBeUndef: false, distinctValues: Number.POSITIVE_INFINITY }],
+        },
+      ])).toBe(6);
     });
   });
 

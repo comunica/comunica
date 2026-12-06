@@ -270,13 +270,33 @@ IQueryOperationResultBindings
             expect(ActorRdfJoinMultiBind.canBindWithOperation(filter, [ DF.variable('a') ])).toBe(true);
           });
 
-          it('should reject binding on a local FILTER that only uses bound variables in scope of its input', () => {
+          it('should reject binding on a local FILTER over an input without source', () => {
             const filter = FACTORY.createFilter(
               FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')),
               FACTORY.createTermExpression(DF.variable('a')),
             );
 
             expect(ActorRdfJoinMultiBind.canBindWithOperation(filter, [ DF.variable('a') ])).toBe(false);
+          });
+
+          it('should allow binding on a local FILTER over a source that only uses variables in scope', () => {
+            const pattern = assignOperationSource(
+              FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')),
+              <any> {},
+            );
+            const filter = FACTORY.createFilter(pattern, FACTORY.createTermExpression(DF.variable('a')));
+
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(filter, [ DF.variable('a') ])).toBe(true);
+          });
+
+          it('should reject binding on a local FILTER over a source that uses bound variables out of scope', () => {
+            const pattern = assignOperationSource(
+              FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')),
+              <any> {},
+            );
+            const filter = FACTORY.createFilter(pattern, FACTORY.createTermExpression(DF.variable('c')));
+
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(filter, [ DF.variable('c') ])).toBe(false);
           });
 
           it('should allow binding on a source FILTER that uses unbound variables out of scope of its input', () => {
@@ -1472,7 +1492,7 @@ IQueryOperationResultBindings
         ]);
       });
 
-      it('does not sort if there is an undef', async() => {
+      it('sorts entries containing undefs', async() => {
         await expect(ActorRdfJoin.sortJoinEntries(
           mediatorJoinEntriesSort,
           [
@@ -1505,7 +1525,7 @@ IQueryOperationResultBindings
               operation: <any> {},
               metadata: {
                 state: new MetadataValidationState(),
-                cardinality: { type: 'estimate', value: 5 },
+                cardinality: { type: 'estimate', value: 1 },
                 variables: [
                   { variable: DF.variable('a'), canBeUndef: true },
                 ],
@@ -1519,10 +1539,9 @@ IQueryOperationResultBindings
             operation: <any> {},
             metadata: {
               state: expect.any(MetadataValidationState),
-              cardinality: { type: 'estimate', value: 3 },
-
+              cardinality: { type: 'estimate', value: 1 },
               variables: [
-                { variable: DF.variable('a'), canBeUndef: false },
+                { variable: DF.variable('a'), canBeUndef: true },
               ],
             },
           },
@@ -1543,16 +1562,17 @@ IQueryOperationResultBindings
             operation: <any> {},
             metadata: {
               state: expect.any(MetadataValidationState),
-              cardinality: { type: 'estimate', value: 5 },
+              cardinality: { type: 'estimate', value: 3 },
+
               variables: [
-                { variable: DF.variable('a'), canBeUndef: true },
+                { variable: DF.variable('a'), canBeUndef: false },
               ],
             },
           },
         ]);
       });
 
-      it('throws if there are no overlapping variables', async() => {
+      it('fails without overlapping variables, also when variables can be undefined', async() => {
         await expect(ActorRdfJoin.sortJoinEntries(
           mediatorJoinEntriesSort,
           [
@@ -1565,7 +1585,7 @@ IQueryOperationResultBindings
 
                 variables: [
                   { variable: DF.variable('a1'), canBeUndef: false },
-                  { variable: DF.variable('b1'), canBeUndef: false },
+                  { variable: DF.variable('b1'), canBeUndef: true },
                 ],
               },
             },
