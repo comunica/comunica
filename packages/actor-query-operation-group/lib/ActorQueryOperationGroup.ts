@@ -56,8 +56,12 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
 
     // Get result stream for the input query
     const { input, aggregates } = operation;
-    const outputRaw = await this.mediatorQueryOperation
-      .mediate({ operation: input, context: context.delete(KeysQueryOperation.limitIndicator) });
+    const countAll = ActorQueryOperationGroup.isCountAll(operation);
+    const outputRaw = await this.mediatorQueryOperation.mediate({
+      operation: input,
+      context: context.delete(KeysQueryOperation.limitIndicator)
+        .set(KeysQueryOperation.exactCardinalityIndicator, countAll),
+    });
     const output = getSafeBindings(outputRaw);
 
     // The variables in scope are the variables on which we group, i.e. pattern.variables.
@@ -73,7 +77,7 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
 
     // If a count-star without grouping was requested,
     // we use the metadata's cardinality if it is exact, which is much cheaper.
-    if (ActorQueryOperationGroup.isCountAll(operation) && metadataInner.cardinality.type === 'exact') {
+    if (countAll && metadataInner.cardinality.type === 'exact') {
       output.bindingsStream.destroy();
       const count = dataFactory.literal(
         String(metadataInner.cardinality.value),
