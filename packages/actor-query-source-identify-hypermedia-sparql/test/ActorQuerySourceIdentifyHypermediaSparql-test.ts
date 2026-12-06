@@ -63,6 +63,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
         cardinalityEstimateConstruction: false,
         forceGetIfUrlLengthBelow: 600,
         countAvoidDuration: 1_000,
+        resultPageMultiple: 1000,
         sparqlServerSoftwarePatterns: [ 'Virtuoso', 'Fuseki' ],
       });
     });
@@ -131,6 +132,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
           cacheSize: 0,
           forceGetIfUrlLengthBelow: 0,
           countAvoidDuration: 1_000,
+          resultPageMultiple: 1000,
         });
         await expect(actor.test({ url: 'URL/sparql', metadata: {}, quads: <any> null, context })).resolves
           .toFailTest('Actor actor could not detect a SPARQL service description or URL ending on /sparql.');
@@ -152,6 +154,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
           cacheSize: 0,
           forceGetIfUrlLengthBelow: 0,
           countAvoidDuration: 1_000,
+          resultPageMultiple: 1000,
         });
         await expect(actor
           .test({ url: 'URL/sparql', metadata: {}, quads: <any> null, forceSourceType: 'file', context }))
@@ -174,6 +177,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
           cacheSize: 0,
           forceGetIfUrlLengthBelow: 0,
           countAvoidDuration: 1_000,
+          resultPageMultiple: 1000,
         });
         await expect(actor.test({
           url: 'URL',
@@ -200,6 +204,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
           cacheSize: 0,
           forceGetIfUrlLengthBelow: 0,
           countAvoidDuration: 1_000,
+          resultPageMultiple: 1000,
         });
         await expect(actor.test({
           url: 'URL',
@@ -256,6 +261,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
           cacheSize: 0,
           forceGetIfUrlLengthBelow: 0,
           countAvoidDuration: 1_000,
+          resultPageMultiple: 1000,
           sparqlServerSoftwarePatterns: [ 'Custom' ],
         });
         await expect(actor.test({
@@ -283,6 +289,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
           cacheSize: 0,
           forceGetIfUrlLengthBelow: 0,
           countAvoidDuration: 1_000,
+          resultPageMultiple: 1000,
         });
         await expect(actor.test({
           url: 'URL',
@@ -374,6 +381,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
         expect((<any> output.source).url).toBe('SERVICE');
         expect((<any> output.source).endpointFetcher.sparqlJsonParser.parseUnsupportedVersions).toBe(false);
         expect((<any> output.source).endpointFetcher.sparqlXmlParser.parseUnsupportedVersions).toBe(false);
+        expect((<any> output.source).resultPageMultiple).toBe(1000);
       });
 
       it('should not disable COUNT queries when identified in a query with a single source', async() => {
@@ -454,6 +462,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
           cacheSize: 1_024,
           forceGetIfUrlLengthBelow: 0,
           countAvoidDuration: 1_000,
+          resultPageMultiple: 1000,
         });
         const output = await actor.run({
           url: 'REDIRECTED_URL',
