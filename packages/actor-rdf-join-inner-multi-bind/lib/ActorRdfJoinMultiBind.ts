@@ -323,9 +323,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
           if (op.metadata?.isHoistedLeftJoinFilter) {
             return { shortcut: false };
           }
-          // Other FILTERs are only bound when they are evaluated by a source or directly over a source's output,
-          // and variables are in scope.
-          // Each binding then costs one source request, as bind join costs assume, whereas binding into a local
+          // FILTERs are also pushed into the source.
           if (!boundVariables || !(getOperationSource(op) ?? getOperationSource(op.input)) ||
             ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(op, boundVarNames)) {
             valid = false;
