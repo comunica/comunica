@@ -23,6 +23,8 @@ describe('evaluation of \'- (unary)\' like', () => {
         "-0"^^xsd:float      = "0.0E0"^^xsd:float
         "-INF"^^xsd:float    = "INF"^^xsd:float
         "INF"^^xsd:float     = "-INF"^^xsd:float
+        "1000000000000000000000"^^xsd:integer = "-1000000000000000000000"^^xsd:integer
+        "1000000000000000000000"^^xsd:decimal = "-1000000000000000000000.0"^^xsd:decimal
       `,
   });
 });

@@ -19,3 +19,4 @@ $ yarn add @comunica/utils-data-factory
 
 * [`BlankNodeScoped`](https://comunica.github.io/comunica/classes/_comunica_utils_data_factory.BlankNodeScoped.html): A blank node that is scoped to a certain source, and exposes a skolemized named node.
 * [`BlankNodeBindingsScoped`](https://comunica.github.io/comunica/classes/_comunica_utils_data_factory.BlankNodeBindingsScoped.html): A blank node that is scoped to a certain set of bindings.
+* [`BlankNodeLocalizer`](https://comunica.github.io/comunica/classes/_comunica_utils_data_factory.BlankNodeLocalizer.html): Replaces blank nodes by fresh blank nodes of a data factory, one per label.

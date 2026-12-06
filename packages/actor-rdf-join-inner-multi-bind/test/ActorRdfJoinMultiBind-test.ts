@@ -1472,7 +1472,7 @@ IQueryOperationResultBindings
         ]);
       });
 
-      it('does not sort if there is an undef', async() => {
+      it('sorts entries containing undefs', async() => {
         await expect(ActorRdfJoin.sortJoinEntries(
           mediatorJoinEntriesSort,
           [
@@ -1505,7 +1505,7 @@ IQueryOperationResultBindings
               operation: <any> {},
               metadata: {
                 state: new MetadataValidationState(),
-                cardinality: { type: 'estimate', value: 5 },
+                cardinality: { type: 'estimate', value: 1 },
                 variables: [
                   { variable: DF.variable('a'), canBeUndef: true },
                 ],
@@ -1519,10 +1519,9 @@ IQueryOperationResultBindings
             operation: <any> {},
             metadata: {
               state: expect.any(MetadataValidationState),
-              cardinality: { type: 'estimate', value: 3 },
-
+              cardinality: { type: 'estimate', value: 1 },
               variables: [
-                { variable: DF.variable('a'), canBeUndef: false },
+                { variable: DF.variable('a'), canBeUndef: true },
               ],
             },
           },
@@ -1543,16 +1542,17 @@ IQueryOperationResultBindings
             operation: <any> {},
             metadata: {
               state: expect.any(MetadataValidationState),
-              cardinality: { type: 'estimate', value: 5 },
+              cardinality: { type: 'estimate', value: 3 },
+
               variables: [
-                { variable: DF.variable('a'), canBeUndef: true },
+                { variable: DF.variable('a'), canBeUndef: false },
               ],
             },
           },
         ]);
       });
 
-      it('throws if there are no overlapping variables', async() => {
+      it('fails without overlapping variables, also when variables can be undefined', async() => {
         await expect(ActorRdfJoin.sortJoinEntries(
           mediatorJoinEntriesSort,
           [
@@ -1565,7 +1565,7 @@ IQueryOperationResultBindings
 
                 variables: [
                   { variable: DF.variable('a1'), canBeUndef: false },
-                  { variable: DF.variable('b1'), canBeUndef: false },
+                  { variable: DF.variable('b1'), canBeUndef: true },
                 ],
               },
             },

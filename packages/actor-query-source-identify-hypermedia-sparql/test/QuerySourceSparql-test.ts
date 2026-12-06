@@ -3524,6 +3524,27 @@ describe('QuerySourceSparql', () => {
       )).toEqual([ DF.variable('p2') ]);
     });
 
+    it('should handle a project of variables that its input does not bind', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createProject(
+          AF.createPattern(iriS, DF.variable('p'), iriO),
+          [ DF.variable('p'), DF.variable('unbound') ],
+        ),
+      )).toEqual([ DF.variable('unbound') ]);
+    });
+
+    it('should handle a project of variables that its input does not bind inside a left join', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createLeftJoin(
+          AF.createProject(
+            AF.createPattern(iriS, DF.variable('p1'), iriO),
+            [ DF.variable('p1'), DF.variable('unbound') ],
+          ),
+          AF.createPattern(iriS, DF.variable('p2'), iriO),
+        ),
+      )).toEqual([ DF.variable('unbound'), DF.variable('p2') ]);
+    });
+
     it('should handle values with undefs', () => {
       expect(QuerySourceSparql.getOperationUndefs(
         AF.createValues(
@@ -3582,6 +3603,62 @@ describe('QuerySourceSparql', () => {
           ],
         ),
       )).toEqual([ DF.variable('p1') ]);
+    });
+
+    it('should handle extend with a constant expression', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createExtend(
+          AF.createPattern(iriS, DF.variable('p'), iriO),
+          DF.variable('x'),
+          AF.createTermExpression(DF.literal('constant')),
+        ),
+      )).toEqual([]);
+    });
+
+    it('should handle extend with an always bound input variable', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createExtend(
+          AF.createPattern(iriS, DF.variable('p'), iriO),
+          DF.variable('x'),
+          AF.createTermExpression(DF.variable('p')),
+        ),
+      )).toEqual([]);
+    });
+
+    it('should handle extend with an expression that may error', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createExtend(
+          AF.createPattern(iriS, DF.variable('p'), iriO),
+          DF.variable('x'),
+          AF.createOperatorExpression('str', [ AF.createTermExpression(DF.variable('p')) ]),
+        ),
+      )).toEqual([ DF.variable('x') ]);
+    });
+
+    it('should handle extend with a possibly undefined input variable', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createExtend(
+          AF.createLeftJoin(
+            AF.createPattern(iriS, DF.variable('p1'), iriO),
+            AF.createPattern(iriS, DF.variable('p2'), iriO),
+          ),
+          DF.variable('x'),
+          AF.createTermExpression(DF.variable('p2')),
+        ),
+      )).toEqual([ DF.variable('x'), DF.variable('p2') ]);
+    });
+
+    it('should handle extend in the left input of a left join', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createLeftJoin(
+          AF.createExtend(
+            AF.createPattern(iriS, DF.variable('p1'), iriO),
+            DF.variable('x'),
+            AF.createOperatorExpression('str', [ AF.createTermExpression(DF.variable('p1')) ]),
+          ),
+          AF.createPattern(iriS, DF.variable('p2'), iriO),
+        ),
+      )).toEqual([ DF.variable('x'), DF.variable('p2') ]);
     });
   });
 

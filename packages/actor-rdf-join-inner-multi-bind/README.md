@@ -9,10 +9,6 @@ and recursively resolving those operations by delegating to the [Query Operation
 
 By default, it will bind in a depth-first manner, but this can be changed to breadth-first iteration if needed.
 
-As soon as at least one of the join entries can contain undefined values,
-this actor will maintain the original join order,
-and just pick the first one as the one to bind from.
-
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).
 
