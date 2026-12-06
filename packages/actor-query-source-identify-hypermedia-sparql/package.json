@@ -55,7 +55,7 @@
     "@rdfjs/types": "*",
     "@traqula/parser-sparql-1-2": "^1.4.0",
     "asynciterator": "^3.10.0",
-    "fetch-sparql-endpoint": "^7.3.0",
+    "fetch-sparql-endpoint": "^7.4.1",
     "lru-cache": "^11.2.2",
     "rdf-terms": "^2.0.0"
   }

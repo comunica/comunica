@@ -1,3 +1,4 @@
+import type { MetadataVariable } from '@comunica/types';
 import { Algebra, algebraUtils, isKnownSubType } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
 import { uniqTerms } from 'rdf-terms';
@@ -24,4 +25,26 @@ export function getExpressionVariables(expression: Algebra.Expression): RDF.Vari
     return [];
   }
   throw new Error(`Getting expression variables is not supported for ${expression.subType}`);
+}
+
+/**
+ * Determine if evaluating the given expression may error, which leaves a variable bound to it (e.g. by BIND) unbound.
+ * @param expression An expression.
+ * @param getInputVariables Obtains the variables of the operation on which the expression is evaluated,
+ * only called for variable expressions.
+ * @return False for constant non-quoted terms and for input variables that are always bound, true otherwise.
+ */
+export function canExpressionBeUndef(
+  expression: Algebra.Expression,
+  getInputVariables: () => MetadataVariable[],
+): boolean {
+  if (!isKnownSubType(expression, Algebra.ExpressionTypes.TERM)) {
+    return true;
+  }
+  const { term } = expression;
+  if (term.termType === 'Variable') {
+    return getInputVariables().find(inputVariable => inputVariable.variable.equals(term))?.canBeUndef ?? true;
+  }
+  // Quoted triples may contain variables, whose evaluation can fail.
+  return term.termType === 'Quad';
 }
