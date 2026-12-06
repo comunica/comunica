@@ -102,8 +102,6 @@ describe('CardinalityEstimators', () => {
       Algebra.Types.FILTER,
       Algebra.Types.ORDER_BY,
       Algebra.Types.CONSTRUCT,
-      Algebra.Types.DISTINCT,
-      Algebra.Types.REDUCED,
       Algebra.Types.EXTEND,
       Algebra.Types.FROM,
       Algebra.Types.GRAPH,
@@ -131,7 +129,7 @@ describe('CardinalityEstimators', () => {
     });
 
     it.each([
-      [ 'estimate for a group with variables', [{}, {}], 'estimate', 2 ],
+      [ 'estimated infinity for a group with variables', [{}, {}], 'estimate', Number.POSITIVE_INFINITY ],
       [ 'exact 0 for a group with variables over an empty input', [], 'exact', 0 ],
     ])('should return %s', async(_description, inputBindings, type, value) => {
       const operation = AF.createGroup(AF.createValues([], inputBindings), [ DF.variable('s') ], []);
@@ -139,6 +137,20 @@ describe('CardinalityEstimators', () => {
       expect(dataset.getCardinality).toHaveBeenCalledTimes(2);
       expect(dataset.getCardinality).toHaveBeenNthCalledWith(1, operation);
       expect(dataset.getCardinality).toHaveBeenNthCalledWith(2, operation.input);
+    });
+
+    it.each([
+      [ 'estimated infinity for a distinct', Algebra.Types.DISTINCT, [{}, {}], 'estimate', Number.POSITIVE_INFINITY ],
+      [ 'exact 0 for a distinct over an empty input', Algebra.Types.DISTINCT, [], 'exact', 0 ],
+      [ 'estimated infinity for a reduced', Algebra.Types.REDUCED, [{}, {}], 'estimate', Number.POSITIVE_INFINITY ],
+      [ 'exact 0 for a reduced over an empty input', Algebra.Types.REDUCED, [], 'exact', 0 ],
+    ])('should return %s', async(_description, operationType, inputBindings, type, value) => {
+      const input = AF.createValues([], inputBindings);
+      const operation = operationType === Algebra.Types.DISTINCT ? AF.createDistinct(input) : AF.createReduced(input);
+      await expect(estimateCardinality(operation, dataset)).resolves.toEqual({ type, value, dataset: datasetUri });
+      expect(dataset.getCardinality).toHaveBeenCalledTimes(2);
+      expect(dataset.getCardinality).toHaveBeenNthCalledWith(1, operation);
+      expect(dataset.getCardinality).toHaveBeenNthCalledWith(2, input);
     });
 
     it.each([
