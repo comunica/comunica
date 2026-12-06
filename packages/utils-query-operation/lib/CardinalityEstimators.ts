@@ -37,12 +37,13 @@ export async function estimateCardinality(
       return { type: 'exact', value: 0, dataset: dataset.uri };
     case Algebra.Types.GROUP:
       return estimateGroupCardinality(<Algebra.Group> operation, dataset);
+    case Algebra.Types.DISTINCT:
+    case Algebra.Types.REDUCED:
+      return estimateInputBoundedCardinality((<Algebra.Distinct> operation).input, dataset);
     case Algebra.Types.PROJECT:
     case Algebra.Types.FILTER:
     case Algebra.Types.ORDER_BY:
     case Algebra.Types.CONSTRUCT:
-    case Algebra.Types.DISTINCT:
-    case Algebra.Types.REDUCED:
     case Algebra.Types.EXTEND:
     case Algebra.Types.FROM:
     case Algebra.Types.GRAPH:
@@ -105,8 +106,7 @@ export function getGroupOutputCardinality(
 
 /**
  * Estimate the cardinality of a group.
- * With grouping variables, the cardinality of the input is only an upper bound,
- * which can be orders of magnitude too high, so the cardinality is unknown unless the input is empty.
+ * With grouping variables, the cardinality of the input is only an upper bound.
  * @param group The group operation.
  * @param dataset The dataset to estimate the cardinality in.
  * @return The estimated cardinality of the group's output.
@@ -118,7 +118,22 @@ export async function estimateGroupCardinality(
   if (group.variables.length === 0) {
     return { type: 'exact', value: 1, dataset: dataset.uri };
   }
-  const inputCardinality = await estimateCardinality(group.input, dataset);
+  return estimateInputBoundedCardinality(group.input, dataset);
+}
+
+/**
+ * Estimate the cardinality of an operation of which the cardinality of the input is only an upper bound,
+ * such as a group, distinct or reduced.
+ * As that bound can be orders of magnitude too high, the cardinality is unknown unless the input is empty.
+ * @param input The input of the operation.
+ * @param dataset The dataset to estimate the cardinality in.
+ * @return The estimated cardinality of the operation's output.
+ */
+export async function estimateInputBoundedCardinality(
+  input: Algebra.Operation,
+  dataset: IDataset,
+): Promise<QueryResultCardinality> {
+  const inputCardinality = await estimateCardinality(input, dataset);
   if (inputCardinality.value === 0) {
     return inputCardinality;
   }
