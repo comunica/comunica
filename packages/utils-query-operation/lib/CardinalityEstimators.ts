@@ -104,7 +104,9 @@ export function getGroupOutputCardinality(
 }
 
 /**
- * Estimate the cardinality of a group, which only depends on its input if it has grouping variables.
+ * Estimate the cardinality of a group.
+ * With grouping variables, the cardinality of the input is only an upper bound,
+ * which can be orders of magnitude too high, so the cardinality is unknown unless the input is empty.
  * @param group The group operation.
  * @param dataset The dataset to estimate the cardinality in.
  * @return The estimated cardinality of the group's output.
@@ -116,7 +118,11 @@ export async function estimateGroupCardinality(
   if (group.variables.length === 0) {
     return { type: 'exact', value: 1, dataset: dataset.uri };
   }
-  return getGroupOutputCardinality(group, await estimateCardinality(group.input, dataset));
+  const inputCardinality = await estimateCardinality(group.input, dataset);
+  if (inputCardinality.value === 0) {
+    return inputCardinality;
+  }
+  return { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: dataset.uri };
 }
 
 /**

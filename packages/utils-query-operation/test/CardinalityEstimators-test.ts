@@ -131,7 +131,7 @@ describe('CardinalityEstimators', () => {
     });
 
     it.each([
-      [ 'estimate for a group with variables', [{}, {}], 'estimate', 2 ],
+      [ 'estimated infinity for a group with variables', [{}, {}], 'estimate', Number.POSITIVE_INFINITY ],
       [ 'exact 0 for a group with variables over an empty input', [], 'exact', 0 ],
     ])('should return %s', async(_description, inputBindings, type, value) => {
       const operation = AF.createGroup(AF.createValues([], inputBindings), [ DF.variable('s') ], []);
