@@ -725,6 +725,34 @@ describe('QuerySourceSparql', () => {
       ]);
     });
 
+    it.each([
+      [ 'in the default graph', DF.defaultGraph() ],
+      [ 'in a variable graph', DF.variable('g') ],
+    ])('should not send a count query for a pattern of only variables %s', async(_, graph) => {
+      const stream = source.queryBindings(AF.createPattern(
+        DF.variable('s'),
+        DF.variable('p'),
+        DF.variable('o'),
+        graph,
+      ), ctx);
+      await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: url }});
+      expect(mediatorHttp.mediate).not.toHaveBeenCalled();
+      stream.destroy();
+    });
+
+    it('should send a count query for a pattern of only variables if an exact cardinality is needed', async() => {
+      const stream = source.queryBindings(
+        AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o')),
+        ctx.set(KeysQueryOperation.exactCardinalityIndicator, true),
+      );
+      await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 3, dataset: url }});
+      expect(mediatorHttp.mediate.mock.calls.filter((call: any) => isCountQuery(call[0].init.body.toString())))
+        .toHaveLength(1);
+      stream.destroy();
+    });
+
     it('should emit metadata twice, and reuse from cache', async() => {
       const stream1 = source.queryBindings(AF.createPattern(
         iriS,
@@ -982,6 +1010,56 @@ describe('QuerySourceSparql', () => {
       expect((<any> source).url).toBe(`${url}backup`);
     });
 
+    it('should fallback to backup URL on server 404 for requests sent before an earlier fallback', async() => {
+      const thisMediator: any = {
+        async mediate(action: any) {
+          if (!(<string> action.input).includes('backup')) {
+            // Both requests are sent before the first one fails
+            await new Promise(resolve => setTimeout(resolve, 10));
+            return {
+              headers: new Headers({ 'Content-Type': 'application/sparql-results+json' }),
+              body: Readable.from([ `empty body` ]),
+              ok: false,
+              status: 404,
+              statusText: 'Error!',
+            };
+          }
+          return {
+            headers: new Headers({ 'Content-Type': 'application/sparql-results+json' }),
+            body: Readable.from([ `{ "head": { "vars": [ "p" ] }, "results": { "bindings": [
+              { "p": { "type": "uri" , "value": "p1" } }
+            ] } }` ]),
+            ok: true,
+          };
+        },
+      };
+      source = new QuerySourceSparql(
+        url,
+        `${url}backup`,
+        ctx,
+        thisMediator,
+        mediatorQuerySerialize,
+        'values',
+        DF,
+        AF,
+        BF,
+        false,
+        64,
+        10,
+        false,
+        false,
+        0,
+        false,
+        {},
+      );
+      const operation = AF.createPattern(iriS, DF.variable(testUrl('p')), iriO, DF.defaultGraph());
+      await expect(Promise.all([
+        source.queryBindings(operation, ctx).toArray(),
+        source.queryBindings(operation, ctx).toArray(),
+      ])).resolves.toHaveLength(2);
+      expect((<any> source).url).toBe(`${url}backup`);
+    });
+
     it('should not fallback to identical backup URL on server 404', async() => {
       const thisMediator: any = {
         mediate() {
@@ -1019,6 +1097,35 @@ describe('QuerySourceSparql', () => {
         ctx,
       ).toArray())
         .rejects.toThrow(new Error(`Invalid SPARQL endpoint response from ${url} (HTTP status 404):\nempty body`));
+      expect(logger.warn).toHaveBeenCalledTimes(0);
+      expect((<any> source).url).toBe(url);
+    });
+
+    it('should not fallback to backup URL on server 404 for request objects', async() => {
+      const thisMediator: any = {
+        mediate: jest.fn(() => ({ headers: new Headers(), ok: false, status: 404 })),
+      };
+      source = new QuerySourceSparql(
+        url,
+        `${url}backup`,
+        ctx,
+        thisMediator,
+        mediatorQuerySerialize,
+        'values',
+        DF,
+        AF,
+        BF,
+        false,
+        64,
+        10,
+        true,
+        true,
+        0,
+        false,
+        {},
+      );
+      await expect((<any> source).fetch(new Request(url), undefined, ctx)).resolves.toMatchObject({ status: 404 });
+      expect(thisMediator.mediate).toHaveBeenCalledTimes(1);
       expect(logger.warn).toHaveBeenCalledTimes(0);
       expect((<any> source).url).toBe(url);
     });
@@ -1795,6 +1902,42 @@ describe('QuerySourceSparql', () => {
       });
     });
 
+    it('should return no results without a request for operations with blank nodes', async() => {
+      const stream = source.queryBindings(AF.createPattern(DF.blankNode('b0'), DF.variable('p'), iriO), ctx);
+      await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves.toEqual({
+        state: expect.any(MetadataValidationState),
+        cardinality: { type: 'exact', value: 0, dataset: url },
+        variables: [{ variable: DF.variable('p'), canBeUndef: false }],
+      });
+      await expect(stream).toEqualBindingsStream([]);
+      expect(mediatorHttp.mediate).not.toHaveBeenCalled();
+    });
+
+    it('should leave out join bindings with blank nodes', async() => {
+      await expect(withMetadata(source.queryBindings(
+        AF.createPattern(DF.variable('s'), DF.variable('p'), iriO),
+        ctx,
+        {
+          joinBindings: {
+            bindings: new ArrayIterator<RDF.Bindings>([
+              BF.fromRecord({ s: DF.blankNode('b0') }),
+              BF.fromRecord({ s: iriS }),
+            ], { autoStart: false }),
+            metadata: <any> { variables: [{ variable: DF.variable('s'), canBeUndef: false }]},
+          },
+        },
+      ))).toEqualBindingsStream([
+        BF.fromRecord({ p: DF.namedNode('p1') }),
+        BF.fromRecord({ p: DF.namedNode('p2') }),
+        BF.fromRecord({ p: DF.namedNode('p3') }),
+      ]);
+      const queries = mediatorHttp.mediate.mock.calls.map((call: any) => call[0].init.body.get('query'));
+      expect(queries).toContain(`SELECT ?s ?p WHERE { VALUES ?s { <${testUrl('s')}> } ?s ?p <${testUrl('o')}> . }`);
+      for (const query of queries) {
+        expect(query).not.toContain('_:');
+      }
+    });
+
     it('ignores queryString for joinBindings', async() => {
       await expect(withMetadata(source.queryBindings(
         AF.createPattern(iriS, DF.variable('p'), iriO),
@@ -1913,6 +2056,25 @@ describe('QuerySourceSparql', () => {
       rejectRequest(new Error('aborted'));
       await new Promise(resolve => setImmediate(resolve));
       expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('should not emit errors once the stream was destroyed, also if its request failed before that', async() => {
+      source = createSourceWithMediator({
+        mediate: () => Promise.reject(new Error('failed')),
+      });
+      const stream = source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO), ctx);
+      stream.destroy();
+      // Like the error of a request that failed before the stream was destroyed, which is only emitted after it
+      expect(() => stream.emit('error', new Error('failed'))).not.toThrow();
+      expect(stream.emit('error', new Error('failed'))).toBe(false);
+    });
+
+    it('should emit errors while the stream is not destroyed', async() => {
+      source = createSourceWithMediator({
+        mediate: () => Promise.reject(new Error('failed')),
+      });
+      const stream = source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO), ctx);
+      await expect(stream.toArray()).rejects.toThrow('failed');
     });
 
     it('should abort the request when its results are not read until the end', async() => {
@@ -2380,6 +2542,33 @@ describe('QuerySourceSparql', () => {
   });
 
   describe('queryQuads', () => {
+    it('should emit errors until the stream is destroyed', async() => {
+      source = new QuerySourceSparql(
+        url,
+        url,
+        ctx,
+        <any> { mediate: () => Promise.reject(new Error('failed')) },
+        mediatorQuerySerialize,
+        'values',
+        DF,
+        AF,
+        BF,
+        false,
+        64,
+        10,
+        true,
+        true,
+        0,
+        false,
+        {},
+      );
+      const stream = source.queryQuads(AF.createConstruct(AF.createPattern(iriS, DF.variable('p'), iriO), []), ctx);
+      await expect(stream.toArray()).rejects.toThrow('failed');
+      stream.destroy();
+      // Like the error of a request that failed before the stream was destroyed, which is only emitted after it
+      expect(stream.emit('error', new Error('failed'))).toBe(false);
+    });
+
     it('should not emit an error of a request that fails after the stream was destroyed', async() => {
       let rejectRequest: (error: Error) => void = () => {};
       const thisMediator: any = {
@@ -2613,6 +2802,14 @@ describe('QuerySourceSparql', () => {
   });
 
   describe('queryBoolean', () => {
+    it('should return false without a request for operations with blank nodes', async() => {
+      await expect(source.queryBoolean(
+        AF.createAsk(AF.createPattern(iriS, DF.variable('p'), DF.blankNode('b0'))),
+        ctx,
+      )).resolves.toBe(false);
+      expect(mediatorHttp.mediate).not.toHaveBeenCalled();
+    });
+
     it('should return data', async() => {
       const thisMediator: any = {
         mediate: jest.fn(() => ({
@@ -3383,6 +3580,23 @@ describe('QuerySourceSparql', () => {
       ]));
     });
 
+    it('should leave out bindings with blank nodes for values', async() => {
+      await expect(QuerySourceSparql.addBindingsToOperation(AF, 'values', AF.createNop(), {
+        bindings: new ArrayIterator<RDF.Bindings>([
+          BF.fromRecord({ a: DF.namedNode('a1') }),
+          BF.fromRecord({ a: DF.blankNode('b0') }),
+        ], { autoStart: false }),
+        metadata: <any> { variables: [
+          { variable: DF.variable('a'), canBeUndef: false },
+        ]},
+      })).resolves.toEqual(AF.createJoin([
+        AF.createValues([ DF.variable('a') ], [
+          { a: DF.namedNode('a1') },
+        ]),
+        AF.createNop(),
+      ]));
+    });
+
     it('should join values inside filters that do not use variables of the values', async() => {
       const pattern = AF.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b'));
       const expressionB = AF.createOperatorExpression('>', [
@@ -3514,6 +3728,68 @@ describe('QuerySourceSparql', () => {
     });
   });
 
+  describe('hasBlankNodeTerms', () => {
+    it('should be false for operations without blank nodes', () => {
+      expect(QuerySourceSparql.hasBlankNodeTerms(AF.createFilter(
+        AF.createJoin([
+          AF.createPattern(DF.variable('s'), iriP, iriO),
+          AF.createPath(DF.variable('s'), AF.createLink(iriP), DF.variable('o')),
+        ]),
+        AF.createOperatorExpression('=', [
+          AF.createTermExpression(DF.variable('o')),
+          AF.createTermExpression(DF.literal('1')),
+        ]),
+      ))).toBe(false);
+    });
+
+    it('should be true for patterns with blank nodes', () => {
+      expect(QuerySourceSparql.hasBlankNodeTerms(AF.createJoin([
+        AF.createPattern(DF.variable('s'), iriP, iriO),
+        AF.createPattern(DF.variable('s'), iriP, DF.blankNode('b0')),
+      ]))).toBe(true);
+    });
+
+    it('should be true for paths with blank nodes', () => {
+      expect(QuerySourceSparql.hasBlankNodeTerms(
+        AF.createPath(DF.blankNode('b0'), AF.createLink(iriP), DF.variable('o')),
+      )).toBe(true);
+    });
+
+    it('should be true for expressions with blank nodes', () => {
+      expect(QuerySourceSparql.hasBlankNodeTerms(AF.createFilter(
+        AF.createPattern(DF.variable('s'), iriP, DF.variable('o')),
+        AF.createOperatorExpression('=', [
+          AF.createTermExpression(DF.variable('o')),
+          AF.createTermExpression(DF.blankNode('b0')),
+        ]),
+      ))).toBe(true);
+    });
+  });
+
+  describe('isUnboundPattern', () => {
+    it.each([
+      [ 'only variables in the default graph', AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o')) ],
+      [ 'only variables', AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'), DF.variable('g')) ],
+    ])('should be true for a pattern of %s', (_, operation) => {
+      expect(QuerySourceSparql.isUnboundPattern(operation)).toBe(true);
+    });
+
+    it.each([
+      [ 'a bound subject', AF.createPattern(iriS, DF.variable('p'), DF.variable('o')) ],
+      [ 'a bound predicate', AF.createPattern(DF.variable('s'), iriP, DF.variable('o')) ],
+      [ 'a bound object', AF.createPattern(DF.variable('s'), DF.variable('p'), iriO) ],
+      [ 'a bound graph', AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'), iriS) ],
+    ])('should be false for a pattern with %s', (_, operation) => {
+      expect(QuerySourceSparql.isUnboundPattern(operation)).toBe(false);
+    });
+
+    it('should be false for other operations', () => {
+      expect(QuerySourceSparql.isUnboundPattern(AF.createBgp([
+        AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o')),
+      ]))).toBe(false);
+    });
+  });
+
   describe('getOperationUndefs', () => {
     it('should be empty for a triple pattern', () => {
       expect(QuerySourceSparql.getOperationUndefs(
@@ -3546,6 +3822,27 @@ describe('QuerySourceSparql', () => {
           [],
         ),
       )).toEqual([ DF.variable('p2') ]);
+    });
+
+    it('should handle a project of variables that its input does not bind', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createProject(
+          AF.createPattern(iriS, DF.variable('p'), iriO),
+          [ DF.variable('p'), DF.variable('unbound') ],
+        ),
+      )).toEqual([ DF.variable('unbound') ]);
+    });
+
+    it('should handle a project of variables that its input does not bind inside a left join', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createLeftJoin(
+          AF.createProject(
+            AF.createPattern(iriS, DF.variable('p1'), iriO),
+            [ DF.variable('p1'), DF.variable('unbound') ],
+          ),
+          AF.createPattern(iriS, DF.variable('p2'), iriO),
+        ),
+      )).toEqual([ DF.variable('unbound'), DF.variable('p2') ]);
     });
 
     it('should handle values with undefs', () => {
@@ -3606,6 +3903,62 @@ describe('QuerySourceSparql', () => {
           ],
         ),
       )).toEqual([ DF.variable('p1') ]);
+    });
+
+    it('should handle extend with a constant expression', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createExtend(
+          AF.createPattern(iriS, DF.variable('p'), iriO),
+          DF.variable('x'),
+          AF.createTermExpression(DF.literal('constant')),
+        ),
+      )).toEqual([]);
+    });
+
+    it('should handle extend with an always bound input variable', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createExtend(
+          AF.createPattern(iriS, DF.variable('p'), iriO),
+          DF.variable('x'),
+          AF.createTermExpression(DF.variable('p')),
+        ),
+      )).toEqual([]);
+    });
+
+    it('should handle extend with an expression that may error', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createExtend(
+          AF.createPattern(iriS, DF.variable('p'), iriO),
+          DF.variable('x'),
+          AF.createOperatorExpression('str', [ AF.createTermExpression(DF.variable('p')) ]),
+        ),
+      )).toEqual([ DF.variable('x') ]);
+    });
+
+    it('should handle extend with a possibly undefined input variable', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createExtend(
+          AF.createLeftJoin(
+            AF.createPattern(iriS, DF.variable('p1'), iriO),
+            AF.createPattern(iriS, DF.variable('p2'), iriO),
+          ),
+          DF.variable('x'),
+          AF.createTermExpression(DF.variable('p2')),
+        ),
+      )).toEqual([ DF.variable('x'), DF.variable('p2') ]);
+    });
+
+    it('should handle extend in the left input of a left join', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createLeftJoin(
+          AF.createExtend(
+            AF.createPattern(iriS, DF.variable('p1'), iriO),
+            DF.variable('x'),
+            AF.createOperatorExpression('str', [ AF.createTermExpression(DF.variable('p1')) ]),
+          ),
+          AF.createPattern(iriS, DF.variable('p2'), iriO),
+        ),
+      )).toEqual([ DF.variable('x'), DF.variable('p2') ]);
     });
   });
 

@@ -200,7 +200,8 @@ describe('ActorHttpFetch', () => {
       expect(errorHandler).toHaveBeenNthCalledWith(1, expectedError);
       expect(globalThis.setTimeout).toHaveBeenCalledTimes(1);
       expect(globalThis.setTimeout).toHaveBeenNthCalledWith(1, expect.any(Function), timeoutMilliseconds);
-      expect(globalThis.clearTimeout).not.toHaveBeenCalled();
+      // The timeout was already reached, so clearing it has no effect
+      expect(globalThis.clearTimeout).toHaveBeenCalledTimes(1);
     });
 
     it('should handle initial response timeout in combination with other signals', async() => {
@@ -229,7 +230,8 @@ describe('ActorHttpFetch', () => {
       expect(errorHandler).toHaveBeenNthCalledWith(1, expectedError);
       expect(globalThis.setTimeout).toHaveBeenCalledTimes(1);
       expect(globalThis.setTimeout).toHaveBeenNthCalledWith(1, expect.any(Function), timeoutMilliseconds);
-      expect(globalThis.clearTimeout).not.toHaveBeenCalled();
+      // The timeout was already reached, so clearing it has no effect
+      expect(globalThis.clearTimeout).toHaveBeenCalledTimes(1);
     });
 
     it('should handle initial response timeout when it is not reached', async() => {
@@ -307,6 +309,37 @@ describe('ActorHttpFetch', () => {
       expect(globalThis.setTimeout).toHaveBeenCalledTimes(1);
       expect(globalThis.setTimeout).toHaveBeenNthCalledWith(1, expect.any(Function), timeoutMilliseconds);
       expect(globalThis.clearTimeout).not.toHaveBeenCalled();
+    });
+
+    it('should clear the timeout when the request fails', async() => {
+      jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('connection refused'));
+      jest.spyOn((<any>actor).fetchInitPreprocessor, 'handle').mockResolvedValue({});
+      await expect(actor.run({ input, context: context.set(KeysHttp.httpTimeout, 10_000) }))
+        .rejects.toThrow('connection refused');
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('should not let a response body timeout keep the process alive', async() => {
+      jest.spyOn(globalThis, 'fetch').mockResolvedValue(<any>{ body: new ReadableStream(), headers: new Headers() });
+      jest.spyOn((<any>actor).fetchInitPreprocessor, 'handle').mockResolvedValue({});
+      const setTimeoutSpy = jest.spyOn(globalThis, 'setTimeout');
+      await actor.run({
+        input,
+        context: context.set(KeysHttp.httpTimeout, 10_000).set(KeysHttp.httpBodyTimeout, true),
+      });
+      expect(jest.getTimerCount()).toBe(1);
+      expect(setTimeoutSpy.mock.results[0].value.hasRef()).toBe(false);
+    });
+
+    it('should handle a response body timeout with timers that can not be unreferenced', async() => {
+      jest.spyOn(globalThis, 'fetch').mockResolvedValue(<any>{ body: new ReadableStream(), headers: new Headers() });
+      jest.spyOn((<any>actor).fetchInitPreprocessor, 'handle').mockResolvedValue({});
+      // Browsers identify timers by numbers
+      jest.spyOn(globalThis, 'setTimeout').mockReturnValue(<any>1);
+      await expect(actor.run({
+        input,
+        context: context.set(KeysHttp.httpTimeout, 10_000).set(KeysHttp.httpBodyTimeout, true),
+      })).resolves.toBeDefined();
     });
 
     it('should mark fromCache if response was cached', async() => {

@@ -417,6 +417,21 @@ describe('ActorQueryOperationGroup', () => {
           expression: { type: 'expression', subType: 'term', term: DF.variable('x') },
         }]))).toBe(false);
       });
+
+      it.each([
+        [ 'a count-star', [ countAll ], true ],
+        [ 'other aggregates', [ countY ], false ],
+      ])('should indicate if an exact cardinality of its input is needed for %s', async(_, aggregates, needed) => {
+        const { op, actor, mediatorQueryOperation } = constructCase({
+          inputBindings,
+          inputVariables: [ 'x' ],
+          aggregates,
+          inputOp,
+        });
+        const spy = jest.spyOn(mediatorQueryOperation, 'mediate');
+        await actor.run(op, undefined);
+        expect((<any> spy.mock.calls[0][0]).context.get(KeysQueryOperation.exactCardinalityIndicator)).toBe(needed);
+      });
     });
 
     it('should not test on non-group', async() => {
@@ -441,7 +456,7 @@ describe('ActorQueryOperationGroup', () => {
       };
       const { actor } = constructCase({});
       await expect(actor.test(op)).resolves.toPassTestVoid();
-      await expect(actor.run(op, undefined)).rejects.toThrow('operation.variables is not iterable');
+      await expect(actor.run(op, undefined)).rejects.toThrow(`Cannot read properties of undefined (reading 'length')`);
     });
 
     it('should test on distinct aggregate', async() => {
@@ -524,6 +539,32 @@ describe('ActorQueryOperationGroup', () => {
       const metadata = await output.metadata();
       expect(metadata.termOrder).toBeUndefined();
       expect(metadata.canSeek).toBeUndefined();
+    });
+
+    it('should keep grouping variables that can be undef in the input as undef', async() => {
+      const { op, actor } = constructCase({
+        inputBindings: [ BF.bindings([[ DF.variable('x'), DF.literal('aaa') ]]) ],
+        groupVariables: [ 'x', 'y' ],
+        inputVariables: [ 'x' ],
+        inputOp: simpleXYZinput,
+        aggregates: [],
+      });
+      const mediator: any = actor.mediatorQueryOperation;
+      const mediate = mediator.mediate;
+      mediator.mediate = async(arg: any) => {
+        const output = await mediate(arg);
+        const metadata = await output.metadata();
+        return {
+          ...output,
+          metadata: async() => ({ ...metadata, variables: [{ variable: DF.variable('x'), canBeUndef: true }]}),
+        };
+      };
+
+      const output = <any> await actor.run(op, undefined);
+      await expect(output.metadata()).resolves.toMatchObject({ variables: [
+        { variable: DF.variable('x'), canBeUndef: true },
+        { variable: DF.variable('y'), canBeUndef: true },
+      ]});
     });
 
     it('should group on multiple vars', async() => {
@@ -688,7 +729,7 @@ describe('ActorQueryOperationGroup', () => {
       await expect(output.metadata()).resolves.toMatchObject({ variables: [
         { variable: DF.variable('x'), canBeUndef: false },
         { variable: DF.variable('count'), canBeUndef: false },
-        { variable: DF.variable('sum'), canBeUndef: false },
+        { variable: DF.variable('sum'), canBeUndef: true },
       ]});
     });
 
@@ -847,7 +888,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves.toMatchObject({ variables: [
         { variable: DF.variable('x'), canBeUndef: false },
-        { variable: DF.variable('sum'), canBeUndef: false },
+        { variable: DF.variable('sum'), canBeUndef: true },
       ]});
     });
 
@@ -1085,7 +1126,7 @@ describe('ActorQueryOperationGroup', () => {
       await expect(output.metadata()).resolves.toEqual({
         cardinality: { type: 'exact', value: 0 },
         variables: [
-          { variable: DF.variable('g'), canBeUndef: false },
+          { variable: DF.variable('g'), canBeUndef: true },
           { variable: DF.variable('c'), canBeUndef: false },
         ],
       });
@@ -1134,7 +1175,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('s'), canBeUndef: true },
         ]});
     });
 
@@ -1155,7 +1196,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('s'), canBeUndef: true },
         ]});
     });
 
@@ -1187,7 +1228,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('s'), canBeUndef: true },
         ]});
     });
 
@@ -1213,7 +1254,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('m'), canBeUndef: false },
+          { variable: DF.variable('m'), canBeUndef: true },
         ]});
     });
 
@@ -1232,7 +1273,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('m'), canBeUndef: false },
+          { variable: DF.variable('m'), canBeUndef: true },
         ]});
     });
 
@@ -1256,7 +1297,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('m'), canBeUndef: false },
+          { variable: DF.variable('m'), canBeUndef: true },
         ]});
     });
 
@@ -1275,7 +1316,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('m'), canBeUndef: false },
+          { variable: DF.variable('m'), canBeUndef: true },
         ]});
     });
 
@@ -1307,7 +1348,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('a'), canBeUndef: false },
+          { variable: DF.variable('a'), canBeUndef: true },
         ]});
     });
 
@@ -1341,7 +1382,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('a'), canBeUndef: false },
+          { variable: DF.variable('a'), canBeUndef: true },
         ]});
     });
 
@@ -1362,7 +1403,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('a'), canBeUndef: false },
+          { variable: DF.variable('a'), canBeUndef: true },
         ]});
     });
 
@@ -1384,7 +1425,7 @@ describe('ActorQueryOperationGroup', () => {
       expect((await arrayifyStream(output.bindingsStream))[0]).toBeTruthy();
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('s'), canBeUndef: true },
         ]});
     });
 
@@ -1403,7 +1444,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('s'), canBeUndef: true },
         ]});
     });
 
@@ -1429,7 +1470,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('g'), canBeUndef: false },
+          { variable: DF.variable('g'), canBeUndef: true },
         ]});
     });
 
@@ -1450,7 +1491,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('g'), canBeUndef: false },
+          { variable: DF.variable('g'), canBeUndef: true },
         ]});
     });
 
@@ -1477,7 +1518,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('g'), canBeUndef: false },
+          { variable: DF.variable('g'), canBeUndef: true },
         ]});
     });
 
@@ -1509,6 +1550,27 @@ describe('ActorQueryOperationGroup', () => {
       await expect(output.metadata()).resolves.toMatchObject({ variables: [
         { variable: DF.variable('x'), canBeUndef: false },
       ]});
+    });
+  });
+
+  describe('canAggregateBeUndef', () => {
+    const variable = DF.variable('result');
+    const termY = AF.createTermExpression(DF.variable('y'));
+
+    it.each(<[string, 'count' | 'sum', Algebra.Expression, boolean][]> [
+      [ 'COUNT over a wildcard', 'count', AF.createWildcardExpression(), false ],
+      [ 'COUNT over a variable', 'count', termY, false ],
+      [ 'COUNT over a constant', 'count', AF.createTermExpression(termInt('1')), false ],
+      [ 'COUNT over an operator', 'count', AF.createOperatorExpression('+', [ termY, termY ]), true ],
+      [ 'other aggregates', 'sum', termY, true ],
+    ])('should handle %s', (_description, aggregator, expression, canBeUndef) => {
+      expect(ActorQueryOperationGroup
+        .canAggregateBeUndef(AF.createBoundAggregate(variable, aggregator, expression, false))).toBe(canBeUndef);
+    });
+
+    it('should be true for extension aggregates', () => {
+      expect(ActorQueryOperationGroup.canAggregateBeUndef(<any> AF
+        .createBoundNamedAggregate(variable, DF.namedNode('ex:aggregate'), [ termY ], false))).toBe(true);
     });
   });
 });

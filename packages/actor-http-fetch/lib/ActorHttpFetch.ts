@@ -75,7 +75,13 @@ export class ActorHttpFetch extends ActorHttp {
       timeoutHandle = setTimeout(() => timeoutCallback(), httpTimeout);
     }
 
-    const response: IActorHttpOutput = await fetchFunction(action.input, requestInit);
+    let response: IActorHttpOutput;
+    try {
+      response = await fetchFunction(action.input, requestInit);
+    } catch (error: unknown) {
+      clearTimeout(timeoutHandle);
+      throw error;
+    }
 
     response.fromCache = response.headers.get('x-comunica-cache') === 'HIT';
     if (response.fromCache) {
@@ -95,8 +101,13 @@ export class ActorHttpFetch extends ActorHttp {
       },
     ), action.context.get(KeysInitQuery.queryTimestampHighResolution), this.fetchInitPreprocessor);
 
-    if (httpTimeout && (!httpBodyTimeout || !response.body)) {
-      clearTimeout(timeoutHandle);
+    if (httpTimeout) {
+      if (httpBodyTimeout && response.body) {
+        // Must not keep the process alive after the body has been read
+        timeoutHandle!.unref?.();
+      } else {
+        clearTimeout(timeoutHandle);
+      }
     }
 
     return response;

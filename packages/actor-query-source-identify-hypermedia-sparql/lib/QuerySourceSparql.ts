@@ -22,6 +22,7 @@ import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState, onFirstMetadataRequest } from '@comunica/utils-metadata';
 import {
+  canExpressionBeUndef,
   estimateCardinality,
   getOperationEquivalentQueryString,
   getOriginalSparqlQueryString,
@@ -47,6 +48,7 @@ export class QuerySourceSparql implements IQuerySource {
   public readonly referenceValue: string;
   private url: string;
   private readonly urlBackup: string;
+  private readonly urlInitial: string;
   private readonly context: IActionContext;
   private readonly mediatorHttp: MediatorHttp;
   private readonly mediatorQuerySerialize: MediatorQuerySerialize;
@@ -97,6 +99,7 @@ export class QuerySourceSparql implements IQuerySource {
   ) {
     this.referenceValue = urlBackup;
     this.url = url;
+    this.urlInitial = url;
     this.urlBackup = urlBackup;
     this.context = context;
     this.mediatorHttp = mediatorHttp;
@@ -166,9 +169,10 @@ export class QuerySourceSparql implements IQuerySource {
     let response = await this.mediatorHttp.mediate({ input, init, context });
     // If we encounter a 404, try our backup URL.
     // After retrying the request with the new URL, we replace the URL for future requests.
-    if (response.status === 404 && this.url !== this.urlBackup) {
-      Actor.getContextLogger(this.context)?.warn(`Encountered a 404 when requesting ${this.url} according to the service description of ${this.urlBackup}. This is a server configuration issue. Retrying the current and modifying future requests to ${this.urlBackup} instead.`);
-      input = (<string> input).replace(this.url, this.urlBackup);
+    if (response.status === 404 && this.urlInitial !== this.urlBackup &&
+      typeof input === 'string' && input.startsWith(this.urlInitial)) {
+      Actor.getContextLogger(this.context)?.warn(`Encountered a 404 when requesting ${this.urlInitial} according to the service description of ${this.urlBackup}. This is a server configuration issue. Retrying the current and modifying future requests to ${this.urlBackup} instead.`);
+      input = `${this.urlBackup}${input.slice(this.urlInitial.length)}`;
       this.url = this.urlBackup;
       this.countHttpRequest(context);
       response = await this.mediatorHttp.mediate({ input, init, context });
@@ -274,6 +278,17 @@ export class QuerySourceSparql implements IQuerySource {
     context: IActionContext,
     options?: IQueryBindingsOptions,
   ): BindingsStream {
+    // A blank node in a SPARQL query is a variable, so a bound blank node from an earlier result can not match
+    if (QuerySourceSparql.hasBlankNodeTerms(operationIn)) {
+      const empty = new ArrayIterator<RDF.Bindings>([], { autoStart: false });
+      empty.setProperty('metadata', {
+        state: new MetadataValidationState(),
+        cardinality: { type: 'exact', value: 0, dataset: this.url },
+        variables: algebraUtils.inScopeVariables(operationIn).map(variable => ({ variable, canBeUndef: false })),
+      });
+      return empty;
+    }
+
     // If bindings are passed, modify the operations
     let operationPromise: Promise<Algebra.Operation>;
     if (options?.joinBindings) {
@@ -287,29 +302,25 @@ export class QuerySourceSparql implements IQuerySource {
       operationPromise = Promise.resolve(operationIn);
     }
 
-    const bindings: BindingsStream = new TransformIterator(async() => {
-      try {
-        // Prepare queries
-        const operation = await operationPromise;
-        const variables: RDF.Variable[] = algebraUtils.inScopeVariables(operation);
-        // Join bindings modify the operation, so it is no longer equivalent to the original query string.
-        const queryString = options?.joinBindings ?
-          undefined :
-          QuerySourceSparql.getQueryStringAsIs(operation, context);
-        const selectQuery: string = queryString ??
-          await this.operationToSelectQuery(this.algebraFactory, operation, variables);
-        const undefVariables = QuerySourceSparql.getOperationUndefs(operation);
+    const bindings: BindingsStream = new EndedErrorIgnoringIterator(async() => {
+      // Prepare queries
+      const operation = await operationPromise;
+      const variables: RDF.Variable[] = algebraUtils.inScopeVariables(operation);
+      // Join bindings modify the operation, so it is no longer equivalent to the original query string.
+      const queryString = options?.joinBindings ?
+        undefined :
+        QuerySourceSparql.getQueryStringAsIs(operation, context);
+      const selectQuery: string = queryString ??
+        await this.operationToSelectQuery(this.algebraFactory, operation, variables);
+      const undefVariables = QuerySourceSparql.getOperationUndefs(operation);
 
-        this.reportSourceQuery(context, selectQuery);
-        // Identical requests of the same query that are in flight share a single request.
-        return await this.requestSharing.shareBindings(
-          context.get(KeysInitQuery.queryTimestamp),
-          `select ${selectQuery}`,
-          () => this.queryBindingsRemote(this.url, selectQuery, variables, context, undefVariables),
-        );
-      } catch (error: unknown) {
-        return QuerySourceSparql.emptyIfDestroyed(bindings, error);
-      }
+      this.reportSourceQuery(context, selectQuery);
+      // Identical requests of the same query that are in flight share a single request.
+      return this.requestSharing.shareBindings(
+        context.get(KeysInitQuery.queryTimestamp),
+        `select ${selectQuery}`,
+        () => this.queryBindingsRemote(this.url, selectQuery, variables, context, undefVariables),
+      );
     }, { autoStart: false });
     this.attachMetadata(bindings, context, operationPromise);
 
@@ -317,12 +328,16 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   public queryQuads(operation: Algebra.Operation, context: IActionContext): AsyncIterator<RDF.Quad> {
-    const quads: AsyncIterator<RDF.Quad> = wrap<any>((async() => {
+    const request = (async() => {
       const query: string = QuerySourceSparql.getQueryStringAsIs(operation, context) ??
         await this.operationToQuery(operation);
       this.reportSourceQuery(context, query);
-      return this.endpointFetcher.fetchTriples(this.url, query, this.getRequestOptions(context));
-    })().catch((error: unknown) => QuerySourceSparql.emptyIfDestroyed(quads, error)), {
+      return wrap<RDF.Quad>(await this.endpointFetcher.fetchTriples(this.url, query, this.getRequestOptions(context)));
+    })();
+    request.catch(() => {
+      // Errors are emitted by the stream
+    });
+    const quads: AsyncIterator<RDF.Quad> = new EndedErrorIgnoringIterator<RDF.Quad>(() => request, {
       autoStart: false,
       maxBufferSize: Number.POSITIVE_INFINITY,
     });
@@ -334,6 +349,9 @@ export class QuerySourceSparql implements IQuerySource {
     // Shortcut the ASK query to return true when supported propertyFeature predicates are used in it.
     if (this.operationUsesPropertyFeatures(operation)) {
       return true;
+    }
+    if (QuerySourceSparql.hasBlankNodeTerms(operation)) {
+      return false;
     }
     // Without propertyFeature overlap, perform the actual ASK query.
     const queryAsIs = QuerySourceSparql.getQueryStringAsIs(operation, context);
@@ -457,14 +475,9 @@ export class QuerySourceSparql implements IQuerySource {
     new Promise<QueryResultCardinality>(async(resolve, reject) => {
       try {
         const operation = await operationPromise;
-        const variablesScoped = algebraUtils.inScopeVariables(operation);
         const countQuery = await this.operationToNormalizedCountQuery(operation);
 
-        const undefVariables = QuerySourceSparql.getOperationUndefs(operation);
-        variablesCount = variablesScoped.map(variable => ({
-          variable,
-          canBeUndef: undefVariables.some(undefVariable => undefVariable.equals(variable)),
-        }));
+        variablesCount = QuerySourceSparql.getOperationMetadataVariables(operation);
 
         const cachedCardinality = this.cache?.get(countQuery);
         if (cachedCardinality) {
@@ -482,8 +495,11 @@ export class QuerySourceSparql implements IQuerySource {
         }
 
         // Don't send count queries if disabled, if this is the only source of the query,
+        // for patterns that match all triples (unless an exact count is needed),
         // or if the endpoint did not answer one in time recently.
         if (!this.cardinalityCountQueries || context.get(KeysQueryOperation.querySources)?.length === 1 ||
+          (QuerySourceSparql.isUnboundPattern(operation) &&
+            !context.get(KeysQueryOperation.exactCardinalityIndicator)) ||
           this.countAvoidance?.isActive(isKnownOperation(operation, Algebra.Types.PATTERN))) {
           return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         }
@@ -693,7 +709,9 @@ export class QuerySourceSparql implements IQuerySource {
     operation: Algebra.Operation,
     addBindings: { bindings: BindingsStream; metadata: MetadataBindings },
   ): Promise<Algebra.Operation> {
-    const bindings = await addBindings.bindings.toArray();
+    // A blank node from an earlier result can not match, and can not be passed in VALUES
+    const bindings = (await addBindings.bindings.toArray())
+      .filter(binding => ![ ...binding ].some(([ , value ]) => value.termType === 'BlankNode'));
 
     switch (bindMethod) {
       case 'values':
@@ -874,20 +892,80 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   /**
+   * Check if the given operation contains blank nodes as terms.
+   * @param operation An operation.
+   */
+  public static hasBlankNodeTerms(operation: Algebra.Operation): boolean {
+    let found = false;
+    const check = (terms: RDF.Term[]): void => {
+      found ||= terms.some(term => term.termType === 'BlankNode');
+    };
+    algebraUtils.visitOperation(operation, {
+      [Algebra.Types.PATTERN]: { preVisitor: (pattern) => {
+        check([ pattern.subject, pattern.predicate, pattern.object, pattern.graph ]);
+        return { continue: false };
+      } },
+      [Algebra.Types.PATH]: { preVisitor: (path) => {
+        check([ path.subject, path.object, path.graph ]);
+        return { continue: false };
+      } },
+      [Algebra.Types.EXPRESSION]: { preVisitor: (expression) => {
+        if (expression.subType === Algebra.ExpressionTypes.TERM) {
+          check([ expression.term ]);
+        }
+        return { continue: !found };
+      } },
+    });
+    return found;
+  }
+
+  /**
+   * Check if the given operation is a pattern of only variables, in the default graph or a variable graph.
+   * @param operation An operation.
+   */
+  public static isUnboundPattern(operation: Algebra.Operation): boolean {
+    return isKnownOperation(operation, Algebra.Types.PATTERN) &&
+      operation.subject.termType === 'Variable' &&
+      operation.predicate.termType === 'Variable' &&
+      operation.object.termType === 'Variable' &&
+      (operation.graph.termType === 'Variable' || operation.graph.termType === 'DefaultGraph');
+  }
+
+  /**
+   * Obtain the in-scope variables of the given operation, annotated with whether they may be undefined.
+   * @param operation A query operation.
+   * @return The metadata variables of the operation.
+   */
+  public static getOperationMetadataVariables(operation: Algebra.Operation): MetadataVariable[] {
+    const undefVariables = QuerySourceSparql.getOperationUndefs(operation);
+    return algebraUtils.inScopeVariables(operation).map(variable => ({
+      variable,
+      canBeUndef: undefVariables.some(undefVariable => undefVariable.equals(variable)),
+    }));
+  }
+
+  /**
    * Check if the given operation may produce undefined values.
    * @param operation
    */
   public static getOperationUndefs(operation: Algebra.Operation): RDF.Variable[] {
     const variables: RDF.Variable[] = [];
     algebraUtils.visitOperation(operation, {
-      [Algebra.Types.LEFT_JOIN]: { preVisitor: (subOperation) => {
-        const left = algebraUtils.inScopeVariables(subOperation.input[0]);
-        const right = algebraUtils.inScopeVariables(subOperation.input[1]);
-        for (const varRight of right) {
-          if (!left.some(varLeft => varLeft.equals(varRight))) {
-            variables.push(varRight);
-          }
+      [Algebra.Types.EXTEND]: { preVisitor: (extend) => {
+        if (canExpressionBeUndef(
+          extend.expression,
+          () => QuerySourceSparql.getOperationMetadataVariables(extend.input),
+        )) {
+          variables.push(extend.variable);
         }
+        return {};
+      } },
+      [Algebra.Types.LEFT_JOIN]: { preVisitor: (subOperation) => {
+        variables.push(...QuerySourceSparql.getOperationUndefs(subOperation.input[0]));
+        variables.push(...QuerySourceSparql.getVariablesOutOfScope(
+          algebraUtils.inScopeVariables(subOperation.input[1]),
+          subOperation.input[0],
+        ));
         return { continue: false };
       } },
       [Algebra.Types.VALUES]: { preVisitor: (values) => {
@@ -908,8 +986,24 @@ export class QuerySourceSparql implements IQuerySource {
         }
         return {};
       } },
+      [Algebra.Types.PROJECT]: { preVisitor: (project) => {
+        // Projected variables that the input does not bind are always undefined.
+        variables.push(...QuerySourceSparql.getVariablesOutOfScope(project.variables, project.input));
+        return {};
+      } },
     });
     return uniqTerms(variables);
+  }
+
+  /**
+   * Obtain the given variables that are not in scope of the given operation.
+   * @param variables The variables to filter.
+   * @param operation The operation whose in-scope variables are excluded.
+   * @return The variables that are not in scope of the operation.
+   */
+  private static getVariablesOutOfScope(variables: RDF.Variable[], operation: Algebra.Operation): RDF.Variable[] {
+    const scopedVariables = algebraUtils.inScopeVariables(operation);
+    return variables.filter(variable => !scopedVariables.some(scopedVariable => scopedVariable.equals(variable)));
   }
 
   /**
@@ -965,18 +1059,6 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   /**
-   * Return an empty stream instead of the given error if the given stream was destroyed.
-   * @param stream The stream of which the source could not be created.
-   * @param error The error of creating the source.
-   */
-  public static emptyIfDestroyed<T>(stream: AsyncIterator<T>, error: unknown): AsyncIterator<T> {
-    if (stream.done) {
-      return new ArrayIterator<T>([], { autoStart: false });
-    }
-    throw error;
-  }
-
-  /**
    * Add an abort signal to a context, in addition to its existing abort signal, if any.
    * @param context A context.
    * @param signal An abort signal.
@@ -1008,4 +1090,16 @@ export interface ICountAvoidance {
    * @param pattern If the COUNT query was over a single pattern.
    */
   activate: (pattern: boolean) => void;
+}
+
+/**
+ * A transform iterator that emits no errors once it has ended or was destroyed.
+ */
+class EndedErrorIgnoringIterator<S, D = S> extends TransformIterator<S, D> {
+  public override emit(event: string | symbol, ...args: any[]): boolean {
+    if (event === 'error' && this.done) {
+      return false;
+    }
+    return super.emit(event, ...args);
+  }
 }

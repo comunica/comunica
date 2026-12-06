@@ -224,7 +224,7 @@ export class ActorRdfJoinMultiMerge extends ActorRdfJoin<IActorRdfJoinMultiMerge
       persistedItems: 0,
       blockingItems: 0,
       requestTime: metadatas.reduce((sum, metadata, i) => sum + requestInitialTimes[i] +
-        metadata.cardinality.value * requestItemTimes[i], 0),
+        ActorRdfJoin.getRequestItemsTime(metadata.cardinality.value, requestItemTimes[i]), 0),
     }, { ...sideData, ...group });
   }
 }

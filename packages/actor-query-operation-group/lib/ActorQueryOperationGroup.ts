@@ -56,24 +56,28 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
 
     // Get result stream for the input query
     const { input, aggregates } = operation;
-    const outputRaw = await this.mediatorQueryOperation
-      .mediate({ operation: input, context: context.delete(KeysQueryOperation.limitIndicator) });
+    const countAll = ActorQueryOperationGroup.isCountAll(operation);
+    const outputRaw = await this.mediatorQueryOperation.mediate({
+      operation: input,
+      context: context.delete(KeysQueryOperation.limitIndicator)
+        .set(KeysQueryOperation.exactCardinalityIndicator, countAll),
+    });
     const output = getSafeBindings(outputRaw);
 
     // The variables in scope are the variables on which we group, i.e. pattern.variables.
     // For 'GROUP BY ?x, ?z', this is [?x, ?z], for 'GROUP by expr(?x) as ?e' this is [?e].
     // But also in scope are the variables defined by the aggregations, since GROUP has to handle this.
-    const variables: MetadataVariable[] = [
-      ...operation.variables,
-      ...aggregates.map(agg => agg.variable),
-    ].map(variable => ({ variable, canBeUndef: false }));
+    const aggregateVariables: MetadataVariable[] = aggregates.map(aggregate => ({
+      variable: aggregate.variable,
+      canBeUndef: ActorQueryOperationGroup.canAggregateBeUndef(aggregate),
+    }));
 
     const metadataInner = await output.metadata();
     const variablesInner = metadataInner.variables.map(v => v.variable);
 
     // If a count-star without grouping was requested,
     // we use the metadata's cardinality if it is exact, which is much cheaper.
-    if (ActorQueryOperationGroup.isCountAll(operation) && metadataInner.cardinality.type === 'exact') {
+    if (countAll && metadataInner.cardinality.type === 'exact') {
       output.bindingsStream.destroy();
       const count = dataFactory.literal(
         String(metadataInner.cardinality.value),
@@ -88,7 +92,7 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
         metadata: async() => ({
           ...metadataInner,
           cardinality: { type: 'exact', value: 1 },
-          variables,
+          variables: aggregateVariables,
           termOrder: undefined,
           canSeek: undefined,
         }),
@@ -139,6 +143,15 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
       // Groups are not emitted in the term order of the input, and aggregates may reuse its variable names
       metadata: async() => {
         const inputMetadata = await output.metadata();
+        // Grouping variables keep the undef-ness of the input.
+        const variables: MetadataVariable[] = [
+          ...operation.variables.map(variable => ({
+            variable,
+            canBeUndef: inputMetadata.variables
+              .find(inputVariable => inputVariable.variable.equals(variable))?.canBeUndef ?? true,
+          })),
+          ...aggregateVariables,
+        ];
         return {
           ...inputMetadata,
           cardinality: getGroupOutputCardinality(operation, inputMetadata.cardinality),
@@ -148,6 +161,21 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
         };
       },
     };
+  }
+
+  /**
+   * Determine if an aggregate may leave its variable unbound, which happens when it errors or has no value for an
+   * empty group.
+   * @param aggregate An aggregate of the group operation.
+   * @return False for COUNT over a wildcard or a term, which can not error and count to 0 on empty groups,
+   * true otherwise.
+   */
+  public static canAggregateBeUndef(aggregate: Algebra.BoundAggregate): boolean {
+    if (aggregate.aggregator !== 'count') {
+      return true;
+    }
+    const { subType } = aggregate.expression;
+    return subType !== Algebra.ExpressionTypes.WILDCARD && subType !== Algebra.ExpressionTypes.TERM;
   }
 }
 
