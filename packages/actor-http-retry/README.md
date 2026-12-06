@@ -38,7 +38,6 @@ If no retry count is set in the context, only rate-limited requests are retried
 waiting for the `Retry-After` delay or `rateLimitRetryDelayFallback`, up to `rateLimitRetryCount` times.
 Requests that lost their connection while in flight (such as on a reset connection or an HTTP/2 `GOAWAY` frame)
 are retried as well, right away, if they may be sent again (see below).
-All other responses and errors are then passed through unchanged, and so is the last rate-limited response.
 Requests that can not connect at all, such as to an unknown host, are not retried.
 
 If a retry count is set in the context, requests that fail without a response, such as on connection errors, are also retried.
@@ -48,7 +47,7 @@ and `POST` requests of SPARQL queries, but not of SPARQL updates.
 
 ### Config Parameters
 
-* `rateLimitRetryCount`: The number of retries for rate-limited requests if no retry count is set in the context, defaults to `2`. Set to `0` to disable retries if no retry count is set in the context.
+* `rateLimitRetryCount`: The number of retries for rate-limited requests if no retry count is set in the context, defaults to `2`.
 * `rateLimitRetryDelayFallback`: The delay in milliseconds before retrying a rate-limited request without `Retry-After` header if no retry count and retry delay fallback are set in the context, defaults to `1000`.
 
 ### Context Parameters

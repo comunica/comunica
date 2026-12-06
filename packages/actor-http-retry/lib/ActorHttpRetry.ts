@@ -181,8 +181,6 @@ export class ActorHttpRetry extends ActorHttp {
    * Retry rate-limited requests, and requests that lost their connection,
    * for when no retry count is set in the context.
    * Requests that lost their connection are only retried if they may be sent again (see isRetryableOnError).
-   * All other responses and errors are passed through unchanged,
-   * and so is the last rate-limited response once the retries are exhausted.
    * @param {IActionHttp} action The HTTP action.
    */
   public async runRateLimitRetries(action: IActionHttp): Promise<IActorHttpOutput> {
