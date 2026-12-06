@@ -36,6 +36,7 @@ import { SparqlEndpointFetcher } from 'fetch-sparql-endpoint';
 import { LRUCache } from 'lru-cache';
 import { uniqTerms } from 'rdf-terms';
 import type { BindMethod } from './ActorQuerySourceIdentifyHypermediaSparql';
+import { SparqlRequestSharing } from './SparqlRequestSharing';
 
 export class QuerySourceSparql implements IQuerySource {
   /**
@@ -73,6 +74,7 @@ export class QuerySourceSparql implements IQuerySource {
   private readonly httpRequestsByPlanNode = new WeakMap<IPhysicalQueryPlanNode, number>();
   private httpQueryMethodRejected = false;
   private readonly countAvoidance?: ICountAvoidance;
+  private readonly requestSharing: SparqlRequestSharing;
 
   public constructor(
     url: string,
@@ -93,6 +95,7 @@ export class QuerySourceSparql implements IQuerySource {
     parseUnsupportedVersions: boolean,
     metadata: Record<string, any>,
     countAvoidance?: ICountAvoidance,
+    shareRequestsMaxBindings = 0,
   ) {
     this.referenceValue = urlBackup;
     this.url = url;
@@ -136,6 +139,7 @@ export class QuerySourceSparql implements IQuerySource {
     this.extensionFunctions = metadata.extensionFunctions;
     this.propertyFeatures = metadata.propertyFeatures ? new Set(metadata.propertyFeatures) : undefined;
     this.countAvoidance = countAvoidance;
+    this.requestSharing = new SparqlRequestSharing(shareRequestsMaxBindings);
   }
 
   /**
@@ -311,7 +315,12 @@ export class QuerySourceSparql implements IQuerySource {
       const undefVariables = QuerySourceSparql.getOperationUndefs(operation);
 
       this.reportSourceQuery(context, selectQuery);
-      return this.queryBindingsRemote(this.url, selectQuery, variables, context, undefVariables);
+      // Identical requests of the same query that are in flight share a single request.
+      return this.requestSharing.shareBindings(
+        context.get(KeysInitQuery.queryTimestamp),
+        `select ${selectQuery}`,
+        () => this.queryBindingsRemote(this.url, selectQuery, variables, context, undefVariables),
+      );
     }, { autoStart: false });
     this.attachMetadata(bindings, context, operationPromise);
 
@@ -495,44 +504,12 @@ export class QuerySourceSparql implements IQuerySource {
           return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         }
 
-        // On timeout, the request is aborted, so that it does not keep occupying the endpoint.
-        const httpTimeout = context.get(KeysHttp.httpTimeout);
-        const countContext = context
-          .set(KeysHttp.httpTimeout, httpTimeout ? Math.min(httpTimeout, this.countTimeout) : this.countTimeout)
-          .set(KeysHttp.httpBodyTimeout, true);
-        const varCount = this.dataFactory.variable('count');
-        let bindingsStream: BindingsStream;
-        try {
-          bindingsStream = await this.queryBindingsRemote(this.url, countQuery, [ varCount ], countContext, []);
-        } catch {
-          this.activateCountAvoidance(context, operation);
-          return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
-        }
-        bindingsStream
-          .on('data', (bindings: Bindings) => {
-            const count = bindings.get(varCount);
-            const cardinality: QueryResultCardinality = {
-              type: 'estimate',
-              value: Number.POSITIVE_INFINITY,
-              dataset: this.url,
-            };
-            if (count) {
-              const cardinalityValue: number = Number.parseInt(count.value, 10);
-              if (!Number.isNaN(cardinalityValue)) {
-                cardinality.type = 'exact';
-                cardinality.value = cardinalityValue;
-                this.cache?.set(countQuery, cardinality);
-              }
-            }
-            return resolve(cardinality);
-          })
-          .on('error', () => {
-            resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
-            this.activateCountAvoidance(context, operation);
-          })
-          .on('end', () => {
-            resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
-          });
+        // Identical COUNT queries of the same query that are in flight share a single request.
+        return resolve(await this.requestSharing.shareValue(
+          context.get(KeysInitQuery.queryTimestamp),
+          `count ${countQuery}`,
+          () => this.sendCountQuery(countQuery, operation, context),
+        ));
       } catch (error: unknown) {
         reject(error);
       }
@@ -547,6 +524,62 @@ export class QuerySourceSparql implements IQuerySource {
         cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url },
         variables: variablesCount,
       }));
+  }
+
+  /**
+   * Send a COUNT query to the endpoint.
+   * If it fails or does not answer within the count timeout, the cardinality is estimated as infinity,
+   * and no COUNT queries are sent to the endpoint for a while.
+   * @param countQuery A COUNT query with a ?count variable.
+   * @param operation The operation that is counted.
+   * @param context The action context.
+   */
+  protected sendCountQuery(
+    countQuery: string,
+    operation: Algebra.Operation,
+    context: IActionContext,
+  ): Promise<QueryResultCardinality> {
+    // eslint-disable-next-line no-async-promise-executor,ts/no-misused-promises
+    return new Promise<QueryResultCardinality>(async(resolve) => {
+      // On timeout, the request is aborted, so that it does not keep occupying the endpoint.
+      const httpTimeout = context.get(KeysHttp.httpTimeout);
+      const countContext = context
+        .set(KeysHttp.httpTimeout, httpTimeout ? Math.min(httpTimeout, this.countTimeout) : this.countTimeout)
+        .set(KeysHttp.httpBodyTimeout, true);
+      const varCount = this.dataFactory.variable('count');
+      let bindingsStream: BindingsStream;
+      try {
+        bindingsStream = await this.queryBindingsRemote(this.url, countQuery, [ varCount ], countContext, []);
+      } catch {
+        this.activateCountAvoidance(context, operation);
+        return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
+      }
+      bindingsStream
+        .on('data', (bindings: Bindings) => {
+          const count = bindings.get(varCount);
+          const cardinality: QueryResultCardinality = {
+            type: 'estimate',
+            value: Number.POSITIVE_INFINITY,
+            dataset: this.url,
+          };
+          if (count) {
+            const cardinalityValue: number = Number.parseInt(count.value, 10);
+            if (!Number.isNaN(cardinalityValue)) {
+              cardinality.type = 'exact';
+              cardinality.value = cardinalityValue;
+              this.cache?.set(countQuery, cardinality);
+            }
+          }
+          return resolve(cardinality);
+        })
+        .on('error', () => {
+          resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
+          this.activateCountAvoidance(context, operation);
+        })
+        .on('end', () => {
+          resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
+        });
+    });
   }
 
   /**

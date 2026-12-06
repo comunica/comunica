@@ -37,6 +37,7 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
   public readonly forceGetIfUrlLengthBelow: number;
   public readonly sparqlServerSoftwarePatterns: RegExp[];
   public readonly countAvoidDuration: number;
+  public readonly shareRequestsMaxBindings: number;
   /**
    * For each endpoint of which a COUNT query failed or took too long,
    * the times until which no COUNT queries are sent to each endpoint.
@@ -59,6 +60,7 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
     this.cardinalityCountQueries = args.cardinalityCountQueries;
     this.cardinalityEstimateConstruction = args.cardinalityEstimateConstruction;
     this.forceGetIfUrlLengthBelow = args.forceGetIfUrlLengthBelow;
+    this.shareRequestsMaxBindings = args.shareRequestsMaxBindings;
     this.sparqlServerSoftwarePatterns = (
       args.sparqlServerSoftwarePatterns ?? []
     ).map(pattern => new RegExp(pattern, 'u'));
@@ -116,6 +118,7 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
       Boolean(action.context.get(KeysInitQuery.parseUnsupportedVersions)),
       action.metadata,
       this.createCountAvoidance(action.url, action.context),
+      this.shareRequestsMaxBindings,
     );
     return { source };
   }
@@ -228,6 +231,15 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
    * @default {3600000}
    */
   countAvoidDuration: number;
+  /**
+   * The maximum number of bindings of an in-flight request that are kept,
+   * so that identical requests of the same query that are sent while it is in flight can share it.
+   * Requests with more results are only shared with requests that were sent before that number was reached.
+   * Set to 0 to not share requests.
+   * @range {integer}
+   * @default {1000}
+   */
+  shareRequestsMaxBindings: number;
 }
 
 export type BindMethod = 'values' | 'union' | 'filter';
