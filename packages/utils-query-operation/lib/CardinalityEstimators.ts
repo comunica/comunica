@@ -121,9 +121,6 @@ export async function estimateGroupCardinality(
 
 /**
  * Estimate the cardinality of a minus.
- * Its second input only removes the bindings of the first input that it matches,
- * so the cardinality of the second input does not tell how many are removed.
- * The cardinality is therefore unknown, unless the first input is empty.
  * @param minus The minus operation.
  * @param dataset The dataset to estimate the cardinality in.
  * @return The estimated cardinality of the minus.
