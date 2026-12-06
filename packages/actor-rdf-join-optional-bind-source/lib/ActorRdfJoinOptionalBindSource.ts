@@ -56,6 +56,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
       canHandleUndefs: true,
       requiresVariableOverlap: true,
       canHandleExpression: true,
+      pushesBindingsToSource: true,
     });
     this.selectivityModifier = args.selectivityModifier;
     this.blockSize = args.blockSize;

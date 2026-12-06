@@ -52,9 +52,9 @@ The row numbers of the `VALUES` are not part of this query,
 as the inner bind-source join only sends the values of the variables that the block shares with the pattern,
 and joins the results with the rows of the block itself.
 
-If a row of the block leaves one of these variables unbound, as `UNDEF`,
-the inner bind-source join sends the rows as a whole instead, including their row numbers,
-which the source then returns with each result.
+If a row of the block has an `UNDEF`,
+the inner bind-source join sends the rows as a whole instead, including their row numbers.
+This allows the actor to trace back afterwards to which row each result belongs.
 For example, in the following query, `?place` is unbound after the first OPTIONAL for persons without a known place:
 
 ```sparql

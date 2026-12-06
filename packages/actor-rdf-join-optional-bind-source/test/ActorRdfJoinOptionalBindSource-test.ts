@@ -1,6 +1,6 @@
 import type { IActionRdfJoin } from '@comunica/bus-rdf-join';
 import type { MediatorRdfJoinSelectivity } from '@comunica/bus-rdf-join-selectivity';
-import { KeysInitQuery } from '@comunica/context-entries';
+import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
 import type { IActionContext, IQuerySourceWrapper } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
@@ -134,6 +134,18 @@ describe('ActorRdfJoinOptionalBindSource', () => {
     it('should not return operations within expressions', () => {
       const exists = AF.createExistenceExpression(false, assignOperationSource(pattern('q'), sourceB));
       expect(ActorRdfJoinOptionalBindSource.getSourceOperations(AF.createFilter(pattern('p'), exists))).toEqual([]);
+    });
+  });
+
+  describe('test', () => {
+    it('should reject a right operation with the target of a SERVICE SILENT clause as source', async() => {
+      const action = createAction([]);
+      action.entries[1].operation = assignOperationSource(right, {
+        ...sourceWithShape(true),
+        context: new ActionContext({ [KeysQueryOperation.silent.name]: true }),
+      });
+      await expect(actor.test(action)).resolves
+        .toFailTest('actor can not push bindings into the target of a SERVICE SILENT clause.');
     });
   });
 
