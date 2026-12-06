@@ -348,10 +348,12 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
       persistedItems: 0,
       blockingItems: 0,
       requestTime: requestInitialTimes[0] +
-        metadatas[0].cardinality.value * (
+        ActorRdfJoin.getRequestItemsTime(
+          metadatas[0].cardinality.value,
           requestItemTimes[0] +
-          (requestInitialTimes[1] + selectivity * metadatas[1].cardinality.value * requestItemTimes[1]) /
-          this.blockSize
+          (requestInitialTimes[1] +
+            selectivity * ActorRdfJoin.getRequestItemsTime(metadatas[1].cardinality.value, requestItemTimes[1])) /
+          this.blockSize,
         ),
     }, sideData);
   }

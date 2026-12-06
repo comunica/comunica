@@ -254,6 +254,16 @@ TS
   }
 
   /**
+   * Calculate the time to receive the given number of items.
+   * Items that take no time cost nothing, even if their number is unknown (infinite).
+   * @param items The number of items.
+   * @param itemTime The time to receive a single item.
+   */
+  public static getRequestItemsTime(items: number, itemTime: number): number {
+    return itemTime === 0 ? 0 : items * itemTime;
+  }
+
+  /**
    * Construct a metadata validation state for the given metadata entries.
    * @param metadatas An array of checked metadata.
    */
@@ -279,17 +289,41 @@ TS
    * selective still, but applying the approximation once per variable compounds its error, which would collapse
    * the estimate far below the smallest entry.
    *
+   * Unknown (infinite) cardinalities are treated as larger than any known one, so joining a known entry with an
+   * unknown one yields the cardinality of the known entry, instead of infinity divided by infinity.
+   *
    * @param metadatas Metadata of the join entries.
    * @return The estimated cardinality, or undefined if the entries share no variables.
    */
   public static getSharedVariableJoinCardinality(metadatas: MetadataBindings[]): number | undefined {
+    const joined = ActorRdfJoin.estimateSharedVariableJoinCardinality(metadatas, value => value);
+    if (joined === undefined || !Number.isNaN(joined)) {
+      return joined;
+    }
+    // Take the limit of infinity divided by infinity, with a stand-in that keeps the known values exact.
+    const limit = ActorRdfJoin.estimateSharedVariableJoinCardinality(
+      metadatas,
+      value => Number.isFinite(value) ? value : ActorRdfJoin.UNKNOWN_CARDINALITY,
+    )!;
+    return limit < ActorRdfJoin.UNKNOWN_CARDINALITY ? limit : Number.POSITIVE_INFINITY;
+  }
+
+  /**
+   * A power of two above any known cardinality, standing in for unknown ones.
+   */
+  protected static readonly UNKNOWN_CARDINALITY = 2 ** 50;
+
+  protected static estimateSharedVariableJoinCardinality(
+    metadatas: MetadataBindings[],
+    map: (value: number) => number,
+  ): number | undefined {
     // Collect, per variable, the cardinalities of the entries binding it and their distinct value counts
     const valuesByVariable: Record<string, { cardinalities: number[]; distinctValues: (number | undefined)[] }> = {};
     for (const metadata of metadatas) {
       for (const { variable, distinctValues } of metadata.variables) {
         const values = valuesByVariable[variable.value] ??= { cardinalities: [], distinctValues: []};
-        values.cardinalities.push(metadata.cardinality.value);
-        values.distinctValues.push(distinctValues);
+        values.cardinalities.push(map(metadata.cardinality.value));
+        values.distinctValues.push(distinctValues === undefined ? undefined : map(distinctValues));
       }
     }
 
@@ -304,7 +338,7 @@ TS
     if (divisor === 0) {
       return undefined;
     }
-    return metadatas.reduce((acc, metadata) => acc * metadata.cardinality.value, 1) / divisor;
+    return metadatas.reduce((acc, metadata) => acc * map(metadata.cardinality.value), 1) / divisor;
   }
 
   /**

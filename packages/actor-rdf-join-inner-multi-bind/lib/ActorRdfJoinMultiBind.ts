@@ -472,10 +472,11 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
       persistedItems: 0,
       blockingItems: 0,
       requestTime: requestInitialTimes[0] +
-        cardinalityFirst * (
+        ActorRdfJoin.getRequestItemsTime(
+          cardinalityFirst,
           requestItemTimes[0] +
           receiveInitialCostRemaining +
-          cardinalityRemaining * receiveItemCostRemaining
+          ActorRdfJoin.getRequestItemsTime(cardinalityRemaining, receiveItemCostRemaining),
         ),
     }, { ...sideData, entriesUnsorted, entriesSorted });
   }
