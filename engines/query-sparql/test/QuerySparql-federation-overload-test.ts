@@ -7,8 +7,8 @@ const CAPACITY = 8;
 /**
  * Regression test for hosts that answer 503 once they receive too many concurrent requests,
  * such as a gateway in front of many SPARQL endpoints.
- * Before, overload only made further requests to the host wait for a fixed interval, without reducing the requests
- * in flight, so the host kept answering 503 until the retries of a request ran out, and the query failed.
+ * Before, overload made the rate limiter send further requests to the host one after another,
+ * so that at most two requests were in flight, and the query took four times as long.
  */
 describe('System test: QuerySparql federation with a host that is overloaded by concurrent requests', () => {
   let engine: QueryEngine;
@@ -65,7 +65,8 @@ describe('System test: QuerySparql federation with a host that is overloaded by 
 
     expect(bindings).toHaveLength(ENDPOINTS.length);
     expect(overloaded).toBeGreaterThan(0);
-    // Requests are not sent one after another once the host signalled overload
-    expect(maxInFlightAfterOverload).toBeGreaterThan(1);
+    // Requests are not sent one after another once the host signalled overload,
+    // but keep using a large part of its capacity
+    expect(maxInFlightAfterOverload).toBeGreaterThanOrEqual(CAPACITY / 2);
   }, 30_000);
 });
