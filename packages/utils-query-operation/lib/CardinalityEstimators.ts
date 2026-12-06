@@ -141,20 +141,6 @@ export async function estimateInputBoundedCardinality(
 }
 
 /**
- * Estimate the cardinality of a minus.
- * @deprecated Use {@link estimateInputBoundedCardinality} with the first input of the minus instead.
- * @param minus The minus operation.
- * @param dataset The dataset to estimate the cardinality in.
- * @return The estimated cardinality of the minus.
- */
-export async function estimateMinusCardinality(
-  minus: Algebra.Minus,
-  dataset: IDataset,
-): Promise<QueryResultCardinality> {
-  return estimateInputBoundedCardinality(minus.input[0], dataset);
-}
-
-/**
  * Estimate the cardinality of a slice operation, taking into account the input cardinality and the slice range.
  * The offset is only subtracted from exact cardinalities, as an estimate minus the offset can be too low.
  * @param slice The slice operation.
