@@ -617,10 +617,16 @@ export function copyMetadata<T extends Operation>(op: T, original: Operation): T
  * @param operationB An operation.
  */
 export function areOperationsEqual(operationA: Operation, operationB: Operation): boolean {
-  return serializeWithoutMetadata(operationA) === serializeWithoutMetadata(operationB);
+  return serializeOperationWithoutMetadata(operationA) === serializeOperationWithoutMetadata(operationB);
 }
 
-function serializeWithoutMetadata(operation: Operation): string {
+/**
+ * Serialize an operation, ignoring the metadata of it and of its nested operations, such as source annotations.
+ * Two operations are equal according to `areOperationsEqual` exactly when their serializations are equal,
+ * so this can be used as a key to deduplicate operations.
+ * @param operation An operation.
+ */
+export function serializeOperationWithoutMetadata(operation: Operation): string {
   return JSON.stringify(operation, (key, value) => key === 'metadata' ? undefined : value);
 }
 

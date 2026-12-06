@@ -14,6 +14,7 @@ import {
   hasOperationType,
   inScopeVariables,
   renameVariables,
+  serializeOperationWithoutMetadata,
   transformer,
   visitOperationMembers,
 } from '../lib/utils';
@@ -545,6 +546,21 @@ describe('copyMetadata', () => {
   it('keeps the metadata of the operation if the original has none', () => {
     const op = Object.assign(AF.createNop(), { metadata: { a: 'b' }});
     expect(copyMetadata(op, AF.createNop()).metadata).toEqual({ a: 'b' });
+  });
+});
+
+describe('serializeOperationWithoutMetadata', () => {
+  const pattern = (object: string) =>
+    AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.literal(object), DF.defaultGraph());
+
+  it('serializes operations that only differ in metadata equally', () => {
+    expect(serializeOperationWithoutMetadata(
+      Object.assign(AF.createJoin([ Object.assign(pattern('a'), { metadata: { s: 'x' }}) ]), { metadata: { a: 1 }}),
+    )).toBe(serializeOperationWithoutMetadata(AF.createJoin([ pattern('a') ])));
+  });
+
+  it('serializes different operations differently', () => {
+    expect(serializeOperationWithoutMetadata(pattern('a'))).not.toBe(serializeOperationWithoutMetadata(pattern('b')));
   });
 });
 

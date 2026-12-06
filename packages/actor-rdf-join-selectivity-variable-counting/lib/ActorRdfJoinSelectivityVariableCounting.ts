@@ -293,7 +293,7 @@ export class ActorRdfJoinSelectivityVariableCounting extends ActorRdfJoinSelecti
     for (const operation of operations) {
       const patternKeys = new Set<string>();
       const addPattern = (pattern: Algebra.Pattern | Algebra.Path): void => {
-        const key = JSON.stringify(pattern, (property, value) => property === 'metadata' ? undefined : value);
+        const key = algebraUtils.serializeOperationWithoutMetadata(pattern);
         if (!patternKeys.has(key)) {
           patternKeys.add(key);
           patterns.push(pattern);
