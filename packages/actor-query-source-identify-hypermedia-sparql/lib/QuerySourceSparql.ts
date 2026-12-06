@@ -72,9 +72,6 @@ export class QuerySourceSparql implements IQuerySource {
   private readonly httpRequestsByPlanNode = new WeakMap<IPhysicalQueryPlanNode, number>();
   private httpQueryMethodRejected = false;
   private readonly countAvoidance?: ICountAvoidance;
-  /**
-   * If a batch of COUNT queries failed, after which COUNT queries are sent on their own.
-   */
   private countBatchFailed = false;
 
   public constructor(
@@ -492,7 +489,7 @@ export class QuerySourceSparql implements IQuerySource {
           return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         }
 
-        // Send the COUNT query along with the other ones of its batch, if any.
+        // Send the COUNT query along with the other ones of its batch.
         const batchEntry = context.get(KeysQueryOperation.countBatchEntry);
         let count: number | undefined;
         try {
@@ -539,7 +536,7 @@ export class QuerySourceSparql implements IQuerySource {
 
   /**
    * Send a COUNT query.
-   * On timeout, the request is aborted, so that it does not keep occupying the endpoint.
+   * On timeout, the request is aborted.
    * @param query The COUNT query.
    * @param context The context of the operation that is counted.
    * @return The count, or undefined if the endpoint returned no valid count.
@@ -558,10 +555,7 @@ export class QuerySourceSparql implements IQuerySource {
 
   /**
    * Send the given COUNT queries of a batch, in a single SELECT query if there are multiple.
-   * Some endpoints evaluate the subqueries of such a query one after another, so it can time out
-   * where the COUNT queries on their own would not, and some endpoints do not support subqueries.
-   * So if it fails or returns no valid count, the COUNT queries are sent on their own,
-   * and so are those of later batches.
+   * If a batch fails, COUNT queries are sent separately.
    * @param queries The COUNT queries.
    * @return The count of each COUNT query, or undefined if the endpoint returned no valid count.
    */
@@ -630,8 +624,7 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   /**
-   * Get the context to send a COUNT query with, which times out after the COUNT timeout,
-   * including the time to receive the response body.
+   * Get the context to send a COUNT query with.
    * @param context The context of the operation that is counted.
    */
   protected getCountContext(context: IActionContext): IActionContext {
