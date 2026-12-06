@@ -196,7 +196,10 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
 
     // Only the first entry is requested, as lookups are synchronous.
     const requestTime = ActorRdfJoin.getRequestInitialTimes(metadatas)[best!.first] +
-      metadatas[best!.first].cardinality.value * ActorRdfJoin.getRequestItemTimes(metadatas)[best!.first];
+      ActorRdfJoin.getRequestItemsTime(
+        metadatas[best!.first].cardinality.value,
+        ActorRdfJoin.getRequestItemTimes(metadatas)[best!.first],
+      );
     return passTestWithSideData({
       iterations: best!.iterations,
       persistedItems: 0,
