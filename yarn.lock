@@ -6751,10 +6751,10 @@ fetch-sparql-endpoint@^5.1.0:
     stream-to-string "^1.0.0"
     yargs "^17.0.0"
 
-fetch-sparql-endpoint@^7.3.0:
-  version "7.3.0"
-  resolved "https://registry.yarnpkg.com/fetch-sparql-endpoint/-/fetch-sparql-endpoint-7.3.0.tgz#d6f647dd51c1fee46a1a6af59d7943212b07785b"
-  integrity sha512-pKVem6kZ4+ssy4tngyw4Z7ob08bGoSzYwqlV3s8Az/FnNdS7YFQgqBSUtS4kxCTYNflS7Xj07op1Os2xpDXKew==
+fetch-sparql-endpoint@^7.4.0:
+  version "7.4.0"
+  resolved "https://registry.yarnpkg.com/fetch-sparql-endpoint/-/fetch-sparql-endpoint-7.4.0.tgz#371a4d356d4eea059b126e71ce92589179231ce6"
+  integrity sha512-C0wlxPF6Hq6VXoI6/eu9dtM11l8ObbncrP/G6ceS5bbtv1lDi64L7/Yf6uj47ocCZWLp1FuTWOGlkUSRw4aHiw==
   dependencies:
     "@traqula/parser-sparql-1-2" "^1.0.0"
     "@traqula/rules-sparql-1-2" "^1.0.0"
@@ -6763,7 +6763,7 @@ fetch-sparql-endpoint@^7.3.0:
     is-stream "^2.0.0"
     n3 "^2.0.0"
     rdf-string "^2.0.0"
-    readable-from-web "^1.0.0"
+    readable-stream "^4.0.0"
     sparqljson-parse "^3.3.0"
     sparqlxml-parse "^3.3.0"
     stream-to-string "^1.0.0"
