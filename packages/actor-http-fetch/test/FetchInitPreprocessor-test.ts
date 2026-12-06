@@ -313,7 +313,7 @@ describe('FetchInitPreprocessor', () => {
     it('should emit errors of invalid encoded bodies', async() => {
       jest.spyOn(FetchInitPreprocessor, 'createDecoders').mockReturnValueOnce([ zlib.createGunzip() ]);
       const response = await fetcher.fetch(`${base}/plain`);
-      await expect(response.text()).rejects.toMatchObject({ name: 'TypeError' });
+      await expect(response.text()).rejects.toMatchObject({ code: 'Z_DATA_ERROR' });
     });
 
     it('should not decode too many content encodings', () => {
