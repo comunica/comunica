@@ -811,7 +811,8 @@ export class HttpServiceSparqlEndpoint {
     // The worker times out its own queries, as messaging the main process for every query is costly
     stderr.write(`Worker ${process.pid} got assigned a new query (${queryId}).\n`);
 
-    // Stopping a query destroys its results, and aborts its HTTP requests, also those that its results do not read
+    // We also forcefully abort HTTP requests, as the result stream is not available yet
+    // when the query is still in its planning time.
     const abortController = new AbortController();
     let resultStream: { destroy: () => void } | undefined;
     let data: NodeJS.ReadableStream | undefined;
