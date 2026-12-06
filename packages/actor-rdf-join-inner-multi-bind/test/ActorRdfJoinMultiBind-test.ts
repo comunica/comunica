@@ -270,13 +270,33 @@ IQueryOperationResultBindings
             expect(ActorRdfJoinMultiBind.canBindWithOperation(filter, [ DF.variable('a') ])).toBe(true);
           });
 
-          it('should reject binding on a local FILTER that only uses bound variables in scope of its input', () => {
+          it('should reject binding on a local FILTER over an input without source', () => {
             const filter = FACTORY.createFilter(
               FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')),
               FACTORY.createTermExpression(DF.variable('a')),
             );
 
             expect(ActorRdfJoinMultiBind.canBindWithOperation(filter, [ DF.variable('a') ])).toBe(false);
+          });
+
+          it('should allow binding on a local FILTER over a source that only uses variables in scope', () => {
+            const pattern = assignOperationSource(
+              FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')),
+              <any> {},
+            );
+            const filter = FACTORY.createFilter(pattern, FACTORY.createTermExpression(DF.variable('a')));
+
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(filter, [ DF.variable('a') ])).toBe(true);
+          });
+
+          it('should reject binding on a local FILTER over a source that uses bound variables out of scope', () => {
+            const pattern = assignOperationSource(
+              FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')),
+              <any> {},
+            );
+            const filter = FACTORY.createFilter(pattern, FACTORY.createTermExpression(DF.variable('c')));
+
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(filter, [ DF.variable('c') ])).toBe(false);
           });
 
           it('should allow binding on a source FILTER that uses unbound variables out of scope of its input', () => {
