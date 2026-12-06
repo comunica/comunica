@@ -919,6 +919,127 @@ describe('ActorRdfJoinMultiBindSource', () => {
         expect(calls).toEqual([ bindings ]);
       });
 
+      describe('with multiple targets', () => {
+        let callsOther: RDF.Bindings[][];
+        let sourceOther: IQuerySourceWrapper;
+        const operationOther = AF.createPattern(DF.variable('a'), DF.namedNode('ex:q'), DF.variable('c'));
+        const metadataA: any = { variables: [{ variable: DF.variable('a'), canBeUndef: true }]};
+
+        beforeEach(() => {
+          callsOther = [];
+          sourceOther = <IQuerySourceWrapper> <any> {
+            source: {
+              queryBindings: jest.fn((op: any, ctx: any, options: any) => new TransformIterator(async() => {
+                const bindings: RDF.Bindings[] = await options.joinBindings.bindings.toArray();
+                callsOther.push(bindings);
+                return new ArrayIterator(
+                  bindings.map(binding => binding.set(DF.variable('c'), DF.literal('other'))),
+                  { autoStart: false },
+                );
+              }, { autoStart: false })),
+            },
+          };
+        });
+
+        async function sorted(iterator: AsyncIterator<RDF.Bindings>): Promise<string[]> {
+          return strings(await iterator.toArray());
+        }
+
+        function strings(bindings: RDF.Bindings[]): string[] {
+          return bindings.map(binding => JSON.stringify([ ...binding ]
+            .map(([ variable, term ]) => [ variable.value, term.termType, term.value ]))).sort();
+        }
+
+        function queryTargets(bindings: RDF.Bindings[], metadataTarget: any): AsyncIterator<RDF.Bindings> {
+          return ActorRdfJoinMultiBindSource.queryPreparedTargets(
+            ActorRdfJoinMultiBindSource.prepareTargets([
+              { sourceWrapper: sourceRecording, operation },
+              { sourceWrapper: sourceOther, operation: operationOther },
+            ], metadataTarget, context),
+            new ArrayIterator<RDF.Bindings>(bindings, { autoStart: false }),
+            metadataTarget,
+            DF,
+          );
+        }
+
+        it('shares the distinct values between targets with the same variables', async() => {
+          const bindings = [
+            BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ], [ DF.variable('x'), DF.namedNode('ex:x1') ]]),
+            BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ], [ DF.variable('x'), DF.namedNode('ex:x2') ]]),
+          ];
+          const metadataAx: any = { variables: [
+            { variable: DF.variable('a'), canBeUndef: false },
+            { variable: DF.variable('x'), canBeUndef: false },
+          ]};
+          const targets = ActorRdfJoinMultiBindSource.prepareTargets([
+            { sourceWrapper: sourceRecording, operation },
+            { sourceWrapper: sourceOther, operation: operationOther },
+          ], metadataAx, context);
+          expect(targets[0].keyVariables).toBe(targets[1].keyVariables);
+          await expect(sorted(queryTargets(bindings, metadataAx))).resolves.toEqual(strings([
+            bindings[0].set(DF.variable('c'), DF.literal('c')),
+            bindings[1].set(DF.variable('c'), DF.literal('c')),
+            bindings[0].set(DF.variable('c'), DF.literal('other')),
+            bindings[1].set(DF.variable('c'), DF.literal('other')),
+          ]));
+          expect(calls).toEqual([[ BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]) ]]);
+          expect(callsOther).toEqual(calls);
+        });
+
+        it('passes all bindings as a whole to each target if one lacks a variable of the operations', async() => {
+          const bindings = [
+            BF.bindings([[ DF.variable('x'), DF.namedNode('ex:x1') ]]),
+            BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]),
+          ];
+          await expect(sorted(queryTargets(bindings, metadataA))).resolves.toEqual(strings([
+            bindings[0].set(DF.variable('c'), DF.literal('c')),
+            bindings[1].set(DF.variable('c'), DF.literal('c')),
+            bindings[0].set(DF.variable('c'), DF.literal('other')),
+            bindings[1].set(DF.variable('c'), DF.literal('other')),
+          ]));
+          expect(calls).toEqual([ bindings ]);
+          expect(callsOther).toEqual([ bindings ]);
+        });
+
+        it('skips bindings with blank nodes per target', async() => {
+          const bindings = [
+            BF.bindings([[ DF.variable('a'), DF.blankNode('a') ]]),
+            BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]),
+          ];
+          await expect(sorted(queryTargets(bindings, metadataA))).resolves.toEqual(strings([
+            bindings[1].set(DF.variable('c'), DF.literal('c')),
+            bindings[1].set(DF.variable('c'), DF.literal('other')),
+          ]));
+          expect(calls).toEqual([[ bindings[1] ]]);
+          expect(callsOther).toEqual([[ bindings[1] ]]);
+        });
+
+        it('queries the targets via queryTargets', async() => {
+          const actorTargets = new ActorRdfJoinMultiBindSource({
+            name: 'actor',
+            bus,
+            selectivityModifier: 0.000_1,
+            blockSize: 2,
+            mediatorJoinSelectivity,
+            mediatorJoinEntriesSort,
+          });
+          const bindings = [ BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]) ];
+          await expect(sorted(actorTargets.queryTargets(
+            [
+              { sourceWrapper: sourceRecording, operation },
+              { sourceWrapper: sourceOther, operation: operationOther },
+            ],
+            new ArrayIterator<RDF.Bindings>(bindings, { autoStart: false }),
+            metadataA,
+            context,
+            DF,
+          ))).resolves.toEqual(strings([
+            bindings[0].set(DF.variable('c'), DF.literal('c')),
+            bindings[0].set(DF.variable('c'), DF.literal('other')),
+          ]));
+        });
+      });
+
       it('does not query if all bindings have blank nodes for variables of the operation', async() => {
         const bindings = [
           BF.bindings([[ DF.variable('a'), DF.blankNode('a') ]]),
