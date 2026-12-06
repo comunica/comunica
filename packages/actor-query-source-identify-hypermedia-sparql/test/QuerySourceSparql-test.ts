@@ -725,6 +725,34 @@ describe('QuerySourceSparql', () => {
       ]);
     });
 
+    it.each([
+      [ 'in the default graph', DF.defaultGraph() ],
+      [ 'in a variable graph', DF.variable('g') ],
+    ])('should not send a count query for a pattern of only variables %s', async(_, graph) => {
+      const stream = source.queryBindings(AF.createPattern(
+        DF.variable('s'),
+        DF.variable('p'),
+        DF.variable('o'),
+        graph,
+      ), ctx);
+      await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: url }});
+      expect(mediatorHttp.mediate).not.toHaveBeenCalled();
+      stream.destroy();
+    });
+
+    it('should send a count query for a pattern of only variables if an exact cardinality is needed', async() => {
+      const stream = source.queryBindings(
+        AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o')),
+        ctx.set(KeysQueryOperation.exactCardinalityIndicator, true),
+      );
+      await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 3, dataset: url }});
+      expect(mediatorHttp.mediate.mock.calls.filter((call: any) => isCountQuery(call[0].init.body.toString())))
+        .toHaveLength(1);
+      stream.destroy();
+    });
+
     it('should emit metadata twice, and reuse from cache', async() => {
       const stream1 = source.queryBindings(AF.createPattern(
         iriS,
@@ -3435,6 +3463,30 @@ describe('QuerySourceSparql', () => {
         bindings: new ArrayIterator<RDF.Bindings>([], { autoStart: false }),
         metadata: <any> { variables: []},
       })).rejects.toThrow(`Not implemented yet: "filter" case`);
+    });
+  });
+
+  describe('isUnboundPattern', () => {
+    it.each([
+      [ 'only variables in the default graph', AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o')) ],
+      [ 'only variables', AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'), DF.variable('g')) ],
+    ])('should be true for a pattern of %s', (_, operation) => {
+      expect(QuerySourceSparql.isUnboundPattern(operation)).toBe(true);
+    });
+
+    it.each([
+      [ 'a bound subject', AF.createPattern(iriS, DF.variable('p'), DF.variable('o')) ],
+      [ 'a bound predicate', AF.createPattern(DF.variable('s'), iriP, DF.variable('o')) ],
+      [ 'a bound object', AF.createPattern(DF.variable('s'), DF.variable('p'), iriO) ],
+      [ 'a bound graph', AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'), iriS) ],
+    ])('should be false for a pattern with %s', (_, operation) => {
+      expect(QuerySourceSparql.isUnboundPattern(operation)).toBe(false);
+    });
+
+    it('should be false for other operations', () => {
+      expect(QuerySourceSparql.isUnboundPattern(AF.createBgp([
+        AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o')),
+      ]))).toBe(false);
     });
   });
 
