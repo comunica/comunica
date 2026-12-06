@@ -150,30 +150,34 @@ describe('ActorQueryOperationExtend', () => {
       await expect(output.metadata()).resolves
         .toMatchObject({ cardinality: 3, variables: [
           { variable: DF.variable('a'), canBeUndef: false },
-          { variable: DF.variable('l'), canBeUndef: false },
+          { variable: DF.variable('l'), canBeUndef: true },
         ]});
     });
 
     it('should not extend bindings on erroring expressions', async() => {
       const warn = jest.fn();
-      jest.spyOn(Actor, 'getContextLogger').mockImplementation(() => (<any>{ warn }));
+      jest.spyOn(Actor, 'getContextLogger').mockImplementation(() => (<any>{ warn, isLevelEnabled: () => true }));
 
       const op: any = { operation: example(faultyExpression), context };
       const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
 
       await expect(arrayifyStream(output.bindingsStream)).resolves.toMatchObject(input);
       expect(warn).toHaveBeenCalledTimes(3);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('Expression error for extend operation'),
+        expect.objectContaining({ bindings: expect.any(String) }),
+      );
       expect(output.type).toBe('bindings');
       await expect(output.metadata()).resolves
         .toMatchObject({ cardinality: 3, variables: [
           { variable: DF.variable('a'), canBeUndef: false },
-          { variable: DF.variable('l'), canBeUndef: false },
+          { variable: DF.variable('l'), canBeUndef: true },
         ]});
     });
 
     it('should emit error when evaluation code returns a hard error', async() => {
       const warn = jest.fn();
-      jest.spyOn(Actor, 'getContextLogger').mockImplementation(() => (<any>{ warn }));
+      jest.spyOn(Actor, 'getContextLogger').mockImplementation(() => (<any>{ warn, isLevelEnabled: () => true }));
 
       Object.defineProperty(sparqlee, 'isExpressionError', { writable: true });
       // eslint-disable-next-line jest/prefer-spy-on
@@ -186,6 +190,16 @@ describe('ActorQueryOperationExtend', () => {
         output.bindingsStream.on('data', reject);
       });
       expect(warn).toHaveBeenCalledTimes(0);
+    });
+
+    it('should inherit canBeUndef from the input for variable expressions', async() => {
+      const op: any = { operation: example(AF.createTermExpression(DF.variable('a'))), context };
+      const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
+      await expect(output.metadata()).resolves
+        .toMatchObject({ variables: [
+          { variable: DF.variable('a'), canBeUndef: false },
+          { variable: DF.variable('l'), canBeUndef: false },
+        ]});
     });
 
     it('throws ia a variable was already bound', async() => {
