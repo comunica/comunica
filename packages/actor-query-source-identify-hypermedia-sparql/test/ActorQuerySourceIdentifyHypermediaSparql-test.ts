@@ -453,6 +453,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
           cardinalityEstimateConstruction: false,
           cacheSize: 1_024,
           forceGetIfUrlLengthBelow: 0,
+          countAvoidDuration: 1_000,
         });
         const output = await actor.run({
           url: 'REDIRECTED_URL',
