@@ -323,6 +323,7 @@ export class QuerySourceSparql implements IQuerySource {
    * Results of which the number is a multiple of resultPageMultiple may be capped,
    * so they are continued with pages of that number of results, using OFFSET, until a page has fewer results.
    * If the results were not capped, this costs one request without results.
+   * Once the first further page has results, the cap is confirmed and a warning is logged.
    * Pages are not ordered, as such endpoints may refuse to sort that many results,
    * so this relies on the endpoint to evaluate the same query in the same order.
    *
@@ -345,7 +346,10 @@ export class QuerySourceSparql implements IQuerySource {
   ): BindingsStream {
     let count = 0;
     const counted = page.map((bindings) => {
-      count++;
+      // Only the first further page has an offset equal to its page size.
+      if (count++ === 0 && offset === pageSize) {
+        Actor.getContextLogger(this.context)?.warn(`The endpoint ${this.url} capped its results at ${offset}. Requesting further results in pages using OFFSET, assuming the endpoint evaluates the query in the same order each time.`);
+      }
       return bindings;
     });
     const next = new TransformIterator<RDF.Bindings>(async() => {

@@ -3367,6 +3367,8 @@ describe('QuerySourceSparql', () => {
         `SELECT ?s WHERE { ?s <${testUrl('p')}> <${testUrl('o')}> . } LIMIT 1000 OFFSET 1000`,
         `SELECT ?s WHERE { ?s <${testUrl('p')}> <${testUrl('o')}> . } LIMIT 1000 OFFSET 2000`,
       ]);
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.warn).toHaveBeenCalledWith(`The endpoint ${url} capped its results at 1000. Requesting further results in pages using OFFSET, assuming the endpoint evaluates the query in the same order each time.`);
     });
 
     it('should send one request without results if the results were not capped', async() => {
@@ -3375,6 +3377,7 @@ describe('QuerySourceSparql', () => {
       await expect(createSource(1_000).queryBindings(pattern, ctx).toArray()).resolves.toHaveLength(2_000);
       expect(queries).toHaveLength(2);
       expect(queries[1]).toContain('LIMIT 2000 OFFSET 2000');
+      expect(logger.warn).not.toHaveBeenCalled();
     });
 
     it('should not page results that are not a multiple of resultPageMultiple', async() => {
