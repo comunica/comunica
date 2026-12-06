@@ -487,8 +487,11 @@ export class QuerySourceSparql implements IQuerySource {
         }
 
         // Don't send count queries if disabled, if this is the only source of the query,
+        // for patterns that match all triples (unless an exact count is needed),
         // or if the endpoint did not answer one in time recently.
         if (!this.cardinalityCountQueries || context.get(KeysQueryOperation.querySources)?.length === 1 ||
+          (QuerySourceSparql.isUnboundPattern(operation) &&
+            !context.get(KeysQueryOperation.exactCardinalityIndicator)) ||
           this.countAvoidance?.isActive(isKnownOperation(operation, Algebra.Types.PATTERN))) {
           return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         }
@@ -972,6 +975,18 @@ export class QuerySourceSparql implements IQuerySource {
   public static getQueryStringAsIs(operation: Algebra.Operation, context: IActionContext): string | undefined {
     // TODO: next/major - remove the fallback to the original query string, see KeysInitQuery.queryString.
     return getOperationEquivalentQueryString(operation) ?? getOriginalSparqlQueryString(context);
+  }
+
+  /**
+   * Check if the given operation is a pattern of only variables, in the default graph or a variable graph.
+   * @param operation An operation.
+   */
+  public static isUnboundPattern(operation: Algebra.Operation): boolean {
+    return isKnownOperation(operation, Algebra.Types.PATTERN) &&
+      operation.subject.termType === 'Variable' &&
+      operation.predicate.termType === 'Variable' &&
+      operation.object.termType === 'Variable' &&
+      (operation.graph.termType === 'Variable' || operation.graph.termType === 'DefaultGraph');
   }
 
   /**

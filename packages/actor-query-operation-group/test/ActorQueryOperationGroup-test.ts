@@ -417,6 +417,21 @@ describe('ActorQueryOperationGroup', () => {
           expression: { type: 'expression', subType: 'term', term: DF.variable('x') },
         }]))).toBe(false);
       });
+
+      it.each([
+        [ 'a count-star', [ countAll ], true ],
+        [ 'other aggregates', [ countY ], false ],
+      ])('should indicate if an exact cardinality of its input is needed for %s', async(_, aggregates, needed) => {
+        const { op, actor, mediatorQueryOperation } = constructCase({
+          inputBindings,
+          inputVariables: [ 'x' ],
+          aggregates,
+          inputOp,
+        });
+        const spy = jest.spyOn(mediatorQueryOperation, 'mediate');
+        await actor.run(op, undefined);
+        expect((<any> spy.mock.calls[0][0]).context.get(KeysQueryOperation.exactCardinalityIndicator)).toBe(needed);
+      });
     });
 
     it('should not test on non-group', async() => {
@@ -441,7 +456,7 @@ describe('ActorQueryOperationGroup', () => {
       };
       const { actor } = constructCase({});
       await expect(actor.test(op)).resolves.toPassTestVoid();
-      await expect(actor.run(op, undefined)).rejects.toThrow('operation.variables is not iterable');
+      await expect(actor.run(op, undefined)).rejects.toThrow(`Cannot read properties of undefined (reading 'length')`);
     });
 
     it('should test on distinct aggregate', async() => {
