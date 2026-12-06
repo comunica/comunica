@@ -860,8 +860,7 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   /**
-   * Check if the given operation contains blank nodes as terms, such as from bindings that were bound into it.
-   * Blank nodes in the query itself are variables at this point.
+   * Check if the given operation contains blank nodes as terms.
    * @param operation An operation.
    */
   public static hasBlankNodeTerms(operation: Algebra.Operation): boolean {
