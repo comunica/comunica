@@ -103,55 +103,14 @@ export class ActorHttpFetch extends ActorHttp {
 
     if (httpTimeout) {
       if (httpBodyTimeout && response.body) {
-        // The timeout also covers the body, so it can only be cleared once the body is done
-        ActorHttpFetch.onBodyDone(response, () => clearTimeout(timeoutHandle));
+        // Must not keep the process alive after the body has been read
+        timeoutHandle!.unref?.();
       } else {
         clearTimeout(timeoutHandle);
       }
     }
 
     return response;
-  }
-
-  /**
-   * Call the given callback once the body of the given response has been read completely, has failed,
-   * or has been cancelled.
-   * As web streams do not emit events, their bodies are replaced by a stream that passes on their chunks.
-   * @param response A response with a body.
-   * @param callback The callback, which may be called more than once.
-   */
-  public static onBodyDone(response: IActorHttpOutput, callback: () => void): void {
-    const body = <ReadableStream<Uint8Array> | NodeJS.ReadableStream> response.body;
-
-    // Custom fetch functions may return Node.js streams
-    if (!('getReader' in body)) {
-      body.once('end', callback).once('error', callback).once('close', callback);
-      return;
-    }
-
-    const reader = body.getReader();
-    const wrappedBody = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        try {
-          const { done, value } = await reader.read();
-          if (done) {
-            callback();
-            controller.close();
-          } else {
-            controller.enqueue(value);
-          }
-        } catch (error: unknown) {
-          callback();
-          controller.error(error);
-        }
-      },
-      async cancel(reason) {
-        callback();
-        await reader.cancel(reason);
-      },
-    }, { highWaterMark: 0 });
-    // The body of a response can not be assigned to
-    Object.defineProperty(response, 'body', { value: wrappedBody });
   }
 
   /**

@@ -1,4 +1,3 @@
-import { PassThrough } from 'node:stream';
 import type { IActionHttp, IActorHttpOutput } from '@comunica/bus-http';
 import { ActorHttp } from '@comunica/bus-http';
 import type { ActorHttpInvalidateListenable } from '@comunica/bus-http-invalidate';
@@ -284,8 +283,7 @@ describe('ActorHttpFetch', () => {
       expect(errorHandler).toHaveBeenNthCalledWith(1, expectedError);
       expect(globalThis.setTimeout).toHaveBeenCalledTimes(1);
       expect(globalThis.setTimeout).toHaveBeenNthCalledWith(1, expect.any(Function), timeoutMilliseconds);
-      // The timeout was already reached, so clearing it has no effect
-      expect(globalThis.clearTimeout).toHaveBeenCalledTimes(1);
+      expect(globalThis.clearTimeout).not.toHaveBeenCalled();
     });
 
     it('should handle response body timeout when it is not reached', async() => {
@@ -321,72 +319,27 @@ describe('ActorHttpFetch', () => {
       expect(jest.getTimerCount()).toBe(0);
     });
 
-    describe('with a response body timeout that is not reached', () => {
-      let contextWithTimeout: IActionContext;
-
-      beforeEach(() => {
-        contextWithTimeout = context
-          .set(KeysHttp.httpTimeout, 10_000)
-          .set(KeysHttp.httpBodyTimeout, true);
-        jest.spyOn((<any>actor).fetchInitPreprocessor, 'handle').mockResolvedValue({});
+    it('should not let a response body timeout keep the process alive', async() => {
+      jest.spyOn(globalThis, 'fetch').mockResolvedValue(<any>{ body: new ReadableStream(), headers: new Headers() });
+      jest.spyOn((<any>actor).fetchInitPreprocessor, 'handle').mockResolvedValue({});
+      const setTimeoutSpy = jest.spyOn(globalThis, 'setTimeout');
+      await actor.run({
+        input,
+        context: context.set(KeysHttp.httpTimeout, 10_000).set(KeysHttp.httpBodyTimeout, true),
       });
+      expect(jest.getTimerCount()).toBe(1);
+      expect(setTimeoutSpy.mock.results[0].value.hasRef()).toBe(false);
+    });
 
-      it('should clear the timeout once the body has been read', async() => {
-        const fetchResponse = {
-          body: new ReadableStream({
-            start(controller) {
-              controller.enqueue('abc');
-              controller.close();
-            },
-          }),
-          headers: new Headers(),
-        };
-        jest.spyOn(globalThis, 'fetch').mockResolvedValue(<any>fetchResponse);
-        const response = await actor.run({ input, context: contextWithTimeout });
-        // The response itself is kept, so that properties such as its URL remain
-        expect(response).toBe(fetchResponse);
-        const reader = response.body!.getReader();
-        await expect(reader.read()).resolves.toEqual({ done: false, value: 'abc' });
-        expect(jest.getTimerCount()).toBe(1);
-        await expect(reader.read()).resolves.toEqual({ done: true, value: undefined });
-        expect(jest.getTimerCount()).toBe(0);
-      });
-
-      it('should clear the timeout when the body fails', async() => {
-        jest.spyOn(globalThis, 'fetch').mockResolvedValue(<any>{
-          body: new ReadableStream({
-            pull(controller) {
-              controller.error(new Error('connection reset'));
-            },
-          }),
-          headers: new Headers(),
-        });
-        const response = await actor.run({ input, context: contextWithTimeout });
-        await expect(response.body!.getReader().read()).rejects.toThrow('connection reset');
-        expect(jest.getTimerCount()).toBe(0);
-      });
-
-      it('should clear the timeout when the body is cancelled', async() => {
-        const cancel = jest.fn();
-        jest.spyOn(globalThis, 'fetch').mockResolvedValue(<any>{
-          body: new ReadableStream({ cancel }),
-          headers: new Headers(),
-        });
-        const response = await actor.run({ input, context: contextWithTimeout });
-        await response.body!.cancel('reason');
-        expect(cancel).toHaveBeenCalledWith('reason');
-        expect(jest.getTimerCount()).toBe(0);
-      });
-
-      it('should clear the timeout once a Node.js stream body has ended', async() => {
-        const body = new PassThrough();
-        jest.spyOn(globalThis, 'fetch').mockResolvedValue(<any>{ body, headers: new Headers() });
-        const response = await actor.run({ input, context: contextWithTimeout });
-        expect(response.body).toBe(body);
-        expect(jest.getTimerCount()).toBe(1);
-        body.emit('end');
-        expect(jest.getTimerCount()).toBe(0);
-      });
+    it('should handle a response body timeout with timers that can not be unreferenced', async() => {
+      jest.spyOn(globalThis, 'fetch').mockResolvedValue(<any>{ body: new ReadableStream(), headers: new Headers() });
+      jest.spyOn((<any>actor).fetchInitPreprocessor, 'handle').mockResolvedValue({});
+      // Browsers identify timers by numbers
+      jest.spyOn(globalThis, 'setTimeout').mockReturnValue(<any>1);
+      await expect(actor.run({
+        input,
+        context: context.set(KeysHttp.httpTimeout, 10_000).set(KeysHttp.httpBodyTimeout, true),
+      })).resolves.toBeDefined();
     });
 
     it('should mark fromCache if response was cached', async() => {
