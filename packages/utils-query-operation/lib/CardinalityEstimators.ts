@@ -74,7 +74,7 @@ export async function estimateCardinality(
     case Algebra.Types.SLICE:
       return estimateSliceCardinality((<Algebra.Slice> operation), dataset);
     case Algebra.Types.MINUS:
-      return estimateMinusCardinality((<Algebra.Minus> operation), dataset);
+      return estimateInputBoundedCardinality((<Algebra.Minus> operation).input[0], dataset);
     case Algebra.Types.VALUES:
       return { type: 'exact', value: (<Algebra.Values> operation).bindings.length, dataset: dataset.uri };
     case Algebra.Types.SERVICE:
@@ -123,7 +123,7 @@ export async function estimateGroupCardinality(
 
 /**
  * Estimate the cardinality of an operation of which the cardinality of the input is only an upper bound,
- * such as a group, distinct or reduced.
+ * such as a group, distinct or reduced, or a minus over its first input.
  * As that bound can be orders of magnitude too high, the cardinality is unknown unless the input is empty.
  * @param input The input of the operation.
  * @param dataset The dataset to estimate the cardinality in.
@@ -142,6 +142,7 @@ export async function estimateInputBoundedCardinality(
 
 /**
  * Estimate the cardinality of a minus.
+ * @deprecated Use {@link estimateInputBoundedCardinality} with the first input of the minus instead.
  * @param minus The minus operation.
  * @param dataset The dataset to estimate the cardinality in.
  * @return The estimated cardinality of the minus.
@@ -150,11 +151,7 @@ export async function estimateMinusCardinality(
   minus: Algebra.Minus,
   dataset: IDataset,
 ): Promise<QueryResultCardinality> {
-  const estimateFirst = await estimateCardinality(minus.input[0], dataset);
-  if (estimateFirst.value === 0) {
-    return estimateFirst;
-  }
-  return { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: dataset.uri };
+  return estimateInputBoundedCardinality(minus.input[0], dataset);
 }
 
 /**

@@ -3,6 +3,7 @@ import { AlgebraFactory, Algebra } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
 import {
   estimateCardinality,
+  estimateMinusCardinality,
   estimateUnionCardinality,
   getGroupOutputCardinality,
 } from '../lib/CardinalityEstimators';
@@ -298,6 +299,17 @@ describe('CardinalityEstimators', () => {
       expect(dataset.getCardinality).toHaveBeenCalledTimes(2);
       expect(dataset.getCardinality).toHaveBeenNthCalledWith(1, operation);
       expect(dataset.getCardinality).toHaveBeenNthCalledWith(2, operation.input[0]);
+    });
+
+    it('should return estimated infinity for minus with the deprecated estimateMinusCardinality', async() => {
+      const operation = AF.createMinus(pattern1, pattern2);
+      await expect(estimateMinusCardinality(operation, dataset)).resolves.toEqual({
+        type: 'estimate',
+        value: Number.POSITIVE_INFINITY,
+        dataset: datasetUri,
+      });
+      expect(dataset.getCardinality).toHaveBeenCalledTimes(1);
+      expect(dataset.getCardinality).toHaveBeenNthCalledWith(1, operation.input[0]);
     });
 
     it('should return estimate for pattern', async() => {
