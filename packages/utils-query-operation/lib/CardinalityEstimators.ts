@@ -37,12 +37,13 @@ export async function estimateCardinality(
       return { type: 'exact', value: 0, dataset: dataset.uri };
     case Algebra.Types.GROUP:
       return estimateGroupCardinality(<Algebra.Group> operation, dataset);
+    case Algebra.Types.DISTINCT:
+    case Algebra.Types.REDUCED:
+      return estimateInputBoundedCardinality((<Algebra.Distinct> operation).input, dataset);
     case Algebra.Types.PROJECT:
     case Algebra.Types.FILTER:
     case Algebra.Types.ORDER_BY:
     case Algebra.Types.CONSTRUCT:
-    case Algebra.Types.DISTINCT:
-    case Algebra.Types.REDUCED:
     case Algebra.Types.EXTEND:
     case Algebra.Types.FROM:
     case Algebra.Types.GRAPH:
@@ -104,7 +105,8 @@ export function getGroupOutputCardinality(
 }
 
 /**
- * Estimate the cardinality of a group, which only depends on its input if it has grouping variables.
+ * Estimate the cardinality of a group.
+ * With grouping variables, the cardinality of the input is only an upper bound.
  * @param group The group operation.
  * @param dataset The dataset to estimate the cardinality in.
  * @return The estimated cardinality of the group's output.
@@ -116,38 +118,63 @@ export async function estimateGroupCardinality(
   if (group.variables.length === 0) {
     return { type: 'exact', value: 1, dataset: dataset.uri };
   }
-  return getGroupOutputCardinality(group, await estimateCardinality(group.input, dataset));
+  return estimateInputBoundedCardinality(group.input, dataset);
 }
 
 /**
- * Estimate the cardinality of a minus, by taking into account the input cardinalities.
+ * Estimate the cardinality of an operation of which the cardinality of the input is only an upper bound,
+ * such as a group, distinct or reduced.
+ * As that bound can be orders of magnitude too high, the cardinality is unknown unless the input is empty.
+ * @param input The input of the operation.
+ * @param dataset The dataset to estimate the cardinality in.
+ * @return The estimated cardinality of the operation's output.
+ */
+export async function estimateInputBoundedCardinality(
+  input: Algebra.Operation,
+  dataset: IDataset,
+): Promise<QueryResultCardinality> {
+  const inputCardinality = await estimateCardinality(input, dataset);
+  if (inputCardinality.value === 0) {
+    return inputCardinality;
+  }
+  return { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: dataset.uri };
+}
+
+/**
+ * Estimate the cardinality of a minus.
+ * @param minus The minus operation.
+ * @param dataset The dataset to estimate the cardinality in.
+ * @return The estimated cardinality of the minus.
  */
 export async function estimateMinusCardinality(
   minus: Algebra.Minus,
   dataset: IDataset,
 ): Promise<QueryResultCardinality> {
   const estimateFirst = await estimateCardinality(minus.input[0], dataset);
-  const estimateSecond = await estimateCardinality(minus.input[1], dataset);
-  return {
-    type: 'estimate',
-    value: Math.max(estimateFirst.value - estimateSecond.value, 0),
-    dataset: dataset.uri,
-  };
+  if (estimateFirst.value === 0) {
+    return estimateFirst;
+  }
+  return { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: dataset.uri };
 }
 
 /**
  * Estimate the cardinality of a slice operation, taking into account the input cardinality and the slice range.
+ * The offset is only subtracted from exact cardinalities, as an estimate minus the offset can be too low.
+ * @param slice The slice operation.
+ * @param dataset The dataset to estimate the cardinality in.
+ * @return The estimated cardinality of the slice.
  */
 export async function estimateSliceCardinality(
   slice: Algebra.Slice,
   dataset: IDataset,
 ): Promise<QueryResultCardinality> {
-  const estimate = await estimateCardinality(slice.input, dataset);
-  if (estimate.value > 0) {
+  // The input's cardinality may be cached, so it must not be modified.
+  const estimate = { ...await estimateCardinality(slice.input, dataset) };
+  if (estimate.type === 'exact') {
     estimate.value = Math.max(estimate.value - slice.start, 0);
-    if (slice.length !== undefined) {
-      estimate.value = Math.min(estimate.value, slice.length);
-    }
+  }
+  if (slice.length !== undefined) {
+    estimate.value = Math.min(estimate.value, slice.length);
   }
   return estimate;
 }

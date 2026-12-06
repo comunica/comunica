@@ -6,6 +6,7 @@ import {
   getFailures,
   getRows,
   INGESTION_METRICS,
+  isMuchSlower,
   isRequestsChange,
   renderComparisonComment,
   renderIngestionRows,
@@ -315,6 +316,73 @@ Measured by [this CI run](https://ci/1).
 `);
   });
 
+  it('renders queries whose times changed by more than they vary', () => {
+    expect(renderComparisonComment(
+      [
+        time('A - slower', 251),
+        time('A - faster', 100),
+        time('A - unchanged', 250),
+        time('A - partial', 1000, [ true, false ]),
+        time('B - slower', 3000),
+        time('B - fast', 19),
+        time('B - tiny', 18),
+        failures('B', 'broken: 2/2 failed'),
+      ],
+      [
+        time('A - slower', 100),
+        time('A - faster', 250),
+        time('A - unchanged', 101),
+        time('A - partial', 100),
+        time('B - slower', 1000),
+        time('B - fast', 3),
+        time('B - tiny', 3),
+        time('B - broken', 10),
+      ],
+      OPTIONS,
+    )).toBe(`<!-- performance-comparison -->
+
+# Benchmarks total results
+
+| Benchmark suite | Current: head | Base: base | Ratio |
+|-|-|-|-|
+| \`A\` | \`601\` ms | \`451\` ms | \`1.33\` |
+| \`B\` | \`3037\` ms | \`1006\` ms | \`3.02\` |
+
+\`A\` totals exclude queries that failed or are missing on either side: partial
+
+\`B\` totals exclude queries that failed or are missing on either side: broken
+
+:warning: Queries significantly slower in this pull request:
+- \`A\`: slower (\`2.51\`)
+- \`B\`: slower (\`3.00\`), fast (\`6.33\`)
+
+:rocket: Queries significantly faster in this pull request:
+- \`A\`: faster (\`0.40\`)
+
+:warning: Queries failing in this pull request, but not on the base:
+- \`A\`: partial
+- \`B\`: broken
+
+<details>
+<summary>Show detailed results</summary>
+
+| Benchmark suite | Current: head | Base: base | Ratio |
+|-|-|-|-|
+| \`A - slower\` | \`251\` ms | \`100\` ms | \`2.51\` :warning: |
+| \`A - faster\` | \`100\` ms | \`250\` ms | \`0.40\` :rocket: |
+| \`A - unchanged\` | \`250\` ms | \`101\` ms | \`2.48\` |
+| \`A - partial\` | \`1000\` ms (1 failed) | \`100\` ms | n/a |
+| \`B - slower\` | \`3000\` ms | \`1000\` ms | \`3.00\` :warning: |
+| \`B - fast\` | \`19\` ms | \`3\` ms | \`6.33\` :warning: |
+| \`B - tiny\` | \`18\` ms | \`3\` ms | \`6.00\` |
+| \`B - broken\` | failed | \`10\` ms | n/a |
+
+</details>
+
+Measured by [this CI run](https://ci/1).
+`);
+  });
+
   it('renders suites without base results, or without comparable queries', () => {
     expect(renderComparisonComment(
       [ time('A - q1', 10), time('A - q2', 0, [ true, true ]), time('B - q1', 20, [ true, false ]) ],
@@ -428,6 +496,22 @@ Measured by [this CI run](https://ci/1).
       head: [],
       base: [],
     })).toBe(renderComparisonComment([ time('A - q1', 100) ], [ time('A - q1', 50) ], OPTIONS));
+  });
+});
+
+describe('isMuchSlower', () => {
+  it('requires a time of at least 1.5 times the other plus 100 ms, or 3 times plus 10 ms', () => {
+    expect(isMuchSlower(250, 100)).toBe(true);
+    expect(isMuchSlower(249, 100)).toBe(false);
+    expect(isMuchSlower(19, 3)).toBe(true);
+    expect(isMuchSlower(18, 3)).toBe(false);
+    expect(isMuchSlower(10, 0)).toBe(true);
+    expect(isMuchSlower(9, 0)).toBe(false);
+    expect(isMuchSlower(190, 60)).toBe(true);
+    expect(isMuchSlower(189, 60)).toBe(false);
+    expect(isMuchSlower(15_100, 10_000)).toBe(true);
+    expect(isMuchSlower(15_099, 10_000)).toBe(false);
+    expect(isMuchSlower(100, 250)).toBe(false);
   });
 });
 

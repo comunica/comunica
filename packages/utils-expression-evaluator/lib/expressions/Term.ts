@@ -197,9 +197,8 @@ export class IntegerLiteral extends NumericLiteral {
   }
 
   protected override specificFormatter(val: number): string {
-    // Force the number to not be represented as an exponential,
-    // even when large enough for JS to automatically try it.
-    return val.toFixed(0);
+    // JS uses exponential notation from 1e21 on, in toFixed, so we use BigInt there.
+    return Number.isFinite(val) && Math.abs(val) >= 1e21 ? BigInt(val).toString() : val.toFixed(0);
   }
 }
 
@@ -221,6 +220,11 @@ export class DecimalLiteral extends NumericLiteral {
   }
 
   protected override specificFormatter(val: number): string {
+    // JS uses exponential notation from 1e21 on, in toFixed, so we use BigInt there.
+    if (Number.isFinite(val) && Math.abs(val) >= 1e21) {
+      return `${BigInt(val).toString()}.0`;
+    }
+
     let str = val.toString(10);
 
     // When the number is so small that JavaScript forces exponential representation,

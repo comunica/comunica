@@ -296,6 +296,7 @@ describe('ActorQueryOperationProject', () => {
     });
 
     it('should run on a stream with binding-scoped blank nodes across bindings', async() => {
+      const freshDataFactory = new DataFactory({ blankNodePrefix: 'fresh_' });
       mediatorQueryOperation.mediate = (arg: any) => Promise.resolve({
         bindingsStream: new ArrayIterator([
           BF.bindings([
@@ -319,7 +320,7 @@ describe('ActorQueryOperationProject', () => {
       });
       const op: any = {
         operation: { type: 'project', input: 'in', variables: [ DF.variable('a') ]},
-        context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }),
+        context: new ActionContext({ [KeysInitQuery.dataFactory.name]: freshDataFactory }),
       };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves
@@ -329,21 +330,75 @@ describe('ActorQueryOperationProject', () => {
       expect(output.type).toBe('bindings');
       await expect(output.bindingsStream).toEqualBindingsStream([
         BF.bindings([
-          [ DF.variable('a'), DF.blankNode('a1') ],
+          [ DF.variable('a'), DF.blankNode('fresh_0') ],
           [ DF.variable('b'), DF.literal('b') ],
         ]),
         BF.bindings([
-          [ DF.variable('a'), DF.blankNode('a2') ],
+          [ DF.variable('a'), DF.blankNode('fresh_1') ],
           [ DF.variable('b'), DF.literal('b') ],
         ]),
         BF.bindings([
-          [ DF.variable('a'), DF.blankNode('a3') ],
+          [ DF.variable('a'), DF.blankNode('fresh_2') ],
           [ DF.variable('b'), DF.literal('b') ],
         ]),
       ]);
     });
 
+    it('should create distinct binding-scoped blank nodes across project operations', async() => {
+      mediatorQueryOperation.mediate = (arg: any) => Promise.resolve({
+        bindingsStream: new ArrayIterator([
+          BF.bindings([[ DF.variable('a'), new BlankNodeBindingsScoped('a') ]]),
+        ], { autoStart: false }),
+        metadata: async() => ({ variables: [{ variable: DF.variable('a'), canBeUndef: false }]}),
+        operated: arg,
+        type: 'bindings',
+      });
+      const op: any = {
+        operation: { type: 'project', input: 'in', variables: [ DF.variable('a') ]},
+        context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }),
+      };
+      const [ firstBindings ] = await getSafeBindings(await actor.run(op, undefined)).bindingsStream.toArray();
+      const [ secondBindings ] = await getSafeBindings(await actor.run(op, undefined)).bindingsStream.toArray();
+      expect(firstBindings.get(DF.variable('a'))).not.toEqual(secondBindings.get(DF.variable('a')));
+    });
+
+    it('should run on a stream with binding-scoped blank nodes in quoted triples', async() => {
+      const freshDataFactory = new DataFactory({ blankNodePrefix: 'fresh_' });
+      mediatorQueryOperation.mediate = (arg: any) => Promise.resolve({
+        bindingsStream: new ArrayIterator([
+          BF.bindings([
+            [ DF.variable('a'), new BlankNodeBindingsScoped('k') ],
+            [ DF.variable('t'), DF.quad(new BlankNodeBindingsScoped('k'), DF.namedNode('p'), DF.literal('1')) ],
+          ]),
+          BF.bindings([
+            [ DF.variable('t'), DF.quad(new BlankNodeBindingsScoped('k'), DF.namedNode('p'), DF.literal('2')) ],
+          ]),
+        ], { autoStart: false }),
+        metadata: async() => ({ variables: [
+          { variable: DF.variable('a'), canBeUndef: true },
+          { variable: DF.variable('t'), canBeUndef: false },
+        ]}),
+        operated: arg,
+        type: 'bindings',
+      });
+      const op: any = {
+        operation: { type: 'project', input: 'in', variables: [ DF.variable('a'), DF.variable('t') ]},
+        context: new ActionContext({ [KeysInitQuery.dataFactory.name]: freshDataFactory }),
+      };
+      const output = getSafeBindings(await actor.run(op, undefined));
+      await expect(output.bindingsStream).toEqualBindingsStream([
+        BF.bindings([
+          [ DF.variable('a'), DF.blankNode('fresh_0') ],
+          [ DF.variable('t'), DF.quad(DF.blankNode('fresh_0'), DF.namedNode('p'), DF.literal('1')) ],
+        ]),
+        BF.bindings([
+          [ DF.variable('t'), DF.quad(DF.blankNode('fresh_1'), DF.namedNode('p'), DF.literal('2')) ],
+        ]),
+      ]);
+    });
+
     it('should run on a stream with binding-scoped blank nodes within a single bindings object', async() => {
+      const freshDataFactory = new DataFactory({ blankNodePrefix: 'fresh_' });
       mediatorQueryOperation.mediate = (arg: any) => Promise.resolve({
         bindingsStream: new ArrayIterator([
           BF.bindings([
@@ -359,7 +414,7 @@ describe('ActorQueryOperationProject', () => {
       });
       const op: any = {
         operation: { type: 'project', input: 'in', variables: [ DF.variable('a') ]},
-        context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }),
+        context: new ActionContext({ [KeysInitQuery.dataFactory.name]: freshDataFactory }),
       };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves
@@ -369,8 +424,8 @@ describe('ActorQueryOperationProject', () => {
       expect(output.type).toBe('bindings');
       await expect(output.bindingsStream).toEqualBindingsStream([
         BF.bindings([
-          [ DF.variable('a'), DF.blankNode('a1') ],
-          [ DF.variable('b'), DF.blankNode('a1') ],
+          [ DF.variable('a'), DF.blankNode('fresh_0') ],
+          [ DF.variable('b'), DF.blankNode('fresh_0') ],
         ]),
       ]);
     });
@@ -382,6 +437,7 @@ describe('ActorQueryOperationProject', () => {
         [ DF.variable('a'), DF.literal('A') ],
         [ DF.variable('b'), DF.blankNode('b') ],
         [ DF.variable('c'), new BlankNodeScoped('c', DF.namedNode('urn:c')) ],
+        [ DF.variable('d'), DF.quad(DF.blankNode('d'), DF.namedNode('p'), DF.literal('o')) ],
       ]))).toBe(false);
     });
 
@@ -389,6 +445,12 @@ describe('ActorQueryOperationProject', () => {
       expect(ActorQueryOperationProject.hasScopedBlankNodes(BF.bindings([
         [ DF.variable('a'), DF.literal('A') ],
         [ DF.variable('b'), new BlankNodeBindingsScoped('b') ],
+      ]))).toBe(true);
+    });
+
+    it('should be true for bindings with a binding-scoped blank node in a quoted triple', () => {
+      expect(ActorQueryOperationProject.hasScopedBlankNodes(BF.bindings([
+        [ DF.variable('a'), DF.quad(new BlankNodeBindingsScoped('a'), DF.namedNode('p'), DF.literal('o')) ],
       ]))).toBe(true);
     });
   });

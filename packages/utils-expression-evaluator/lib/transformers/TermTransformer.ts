@@ -121,15 +121,18 @@ export class TermTransformer implements ITermTransformer {
         return new E.BooleanLiteral(lit.value === 'true' || lit.value === '1', lit.value);
       }
       if (TypeURL.XSD_DECIMAL in superTypeDict) {
-        const intVal: number | undefined = P.parseXSDDecimal(lit.value);
-        if (intVal === undefined) {
+        const isInteger = TypeURL.XSD_INTEGER in superTypeDict;
+        const numVal: number | undefined = isInteger ?
+          P.parseXSDInteger(lit.value, superTypeDict) :
+          P.parseXSDDecimal(lit.value);
+        if (numVal === undefined) {
           return new E.NonLexicalLiteral(undefined, dataType, this.superTypeProvider, lit.value);
         }
-        if (TypeURL.XSD_INTEGER in superTypeDict) {
-          return new E.IntegerLiteral(intVal, dataType, lit.value);
+        if (isInteger) {
+          return new E.IntegerLiteral(numVal, dataType, lit.value);
         }
         // If type is not an integer it's just a decimal.
-        return new E.DecimalLiteral(intVal, dataType, lit.value);
+        return new E.DecimalLiteral(numVal, dataType, lit.value);
       }
       const isFloat = TypeURL.XSD_FLOAT in superTypeDict;
       const isDouble = TypeURL.XSD_DOUBLE in superTypeDict;
