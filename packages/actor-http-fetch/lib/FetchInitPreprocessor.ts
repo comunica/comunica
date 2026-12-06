@@ -1,7 +1,8 @@
 /* eslint-disable import/no-nodejs-modules */
 import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
-import { pipeline, Readable } from 'node:stream';
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream';
 import * as zlib from 'node:zlib';
 import type { IActionHttpInvalidate } from '@comunica/bus-http-invalidate';
 import { KeysHttp } from '@comunica/context-entries';
@@ -155,7 +156,9 @@ export class FetchInitPreprocessor implements IFetchInitPreprocessor {
       }
     }
 
-    const fetchResponse = new Response(responseBody && <ReadableStream> Readable.toWeb(responseBody), {
+    // Readable.toWeb resumes the parser for every chunk read, which copies all data buffered on the socket each time.
+    // Reading the Node stream as an async iterable drains its buffer at once.
+    const fetchResponse = new Response(<BodyInit | null> <unknown> responseBody, {
       status: response.statusCode,
       statusText: response.statusText,
       headers: responseHeaders,
