@@ -596,6 +596,7 @@ export function copyMetadata<T extends Operation>(op: T, original: Operation): T
 /**
  * Check if two operations are equal, ignoring the metadata of them and of their nested operations,
  * such as source annotations.
+ * TODO: should we have a proper `equals` utility in Traqula?
  * @param operationA An operation.
  * @param operationB An operation.
  */
