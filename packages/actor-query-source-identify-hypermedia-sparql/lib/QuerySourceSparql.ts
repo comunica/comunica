@@ -270,6 +270,17 @@ export class QuerySourceSparql implements IQuerySource {
     context: IActionContext,
     options?: IQueryBindingsOptions,
   ): BindingsStream {
+    // A blank node in a SPARQL query is a variable, so a bound blank node from an earlier result can not match
+    if (QuerySourceSparql.hasBlankNodeTerms(operationIn)) {
+      const empty = new ArrayIterator<RDF.Bindings>([], { autoStart: false });
+      empty.setProperty('metadata', {
+        state: new MetadataValidationState(),
+        cardinality: { type: 'exact', value: 0, dataset: this.url },
+        variables: algebraUtils.inScopeVariables(operationIn).map(variable => ({ variable, canBeUndef: false })),
+      });
+      return empty;
+    }
+
     // If bindings are passed, modify the operations
     let operationPromise: Promise<Algebra.Operation>;
     if (options?.joinBindings) {
@@ -325,6 +336,9 @@ export class QuerySourceSparql implements IQuerySource {
     // Shortcut the ASK query to return true when supported propertyFeature predicates are used in it.
     if (this.operationUsesPropertyFeatures(operation)) {
       return true;
+    }
+    if (QuerySourceSparql.hasBlankNodeTerms(operation)) {
+      return false;
     }
     // Without propertyFeature overlap, perform the actual ASK query.
     const queryAsIs = QuerySourceSparql.getQueryStringAsIs(operation, context);
@@ -660,7 +674,9 @@ export class QuerySourceSparql implements IQuerySource {
     operation: Algebra.Operation,
     addBindings: { bindings: BindingsStream; metadata: MetadataBindings },
   ): Promise<Algebra.Operation> {
-    const bindings = await addBindings.bindings.toArray();
+    // A blank node from an earlier result can not match, and can not be passed in VALUES
+    const bindings = (await addBindings.bindings.toArray())
+      .filter(binding => ![ ...binding ].some(([ , value ]) => value.termType === 'BlankNode'));
 
     switch (bindMethod) {
       case 'values':
@@ -838,6 +854,35 @@ export class QuerySourceSparql implements IQuerySource {
   public static getQueryStringAsIs(operation: Algebra.Operation, context: IActionContext): string | undefined {
     // TODO: next/major - remove the fallback to the original query string, see KeysInitQuery.queryString.
     return getOperationEquivalentQueryString(operation) ?? getOriginalSparqlQueryString(context);
+  }
+
+  /**
+   * Check if the given operation contains blank nodes as terms, such as from bindings that were bound into it.
+   * Blank nodes in the query itself are variables at this point.
+   * @param operation An operation.
+   */
+  public static hasBlankNodeTerms(operation: Algebra.Operation): boolean {
+    let found = false;
+    const check = (terms: RDF.Term[]): void => {
+      found ||= terms.some(term => term.termType === 'BlankNode');
+    };
+    algebraUtils.visitOperation(operation, {
+      [Algebra.Types.PATTERN]: { preVisitor: (pattern) => {
+        check([ pattern.subject, pattern.predicate, pattern.object, pattern.graph ]);
+        return { continue: false };
+      } },
+      [Algebra.Types.PATH]: { preVisitor: (path) => {
+        check([ path.subject, path.object, path.graph ]);
+        return { continue: false };
+      } },
+      [Algebra.Types.EXPRESSION]: { preVisitor: (expression) => {
+        if (expression.subType === Algebra.ExpressionTypes.TERM) {
+          check([ expression.term ]);
+        }
+        return { continue: !found };
+      } },
+    });
+    return found;
   }
 
   /**

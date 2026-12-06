@@ -1795,6 +1795,42 @@ describe('QuerySourceSparql', () => {
       });
     });
 
+    it('should return no results without a request for operations with blank nodes', async() => {
+      const stream = source.queryBindings(AF.createPattern(DF.blankNode('b0'), DF.variable('p'), iriO), ctx);
+      await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves.toEqual({
+        state: expect.any(MetadataValidationState),
+        cardinality: { type: 'exact', value: 0, dataset: url },
+        variables: [{ variable: DF.variable('p'), canBeUndef: false }],
+      });
+      await expect(stream).toEqualBindingsStream([]);
+      expect(mediatorHttp.mediate).not.toHaveBeenCalled();
+    });
+
+    it('should leave out join bindings with blank nodes', async() => {
+      await expect(withMetadata(source.queryBindings(
+        AF.createPattern(DF.variable('s'), DF.variable('p'), iriO),
+        ctx,
+        {
+          joinBindings: {
+            bindings: new ArrayIterator<RDF.Bindings>([
+              BF.fromRecord({ s: DF.blankNode('b0') }),
+              BF.fromRecord({ s: iriS }),
+            ], { autoStart: false }),
+            metadata: <any> { variables: [{ variable: DF.variable('s'), canBeUndef: false }]},
+          },
+        },
+      ))).toEqualBindingsStream([
+        BF.fromRecord({ p: DF.namedNode('p1') }),
+        BF.fromRecord({ p: DF.namedNode('p2') }),
+        BF.fromRecord({ p: DF.namedNode('p3') }),
+      ]);
+      const queries = mediatorHttp.mediate.mock.calls.map((call: any) => call[0].init.body.get('query'));
+      expect(queries).toContain(`SELECT ?s ?p WHERE { VALUES ?s { <${testUrl('s')}> } ?s ?p <${testUrl('o')}> . }`);
+      for (const query of queries) {
+        expect(query).not.toContain('_:');
+      }
+    });
+
     it('ignores queryString for joinBindings', async() => {
       await expect(withMetadata(source.queryBindings(
         AF.createPattern(iriS, DF.variable('p'), iriO),
@@ -2613,6 +2649,14 @@ describe('QuerySourceSparql', () => {
   });
 
   describe('queryBoolean', () => {
+    it('should return false without a request for operations with blank nodes', async() => {
+      await expect(source.queryBoolean(
+        AF.createAsk(AF.createPattern(iriS, DF.variable('p'), DF.blankNode('b0'))),
+        ctx,
+      )).resolves.toBe(false);
+      expect(mediatorHttp.mediate).not.toHaveBeenCalled();
+    });
+
     it('should return data', async() => {
       const thisMediator: any = {
         mediate: jest.fn(() => ({
@@ -3307,6 +3351,23 @@ describe('QuerySourceSparql', () => {
       ]));
     });
 
+    it('should leave out bindings with blank nodes for values', async() => {
+      await expect(QuerySourceSparql.addBindingsToOperation(AF, 'values', AF.createNop(), {
+        bindings: new ArrayIterator<RDF.Bindings>([
+          BF.fromRecord({ a: DF.namedNode('a1') }),
+          BF.fromRecord({ a: DF.blankNode('b0') }),
+        ], { autoStart: false }),
+        metadata: <any> { variables: [
+          { variable: DF.variable('a'), canBeUndef: false },
+        ]},
+      })).resolves.toEqual(AF.createJoin([
+        AF.createValues([ DF.variable('a') ], [
+          { a: DF.namedNode('a1') },
+        ]),
+        AF.createNop(),
+      ]));
+    });
+
     it('should join values inside filters that do not use variables of the values', async() => {
       const pattern = AF.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b'));
       const expressionB = AF.createOperatorExpression('>', [
@@ -3435,6 +3496,44 @@ describe('QuerySourceSparql', () => {
         bindings: new ArrayIterator<RDF.Bindings>([], { autoStart: false }),
         metadata: <any> { variables: []},
       })).rejects.toThrow(`Not implemented yet: "filter" case`);
+    });
+  });
+
+  describe('hasBlankNodeTerms', () => {
+    it('should be false for operations without blank nodes', () => {
+      expect(QuerySourceSparql.hasBlankNodeTerms(AF.createFilter(
+        AF.createJoin([
+          AF.createPattern(DF.variable('s'), iriP, iriO),
+          AF.createPath(DF.variable('s'), AF.createLink(iriP), DF.variable('o')),
+        ]),
+        AF.createOperatorExpression('=', [
+          AF.createTermExpression(DF.variable('o')),
+          AF.createTermExpression(DF.literal('1')),
+        ]),
+      ))).toBe(false);
+    });
+
+    it('should be true for patterns with blank nodes', () => {
+      expect(QuerySourceSparql.hasBlankNodeTerms(AF.createJoin([
+        AF.createPattern(DF.variable('s'), iriP, iriO),
+        AF.createPattern(DF.variable('s'), iriP, DF.blankNode('b0')),
+      ]))).toBe(true);
+    });
+
+    it('should be true for paths with blank nodes', () => {
+      expect(QuerySourceSparql.hasBlankNodeTerms(
+        AF.createPath(DF.blankNode('b0'), AF.createLink(iriP), DF.variable('o')),
+      )).toBe(true);
+    });
+
+    it('should be true for expressions with blank nodes', () => {
+      expect(QuerySourceSparql.hasBlankNodeTerms(AF.createFilter(
+        AF.createPattern(DF.variable('s'), iriP, DF.variable('o')),
+        AF.createOperatorExpression('=', [
+          AF.createTermExpression(DF.variable('o')),
+          AF.createTermExpression(DF.blankNode('b0')),
+        ]),
+      ))).toBe(true);
     });
   });
 
