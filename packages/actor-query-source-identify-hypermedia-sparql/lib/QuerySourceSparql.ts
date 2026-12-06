@@ -363,7 +363,11 @@ export class QuerySourceSparql implements IQuerySource {
       const results = await this.queryBindingsRemote(this.url, query, variables, context, undefVariables);
       return this.continuePages(results, operation, variables, context, undefVariables, nextOffset, count);
     }, { autoStart: false });
-    return counted.append(next);
+    const pages = counted.append(next);
+    // Appended iterators do not forward their errors, so these are emitted on the results of all pages,
+    // unless these have already ended.
+    next.on('error', (error: Error) => pages.destroy(error));
+    return pages;
   }
 
   public queryQuads(operation: Algebra.Operation, context: IActionContext): AsyncIterator<RDF.Quad> {

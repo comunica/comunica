@@ -3341,6 +3341,23 @@ describe('QuerySourceSparql', () => {
       cap = 1_000;
     });
 
+    it('should emit errors of page requests', async() => {
+      const source = createSource(1_000);
+      const failingMediator: any = {
+        mediate: async(action: any) => /OFFSET/u.test(new URLSearchParams(action.init.body.toString()).get('query')!) ?
+            {
+              headers: new Headers({ 'Content-Type': 'application/sparql-results+json' }),
+              body: Readable.from([ 'error' ]),
+              ok: false,
+              status: 500,
+              statusText: 'Error!',
+            } :
+          pagingMediator.mediate(action),
+      };
+      (<any> source).mediatorHttp = failingMediator;
+      await expect(source.queryBindings(pattern, ctx).toArray()).rejects.toThrow('HTTP status 500');
+    });
+
     it('should continue results with a multiple of resultPageMultiple results with pages', async() => {
       const bindings = await createSource(1_000).queryBindings(pattern, ctx).toArray();
       expect(bindings).toHaveLength(2_500);
