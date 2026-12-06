@@ -5,4 +5,8 @@ import type { IActionContext } from '@comunica/types';
  */
 export interface IFetchInitPreprocessor {
   handle: (init: RequestInit, context: IActionContext) => Promise<RequestInit>;
+  /**
+   * A fetch function to use instead of the global one.
+   */
+  fetch?: typeof fetch;
 }

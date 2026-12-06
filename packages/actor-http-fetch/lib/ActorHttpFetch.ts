@@ -51,7 +51,7 @@ export class ActorHttpFetch extends ActorHttp {
 
     const httpTimeout = action.context.get(KeysHttp.httpTimeout);
     const httpBodyTimeout = action.context.get(KeysHttp.httpBodyTimeout);
-    const fetchFunction = action.context.get(KeysHttp.fetch) ?? fetch;
+    const fetchFunction = action.context.get(KeysHttp.fetch) ?? this.fetchInitPreprocessor.fetch ?? fetch;
     const requestInit = await this.fetchInitPreprocessor.handle(init, action.context);
 
     let timeoutCallback: () => void;

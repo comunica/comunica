@@ -97,6 +97,16 @@ describe('ActorHttpFetch', () => {
       expect(globalThis.fetch).toHaveBeenNthCalledWith(1, input, { requestInit: true });
     });
 
+    it('should call the fetch of the preprocessor if it has one', async() => {
+      const response = { response: true, status: 200, headers: new Headers({ a: 'b' }) };
+      const preprocessorFetch = jest.fn().mockResolvedValue(response);
+      (<any>actor).fetchInitPreprocessor.fetch = preprocessorFetch;
+      jest.spyOn(globalThis, 'fetch').mockResolvedValue(<any>'default fetch response');
+      await expect(actor.run({ input, context })).resolves.toBe(response);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(preprocessorFetch).toHaveBeenCalledWith(input, { requestInit: true });
+    });
+
     it('should call custom fetch and return its output', async() => {
       const response = { customFetchResponse: true, headers: new Headers({ a: 'b' }) };
       const customFetch = jest.fn().mockResolvedValue(response);
