@@ -450,6 +450,10 @@ export const KeysQueryOperation = {
    */
   limitIndicator: new ActionContextKey<number>('@comunica/bus-query-operation:limitIndicator'),
   /**
+   * An indicator that an exact cardinality of the stream is needed, so sources should not skip determining it.
+   */
+  exactCardinalityIndicator: new ActionContextKey<boolean>('@comunica/bus-query-operation:exactCardinalityIndicator'),
+  /**
    * If the default graph should also contain the union of all named graphs.
    */
   unionDefaultGraph: new ActionContextKey<boolean>('@comunica/bus-query-operation:unionDefaultGraph'),
