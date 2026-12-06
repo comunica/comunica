@@ -3,12 +3,12 @@ import type { MediatorQuerySerialize } from '@comunica/bus-query-serialize';
 import { KeysHttp, KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { Actor } from '@comunica/core';
 import type {
-  Bindings,
   BindingsStream,
   ComunicaDataFactory,
   FragmentSelectorShape,
   IActionContext,
   IAskBatchQuery,
+  ICountBatchQuery,
   IDataset,
   IPhysicalQueryPlanNode,
   IQueryBindingsOptions,
@@ -73,6 +73,7 @@ export class QuerySourceSparql implements IQuerySource {
   private readonly httpRequestsByPlanNode = new WeakMap<IPhysicalQueryPlanNode, number>();
   private httpQueryMethodRejected = false;
   private readonly countAvoidance?: ICountAvoidance;
+  private countBatchFailed = false;
 
   public constructor(
     url: string,
@@ -384,18 +385,27 @@ export class QuerySourceSparql implements IQuerySource {
       this.reportSourceQuery(entry.context, query);
     }
 
-    // Each ASK query may be aborted, e.g., on a timeout, so only abort the request once all of them are aborted.
-    const abortSignal = QuerySourceSparql
-      .abortSignalOfAll(batch.map(entry => entry.context.get(KeysHttp.httpAbortSignal)));
-    const context = abortSignal ?
-      batch[0].context.set(KeysHttp.httpAbortSignal, abortSignal) :
-      batch[0].context.delete(KeysHttp.httpAbortSignal);
+    const context = QuerySourceSparql.getBatchContext(batch);
     const bindings = await (await this.queryBindingsRemote(this.url, query, variables, context, [])).toArray();
     return variables.map((variable) => {
       // Without a valid answer, assume that the operation has results, so that it is not pruned.
       const value = bindings[0]?.get(variable)?.value;
       return value !== 'false' && value !== '0';
     });
+  }
+
+  /**
+   * Get the context to send the queries of a batch with.
+   * Each query may be aborted, e.g., on a timeout, so the request is only aborted once all of them are aborted.
+   * @param batch The queries of a batch.
+   * @return The context of the first query, with an abort signal for all queries.
+   */
+  public static getBatchContext(batch: { context: IActionContext }[]): IActionContext {
+    const abortSignal = QuerySourceSparql
+      .abortSignalOfAll(batch.map(entry => entry.context.get(KeysHttp.httpAbortSignal)));
+    return abortSignal ?
+      batch[0].context.set(KeysHttp.httpAbortSignal, abortSignal) :
+      batch[0].context.delete(KeysHttp.httpAbortSignal);
   }
 
   /**
@@ -452,7 +462,8 @@ export class QuerySourceSparql implements IQuerySource {
     new Promise<QueryResultCardinality>(async(resolve, reject) => {
       try {
         const operation = await operationPromise;
-        const countQuery = await this.operationToNormalizedCountQuery(operation);
+        const countOperation = this.normalizeCountOperation(operation);
+        const countQuery = await this.operationToCountQuery(this.dataFactory, this.algebraFactory, countOperation);
 
         variablesCount = QuerySourceSparql.getOperationMetadataVariables(operation);
 
@@ -481,44 +492,23 @@ export class QuerySourceSparql implements IQuerySource {
           return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         }
 
-        // On timeout, the request is aborted, so that it does not keep occupying the endpoint.
-        const httpTimeout = context.get(KeysHttp.httpTimeout);
-        const countContext = context
-          .set(KeysHttp.httpTimeout, httpTimeout ? Math.min(httpTimeout, this.countTimeout) : this.countTimeout)
-          .set(KeysHttp.httpBodyTimeout, true);
-        const varCount = this.dataFactory.variable('count');
-        let bindingsStream: BindingsStream;
+        // Send the COUNT query along with the other ones of its batch.
+        const batchEntry = context.get(KeysQueryOperation.countBatchEntry);
+        let count: number | undefined;
         try {
-          bindingsStream = await this.queryBindingsRemote(this.url, countQuery, [ varCount ], countContext, []);
+          count = batchEntry ?
+            await batchEntry.fill({ operation: countOperation, context }, queries => this.sendCountQueries(queries)) :
+            await this.sendCount(countQuery, context);
         } catch {
           this.activateCountAvoidance(context, operation);
           return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         }
-        bindingsStream
-          .on('data', (bindings: Bindings) => {
-            const count = bindings.get(varCount);
-            const cardinality: QueryResultCardinality = {
-              type: 'estimate',
-              value: Number.POSITIVE_INFINITY,
-              dataset: this.url,
-            };
-            if (count) {
-              const cardinalityValue: number = Number.parseInt(count.value, 10);
-              if (!Number.isNaN(cardinalityValue)) {
-                cardinality.type = 'exact';
-                cardinality.value = cardinalityValue;
-                this.cache?.set(countQuery, cardinality);
-              }
-            }
-            return resolve(cardinality);
-          })
-          .on('error', () => {
-            resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
-            this.activateCountAvoidance(context, operation);
-          })
-          .on('end', () => {
-            resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
-          });
+        if (count === undefined) {
+          return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
+        }
+        const cardinality: QueryResultCardinality = { type: 'exact', value: count, dataset: this.url };
+        this.cache?.set(countQuery, cardinality);
+        resolve(cardinality);
       } catch (error: unknown) {
         reject(error);
       }
@@ -548,23 +538,141 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   /**
-   * Convert an algebra operation into a query string, and if the operation is a simple triple pattern,
-   * then also replace any variables with s, p, and o to increase the chance of cache hits.
-   * @param {Algebra.Operation} operation The operation to convert into a query string.
-   * @returns {string} Query string for a COUNT query over the operation.
+   * Send a COUNT query.
+   * On timeout, the request is aborted.
+   * @param query The COUNT query.
+   * @param context The context of the operation that is counted.
+   * @return The count, or undefined if the endpoint returned no valid count.
    */
-  public async operationToNormalizedCountQuery(operation: Algebra.Operation): Promise<string> {
-    const normalizedOperation = isKnownOperation(operation, Algebra.Types.PATTERN) ?
+  protected async sendCount(query: string, context: IActionContext): Promise<number | undefined> {
+    const variable = this.dataFactory.variable('count');
+    const bindings = await (await this.queryBindingsRemote(
+      this.url,
+      query,
+      [ variable ],
+      this.getCountContext(context),
+      [],
+    )).toArray();
+    return QuerySourceSparql.parseCount(bindings[0]?.get(variable));
+  }
+
+  /**
+   * Send the given COUNT queries of a batch, in a single SELECT query if there are multiple.
+   * If a batch fails, COUNT queries are sent separately.
+   * @param queries The COUNT queries.
+   * @return The count of each COUNT query, or undefined if the endpoint returned no valid count.
+   */
+  protected async sendCountQueries(queries: ICountBatchQuery[]): Promise<(number | undefined)[]> {
+    if (queries.length > 1 && !this.countBatchFailed) {
+      let counts: (number | undefined)[] | undefined;
+      try {
+        counts = await this.sendCountQueriesAsSelect(queries);
+      } catch {
+        // Sent on their own below
+      }
+      if (counts?.some(count => count !== undefined)) {
+        return counts;
+      }
+      // A batch that was aborted as a whole says nothing about the endpoint
+      if (!queries.every(query => query.context.get(KeysHttp.httpAbortSignal)?.aborted)) {
+        this.countBatchFailed = true;
+      }
+    }
+    return Promise.all(queries.map(query => this.sendCountQuery(query)));
+  }
+
+  /**
+   * Send a COUNT query of a batch on its own.
+   * @param query The COUNT query.
+   * @return The count, or undefined if the query failed or the endpoint returned no valid count.
+   */
+  protected async sendCountQuery(query: ICountBatchQuery): Promise<number | undefined> {
+    try {
+      return await this.sendCount(
+        await this.operationToCountQuery(this.dataFactory, this.algebraFactory, query.operation),
+        query.context,
+      );
+    } catch {
+      this.activateCountAvoidance(query.context, query.operation);
+      return undefined;
+    }
+  }
+
+  /**
+   * Send the given COUNT queries in a single SELECT query,
+   * which joins one COUNT subquery per COUNT query, each binding its own variable.
+   * @param batch The COUNT queries.
+   * @return The count of each COUNT query, or undefined if the endpoint returned no valid count.
+   */
+  protected async sendCountQueriesAsSelect(batch: ICountBatchQuery[]): Promise<(number | undefined)[]> {
+    const variables = batch.map((_, index) => this.dataFactory.variable(`count${index}`));
+    // As for batched ASK queries, the variables of each COUNT query are made unique,
+    // in case an endpoint does not scope the variables of subqueries.
+    const subqueries = batch.map((entry, index) => this.createCountOperation(
+      this.dataFactory,
+      this.algebraFactory,
+      algebraUtils.renameVariables(
+        entry.operation,
+        variable => this.dataFactory.variable(`${variable.value}_b${index}`),
+      ),
+      variables[index],
+    ));
+    const query = await this.operationToQuery(this.algebraFactory.createProject(
+      this.algebraFactory.createJoin(subqueries),
+      variables,
+    ));
+    const context = this.getCountContext(QuerySourceSparql.getBatchContext(batch));
+    const bindings = await (await this.queryBindingsRemote(this.url, query, variables, context, [])).toArray();
+    return variables.map(variable => QuerySourceSparql.parseCount(bindings[0]?.get(variable)));
+  }
+
+  /**
+   * Get the context to send a COUNT query with.
+   * @param context The context of the operation that is counted.
+   */
+  protected getCountContext(context: IActionContext): IActionContext {
+    const httpTimeout = context.get(KeysHttp.httpTimeout);
+    return context
+      .set(KeysHttp.httpTimeout, httpTimeout ? Math.min(httpTimeout, this.countTimeout) : this.countTimeout)
+      .set(KeysHttp.httpBodyTimeout, true);
+  }
+
+  /**
+   * Parse the value of a COUNT query.
+   * @param term The value of the count variable.
+   * @return The count, or undefined if the value is missing or not a number.
+   */
+  public static parseCount(term: RDF.Term | undefined): number | undefined {
+    const count = term ? Number.parseInt(term.value, 10) : Number.NaN;
+    return Number.isNaN(count) ? undefined : count;
+  }
+
+  /**
+   * Replace the variables of a pattern with s, p, and o to increase the chance of cache hits for COUNT queries.
+   * @param operation The operation to count.
+   * @return The operation to count, normalized if it is a pattern.
+   */
+  public normalizeCountOperation(operation: Algebra.Operation): Algebra.Operation {
+    return isKnownOperation(operation, Algebra.Types.PATTERN) ?
       this.algebraFactory.createPattern(
         operation.subject.termType === 'Variable' ? this.dataFactory.variable('s') : operation.subject,
         operation.predicate.termType === 'Variable' ? this.dataFactory.variable('p') : operation.predicate,
         operation.object.termType === 'Variable' ? this.dataFactory.variable('o') : operation.object,
       ) :
       operation;
+  }
+
+  /**
+   * Convert an algebra operation into a query string, and if the operation is a simple triple pattern,
+   * then also replace any variables with s, p, and o to increase the chance of cache hits.
+   * @param {Algebra.Operation} operation The operation to convert into a query string.
+   * @returns {string} Query string for a COUNT query over the operation.
+   */
+  public async operationToNormalizedCountQuery(operation: Algebra.Operation): Promise<string> {
     return await this.operationToCountQuery(
       this.dataFactory,
       this.algebraFactory,
-      normalizedOperation,
+      this.normalizeCountOperation(operation),
     );
   }
 
@@ -797,7 +905,26 @@ export class QuerySourceSparql implements IQuerySource {
     algebraFactory: AlgebraFactory,
     operation: Algebra.Operation,
   ): Promise<string> {
-    return this.operationToQuery(algebraFactory.createProject(
+    return this.operationToQuery(
+      this.createCountOperation(dataFactory, algebraFactory, operation, dataFactory.variable('count')),
+    );
+  }
+
+  /**
+   * Create an operation that counts the results of the given operation.
+   * @param dataFactory The data factory.
+   * @param algebraFactory The algebra factory.
+   * @param operation A query operation.
+   * @param variable The variable to bind the count to.
+   * @return A projection of the count.
+   */
+  public createCountOperation(
+    dataFactory: ComunicaDataFactory,
+    algebraFactory: AlgebraFactory,
+    operation: Algebra.Operation,
+    variable: RDF.Variable,
+  ): Algebra.Project {
+    return algebraFactory.createProject(
       algebraFactory.createExtend(
         algebraFactory.createGroup(
           operation,
@@ -809,11 +936,11 @@ export class QuerySourceSparql implements IQuerySource {
             false,
           ) ],
         ),
-        dataFactory.variable('count'),
+        variable,
         algebraFactory.createTermExpression(dataFactory.variable('var0')),
       ),
-      [ dataFactory.variable('count') ],
-    ));
+      [ variable ],
+    );
   }
 
   /**
