@@ -1938,6 +1938,129 @@ describe('QuerySourceSparql', () => {
       }
     });
 
+    describe('with bound query templates', () => {
+      const operation = AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'));
+      const variables = [ DF.variable('s'), DF.variable('o') ];
+
+      function bound(rows: Record<string, RDF.Term>[], vars = variables): any {
+        return {
+          joinBindings: {
+            bindings: new ArrayIterator(rows.map(row => BF.fromRecord(row)), { autoStart: false }),
+            metadata: { variables: vars.map(variable => ({ variable, canBeUndef: false })) },
+          },
+        };
+      }
+
+      function sentQueries(): string[] {
+        return mediatorHttp.mediate.mock.calls.map((call: any) => call[0].init.body.get('query'));
+      }
+
+      it('should serialize the operation once for multiple blocks of join bindings', async() => {
+        const spy = jest.spyOn(source, 'queryBindingsRemote');
+        await source.queryBindings(operation, ctx, bound([
+          { s: iriS, o: DF.literal('a"b\\c\nd\re', 'en-us') },
+          { s: iriP },
+        ])).toArray();
+        await source.queryBindings(operation, ctx, bound([
+          { s: iriS, o: DF.literal('1', DF.namedNode('http://www.w3.org/2001/XMLSchema#integer')) },
+          { s: iriS, o: DF.literal('x') },
+        ])).toArray();
+        expect(sentQueries()).toEqual([
+          `SELECT ?s ?o ?p WHERE { VALUES( ?s ?o ){ (<${testUrl('s')}> "a\\"b\\\\c\\nd\\re"@en-us) (<${testUrl('p')}> UNDEF) } ?s ?p ?o . }`,
+          `SELECT ?s ?o ?p WHERE { VALUES( ?s ?o ){ (<${testUrl('s')}> "1"^^<http://www.w3.org/2001/XMLSchema#integer>) (<${testUrl('s')}> "x") } ?s ?p ?o . }`,
+        ]);
+        expect(mediatorQuerySerialize.mediate).toHaveBeenCalledTimes(1);
+        expect(spy.mock.calls.map(call => call[4])).toEqual([[ DF.variable('o') ], []]);
+        expect(spy.mock.calls[0][2]).toEqual([ DF.variable('s'), DF.variable('o'), DF.variable('p') ]);
+      });
+
+      it('should serialize rows of a single variable', async() => {
+        await source.queryBindings(operation, ctx, bound([{ s: iriS }, { s: iriO }], [ DF.variable('s') ])).toArray();
+        expect(sentQueries()).toEqual([
+          `SELECT ?s ?p ?o WHERE { VALUES ?s { <${testUrl('s')}> <${testUrl('o')}> } ?s ?p ?o . }`,
+        ]);
+      });
+
+      it('should keep variables that may be undefined in the operation', async() => {
+        const spy = jest.spyOn(source, 'queryBindingsRemote');
+        const leftJoin = AF.createLeftJoin(operation, AF.createPattern(DF.variable('o'), iriP, DF.variable('x')));
+        await source.queryBindings(leftJoin, ctx, bound([{ s: iriS }], [ DF.variable('s') ])).toArray();
+        expect(spy.mock.calls[0][4]).toEqual([ DF.variable('x') ]);
+      });
+
+      it('should use separate templates for different variables', async() => {
+        await source.queryBindings(operation, ctx, bound([{ s: iriS }], [ DF.variable('s') ])).toArray();
+        await source.queryBindings(operation, ctx, bound([{ o: iriO }], [ DF.variable('o') ])).toArray();
+        expect(sentQueries()).toEqual([
+          `SELECT ?s ?p ?o WHERE { VALUES ?s { <${testUrl('s')}> } ?s ?p ?o . }`,
+          `SELECT ?o ?s ?p WHERE { VALUES ?o { <${testUrl('o')}> } ?s ?p ?o . }`,
+        ]);
+        expect(mediatorQuerySerialize.mediate).toHaveBeenCalledTimes(2);
+      });
+
+      it.each([
+        [ 'an IRI with a space', DF.namedNode('ex:a b') ],
+        [ 'a literal with a direction', DF.literal('a', { language: 'en', direction: 'ltr' }) ],
+        [ 'a literal with an invalid language', DF.literal('a', 'en us') ],
+        [ 'a literal with an invalid datatype', DF.literal('a', DF.namedNode('ex:a b')) ],
+        [ 'a quoted triple', DF.quad(iriS, iriP, iriO) ],
+      ])('should serialize the whole query for %s', async(_, term) => {
+        await source.queryBindings(operation, ctx, bound([{ s: term }], [ DF.variable('s') ])).toArray();
+        expect(mediatorQuerySerialize.mediate).toHaveBeenCalledTimes(2);
+        expect(mediatorQuerySerialize.mediate.mock.calls[1][0].operation.input.input[0].bindings)
+          .toEqual([{ s: term }]);
+      });
+
+      it('should not use templates for other bind methods', async() => {
+        source = new QuerySourceSparql(
+          url,
+          url,
+          ctx,
+          mediatorHttp,
+          mediatorQuerySerialize,
+          'union',
+          DF,
+          AF,
+          BF,
+          false,
+          64,
+          10000,
+          true,
+          true,
+          0,
+          false,
+          {},
+        );
+        await expect(source.queryBindings(operation, ctx, bound([{ s: iriS }], [ DF.variable('s') ])).toArray())
+          .rejects.toThrow('Not implemented yet: "union" case');
+      });
+
+      it('should serialize the whole query without variables', async() => {
+        await source.queryBindings(operation, ctx, bound([], [])).toArray();
+        expect(sentQueries()).toEqual([ `SELECT ?s ?p ?o WHERE { VALUES( ){ } ?s ?p ?o . }` ]);
+        expect(mediatorQuerySerialize.mediate).toHaveBeenCalledTimes(1);
+      });
+
+      it('should serialize the whole query if the template can not be serialized', async() => {
+        mediatorQuerySerialize.mediate.mockRejectedValueOnce(new Error('serialize error'));
+        await source.queryBindings(operation, ctx, bound([{ s: iriS }], [ DF.variable('s') ])).toArray();
+        expect(sentQueries()).toEqual([ `SELECT ?s ?p ?o WHERE { VALUES ?s { <${testUrl('s')}> } ?s ?p ?o . }` ]);
+      });
+
+      it.each([
+        [ 'a placeholder occurs twice', (query: string) => query.replace(/\}\s*\?s/u, `} <${QuerySourceSparql.TEMPLATE_PLACEHOLDER}0> ?s`) ],
+        [ 'there is no opening brace', (query: string) => query.replaceAll('{', '') ],
+        [ 'there is no closing brace', (query: string) => query.replaceAll('}', '') ],
+        [ 'the row has other tokens', (query: string) => query.replace('VALUES( ?s ?o ){', 'VALUES( ?s ?o ){ x') ],
+        [ 'the row has another number of terms', (query: string) => query.replace(/\)\s*\}/u, '?x ) }') ],
+      ])('should not create a template if %s', async(_, change) => {
+        const serialize = mediatorQuerySerialize.mediate;
+        jest.spyOn(source, 'operationToQuery').mockImplementationOnce(async(op: Algebra.Operation) =>
+          change((await serialize({ operation: op, queryFormat: { language: 'sparql', version: '1.2' }})).query));
+        await expect(source.createBoundQueryTemplate(operation, variables)).resolves.toBeUndefined();
+      });
+    });
+
     it('ignores queryString for joinBindings', async() => {
       await expect(withMetadata(source.queryBindings(
         AF.createPattern(iriS, DF.variable('p'), iriO),
@@ -3472,6 +3595,23 @@ describe('QuerySourceSparql', () => {
       ]);
       expect(mediatorHttpUser.mediate.mock.calls.map((call: any) => call[0].input))
         .toEqual([ url, url, `${url}backup` ]);
+    });
+  });
+
+  describe('termToString', () => {
+    it.each([
+      [ 'undefined', undefined, 'UNDEF' ],
+      [ 'an IRI', DF.namedNode('ex:a'), '<ex:a>' ],
+      [ 'a plain literal', DF.literal('a'), '"a"' ],
+      [ 'a literal with escapes', DF.literal('"\\\n\r\t'), '"\\"\\\\\\n\\r\t"' ],
+      [ 'a language-tagged literal', DF.literal('a', 'en-gb'), '"a"@en-gb' ],
+      [ 'a typed literal', DF.literal('1', DF.namedNode('ex:t')), '"1"^^<ex:t>' ],
+      [ 'an IRI with a control character', DF.namedNode('ex:a\u0001'), undefined ],
+      [ 'an IRI with a brace', DF.namedNode('ex:{a}'), undefined ],
+      [ 'a variable', DF.variable('a'), undefined ],
+      [ 'a blank node', DF.blankNode('a'), undefined ],
+    ])('should serialize %s', (_, term, expected) => {
+      expect(QuerySourceSparql.termToString(<RDF.Term | undefined> term)).toBe(expected);
     });
   });
 

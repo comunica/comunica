@@ -43,6 +43,10 @@ export class QuerySourceSparql implements IQuerySource {
    */
   public static readonly MEDIATYPE_SPARQL_QUERY = 'application/sparql-query';
   private static sparqlQueryParser: SparqlParser | undefined;
+  /**
+   * Placeholder IRI prefix for the VALUES rows of bound query templates.
+   */
+  public static readonly TEMPLATE_PLACEHOLDER = 'urn:comunica:sparql-template:';
 
   public readonly referenceValue: string;
   private url: string;
@@ -73,6 +77,11 @@ export class QuerySourceSparql implements IQuerySource {
   private readonly httpRequestsByPlanNode = new WeakMap<IPhysicalQueryPlanNode, number>();
   private httpQueryMethodRejected = false;
   private readonly countAvoidance?: ICountAvoidance;
+  /**
+   * Query templates for operations with join bindings, per operation and joined variable names.
+   */
+  private readonly boundQueryTemplates =
+    new WeakMap<Algebra.Operation, Map<string, Promise<IBoundQueryTemplate | undefined>>>();
 
   public constructor(
     url: string,
@@ -287,7 +296,12 @@ export class QuerySourceSparql implements IQuerySource {
 
     // If bindings are passed, modify the operations
     let operationPromise: Promise<Algebra.Operation>;
-    if (options?.joinBindings) {
+    let valuesPromise: Promise<Algebra.Values> | undefined;
+    if (options?.joinBindings && this.bindMethod === 'values') {
+      valuesPromise = QuerySourceSparql.bindingsToValues(this.algebraFactory, options.joinBindings);
+      operationPromise = valuesPromise
+        .then(values => QuerySourceSparql.joinValues(this.algebraFactory, values, operationIn));
+    } else if (options?.joinBindings) {
       operationPromise = QuerySourceSparql.addBindingsToOperation(
         this.algebraFactory,
         this.bindMethod,
@@ -299,8 +313,25 @@ export class QuerySourceSparql implements IQuerySource {
     }
 
     const bindings: BindingsStream = new EndedErrorIgnoringIterator(async() => {
-      // Prepare queries
       const operation = await operationPromise;
+
+      // Avoid serializing the whole query for each block of join bindings
+      if (valuesPromise) {
+        const values = await valuesPromise;
+        const template = await this.getBoundQueryTemplate(operationIn, values.variables);
+        const rows = template && QuerySourceSparql.valuesRowsToString(values, template.multiple);
+        if (rows !== undefined) {
+          const selectQuery = `${template!.prefix} ${rows} ${template!.suffix}`;
+          const undefVariables = uniqTerms([
+            ...template!.undefVariables,
+            ...values.variables.filter(variable => values.bindings.some(row => !(variable.value in row))),
+          ]);
+          this.reportSourceQuery(context, selectQuery);
+          return this.queryBindingsRemote(this.url, selectQuery, template!.variables, context, undefVariables);
+        }
+      }
+
+      // Prepare queries
       const variables: RDF.Variable[] = algebraUtils.inScopeVariables(operation);
       // Join bindings modify the operation, so it is no longer equivalent to the original query string.
       const queryString = options?.joinBindings ?
@@ -676,20 +707,173 @@ export class QuerySourceSparql implements IQuerySource {
     operation: Algebra.Operation,
     addBindings: { bindings: BindingsStream; metadata: MetadataBindings },
   ): Promise<Algebra.Operation> {
-    // A blank node from an earlier result can not match, and can not be passed in VALUES
-    const bindings = (await addBindings.bindings.toArray())
-      .filter(binding => ![ ...binding ].some(([ , value ]) => value.termType === 'BlankNode'));
-
     switch (bindMethod) {
       case 'values':
-        return QuerySourceSparql.joinValues(algebraFactory, algebraFactory.createValues(
-          addBindings.metadata.variables.map(v => v.variable),
-          bindings.map(binding => Object.fromEntries([ ...binding ]
-            .map(([ key, value ]) => [ key.value, <RDF.Literal | RDF.NamedNode> value ]))),
-        ), operation);
+        return QuerySourceSparql.joinValues(
+          algebraFactory,
+          await QuerySourceSparql.bindingsToValues(algebraFactory, addBindings),
+          operation,
+        );
       case 'union': { throw new Error('Not implemented yet: "union" case'); }
       case 'filter': { throw new Error('Not implemented yet: "filter" case'); }
     }
+  }
+
+  /**
+   * Create a VALUES operation from the given bindings stream.
+   * @param algebraFactory The algebra factory.
+   * @param addBindings The bindings to add.
+   * @param addBindings.bindings The bindings stream.
+   * @param addBindings.metadata The bindings metadata.
+   */
+  public static async bindingsToValues(
+    algebraFactory: AlgebraFactory,
+    addBindings: { bindings: BindingsStream; metadata: MetadataBindings },
+  ): Promise<Algebra.Values> {
+    // A blank node from an earlier result can not match, and can not be passed in VALUES
+    const bindings = (await addBindings.bindings.toArray())
+      .filter(binding => ![ ...binding ].some(([ , value ]) => value.termType === 'BlankNode'));
+    return algebraFactory.createValues(
+      addBindings.metadata.variables.map(v => v.variable),
+      bindings.map(binding => Object.fromEntries([ ...binding ]
+        .map(([ key, value ]) => [ key.value, <RDF.Literal | RDF.NamedNode> value ]))),
+    );
+  }
+
+  /**
+   * Obtain the query template for the given operation joined with VALUES over the given variables.
+   * @param operation The operation that is joined with VALUES.
+   * @param variables The variables of the VALUES.
+   * @return The template, or undefined if the query can not be split around its VALUES rows.
+   */
+  public getBoundQueryTemplate(
+    operation: Algebra.Operation,
+    variables: RDF.Variable[],
+  ): Promise<IBoundQueryTemplate | undefined> {
+    let templates = this.boundQueryTemplates.get(operation);
+    if (!templates) {
+      templates = new Map();
+      this.boundQueryTemplates.set(operation, templates);
+    }
+    const key = variables.map(variable => variable.value).join(' ');
+    let template = templates.get(key);
+    if (!template) {
+      template = this.createBoundQueryTemplate(operation, variables);
+      templates.set(key, template);
+    }
+    return template;
+  }
+
+  /**
+   * Create a query template by serializing the operation joined with one VALUES row of placeholders.
+   * @param operation The operation that is joined with VALUES.
+   * @param variables The variables of the VALUES.
+   * @return The template, or undefined if the query can not be split around its VALUES rows.
+   */
+  public async createBoundQueryTemplate(
+    operation: Algebra.Operation,
+    variables: RDF.Variable[],
+  ): Promise<IBoundQueryTemplate | undefined> {
+    if (variables.length === 0) {
+      return undefined;
+    }
+    const placeholders = variables.map((_, index) => `<${QuerySourceSparql.TEMPLATE_PLACEHOLDER}${index}>`);
+    const joined = QuerySourceSparql.joinValues(this.algebraFactory, this.algebraFactory.createValues(
+      variables,
+      [ Object.fromEntries(variables.map((variable, index) => [
+        variable.value,
+        this.dataFactory.namedNode(`${QuerySourceSparql.TEMPLATE_PLACEHOLDER}${index}`),
+      ])) ],
+    ), operation);
+    const joinedVariables = algebraUtils.inScopeVariables(joined);
+    let query: string;
+    try {
+      query = await this.operationToSelectQuery(this.algebraFactory, joined, joinedVariables);
+    } catch {
+      return undefined;
+    }
+
+    // Split the query around the single VALUES row
+    if (placeholders.some(placeholder => query.indexOf(placeholder) !== query.lastIndexOf(placeholder))) {
+      return undefined;
+    }
+    const start = query.lastIndexOf('{', query.indexOf(placeholders[0]));
+    const end = query.indexOf('}', query.indexOf(placeholders.at(-1)!));
+    if (start < 0 || end < 0) {
+      return undefined;
+    }
+    const tokens = query.slice(start + 1, end).replaceAll(/([()])/gu, ' $1 ').trim().split(/\s+/u);
+    const multiple = tokens[0] === '(';
+    const expected = multiple ? [ '(', ...placeholders, ')' ] : placeholders;
+    if (tokens.length !== expected.length || tokens.some((token, index) => token !== expected[index])) {
+      return undefined;
+    }
+
+    return {
+      prefix: query.slice(0, start + 1),
+      suffix: query.slice(end),
+      multiple,
+      variables: joinedVariables,
+      undefVariables: QuerySourceSparql.getOperationUndefs(joined),
+    };
+  }
+
+  /**
+   * Serialize the rows of the given VALUES operation.
+   * @param values A VALUES operation.
+   * @param multiple If rows must be wrapped in parentheses.
+   * @return The serialized rows, or undefined if a term can not be serialized.
+   */
+  public static valuesRowsToString(values: Algebra.Values, multiple: boolean): string | undefined {
+    const rows: string[] = [];
+    for (const row of values.bindings) {
+      const terms: string[] = [];
+      for (const variable of values.variables) {
+        const term = QuerySourceSparql.termToString(row[variable.value]);
+        if (term === undefined) {
+          return undefined;
+        }
+        terms.push(term);
+      }
+      rows.push(multiple ? `(${terms.join(' ')})` : terms[0]);
+    }
+    return rows.join(' ');
+  }
+
+  /**
+   * Serialize a term in a VALUES row.
+   * @param term An IRI, a literal, or undefined.
+   * @return The serialized term, or undefined if the term can not be serialized.
+   */
+  public static termToString(term: RDF.Term | undefined): string | undefined {
+    if (!term) {
+      return 'UNDEF';
+    }
+    if (term.termType === 'NamedNode') {
+      return QuerySourceSparql.iriToString(term.value);
+    }
+    if (term.termType !== 'Literal' || term.direction) {
+      return undefined;
+    }
+    const value = `"${term.value.replaceAll(/["\\\n\r]/gu, char => LITERAL_ESCAPES[char])}"`;
+    if (term.language) {
+      return /^[a-z]+(?:-[\da-z]+)*$/iu.test(term.language) ? `${value}@${term.language}` : undefined;
+    }
+    if (term.datatype.value === XSD_STRING) {
+      return value;
+    }
+    const datatype = QuerySourceSparql.iriToString(term.datatype.value);
+    return datatype && `${value}^^${datatype}`;
+  }
+
+  /**
+   * Serialize an IRI.
+   * @param iri An IRI.
+   * @return The serialized IRI, or undefined if it contains characters that are not allowed in an IRI reference.
+   */
+  public static iriToString(iri: string): string | undefined {
+    // eslint-disable-next-line no-control-regex
+    return /[\u0000-\u0020<>"{}|^`\\]/u.test(iri) ? undefined : `<${iri}>`;
   }
 
   /**
@@ -1041,6 +1225,35 @@ export class QuerySourceSparql implements IQuerySource {
   public toString(): string {
     return `QuerySourceSparql(${this.url})`;
   }
+}
+
+const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
+const LITERAL_ESCAPES: Record<string, string> = { '"': '\\"', '\\': '\\\\', '\n': '\\n', '\r': '\\r' };
+
+/**
+ * A query with a VALUES clause, split around its rows.
+ */
+export interface IBoundQueryTemplate {
+  /**
+   * The query up to and including the opening brace of the VALUES rows.
+   */
+  prefix: string;
+  /**
+   * The query from the closing brace of the VALUES rows.
+   */
+  suffix: string;
+  /**
+   * If VALUES rows are wrapped in parentheses.
+   */
+  multiple: boolean;
+  /**
+   * The variables in scope of the query.
+   */
+  variables: RDF.Variable[];
+  /**
+   * The variables that may be undefined, apart from undefined values in VALUES rows.
+   */
+  undefVariables: RDF.Variable[];
 }
 
 /**

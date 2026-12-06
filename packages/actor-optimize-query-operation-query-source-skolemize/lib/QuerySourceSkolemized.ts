@@ -35,6 +35,10 @@ export class QuerySourceSkolemized implements IQuerySource {
    * ID of the inner source, see KeysQuerySourceIdentify.sourceIds.
    */
   public readonly sourceId: string;
+  /**
+   * Deskolemized operations, so that repeated calls with an operation pass the same operation to the inner source.
+   */
+  private readonly deskolemizedOperations = new WeakMap<Algebra.Operation, { operation?: Algebra.Operation }>();
 
   public constructor(innerSource: IQuerySource, sourceId: string) {
     this.innerSource = innerSource;
@@ -71,9 +75,7 @@ export class QuerySourceSkolemized implements IQuerySource {
       return this.innerSource.queryBindings(operation, context, options);
     }
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
-    const operationMapped = isKnownOperation(operation, Algebra.Types.PATTERN) ?
-      deskolemizePattern(dataFactory, operation, this.sourceId) :
-      deskolemizeOperation(dataFactory, operation, this.sourceId);
+    const operationMapped = this.deskolemize(dataFactory, operation);
     if (!operationMapped) {
       const it: BindingsStream = new ArrayIterator<RDF.Bindings>([], { autoStart: false });
       it.setProperty('metadata', {
@@ -98,14 +100,31 @@ export class QuerySourceSkolemized implements IQuerySource {
       return this.innerSource.queryBindingsSynchronous(operation, context);
     }
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
-    const operationMapped = isKnownOperation(operation, Algebra.Types.PATTERN) ?
-      deskolemizePattern(dataFactory, operation, this.sourceId) :
-      deskolemizeOperation(dataFactory, operation, this.sourceId);
+    const operationMapped = this.deskolemize(dataFactory, operation);
     if (!operationMapped) {
       return [];
     }
     return this.innerSource.queryBindingsSynchronous(operationMapped, context)
       ?.map(bindings => skolemizeBindings(dataFactory, bindings, this.sourceId));
+  }
+
+  /**
+   * Deskolemize the given operation.
+   * @param dataFactory The data factory.
+   * @param operation An operation.
+   * @return The deskolemized operation, or undefined if it can not match in this source.
+   */
+  protected deskolemize(dataFactory: ComunicaDataFactory, operation: Algebra.Operation): Algebra.Operation | undefined {
+    let deskolemized = this.deskolemizedOperations.get(operation);
+    if (!deskolemized) {
+      deskolemized = {
+        operation: isKnownOperation(operation, Algebra.Types.PATTERN) ?
+          deskolemizePattern(dataFactory, operation, this.sourceId) :
+          deskolemizeOperation(dataFactory, operation, this.sourceId),
+      };
+      this.deskolemizedOperations.set(operation, deskolemized);
+    }
+    return deskolemized.operation;
   }
 
   public queryBoolean(operation: Algebra.Ask, context: IActionContext): Promise<boolean> {

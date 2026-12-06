@@ -164,6 +164,33 @@ describe('QuerySourceSkolemized', () => {
     expect(sourceInner.queryBindings).not.toHaveBeenCalled();
   });
 
+  it('should pass the same deskolemized operation to the inner source for repeated calls', async() => {
+    const op = AF.createJoin([ AF.createPattern(
+      DF.namedNode('s'),
+      DF.namedNode('p'),
+      new BlankNodeScoped('bc_0_a1', DF.namedNode('urn:comunica_skolem:source_0:a1')),
+    ) ]);
+    const context = new ActionContext({ [KeysInitQuery.dataFactory.name]: DF });
+    await source.queryBindings(op, context, undefined).toArray();
+    await source.queryBindings(op, context, undefined).toArray();
+    const calls = jest.mocked(sourceInner.queryBindings).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][0]).not.toBe(op);
+    expect(calls[1][0]).toBe(calls[0][0]);
+  });
+
+  it('should remember operations that are not in scope', async() => {
+    const op = AF.createJoin([ AF.createPattern(
+      DF.namedNode('s'),
+      DF.namedNode('p'),
+      new BlankNodeScoped('bc_0_a1', DF.namedNode('urn:comunica_skolem:source_1:a1')),
+    ) ]);
+    const context = new ActionContext({ [KeysInitQuery.dataFactory.name]: DF });
+    await expect(source.queryBindings(op, context, undefined)).toEqualBindingsStream([]);
+    await expect(source.queryBindings(op, context, undefined)).toEqualBindingsStream([]);
+    expect(sourceInner.queryBindings).not.toHaveBeenCalled();
+  });
+
   describe('queryBindingsSynchronous', () => {
     const context = new ActionContext({ [KeysInitQuery.dataFactory.name]: DF });
     const inScope = AF.createPattern(
