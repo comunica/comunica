@@ -29,7 +29,7 @@ import {
 import type * as RDF from '@rdfjs/types';
 import { Parser as SparqlParser } from '@traqula/parser-sparql-1-2';
 import type { AsyncIterator } from 'asynciterator';
-import { TransformIterator, wrap } from 'asynciterator';
+import { ArrayIterator, TransformIterator, wrap } from 'asynciterator';
 import type { ISparqlEndpointFetcherRequestOptions } from 'fetch-sparql-endpoint';
 import { SparqlEndpointFetcher } from 'fetch-sparql-endpoint';
 import { LRUCache } from 'lru-cache';
@@ -284,17 +284,23 @@ export class QuerySourceSparql implements IQuerySource {
     }
 
     const bindings: BindingsStream = new TransformIterator(async() => {
-      // Prepare queries
-      const operation = await operationPromise;
-      const variables: RDF.Variable[] = algebraUtils.inScopeVariables(operation);
-      // Join bindings modify the operation, so it is no longer equivalent to the original query string.
-      const queryString = options?.joinBindings ? undefined : QuerySourceSparql.getQueryStringAsIs(operation, context);
-      const selectQuery: string = queryString ??
-        await this.operationToSelectQuery(this.algebraFactory, operation, variables);
-      const undefVariables = QuerySourceSparql.getOperationUndefs(operation);
+      try {
+        // Prepare queries
+        const operation = await operationPromise;
+        const variables: RDF.Variable[] = algebraUtils.inScopeVariables(operation);
+        // Join bindings modify the operation, so it is no longer equivalent to the original query string.
+        const queryString = options?.joinBindings ?
+          undefined :
+          QuerySourceSparql.getQueryStringAsIs(operation, context);
+        const selectQuery: string = queryString ??
+          await this.operationToSelectQuery(this.algebraFactory, operation, variables);
+        const undefVariables = QuerySourceSparql.getOperationUndefs(operation);
 
-      this.reportSourceQuery(context, selectQuery);
-      return this.queryBindingsRemote(this.url, selectQuery, variables, context, undefVariables);
+        this.reportSourceQuery(context, selectQuery);
+        return await this.queryBindingsRemote(this.url, selectQuery, variables, context, undefVariables);
+      } catch (error: unknown) {
+        return QuerySourceSparql.emptyIfDestroyed(bindings, error);
+      }
     }, { autoStart: false });
     this.attachMetadata(bindings, context, operationPromise);
 
@@ -302,13 +308,15 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   public queryQuads(operation: Algebra.Operation, context: IActionContext): AsyncIterator<RDF.Quad> {
-    const quads = wrap<any>((async() => {
+    const quads: AsyncIterator<RDF.Quad> = wrap<any>((async() => {
       const query: string = QuerySourceSparql.getQueryStringAsIs(operation, context) ??
         await this.operationToQuery(operation);
       this.reportSourceQuery(context, query);
-      const rawStream = await this.endpointFetcher.fetchTriples(this.url, query, this.getRequestOptions(context));
-      return rawStream;
-    })(), { autoStart: false, maxBufferSize: Number.POSITIVE_INFINITY });
+      return this.endpointFetcher.fetchTriples(this.url, query, this.getRequestOptions(context));
+    })().catch((error: unknown) => QuerySourceSparql.emptyIfDestroyed(quads, error)), {
+      autoStart: false,
+      maxBufferSize: Number.POSITIVE_INFINITY,
+    });
     this.attachMetadata(quads, context, Promise.resolve((<Algebra.Operation & { input: any }>operation).input));
     return quads;
   }
@@ -921,6 +929,18 @@ export class QuerySourceSparql implements IQuerySource {
       }).filter(([ _, v ]) => Boolean(v));
       return this.bindingsFactory.bindings(bindings);
     });
+  }
+
+  /**
+   * Return an empty stream instead of the given error if the given stream was destroyed.
+   * @param stream The stream of which the source could not be created.
+   * @param error The error of creating the source.
+   */
+  public static emptyIfDestroyed<T>(stream: AsyncIterator<T>, error: unknown): AsyncIterator<T> {
+    if (stream.done) {
+      return new ArrayIterator<T>([], { autoStart: false });
+    }
+    throw error;
   }
 
   /**

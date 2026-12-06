@@ -35,6 +35,12 @@ export class CliArgsHandlerHttp implements ICliArgsHandler {
           default: 60,
           group: 'Recommended options:',
         },
+        stoppedQueryTimeout: {
+          type: 'number',
+          describe: 'Time in seconds until a worker should be restarted if an aborted query has not stopped ' +
+            '(0 to never restart)',
+          default: 5,
+        },
         update: {
           alias: 'u',
           type: 'boolean',

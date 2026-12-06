@@ -1889,6 +1889,32 @@ describe('QuerySourceSparql', () => {
       );
     }
 
+    it('should not emit an error of a request that fails after the stream was destroyed', async() => {
+      let rejectRequest: (error: Error) => void = () => {};
+      let requested: () => void;
+      const request = new Promise<void>((resolve) => {
+        requested = resolve;
+      });
+      source = createSourceWithMediator({
+        mediate: () => new Promise((_resolve, reject) => {
+          rejectRequest = reject;
+          requested();
+        }),
+      });
+      const stream = source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO), ctx);
+      stream.on('data', () => {
+        // Start the request
+      });
+      await request;
+      stream.destroy();
+      const onError = jest.fn();
+      stream.on('error', onError);
+
+      rejectRequest(new Error('aborted'));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(onError).not.toHaveBeenCalled();
+    });
+
     it('should abort the request when its results are not read until the end', async() => {
       let requestContext: IActionContext | undefined;
       const body = new Readable({
@@ -2354,6 +2380,43 @@ describe('QuerySourceSparql', () => {
   });
 
   describe('queryQuads', () => {
+    it('should not emit an error of a request that fails after the stream was destroyed', async() => {
+      let rejectRequest: (error: Error) => void = () => {};
+      const thisMediator: any = {
+        mediate: () => new Promise((_resolve, reject) => {
+          rejectRequest = reject;
+        }),
+      };
+      source = new QuerySourceSparql(
+        url,
+        url,
+        ctx,
+        thisMediator,
+        mediatorQuerySerialize,
+        'values',
+        DF,
+        AF,
+        BF,
+        false,
+        64,
+        10,
+        true,
+        true,
+        0,
+        false,
+        {},
+      );
+      const stream = source.queryQuads(AF.createConstruct(AF.createPattern(iriS, DF.variable('p'), iriO), []), ctx);
+      await new Promise(resolve => setImmediate(resolve));
+      stream.destroy();
+      const onError = jest.fn();
+      stream.on('error', onError);
+
+      rejectRequest(new Error('aborted'));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(onError).not.toHaveBeenCalled();
+    });
+
     it('should return data', async() => {
       const thisMediator: any = {
         mediate: jest.fn(() => ({
