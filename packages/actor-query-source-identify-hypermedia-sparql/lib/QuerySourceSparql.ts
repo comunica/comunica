@@ -473,7 +473,7 @@ export class QuerySourceSparql implements IQuerySource {
         }
 
         // Don't send count queries if disabled, if this is the only source of the query,
-        // for patterns that match all triples unless an exact count is needed, as the endpoint may scan all of them,
+        // for patterns that match all triples (unless an exact count is needed),
         // or if the endpoint did not answer one in time recently.
         if (!this.cardinalityCountQueries || context.get(KeysQueryOperation.querySources)?.length === 1 ||
           (QuerySourceSparql.isUnboundPattern(operation) &&
