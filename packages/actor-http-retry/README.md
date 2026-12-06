@@ -44,7 +44,7 @@ and `POST` requests of SPARQL queries, but not of SPARQL updates.
 
 ### Config Parameters
 
-* `rateLimitRetryCount`: The number of retries for rate-limited requests if no retry count is set in the context, defaults to `2`. Set to `0` to disable retries if no retry count is set in the context.
+* `rateLimitRetryCount`: The number of retries for rate-limited requests if no retry count is set in the context, defaults to `2`.
 * `rateLimitRetryDelayFallback`: The delay in milliseconds before retrying a rate-limited request without `Retry-After` header if no retry count and retry delay fallback are set in the context, defaults to `1000`.
 
 ### Context Parameters
