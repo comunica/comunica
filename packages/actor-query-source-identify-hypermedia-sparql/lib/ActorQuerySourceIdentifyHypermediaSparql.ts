@@ -89,8 +89,6 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
   }
 
   public async run(action: IActionQuerySourceIdentifyHypermedia): Promise<IActorQuerySourceIdentifyHypermediaOutput> {
-    // Forced SPARQL sources keep their given URL, as service description redirects (e.g. to a landing page)
-    // do not move the endpoint. This matches the single forced source case, which skips the service description.
     const serviceUrl = (action.forceSourceType ?? this.forceSourceType) ?
       action.originalUrl ?? action.url :
       action.metadata.sparqlService || action.url;
