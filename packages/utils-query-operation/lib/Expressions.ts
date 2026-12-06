@@ -48,3 +48,23 @@ export function canExpressionBeUndef(
   // Quoted triples may contain variables, whose evaluation can fail.
   return term.termType === 'Quad';
 }
+
+/**
+ * Get the variables that the given expression requires to be bound to be true,
+ * via BOUND calls that are the expression or are within its top-level conjunctions.
+ * @param expression An expression.
+ * @return An array of variables, which can be empty.
+ */
+export function getExpressionBoundVariables(expression: Algebra.Expression): RDF.Variable[] {
+  if (isKnownSubType(expression, Algebra.ExpressionTypes.OPERATOR)) {
+    if (expression.operator === '&&') {
+      return uniqTerms(expression.args.flatMap(arg => getExpressionBoundVariables(arg)));
+    }
+    const [ arg ] = expression.args;
+    if (expression.operator === 'bound' && isKnownSubType(arg, Algebra.ExpressionTypes.TERM) &&
+      arg.term.termType === 'Variable') {
+      return [ arg.term ];
+    }
+  }
+  return [];
+}

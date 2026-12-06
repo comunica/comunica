@@ -18,6 +18,7 @@ import type * as RDF from '@rdfjs/types';
  * It rewrites a filter over a join, with an equality such as FILTER(STR(?a) = STR(?b)) between join entries that
  * are not joined otherwise, so both entries bind their side of the equality to a new variable.
  * The entries are then joined on that variable, instead of filtering their cross product.
+ * Results where that variable is unbound are removed before the join, as the equality errors for them.
  */
 export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimizeQueryOperation {
   public static readonly KEY_VARIABLE_PREFIX = '__comunica_join_key_';
@@ -104,8 +105,10 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
       const rightIndex = ActorOptimizeQueryOperationFilterEqualityJoin.getEntryIndex(entryVariables, right);
       if (leftIndex >= 0 && rightIndex >= 0 && groups[leftIndex] !== groups[rightIndex]) {
         const key = createKeyVariable();
-        entries[leftIndex] = algebraFactory.createExtend(entries[leftIndex], key, left);
-        entries[rightIndex] = algebraFactory.createExtend(entries[rightIndex], key, right);
+        entries[leftIndex] = ActorOptimizeQueryOperationFilterEqualityJoin
+          .bindKey(entries[leftIndex], key, left, algebraFactory);
+        entries[rightIndex] = ActorOptimizeQueryOperationFilterEqualityJoin
+          .bindKey(entries[rightIndex], key, right, algebraFactory);
         entryVariables[leftIndex].add(key.value);
         entryVariables[rightIndex].add(key.value);
         mergeGroups(groups[leftIndex], groups[rightIndex]);
@@ -119,6 +122,27 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
     const filterJoined = algebraUtils
       .copyMetadata(algebraFactory.createFilter(algebraFactory.createJoin(entries, false), filter.expression), filter);
     return algebraFactory.createProject(filterJoined, algebraUtils.inScopeVariables(filter));
+  }
+
+  /**
+   * Bind an expression to a key variable over an operation, keeping only the results where the key is bound.
+   * This lets joins on the key assume that it is never undefined.
+   * @param operation An operation.
+   * @param key The key variable.
+   * @param expression The expression to bind.
+   * @param algebraFactory An algebra factory.
+   * @return The operation with the bound key.
+   */
+  public static bindKey(
+    operation: Algebra.Operation,
+    key: RDF.Variable,
+    expression: Algebra.Expression,
+    algebraFactory: AlgebraFactory,
+  ): Algebra.Operation {
+    return algebraFactory.createFilter(
+      algebraFactory.createExtend(operation, key, expression),
+      algebraFactory.createOperatorExpression('bound', [ algebraFactory.createTermExpression(key) ]),
+    );
   }
 
   /**

@@ -3769,6 +3769,21 @@ describe('QuerySourceSparql', () => {
       )).toEqual([ DF.variable('unbound'), DF.variable('p2') ]);
     });
 
+    it('should handle a filter that requires undefs to be bound', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createFilter(
+          AF.createLeftJoin(
+            AF.createPattern(iriS, DF.variable('p1'), iriO),
+            AF.createJoin([
+              AF.createPattern(iriS, DF.variable('p2'), iriO),
+              AF.createPattern(iriS, DF.variable('p3'), iriO),
+            ]),
+          ),
+          AF.createOperatorExpression('bound', [ AF.createTermExpression(DF.variable('p2')) ]),
+        ),
+      )).toEqual([ DF.variable('p3') ]);
+    });
+
     it('should handle values with undefs', () => {
       expect(QuerySourceSparql.getOperationUndefs(
         AF.createValues(
