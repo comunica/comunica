@@ -9,6 +9,9 @@ and recursively resolving those operations by delegating to the [Query Operation
 
 By default, it will bind in a depth-first manner, but this can be changed to breadth-first iteration if needed.
 
+Results of a bound operation are reused for later bindings that produce the same bound operation,
+also while that operation is still being evaluated.
+
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).
 

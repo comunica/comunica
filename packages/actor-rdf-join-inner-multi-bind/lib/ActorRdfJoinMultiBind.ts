@@ -29,7 +29,13 @@ import {
   materializeOperation,
 } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import { ArrayIterator, MultiTransformIterator, TransformIterator, UnionIterator } from 'asynciterator';
+import {
+  ArrayIterator,
+  MappingIterator,
+  MultiTransformIterator,
+  TransformIterator,
+  UnionIterator,
+} from 'asynciterator';
 
 /**
  * A comunica Multi-way Bind RDF Join Actor.
@@ -70,6 +76,13 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
 
   /**
    * Wrap an operation binder so it avoids duplicate identical requests.
+   *
+   * Bindings that agree on the variables of the operations produce the same bound operations,
+   * so the results of a bound operation are kept and reused for later identical ones.
+   * An identical bound operation that is still being evaluated is awaited instead of evaluated again,
+   * and its results are reused once all of them are produced.
+   * This is safe in bind streams, as these read the results of a bound operation independently of later ones.
+   *
    * @param operations The operations that are bound.
    * @param operationBinder A callback to retrieve the bindings stream of bound operations.
    * @param bindingsMax The max bindings of a bound operation to keep, or 0 to disable reuse.
@@ -87,6 +100,8 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     // Intermediary results with equal variables produce the same bound operations
     const variables = algebraUtils.getVariableNames(operations);
     const reusableBindings = new Map<string, Bindings[]>();
+    // Bound operations that are being evaluated, resolving to all their bindings, or undefined if these are not kept
+    const pendingBindings = new Map<string, Promise<Bindings[] | undefined>>();
     let reusableBindingsTotal = 0;
     return async(boundOperations: Algebra.Operation[], operationBindings: Bindings): Promise<BindingsStream> => {
       const key = bindingsToString(operationBindings.filter((_, variable) => variables.has(variable.value)));
@@ -94,9 +109,30 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
       if (reused) {
         return new ArrayIterator(reused, { autoStart: false });
       }
+      const pending = pendingBindings.get(key);
+      if (pending) {
+        const pendingReused = await pending;
+        if (pendingReused) {
+          return new ArrayIterator(pendingReused, { autoStart: false });
+        }
+      }
 
-      // Record bindings
+      // Record bindings, and let identical bound operations await them.
+      // This must happen before awaiting anything, so that identical bound operations in the same tick find it.
       let recorded: Bindings[] | undefined = [];
+      let resolvePending: ((bindings: Bindings[] | undefined) => void) | undefined;
+      if (!pendingBindings.has(key)) {
+        pendingBindings.set(key, new Promise((resolve) => {
+          resolvePending = resolve;
+        }));
+      }
+      const settlePending = (): void => {
+        if (resolvePending) {
+          pendingBindings.delete(key);
+          resolvePending(recorded);
+          resolvePending = undefined;
+        }
+      };
       const keepRecorded = (): void => {
         if (recorded && !reusableBindings.has(key)) {
           if (reusableBindingsTotal + recorded.length > bindingsTotalMax) {
@@ -106,17 +142,31 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
           reusableBindings.set(key, recorded);
           reusableBindingsTotal += recorded.length;
         }
+        settlePending();
       };
-      const source = await operationBinder(boundOperations, operationBindings);
+      const discardRecorded = (): void => {
+        recorded = undefined;
+        settlePending();
+      };
+
+      let source: BindingsStream;
+      try {
+        source = await operationBinder(boundOperations, operationBindings);
+      } catch (error: unknown) {
+        discardRecorded();
+        throw error;
+      }
       source.on('end', keepRecorded);
-      return source.map((bindings) => {
+      source.on('error', discardRecorded);
+      // Results that are not all produced, such as when the stream is closed early, are not kept.
+      return new EndNotifyingMappingIterator(source, (bindings) => {
         if (recorded && recorded.length < bindingsMax) {
           recorded.push(bindings);
         } else {
-          recorded = undefined;
+          discardRecorded();
         }
         return bindings;
-      });
+      }, discardRecorded);
     };
   }
 
@@ -548,4 +598,22 @@ export type BindOrder = 'depth-first' | 'breadth-first';
 export interface IActorRdfJoinMultiBindTestSideData extends IActorRdfJoinTestSideData {
   entriesUnsorted: IJoinEntryWithMetadata[];
   entriesSorted: IJoinEntryWithMetadata[];
+}
+
+/**
+ * A mapping iterator that calls a callback once it ended, also when it was closed or destroyed early.
+ */
+class EndNotifyingMappingIterator extends MappingIterator<Bindings, Bindings> {
+  public constructor(
+    source: BindingsStream,
+    map: (bindings: Bindings) => Bindings,
+    private readonly onEnd: () => void,
+  ) {
+    super(source, map);
+  }
+
+  protected override _end(destroy: boolean): void {
+    super._end(destroy);
+    this.onEnd();
+  }
 }
