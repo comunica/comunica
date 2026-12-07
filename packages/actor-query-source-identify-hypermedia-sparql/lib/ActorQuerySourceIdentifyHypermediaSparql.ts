@@ -1,4 +1,5 @@
 import type { MediatorHttp } from '@comunica/bus-http';
+import type { ActorHttpInvalidateListenable, IActionHttpInvalidate } from '@comunica/bus-http-invalidate';
 import type { MediatorMergeBindingsContext } from '@comunica/bus-merge-bindings-context';
 import type { MediatorQuerySerialize } from '@comunica/bus-query-serialize';
 import type {
@@ -37,11 +38,13 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
   public readonly forceGetIfUrlLengthBelow: number;
   public readonly sparqlServerSoftwarePatterns: RegExp[];
   public readonly countAvoidDuration: number;
+  public readonly httpInvalidator: ActorHttpInvalidateListenable;
   /**
    * For each endpoint of which a COUNT query failed or took too long,
    * the times until which no COUNT queries are sent to each endpoint.
    * Times for patterns and more complex operations are stored separately,
    * since they usually have different costs for endpoints.
+   * These are reset when the HTTP cache of the endpoint is invalidated.
    */
   protected readonly countAvoidUntil = new Map<string, { patterns: number; operations: number }>();
 
@@ -63,6 +66,14 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
       args.sparqlServerSoftwarePatterns ?? []
     ).map(pattern => new RegExp(pattern, 'u'));
     this.countAvoidDuration = args.countAvoidDuration;
+    this.httpInvalidator = args.httpInvalidator;
+    this.httpInvalidator.addInvalidateListener(({ url }: IActionHttpInvalidate) => {
+      if (url) {
+        this.countAvoidUntil.delete(url);
+      } else {
+        this.countAvoidUntil.clear();
+      }
+    });
   }
 
   public checkServerSoftware(serverSoftware?: string): boolean {
@@ -222,12 +233,19 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
   sparqlServerSoftwarePatterns?: string[];
   /**
    * If a COUNT query times out for an endpoint, no further COUNT queries will be sent anymore to
-   * that specific endpoint for this duration (in ms).
+   * that specific endpoint for this duration (in ms), or until its HTTP cache is invalidated.
    * A value of 0 or less disables this.
    * @range {integer}
    * @default {3600000}
    */
   countAvoidDuration: number;
+  /* eslint-disable max-len */
+  /**
+   * An actor that listens to HTTP invalidation events, which reset the COUNT avoidance of endpoints.
+   * @default {<default_invalidator> a <npmd:@comunica/bus-http-invalidate/^5.0.0/components/ActorHttpInvalidateListenable.jsonld#ActorHttpInvalidateListenable>}
+   */
+  httpInvalidator: ActorHttpInvalidateListenable;
+  /* eslint-enable max-len */
 }
 
 export type BindMethod = 'values' | 'union' | 'filter';

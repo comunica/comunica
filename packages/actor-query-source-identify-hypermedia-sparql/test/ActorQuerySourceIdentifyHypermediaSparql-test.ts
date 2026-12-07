@@ -1,3 +1,4 @@
+import type { IActionHttpInvalidate } from '@comunica/bus-http-invalidate';
 import { ActorQuerySourceIdentifyHypermedia } from '@comunica/bus-query-source-identify-hypermedia';
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
@@ -16,6 +17,11 @@ const mediatorQuerySerialize: any = {
 
 const DF = new DataFactory();
 
+const invalidateListeners: ((action: IActionHttpInvalidate) => void)[] = [];
+const httpInvalidator: any = {
+  addInvalidateListener: (listener: (action: IActionHttpInvalidate) => void) => invalidateListeners.push(listener),
+};
+
 describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
   let bus: any;
   let context: IActionContext;
@@ -31,9 +37,9 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
     });
 
     it('should be a ActorQuerySourceIdentifyHypermediaSparql constructor', () => {
-      expect(new (<any> ActorQuerySourceIdentifyHypermediaSparql)({ name: 'actor', bus }))
+      expect(new (<any> ActorQuerySourceIdentifyHypermediaSparql)({ name: 'actor', bus, httpInvalidator }))
         .toBeInstanceOf(ActorQuerySourceIdentifyHypermediaSparql);
-      expect(new (<any> ActorQuerySourceIdentifyHypermediaSparql)({ name: 'actor', bus }))
+      expect(new (<any> ActorQuerySourceIdentifyHypermediaSparql)({ name: 'actor', bus, httpInvalidator }))
         .toBeInstanceOf(ActorQuerySourceIdentifyHypermedia);
     });
 
@@ -51,6 +57,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
       actor = new ActorQuerySourceIdentifyHypermediaSparql({
         name: 'actor',
         bus,
+        httpInvalidator,
         mediatorHttp: <any> 'mediator',
         checkUrlSuffix: true,
         forceHttpGet: false,
@@ -119,6 +126,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
         actor = new ActorQuerySourceIdentifyHypermediaSparql({
           name: 'actor',
           bus,
+          httpInvalidator,
           mediatorHttp: <any>'mediator',
           checkUrlSuffix: false,
           forceHttpGet: false,
@@ -140,6 +148,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
         actor = new ActorQuerySourceIdentifyHypermediaSparql({
           name: 'actor',
           bus,
+          httpInvalidator,
           mediatorHttp: <any>'mediator',
           checkUrlSuffix: false,
           forceHttpGet: false,
@@ -161,6 +170,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
         actor = new ActorQuerySourceIdentifyHypermediaSparql({
           name: 'actor',
           bus,
+          httpInvalidator,
           mediatorHttp: <any>'mediator',
           checkUrlSuffix: false,
           forceHttpGet: false,
@@ -188,6 +198,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
         actor = new ActorQuerySourceIdentifyHypermediaSparql({
           name: 'actor',
           bus,
+          httpInvalidator,
           mediatorHttp: <any>'mediator',
           checkUrlSuffix: false,
           forceHttpGet: false,
@@ -244,6 +255,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
         actor = new ActorQuerySourceIdentifyHypermediaSparql({
           name: 'actor',
           bus,
+          httpInvalidator,
           mediatorHttp: <any>'mediator',
           checkUrlSuffix: false,
           forceHttpGet: false,
@@ -271,6 +283,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
         actor = new ActorQuerySourceIdentifyHypermediaSparql({
           name: 'actor',
           bus,
+          httpInvalidator,
           mediatorHttp: <any>'mediator',
           checkUrlSuffix: false,
           forceHttpGet: false,
@@ -340,6 +353,22 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
         actor.createCountAvoidance('URL', context)!.activate(true);
         expect(actor.createCountAvoidance('URL', context)!.isActive(true)).toBe(true);
         expect(actor.createCountAvoidance('OTHER', context)!.isActive(true)).toBe(false);
+      });
+
+      it('should be reset for an endpoint when its HTTP cache is invalidated', () => {
+        actor.createCountAvoidance('URL', context)!.activate(true);
+        actor.createCountAvoidance('OTHER', context)!.activate(false);
+        invalidateListeners.at(-1)!({ url: 'URL', context });
+        expect(actor.createCountAvoidance('URL', context)!.isActive(true)).toBe(false);
+        expect(actor.createCountAvoidance('OTHER', context)!.isActive(false)).toBe(true);
+      });
+
+      it('should be reset for all endpoints when the whole HTTP cache is invalidated', () => {
+        actor.createCountAvoidance('URL', context)!.activate(true);
+        actor.createCountAvoidance('OTHER', context)!.activate(false);
+        invalidateListeners.at(-1)!({ context });
+        expect(actor.createCountAvoidance('URL', context)!.isActive(true)).toBe(false);
+        expect(actor.createCountAvoidance('OTHER', context)!.isActive(false)).toBe(false);
       });
 
       it('should log a warning when it becomes active', () => {
@@ -441,6 +470,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
         actor = new ActorQuerySourceIdentifyHypermediaSparql({
           name: 'actor',
           bus,
+          httpInvalidator,
           mediatorHttp: <any> 'mediator',
           checkUrlSuffix: true,
           forceHttpGet: false,
