@@ -385,7 +385,8 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   protected async sendAsk(operation: Algebra.Ask, context: IActionContext, queryAsIs?: string): Promise<boolean> {
-    const query = queryAsIs ?? await this.operationToQuery(operation);
+    const triples = queryAsIs ? undefined : QuerySourceSparql.triplesToString(operation.input);
+    const query = queryAsIs ?? (triples ? `ASK WHERE { ${triples} }` : await this.operationToQuery(operation));
     this.reportSourceQuery(context, query);
     return this.endpointFetcher.fetchAsk(this.url, query, this.getRequestOptions(context));
   }
@@ -410,21 +411,24 @@ export class QuerySourceSparql implements IQuerySource {
    */
   protected async sendAskQueriesAsSelect(batch: IAskBatchQuery[]): Promise<boolean[]> {
     const variables = batch.map((_, index) => this.dataFactory.variable(`ask${index}`));
-    let operation: Algebra.Operation = this.algebraFactory.createBgp([]);
-    for (const [ index, entry ] of batch.entries()) {
-      // Some endpoints correlate equally named variables of different EXISTS expressions,
-      // so we make the variables of each ASK query unique.
-      const input = algebraUtils.renameVariables(
-        entry.operation.input,
-        variable => this.dataFactory.variable(`${variable.value}_b${index}`),
-      );
-      operation = this.algebraFactory.createExtend(
-        operation,
-        variables[index],
-        this.algebraFactory.createExistenceExpression(false, input),
-      );
+    let query = QuerySourceSparql.askQueriesToSelectQuery(batch);
+    if (!query) {
+      let operation: Algebra.Operation = this.algebraFactory.createBgp([]);
+      for (const [ index, entry ] of batch.entries()) {
+        // Some endpoints correlate equally named variables of different EXISTS expressions,
+        // so we make the variables of each ASK query unique.
+        const input = algebraUtils.renameVariables(
+          entry.operation.input,
+          variable => this.dataFactory.variable(`${variable.value}_b${index}`),
+        );
+        operation = this.algebraFactory.createExtend(
+          operation,
+          variables[index],
+          this.algebraFactory.createExistenceExpression(false, input),
+        );
+      }
+      query = await this.operationToQuery(this.algebraFactory.createProject(operation, variables));
     }
-    const query = await this.operationToQuery(this.algebraFactory.createProject(operation, variables));
     for (const entry of batch) {
       this.reportSourceQuery(entry.context, query);
     }
@@ -441,6 +445,24 @@ export class QuerySourceSparql implements IQuerySource {
       const value = bindings[0]?.get(variable)?.value;
       return value !== 'false' && value !== '0';
     });
+  }
+
+  /**
+   * Serialize ASK queries over patterns or BGPs in the default graph directly as the SELECT query of
+   * sendAskQueriesAsSelect, as the query serializer is slow for the many ASK queries of a federated query.
+   * @param batch The ASK queries.
+   * @return The query, or undefined if an ASK query cannot be serialized directly.
+   */
+  public static askQueriesToSelectQuery(batch: IAskBatchQuery[]): string | undefined {
+    const projections: string[] = [];
+    for (const [ index, entry ] of batch.entries()) {
+      const triples = QuerySourceSparql.triplesToString(entry.operation.input, `_b${index}`);
+      if (!triples) {
+        return undefined;
+      }
+      projections.push(`( EXISTS { ${triples} } AS ?ask${index} )`);
+    }
+    return `SELECT ${projections.join(' ')} WHERE { }`;
   }
 
   /**
@@ -599,6 +621,14 @@ export class QuerySourceSparql implements IQuerySource {
    * @returns {string} Query string for a COUNT query over the operation.
    */
   public async operationToNormalizedCountQuery(operation: Algebra.Operation): Promise<string> {
+    // Patterns are serialized directly, as the query serializer is slow for the many COUNT queries and
+    // cache keys of a federated query.
+    if (isKnownOperation(operation, Algebra.Types.PATTERN)) {
+      const countQuery = QuerySourceSparql.patternToNormalizedCountQuery(operation);
+      if (countQuery) {
+        return countQuery;
+      }
+    }
     const normalizedOperation = isKnownOperation(operation, Algebra.Types.PATTERN) ?
       this.algebraFactory.createPattern(
         operation.subject.termType === 'Variable' ? this.dataFactory.variable('s') : operation.subject,
@@ -611,6 +641,71 @@ export class QuerySourceSparql implements IQuerySource {
       this.algebraFactory,
       normalizedOperation,
     );
+  }
+
+  /**
+   * Serialize a COUNT query over a pattern in the default graph, with its variables named s, p and o,
+   * as operationToNormalizedCountQuery does with the query serializer, except for xsd:string literals,
+   * which are written without their datatype.
+   * @param pattern A pattern.
+   * @return The query, or undefined if the pattern is not in the default graph or has terms that cannot be
+   *         serialized directly.
+   */
+  public static patternToNormalizedCountQuery(pattern: Algebra.Pattern): string | undefined {
+    const triple = QuerySourceSparql.patternToString(pattern, (_, index) => NORMALIZED_VARIABLES[index]);
+    return triple && `SELECT ( COUNT( * ) AS ?count ) WHERE { ${triple} }`;
+  }
+
+  /**
+   * Serialize the triples of a pattern or BGP in the default graph, as the query serializer does,
+   * except for xsd:string literals, which are written without their datatype.
+   * @param operation An operation.
+   * @param variableSuffix A suffix for the name of each variable.
+   * @return The triples, or undefined if the operation is not such a pattern or non-empty BGP,
+   *         or has terms that cannot be serialized directly.
+   */
+  public static triplesToString(operation: Algebra.Operation, variableSuffix = ''): string | undefined {
+    const patterns = isKnownOperation(operation, Algebra.Types.BGP) ? operation.patterns : [ operation ];
+    const triples: string[] = [];
+    for (const pattern of patterns) {
+      const triple = isKnownOperation(pattern, Algebra.Types.PATTERN) && QuerySourceSparql.patternToString(
+        pattern,
+        variable => /^\w+$/u.test(variable.value) ? `?${variable.value}${variableSuffix}` : undefined,
+      );
+      if (!triple) {
+        return undefined;
+      }
+      triples.push(triple);
+    }
+    return triples.length > 0 ? triples.join(' ') : undefined;
+  }
+
+  /**
+   * Serialize a pattern in the default graph as a triple, as the query serializer does,
+   * except for xsd:string literals, which are written without their datatype.
+   * @param pattern A pattern.
+   * @param variableToString Serializes the variable at the given index in the pattern.
+   * @return The triple, or undefined if the pattern is not in the default graph, or has terms that cannot be
+   *         serialized directly.
+   */
+  public static patternToString(
+    pattern: Algebra.Pattern,
+    variableToString: (variable: RDF.Variable, index: number) => string | undefined,
+  ): string | undefined {
+    if (pattern.graph.termType !== 'DefaultGraph') {
+      return undefined;
+    }
+    const terms: string[] = [];
+    for (const [ index, term ] of [ pattern.subject, pattern.predicate, pattern.object ].entries()) {
+      const value = term.termType === 'Variable' ?
+        variableToString(term, index) :
+        QuerySourceSparql.termToString(term);
+      if (!value) {
+        return undefined;
+      }
+      terms.push(value);
+    }
+    return `${terms.join(' ')} .`;
   }
 
   /**
@@ -1228,6 +1323,7 @@ export class QuerySourceSparql implements IQuerySource {
 }
 
 const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
+const NORMALIZED_VARIABLES = [ '?s', '?p', '?o' ];
 const LITERAL_ESCAPES: Record<string, string> = { '"': '\\"', '\\': '\\\\', '\n': '\\n', '\r': '\\r' };
 
 /**

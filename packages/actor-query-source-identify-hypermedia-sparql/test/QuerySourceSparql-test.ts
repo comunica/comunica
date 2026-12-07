@@ -3306,6 +3306,39 @@ describe('QuerySourceSparql', () => {
       ]);
     });
 
+    describe('serialized directly or with the query serializer', () => {
+      it.each([
+        [ 'a pattern', patternB, true ],
+        [ 'a BGP', AF.createBgp([ patternA, patternB ]), true ],
+        [ 'a literal', AF.createPattern(DF.variable('s'), iriP, DF.literal('a"b', 'en')), true ],
+        [ 'a pattern in a named graph', AF.createPattern(DF.variable('s'), iriP, iriO, DF.namedNode('ex:g')), false ],
+        [ 'a variable that is not a word', AF.createPattern(DF.variable('s-1'), iriP, iriO), false ],
+        [ 'an empty BGP', AF.createBgp([]), false ],
+        [ 'a join', AF.createJoin([ patternA, patternB ]), false ],
+      ])('should send an ASK query over %s as the query serializer does', async(_, input, directly) => {
+        await source.queryBoolean(AF.createAsk(input), ctx);
+        expect(mediatorQuerySerialize.mediate).toHaveBeenCalledTimes(directly ? 0 : 1);
+        jest.spyOn(QuerySourceSparql, 'triplesToString').mockReturnValueOnce(undefined);
+        await source.queryBoolean(AF.createAsk(input), ctx);
+        expect(queries[0]).toBe(queries[1]);
+      });
+
+      it.each([
+        [ 'a pattern', patternB, true ],
+        [ 'a BGP', AF.createBgp([ patternA, patternB ]), true ],
+        [ 'a pattern in a named graph', AF.createPattern(DF.variable('s'), iriP, iriO, DF.namedNode('ex:g')), false ],
+        [ 'a join', AF.createJoin([ patternA, patternB ]), false ],
+      ])('should send a batch with an ASK query over %s as the query serializer does', async(_, input, directly) => {
+        respond = () => askBindings({ ask0: 'true', ask1: 'true' });
+        const askQueries = [ patternA, input ].map(operation => ({ operation: AF.createAsk(operation), context: ctx }));
+        await (<any> source).sendAskQueriesAsSelect(askQueries);
+        expect(mediatorQuerySerialize.mediate).toHaveBeenCalledTimes(directly ? 0 : 1);
+        jest.spyOn(QuerySourceSparql, 'askQueriesToSelectQuery').mockReturnValueOnce(undefined);
+        await (<any> source).sendAskQueriesAsSelect(askQueries);
+        expect(queries[0]).toBe(queries[1]);
+      });
+    });
+
     it('should consider numeric false values and assume results without a value', async() => {
       respond = () => askBindings({ ask0: '0', ask2: 'true' });
       const answers = Promise.all([
@@ -3612,6 +3645,75 @@ describe('QuerySourceSparql', () => {
       [ 'a blank node', DF.blankNode('a'), undefined ],
     ])('should serialize %s', (_, term, expected) => {
       expect(QuerySourceSparql.termToString(<RDF.Term | undefined> term)).toBe(expected);
+    });
+  });
+
+  describe('patternToNormalizedCountQuery', () => {
+    it.each([
+      [
+        'a pattern of variables',
+        AF.createPattern(DF.variable('a'), DF.variable('b'), DF.variable('c')),
+        'SELECT ( COUNT( * ) AS ?count ) WHERE { ?s ?p ?o . }',
+      ],
+      [
+        'a pattern of terms',
+        AF.createPattern(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.literal('o', 'en')),
+        'SELECT ( COUNT( * ) AS ?count ) WHERE { <ex:s> <ex:p> "o"@en . }',
+      ],
+      [
+        'a pattern with a string literal, without its datatype',
+        AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.literal('o')),
+        'SELECT ( COUNT( * ) AS ?count ) WHERE { ?s <ex:p> "o" . }',
+      ],
+      [
+        'a pattern in a named graph',
+        AF.createPattern(DF.variable('a'), DF.variable('b'), DF.variable('c'), DF.namedNode('ex:g')),
+        undefined,
+      ],
+      [
+        'a pattern with a blank node',
+        AF.createPattern(DF.blankNode('a'), DF.variable('b'), DF.variable('c')),
+        undefined,
+      ],
+    ])('should serialize %s', (_, pattern, expected) => {
+      expect(QuerySourceSparql.patternToNormalizedCountQuery(pattern)).toBe(expected);
+    });
+  });
+
+  describe('operationToNormalizedCountQuery', () => {
+    it.each([
+      [ 'variables', AF.createPattern(DF.variable('a'), DF.variable('b'), DF.variable('c')) ],
+      [ 'IRIs', AF.createPattern(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.variable('c')) ],
+      [ 'a language-tagged literal', AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.literal('o', 'en')) ],
+      [
+        'a typed literal',
+        AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.literal('1', DF.namedNode('ex:t'))),
+      ],
+      [
+        'a literal with escapes',
+        AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.literal('a"b\\c\nd\re', 'en')),
+      ],
+      [
+        'an integer literal',
+        AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.literal('1', DF.namedNode('http://www.w3.org/2001/XMLSchema#integer'))),
+      ],
+    ])('should serialize a pattern with %s as the query serializer does', async(_, pattern) => {
+      const normalized = AF.createPattern(
+        pattern.subject.termType === 'Variable' ? DF.variable('s') : pattern.subject,
+        pattern.predicate.termType === 'Variable' ? DF.variable('p') : pattern.predicate,
+        pattern.object.termType === 'Variable' ? DF.variable('o') : pattern.object,
+      );
+      await expect(source.operationToNormalizedCountQuery(pattern)).resolves
+        .toBe(await source.operationToCountQuery(DF, AF, normalized));
+    });
+
+    it.each([
+      AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('c'), DF.namedNode('ex:g')),
+      AF.createPattern(DF.namedNode('ex:s'), DF.variable('b'), DF.literal('o'), DF.namedNode('ex:g')),
+    ])('should use the query serializer for patterns that cannot be serialized directly', async(pattern) => {
+      jest.spyOn(source, 'operationToCountQuery');
+      await source.operationToNormalizedCountQuery(pattern);
+      expect(source.operationToCountQuery).toHaveBeenCalledTimes(1);
     });
   });
 
