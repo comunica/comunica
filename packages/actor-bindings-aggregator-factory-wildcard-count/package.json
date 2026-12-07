@@ -42,7 +42,7 @@
     "@comunica/types": "^5.5.1",
     "@comunica/utils-expression-evaluator": "^5.5.1",
     "@rdfjs/types": "*",
-    "big-collections": "^1.0.1",
+    "big-collections": "^1.1.0",
     "rdf-string": "^2.0.1"
   }
 }

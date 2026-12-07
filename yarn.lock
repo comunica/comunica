@@ -4189,10 +4189,10 @@ benchmark@^2.1.4:
     lodash "^4.17.4"
     platform "^1.3.3"
 
-big-collections@^1.0.1:
-  version "1.0.1"
-  resolved "https://registry.yarnpkg.com/big-collections/-/big-collections-1.0.1.tgz#4201687e5c463434b5440e52732c8208c3c3d35a"
-  integrity sha512-ZTw1LHOHNJbUxyfAJnJMOhWw2FgDh5X5azuHRCHp3lt5k2Gir+vf5lqBcF1oa/O1CJUkMEmX79u+AJFhtIzLpw==
+big-collections@^1.1.0:
+  version "1.1.0"
+  resolved "https://registry.yarnpkg.com/big-collections/-/big-collections-1.1.0.tgz#3e42ce74c304655178601e3f4abd94291d4d8bab"
+  integrity sha512-W1b8QrWd6esIZ/sxtxlTrOZI7QId5AoAnnQP/ANMjPsTWxTV9qn9FIrG6bJ7G7rCtuB3a7W71iKTx2kiqMG8Kg==
 
 bignumber.js@^11.0.0:
   version "11.0.0"
