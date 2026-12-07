@@ -1,31 +1,108 @@
 import { KeysInitQuery } from '@comunica/context-entries';
-import type { IActionContext, MetadataVariable, RdfVariant } from '@comunica/types';
-import { Algebra } from '@comunica/utils-algebra';
+import type { BoundTermType, IActionContext, MetadataVariable, RdfVariant } from '@comunica/types';
+import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
 import { indexVariables } from './OperationVariables';
-import type { TermType } from './TermTypes';
-import { ANY_TERM_TYPES, termTypesOf, termTypesOfPosition, TRIPLE_POSITIONS, uniteTermTypes } from './TermTypes';
+import {
+  ANY_TERM_TYPES,
+  termTypesOfPosition,
+  termTypesOfVariable,
+  TRIPLE_POSITIONS,
+  uniteTermTypes,
+} from './TermTypes';
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
+
+/**
+ * The operators that evaluate to a literal, whatever their arguments.
+ */
+const LITERAL_OPERATORS = [
+  // Logic, comparisons and tests
+  '!',
+  '!=',
+  '&&',
+  '<',
+  '<=',
+  '=',
+  '>',
+  '>=',
+  '||',
+  'bound',
+  'contains',
+  'haslang',
+  'haslangdir',
+  'in',
+  'isblank',
+  'isiri',
+  'isliteral',
+  'isnumeric',
+  'istriple',
+  'isuri',
+  'langmatches',
+  'notin',
+  'regex',
+  'sameterm',
+  'strends',
+  'strstarts',
+  // Numerics
+  '*',
+  '+',
+  '-',
+  '/',
+  'abs',
+  'ceil',
+  'day',
+  'floor',
+  'hours',
+  'minutes',
+  'month',
+  'rand',
+  'round',
+  'seconds',
+  'strlen',
+  'uminus',
+  'uplus',
+  'year',
+  // Strings
+  'concat',
+  'encode_for_uri',
+  'lang',
+  'langdir',
+  'lcase',
+  'md5',
+  'replace',
+  'sha1',
+  'sha256',
+  'sha384',
+  'sha512',
+  'str',
+  'strafter',
+  'strbefore',
+  'struuid',
+  'substr',
+  'tz',
+  'ucase',
+  // Literal constructors and dates
+  'now',
+  'strdt',
+  'strlang',
+  'strlangdir',
+  'timezone',
+];
 
 /**
  * The term types of the value of each operator whose arguments do not decide it.
  * An operator missing here can evaluate to any term.
  */
-const OPERATOR_TERM_TYPES = new Map(([
-  [[ 'Literal' ], `
-    ! != && < <= = > >= || bound contains haslang haslangdir in isblank isiri isliteral isnumeric istriple isuri
-    langmatches notin regex sameterm strends strstarts
-    * + - / abs ceil day floor hours minutes month rand round seconds strlen uminus uplus year
-    concat encode_for_uri lang langdir lcase md5 replace sha1 sha256 sha384 sha512 str strafter strbefore struuid
-    substr tz ucase
-    now strdt strlang strlangdir timezone
-  ` ],
-  [[ 'NamedNode' ], 'datatype iri uri uuid' ],
-  [[ 'BlankNode' ], 'bnode' ],
-  [[ 'Quad' ], 'triple' ],
-] satisfies [TermType[], string][]).flatMap(([ termTypes, operators ]) =>
-  operators.trim().split(/\s+/u).map(operator => <const> [ operator, termTypes ])));
+const OPERATOR_TERM_TYPES = new Map<string, readonly BoundTermType[]>([
+  ...LITERAL_OPERATORS.map(operator => <const> [ operator, [ 'Literal' ]]),
+  [ 'datatype', [ 'NamedNode' ]],
+  [ 'iri', [ 'NamedNode' ]],
+  [ 'uri', [ 'NamedNode' ]],
+  [ 'uuid', [ 'NamedNode' ]],
+  [ 'bnode', [ 'BlankNode' ]],
+  [ 'triple', [ 'Quad' ]],
+]);
 
 /**
  * Analyses expressions evaluated over the solutions of an operation, from the variables of those solutions.
@@ -44,52 +121,51 @@ export class ExpressionAnalysis {
   }
 
   /**
-   * The term types an expression can evaluate to, for an engine that replaces no error with a value.
+   * The term types an expression can evaluate to without error.
    * @param expression The expression, such as `?v`, `STR(?v)` or `COUNT(?v)`.
    * @return Its term types, any where the expression does not decide them.
    */
-  public termTypesOf(expression: Algebra.Expression): readonly TermType[] {
-    switch (expression.subType) {
-      case Algebra.ExpressionTypes.TERM:
-        return this.termTypesOfTerm((<Algebra.TermExpression> expression).term);
-      case Algebra.ExpressionTypes.OPERATOR:
-        return this.termTypesOfOperator(<Algebra.OperatorExpression> expression);
-      case Algebra.ExpressionTypes.AGGREGATE: {
-        // MIN, MAX and SAMPLE give one of the values they aggregate, the others compute a literal.
-        const { aggregator, expression: aggregated } = <Algebra.AggregateExpression> expression;
-        return [ 'max', 'min', 'sample' ].includes(aggregator) ? this.termTypesOf(aggregated) : [ 'Literal' ];
-      }
-      case Algebra.ExpressionTypes.EXISTENCE:
-        return [ 'Literal' ];
-      case Algebra.ExpressionTypes.NAMED: {
-        // A function of the XSD namespace is a cast to one of its datatypes, unlike an extension aggregate.
-        const { name, aggregate } = <Algebra.NamedExpression> expression;
-        return !aggregate && name.value.startsWith(XSD) ? [ 'Literal' ] : ANY_TERM_TYPES;
-      }
-      default:
-        return ANY_TERM_TYPES;
+  public termTypesOf(expression: Algebra.Expression): readonly BoundTermType[] {
+    if (isKnownSubType(expression, Algebra.ExpressionTypes.TERM)) {
+      return this.termTypesOfTerm(expression.term);
     }
+    if (isKnownSubType(expression, Algebra.ExpressionTypes.OPERATOR)) {
+      return this.termTypesOfOperator(expression);
+    }
+    if (isKnownSubType(expression, Algebra.ExpressionTypes.AGGREGATE)) {
+      // MIN, MAX and SAMPLE give one of the values they aggregate, the others compute a literal.
+      const { aggregator, expression: aggregated } = expression;
+      return [ 'max', 'min', 'sample' ].includes(aggregator) ? this.termTypesOf(aggregated) : [ 'Literal' ];
+    }
+    if (isKnownSubType(expression, Algebra.ExpressionTypes.EXISTENCE)) {
+      return [ 'Literal' ];
+    }
+    if (isKnownSubType(expression, Algebra.ExpressionTypes.NAMED)) {
+      // A function of the XSD namespace is a cast to one of its datatypes, unlike an extension aggregate.
+      return !expression.aggregate && expression.name.value.startsWith(XSD) ? [ 'Literal' ] : ANY_TERM_TYPES;
+    }
+    return ANY_TERM_TYPES;
   }
 
   /**
-   * Whether an expression evaluates without error in every solution:
-   * it is a term that certainly evaluates, a `TRIPLE` of expressions that certainly evaluate to terms their position
-   * admits, or a `SUBJECT`, `PREDICATE` or `OBJECT` of an expression that certainly evaluates to a triple term.
+   * Whether an expression evaluates without error in every solution.
    * @param expression The expression, such as `?v`, `<<( ?s ?p ?o )>>` or `SUBJECT(?v)`.
    * @return Whether it certainly evaluates, false where this cannot be told.
    */
   public certainlyEvaluates(expression: Algebra.Expression): boolean {
-    if (expression.subType === Algebra.ExpressionTypes.TERM) {
-      return this.termCertainlyEvaluates((<Algebra.TermExpression> expression).term);
+    if (isKnownSubType(expression, Algebra.ExpressionTypes.TERM)) {
+      return this.termCertainlyEvaluates(expression.term);
     }
-    if (expression.subType !== Algebra.ExpressionTypes.OPERATOR) {
+    if (!isKnownSubType(expression, Algebra.ExpressionTypes.OPERATOR)) {
       return false;
     }
-    const { operator, args } = <Algebra.OperatorExpression> expression;
+    const { operator, args } = expression;
+    // TRIPLE evaluates if each argument evaluates to a term its position admits.
     if (operator === 'triple' && args.length === TRIPLE_POSITIONS.length) {
       return TRIPLE_POSITIONS.every((position, index) =>
         this.certainlyEvaluates(args[index]) && this.positionAdmits(position, this.termTypesOf(args[index])));
     }
+    // SUBJECT, PREDICATE and OBJECT evaluate if their argument evaluates to a triple term.
     return isTripleAccessor(operator, args) &&
       this.certainlyEvaluates(args[0]) &&
       admitsOnly(this.termTypesOf(args[0]), [ 'Quad' ]);
@@ -100,8 +176,10 @@ export class ExpressionAnalysis {
    * @param term The term, such as `?v` or `<ex:a>`.
    * @return Those of the input variable for a variable, none where the input does not have it in scope.
    */
-  protected termTypesOfTerm(term: RDF.Term): readonly TermType[] {
-    return term.termType === 'Variable' ? termTypesOf(this.inputVariables.get(term.value)) : [ term.termType ];
+  protected termTypesOfTerm(term: RDF.Term): readonly BoundTermType[] {
+    return term.termType === 'Variable' ?
+      termTypesOfVariable(this.inputVariables.get(term.value)) :
+        [ <BoundTermType> term.termType ];
   }
 
   /**
@@ -109,7 +187,7 @@ export class ExpressionAnalysis {
    * @param expression The operator expression.
    * @return Its term types.
    */
-  protected termTypesOfOperator(expression: Algebra.OperatorExpression): readonly TermType[] {
+  protected termTypesOfOperator(expression: Algebra.OperatorExpression): readonly BoundTermType[] {
     const { operator, args } = expression;
     // COALESCE gives one of its arguments, IF one of its branches.
     if (operator === 'coalesce' || operator === 'if') {
@@ -147,7 +225,7 @@ export class ExpressionAnalysis {
    * @param termTypes The term types.
    * @return Whether the position admits them, false for no term types, as no value then exists.
    */
-  protected positionAdmits(position: typeof TRIPLE_POSITIONS[number], termTypes: readonly TermType[]): boolean {
+  protected positionAdmits(position: typeof TRIPLE_POSITIONS[number], termTypes: readonly BoundTermType[]): boolean {
     return admitsOnly(termTypes, termTypesOfPosition(position, this.rdfVariant));
   }
 }
@@ -168,6 +246,6 @@ function isTripleAccessor(operator: string, args: Algebra.Expression[]): operato
  * @param admitted The admitted term types.
  * @return Whether there is at least one term type, and every one is admitted.
  */
-function admitsOnly(termTypes: readonly TermType[], admitted: readonly TermType[]): boolean {
+function admitsOnly(termTypes: readonly BoundTermType[], admitted: readonly BoundTermType[]): boolean {
   return termTypes.length > 0 && termTypes.every(termType => admitted.includes(termType));
 }

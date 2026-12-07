@@ -84,6 +84,12 @@ export type MetadataBindings = IMetadata<RDF.Variable> & {
    */
   variables: MetadataVariable[];
 };
+
+/**
+ * The type of a term a variable can be bound to.
+ */
+export type BoundTermType = 'NamedNode' | 'BlankNode' | 'Literal' | 'Quad';
+
 export type MetadataVariable = {
   /**
    * The variable.
@@ -98,7 +104,7 @@ export type MetadataVariable = {
    * The term types this variable can be bound to, where undefined means any term type.
    * An empty array means that the variable is never bound.
    */
-  termTypes?: RDF.Term['termType'][];
+  termTypes?: BoundTermType[];
   /**
    * The number of distinct values this variable takes in the bindings stream.
    * Only set by sources that can determine it cheaply; the cardinality is the fallback upper bound.

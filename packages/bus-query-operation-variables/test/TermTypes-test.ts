@@ -1,9 +1,10 @@
 import { DataFactory } from 'rdf-data-factory';
 import {
+  admitsAnyTermType,
   ANY_TERM_TYPES,
   intersectTermTypes,
   RESOURCE_TERM_TYPES,
-  termTypesOf,
+  termTypesOfVariable,
   termTypesOfPosition,
   uniteTermTypes,
 } from '../lib/TermTypes';
@@ -11,18 +12,28 @@ import {
 const DF = new DataFactory();
 
 describe('TermTypes', () => {
-  describe('termTypesOf', () => {
+  describe('termTypesOfVariable', () => {
     it('should give no term types for a variable out of scope', () => {
-      expect(termTypesOf(undefined)).toEqual([]);
+      expect(termTypesOfVariable(undefined)).toEqual([]);
     });
 
     it('should give any term type for a variable without term types', () => {
-      expect(termTypesOf({ variable: DF.variable('x'), canBeUndef: false })).toBe(ANY_TERM_TYPES);
+      expect(termTypesOfVariable({ variable: DF.variable('x'), canBeUndef: false })).toBe(ANY_TERM_TYPES);
     });
 
     it('should give the term types of a variable', () => {
-      expect(termTypesOf({ variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'Literal' ]}))
+      expect(termTypesOfVariable({ variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'Literal' ]}))
         .toEqual([ 'Literal' ]);
+    });
+  });
+
+  describe('admitsAnyTermType', () => {
+    it('should hold for every term type in any order', () => {
+      expect(admitsAnyTermType([ 'Quad', 'Literal', 'BlankNode', 'NamedNode' ])).toBe(true);
+    });
+
+    it('should not hold for some term types', () => {
+      expect(admitsAnyTermType(RESOURCE_TERM_TYPES)).toBe(false);
     });
   });
 

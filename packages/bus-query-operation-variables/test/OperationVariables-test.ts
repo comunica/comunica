@@ -5,17 +5,22 @@ import { DataFactory } from 'rdf-data-factory';
 import {
   indexVariables,
   joinedVariables,
+  KEY_CONTEXT_OPERATION_VARIABLES_CACHE,
   mediateOperationVariables,
-  meetVariables,
   narrowVariable,
+  neverBoundVariable,
+  projectVariables,
+  tightenVariables,
   unitedVariables,
+  withTermTypes,
 } from '../lib/OperationVariables';
 
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);
 
 function variable(name: string, canBeUndef: boolean, termTypes?: MetadataVariable['termTypes']): MetadataVariable {
-  return { variable: DF.variable(name), canBeUndef, termTypes };
+  const untypedVariable = { variable: DF.variable(name), canBeUndef };
+  return termTypes ? { ...untypedVariable, termTypes } : untypedVariable;
 }
 
 describe('OperationVariables', () => {
@@ -26,19 +31,40 @@ describe('OperationVariables', () => {
     });
   });
 
+  describe('withTermTypes', () => {
+    it('should set term types', () => {
+      expect(withTermTypes(variable('x', false, [ 'Literal' ]), [ 'NamedNode' ]))
+        .toStrictEqual(variable('x', false, [ 'NamedNode' ]));
+    });
+
+    it('should leave out term types admitting any term type', () => {
+      expect(withTermTypes(variable('x', false, [ 'Literal' ]), [ 'Quad', 'Literal', 'BlankNode', 'NamedNode' ]))
+        .toStrictEqual(variable('x', false));
+    });
+  });
+
   describe('narrowVariable', () => {
     it('should keep the term types both admit', () => {
       expect(narrowVariable(variable('x', true, [ 'NamedNode', 'Literal' ]), [ 'Literal', 'Quad' ]))
-        .toEqual(variable('x', true, [ 'Literal' ]));
+        .toStrictEqual(variable('x', true, [ 'Literal' ]));
     });
 
     it('should narrow a variable without term types', () => {
-      expect(narrowVariable(variable('x', false), [ 'Literal' ])).toEqual(variable('x', false, [ 'Literal' ]));
+      expect(narrowVariable(variable('x', false), [ 'Literal' ])).toStrictEqual(variable('x', false, [ 'Literal' ]));
     });
 
-    it('should leave a variable narrowed by every term type', () => {
-      const x = variable('x', false);
-      expect(narrowVariable(x, [ 'Quad', 'Literal', 'BlankNode', 'NamedNode' ])).toBe(x);
+    it('should leave a variable without term types narrowed by every term type without term types', () => {
+      expect(narrowVariable(variable('x', false), [ 'Quad', 'Literal', 'BlankNode', 'NamedNode' ]))
+        .toStrictEqual(variable('x', false));
+    });
+  });
+
+  describe('projectVariables', () => {
+    it('should select the variables of the input, and never bind the others', () => {
+      expect(projectVariables(
+        [ variable('x', false), variable('y', false, [ 'Literal' ]) ],
+        [ DF.variable('y'), DF.variable('z') ],
+      )).toStrictEqual([ variable('y', false, [ 'Literal' ]), neverBoundVariable(DF.variable('z')) ]);
     });
   });
 
@@ -48,19 +74,14 @@ describe('OperationVariables', () => {
         [ variable('x', false, [ 'NamedNode', 'Literal' ]) ],
         [ variable('x', true, [ 'BlankNode' ]) ],
         [ variable('x', false, [ 'Literal' ]) ],
-      ])).toEqual([ variable('x', false, [ 'Literal' ]) ]);
+      ])).toStrictEqual([ variable('x', false, [ 'Literal' ]) ]);
     });
 
     it('should make a variable bound by no input certainly possibly undefined with the term types of any', () => {
       expect(joinedVariables([
         [ variable('x', true, [ 'NamedNode' ]), variable('y', false) ],
         [ variable('x', true, [ 'Literal' ]) ],
-      ])).toEqual([ variable('x', true, [ 'NamedNode', 'Literal' ]), variable('y', false, [
-        'NamedNode',
-        'BlankNode',
-        'Literal',
-        'Quad',
-      ]) ]);
+      ])).toStrictEqual([ variable('x', true, [ 'NamedNode', 'Literal' ]), variable('y', false) ]);
     });
   });
 
@@ -69,21 +90,25 @@ describe('OperationVariables', () => {
       expect(unitedVariables([
         [ variable('x', false, [ 'NamedNode' ]), variable('y', false, [ 'Literal' ]) ],
         [ variable('x', false, [ 'Literal' ]) ],
-      ])).toEqual([ variable('x', false, [ 'NamedNode', 'Literal' ]), variable('y', true, [ 'Literal' ]) ]);
+      ])).toStrictEqual([ variable('x', false, [ 'NamedNode', 'Literal' ]), variable('y', true, [ 'Literal' ]) ]);
     });
 
     it('should make a variable possibly undefined if an input may not bind it', () => {
       expect(unitedVariables([[ variable('x', true, [ 'NamedNode' ]) ], [ variable('x', false, [ 'NamedNode' ]) ]]))
-        .toEqual([ variable('x', true, [ 'NamedNode' ]) ]);
+        .toStrictEqual([ variable('x', true, [ 'NamedNode' ]) ]);
     });
   });
 
-  describe('meetVariables', () => {
-    it('should tighten variables with the bounds of the same name', () => {
-      expect(meetVariables(
+  describe('tightenVariables', () => {
+    it('should tighten variables with the static variables of the same name', () => {
+      expect(tightenVariables(
         [ variable('x', true), variable('y', true, [ 'Literal' ]), variable('z', true) ],
         [ variable('x', false, [ 'NamedNode' ]), variable('y', true, [ 'Literal', 'Quad' ]) ],
-      )).toEqual([ variable('x', false, [ 'NamedNode' ]), variable('y', true, [ 'Literal' ]), variable('z', true) ]);
+      )).toStrictEqual([
+        variable('x', false, [ 'NamedNode' ]),
+        variable('y', true, [ 'Literal' ]),
+        variable('z', true),
+      ]);
     });
   });
 
@@ -91,23 +116,37 @@ describe('OperationVariables', () => {
     const context = new ActionContext();
     const operation = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('o'));
     const fallback = [ variable('s', true), variable('o', true) ];
+    const variables = [ variable('s', false, [ 'NamedNode' ]) ];
+    let actor: { runObservable: jest.Mock };
+    let mediator: any;
+
+    beforeEach(() => {
+      actor = { runObservable: jest.fn().mockResolvedValue({ variables }) };
+      mediator = { mediateActor: jest.fn().mockResolvedValue(passTest(actor)) };
+    });
 
     it('should fall back to the variables in scope if no actor is subscribed', async() => {
-      const mediator = <any> { mediateActor: jest.fn().mockRejectedValue(new Error('no actors')) };
-      await expect(mediateOperationVariables(mediator, operation, context)).resolves.toEqual(fallback);
+      mediator.mediateActor.mockRejectedValue(new Error('no actors'));
+      await expect(mediateOperationVariables(mediator, operation, context)).resolves.toStrictEqual(fallback);
     });
 
     it('should fall back to the variables in scope if no actor handles the operation', async() => {
-      const mediator = <any> { mediateActor: jest.fn().mockResolvedValue(failTest('unsupported')) };
-      await expect(mediateOperationVariables(mediator, operation, context)).resolves.toEqual(fallback);
+      mediator.mediateActor.mockResolvedValue(failTest('unsupported'));
+      await expect(mediateOperationVariables(mediator, operation, context)).resolves.toStrictEqual(fallback);
     });
 
     it('should run the actor handling the operation', async() => {
-      const variables = [ variable('s', false, [ 'NamedNode' ]) ];
-      const actor = { runObservable: jest.fn().mockResolvedValue({ variables }) };
-      const mediator = <any> { mediateActor: jest.fn().mockResolvedValue(passTest(actor)) };
       await expect(mediateOperationVariables(mediator, operation, context)).resolves.toBe(variables);
+      await expect(mediateOperationVariables(mediator, operation, context)).resolves.toBe(variables);
+      expect(actor.runObservable).toHaveBeenCalledTimes(2);
       expect(actor.runObservable).toHaveBeenCalledWith({ operation, context }, undefined);
+    });
+
+    it('should compute the variables of an operation once with a cache', async() => {
+      const cachingContext = context.set(KEY_CONTEXT_OPERATION_VARIABLES_CACHE, new WeakMap());
+      await expect(mediateOperationVariables(mediator, operation, cachingContext)).resolves.toBe(variables);
+      await expect(mediateOperationVariables(mediator, operation, cachingContext)).resolves.toBe(variables);
+      expect(actor.runObservable).toHaveBeenCalledTimes(1);
     });
   });
 });

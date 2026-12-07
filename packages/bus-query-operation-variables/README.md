@@ -18,8 +18,10 @@ $ yarn add @comunica/bus-query-operation-variables
 
 ## Usage
 
-Operations of a type no actor handles fall back to their variables in scope, each possibly undefined,
-when computed via `mediateOperationVariables`.
+Compute the variables of an operation via `mediateOperationVariables`,
+under which an operation of a type no actor handles falls back to its variables in scope, each possibly undefined.
+Results are cached per operation if the context holds a cache under `KEY_CONTEXT_OPERATION_VARIABLES_CACHE`,
+as [`@comunica/actor-query-operation-tighten-variables`](https://github.com/comunica/comunica/tree/master/packages/actor-query-operation-tighten-variables) provides for each query.
 
 ## Bus usage
 

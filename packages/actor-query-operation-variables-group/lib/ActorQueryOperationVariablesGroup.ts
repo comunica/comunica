@@ -3,10 +3,12 @@ import {
   ActorQueryOperationVariablesTypedMediated,
   ExpressionAnalysis,
   indexVariables,
-  narrowVariable,
+  projectVariables,
+  withTermTypes,
 } from '@comunica/bus-query-operation-variables';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
+import { canAggregateBeUndef } from '@comunica/utils-query-operation';
 
 /**
  * A comunica Group Query Operation Variables Actor.
@@ -19,16 +21,12 @@ export class ActorQueryOperationVariablesGroup extends ActorQueryOperationVariab
 
   protected async getVariables(operation: Algebra.Group, context: IActionContext): Promise<MetadataVariable[]> {
     const inputVariables = await this.getInputVariables(operation.input, context);
-    const input = indexVariables(inputVariables);
-    const expressions = new ExpressionAnalysis(inputVariables, context);
-    const keys = operation.variables
-      .map(variable => input.get(variable.value) ?? { variable, canBeUndef: true, termTypes: []});
-    // COUNT is the one aggregate that cannot fail; any other one can leave its target unbound.
-    const aggregates = operation.aggregates.map(aggregate => narrowVariable({
-      variable: aggregate.variable,
-      canBeUndef: aggregate.subType !== Algebra.ExpressionTypes.AGGREGATE || aggregate.aggregator !== 'count',
-    }, expressions.termTypesOf(aggregate)));
+    const expressionAnalysis = new ExpressionAnalysis(inputVariables, context);
+    const aggregates = operation.aggregates.map(aggregate => withTermTypes(
+      { variable: aggregate.variable, canBeUndef: canAggregateBeUndef(aggregate) },
+      expressionAnalysis.termTypesOf(aggregate),
+    ));
     // An aggregate writing a key overrides it.
-    return [ ...indexVariables([ ...keys, ...aggregates ]).values() ];
+    return [ ...indexVariables([ ...projectVariables(inputVariables, operation.variables), ...aggregates ]).values() ];
   }
 }

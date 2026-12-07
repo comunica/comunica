@@ -1,5 +1,9 @@
 import type { IActorQueryOperationVariablesArgs } from '@comunica/bus-query-operation-variables';
-import { ActorQueryOperationVariablesTyped, uniteTermTypes } from '@comunica/bus-query-operation-variables';
+import {
+  ActorQueryOperationVariablesTyped,
+  uniteTermTypes,
+  withTermTypes,
+} from '@comunica/bus-query-operation-variables';
 import type { MetadataVariable } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 
@@ -16,11 +20,10 @@ export class ActorQueryOperationVariablesValues extends ActorQueryOperationVaria
     return operation.variables.map((variable) => {
       const values = operation.bindings
         .flatMap(binding => variable.value in binding ? [ binding[variable.value] ] : []);
-      return {
-        variable,
-        canBeUndef: values.length < operation.bindings.length,
-        termTypes: uniteTermTypes(values.map(value => [ value.termType ])),
-      };
+      return withTermTypes(
+        { variable, canBeUndef: values.length < operation.bindings.length },
+        uniteTermTypes(values.map(value => [ value.termType ])),
+      );
     });
   }
 }

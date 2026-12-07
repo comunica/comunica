@@ -62,7 +62,6 @@ TS = undefined,
     const operation: O = <O> action.operation;
     const subContext = action.context.set(KeysQueryOperation.operation, operation);
     const output: IQueryOperationResult = await this.runOperation(operation, subContext, sideData);
-    this.tightenMetadataVariables(operation, subContext, output);
     if ('metadata' in output) {
       output.metadata = <any>
         cachifyMetadata<IMetadata<RDF.QuadTermName | RDF.Variable>, RDF.QuadTermName | RDF.Variable>(output.metadata);

@@ -48,3 +48,18 @@ export function canExpressionBeUndef(
   // Quoted triples may contain variables, whose evaluation can fail.
   return term.termType === 'Quad';
 }
+
+/**
+ * Determine if an aggregate may leave its variable unbound, which happens when it errors or has no value for an
+ * empty group.
+ * @param aggregate An aggregate of a group operation.
+ * @return False for COUNT over a wildcard or a term, which can not error and count to 0 on empty groups,
+ * true otherwise.
+ */
+export function canAggregateBeUndef(aggregate: Algebra.BoundAggregate): boolean {
+  if (aggregate.aggregator !== 'count') {
+    return true;
+  }
+  const { subType } = aggregate.expression;
+  return subType !== Algebra.ExpressionTypes.WILDCARD && subType !== Algebra.ExpressionTypes.TERM;
+}

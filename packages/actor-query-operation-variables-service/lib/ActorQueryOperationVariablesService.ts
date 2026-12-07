@@ -19,8 +19,8 @@ export class ActorQueryOperationVariablesService extends ActorQueryOperationVari
   protected async getVariables(operation: Algebra.Service, context: IActionContext): Promise<MetadataVariable[]> {
     const variables = indexVariables(await this.getInputVariables(operation.input, context));
     if (operation.name.termType === 'Variable') {
-      const name = variables.get(operation.name.value) ?? { variable: operation.name, canBeUndef: true };
-      variables.set(operation.name.value, narrowVariable(name, [ 'NamedNode' ]));
+      const serviceNameVariable = variables.get(operation.name.value) ?? { variable: operation.name, canBeUndef: true };
+      variables.set(operation.name.value, narrowVariable(serviceNameVariable, [ 'NamedNode' ]));
     }
     // A SILENT service that fails yields a single empty solution, so then no variable is certainly bound.
     return [ ...variables.values() ].map(variable => operation.silent ? { ...variable, canBeUndef: true } : variable);

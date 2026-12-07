@@ -1,5 +1,5 @@
 import type { IActorQueryOperationVariablesTypedMediatedArgs } from '@comunica/bus-query-operation-variables';
-import { ActorQueryOperationVariablesTypedMediated, indexVariables } from '@comunica/bus-query-operation-variables';
+import { ActorQueryOperationVariablesTypedMediated, projectVariables } from '@comunica/bus-query-operation-variables';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 
@@ -14,8 +14,6 @@ export class ActorQueryOperationVariablesProject extends ActorQueryOperationVari
   }
 
   protected async getVariables(operation: Algebra.Project, context: IActionContext): Promise<MetadataVariable[]> {
-    const input = indexVariables(await this.getInputVariables(operation.input, context));
-    return operation.variables
-      .map(variable => input.get(variable.value) ?? { variable, canBeUndef: true, termTypes: []});
+    return projectVariables(await this.getInputVariables(operation.input, context), operation.variables);
   }
 }

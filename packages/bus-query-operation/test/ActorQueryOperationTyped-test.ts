@@ -115,23 +115,4 @@ describe('ActorQueryOperationTyped', () => {
       }), undefined);
     });
   });
-
-  describe('An ActorQueryOperationTyped instance with a variables mediator', () => {
-    it('should tighten the variables in the metadata of its output', async() => {
-      const variable = { variable: <any> { value: 'x' }, canBeUndef: false };
-      const runObservable = jest.fn().mockResolvedValue({ variables: [ variable ]});
-      const mediatorQueryOperationVariables = {
-        mediateActor: jest.fn().mockResolvedValue(passTest({ runObservable })),
-      };
-      const actor = new (<any> ActorQueryOperationTyped)({ name: 'actor', bus, mediatorQueryOperationVariables }, 'op');
-      actor.runOperation = () => Promise.resolve({
-        type: 'bindings',
-        metadata: async() => ({ state: { valid: true }, variables: [{ ...variable, canBeUndef: true }]}),
-      });
-
-      const output = await actor.run({ operation: { type: 'op' }, context: new ActionContext() });
-
-      await expect(output.metadata()).resolves.toEqual({ state: { valid: true }, variables: [ variable ]});
-    });
-  });
 });

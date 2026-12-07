@@ -2,7 +2,7 @@ import type { IActorQueryOperationVariablesTypedMediatedArgs } from '@comunica/b
 import {
   ActorQueryOperationVariablesTypedMediated,
   ExpressionAnalysis,
-  narrowVariable,
+  withTermTypes,
 } from '@comunica/bus-query-operation-variables';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
@@ -18,13 +18,13 @@ export class ActorQueryOperationVariablesExtend extends ActorQueryOperationVaria
 
   protected async getVariables(operation: Algebra.Extend, context: IActionContext): Promise<MetadataVariable[]> {
     const inputVariables = await this.getInputVariables(operation.input, context);
-    const expressions = new ExpressionAnalysis(inputVariables, context);
+    const expressionAnalysis = new ExpressionAnalysis(inputVariables, context);
     // Binding a variable the input binds already is an error, so the target is never one of the input.
     return [
       ...inputVariables.filter(variable => !variable.variable.equals(operation.variable)),
-      narrowVariable(
-        { variable: operation.variable, canBeUndef: !expressions.certainlyEvaluates(operation.expression) },
-        expressions.termTypesOf(operation.expression),
+      withTermTypes(
+        { variable: operation.variable, canBeUndef: !expressionAnalysis.certainlyEvaluates(operation.expression) },
+        expressionAnalysis.termTypesOf(operation.expression),
       ),
     ];
   }
