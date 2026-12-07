@@ -9,7 +9,6 @@ import { ActorHttp } from '@comunica/bus-http';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { failTest, passTestVoid } from '@comunica/core';
 import { stringify as stringifyStream } from '@jeswr/stream-to-string';
-import type { Readable } from 'readable-stream';
 import { resolve as resolveRelative } from 'relative-to-absolute-iri';
 import { DereferenceCachePolicyHttpWrapper } from './DereferenceCachePolicyHttpWrapper';
 
@@ -130,8 +129,8 @@ export abstract class ActorDereferenceHttpBase extends ActorDereference implemen
    * @param body The HTTP response body.
    * @return The readable stream.
    */
-  public static toClosableReadable(body: ReadableStream): IActorDereferenceOutput['data'] {
-    const data = <Readable & IActorDereferenceOutput['data']> ActorHttp.toNodeReadable(body);
+  protected static toClosableReadable(body: ReadableStream): IActorDereferenceOutput['data'] {
+    const data = <IActorDereferenceOutput['data'] & { destroy: () => void }> ActorHttp.toNodeReadable(body);
     data.close = () => {
       data.destroy();
     };

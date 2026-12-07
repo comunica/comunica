@@ -231,11 +231,9 @@ describe('ActorDereferenceHttp', () => {
     });
 
     it('should destroy a Node.JS response body when its data is closed', async() => {
-      const body = Readable.from([ 'DUMMY BODY' ]);
-      mediatorHttp.mediate = async() => ({ body, headers: new Headers(), status: 200, url: 'https://www.google.com/' });
       const output = await actor.run({ url: 'https://www.google.com/', context });
       await output.data.close!();
-      expect(body.destroyed).toBe(true);
+      expect((<Readable> output.data).destroyed).toBe(true);
     });
 
     it('should cancel a web response body when its data is closed', async() => {
@@ -248,8 +246,7 @@ describe('ActorDereferenceHttp', () => {
     });
 
     it('should return empty data for a response without a body', async() => {
-      mediatorHttp.mediate = async() => ({ body: null, headers: new Headers(), status: 200, url: 'https://www.google.com/' });
-      const output = await actor.run({ url: 'https://www.google.com/', context });
+      const output = await actor.run({ url: 'https://www.google.com/nobody', context });
       expect(output.exists).toBe(true);
       await expect(arrayifyStream(output.data)).resolves.toEqual([]);
     });
