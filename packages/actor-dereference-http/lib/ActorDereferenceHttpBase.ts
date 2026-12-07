@@ -130,10 +130,8 @@ export abstract class ActorDereferenceHttpBase extends ActorDereference implemen
    * @return The readable stream.
    */
   protected static toClosableReadable(body: ReadableStream): IActorDereferenceOutput['data'] {
-    const data = <IActorDereferenceOutput['data'] & { destroy: () => void }> ActorHttp.toNodeReadable(body);
-    data.close = () => {
-      data.destroy();
-    };
+    const data = <IActorDereferenceOutput['data'] & { destroy?: () => void }> ActorHttp.toNodeReadable(body);
+    data.close = () => data.destroy?.();
     return data;
   }
 

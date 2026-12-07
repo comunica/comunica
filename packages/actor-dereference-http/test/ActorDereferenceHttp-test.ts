@@ -236,6 +236,14 @@ describe('ActorDereferenceHttp', () => {
       expect((<Readable> output.data).destroyed).toBe(true);
     });
 
+    it('should not fail closing a Node.JS response body without destroy', async() => {
+      const body: any = Readable.from([ 'DUMMY BODY' ]);
+      body.destroy = undefined;
+      mediatorHttp.mediate = async() => ({ body, headers: new Headers(), status: 200, url: 'https://www.google.com/' });
+      const output = await actor.run({ url: 'https://www.google.com/', context });
+      expect(() => output.data.close!()).not.toThrow();
+    });
+
     it('should cancel a web response body when its data is closed', async() => {
       const cancel = jest.fn();
       const body = new ReadableStream({ cancel });
