@@ -18,7 +18,6 @@ import type * as RDF from '@rdfjs/types';
  * It rewrites a filter over a join, with an equality such as FILTER(STR(?a) = STR(?b)) between join entries that
  * are not joined otherwise, so both entries bind their side of the equality to a new variable.
  * The entries are then joined on that variable, instead of filtering their cross product.
- * Results where that variable is unbound are removed before the join, as the equality errors for them.
  */
 export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimizeQueryOperation {
   public static readonly KEY_VARIABLE_PREFIX = '__comunica_join_key_';

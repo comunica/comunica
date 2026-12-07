@@ -63,7 +63,6 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
 
     // eslint-disable-next-line ts/no-misused-promises
     const bindingsStream = output.bindingsStream.transform<Bindings>({ transform, autoStart: false });
-    // Variables that must be bound for the filter to pass are never undefined in its output.
     const boundVariables = getExpressionBoundVariables(operation.expression);
     return {
       type: 'bindings',

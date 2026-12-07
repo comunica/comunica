@@ -50,8 +50,7 @@ export function canExpressionBeUndef(
 }
 
 /**
- * Get the variables that the given expression requires to be bound to be true,
- * via BOUND calls that are the expression or are within its top-level conjunctions.
+ * Get the variables that are BOUND.
  * @param expression An expression.
  * @return An array of variables, which can be empty.
  */
