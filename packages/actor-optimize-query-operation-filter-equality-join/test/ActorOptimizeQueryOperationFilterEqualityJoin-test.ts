@@ -25,6 +25,13 @@ function str(name: string): Algebra.Expression {
   return AF.createOperatorExpression('str', [ variable(name) ]);
 }
 
+function bindKey(operation: Algebra.Operation, key: number, expression: Algebra.Expression): Algebra.Operation {
+  return AF.createFilter(
+    AF.createExtend(operation, DF.variable(`${KEY}${key}`), expression),
+    AF.createOperatorExpression('bound', [ variable(`${KEY}${key}`) ]),
+  );
+}
+
 function strEquals(left: string, right: string): Algebra.Expression {
   return AF.createOperatorExpression('=', [ str(left), str(right) ]);
 }
@@ -63,8 +70,8 @@ describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
       await expect(optimize(AF.createFilter(AF.createJoin([ left, right ]), expression))).resolves.toEqual(
         AF.createProject(
           AF.createFilter(AF.createJoin([
-            AF.createExtend(left, DF.variable(`${KEY}0`), str('x')),
-            AF.createExtend(right, DF.variable(`${KEY}0`), str('y')),
+            bindKey(left, 0, str('x')),
+            bindKey(right, 0, str('y')),
           ], false), expression),
           [ DF.variable('a'), DF.variable('x'), DF.variable('b'), DF.variable('y') ],
         ),
@@ -78,8 +85,8 @@ describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
       await expect(optimize(AF.createFilter(AF.createJoin([ left, right ]), expression))).resolves.toEqual(
         AF.createProject(
           AF.createFilter(AF.createJoin([
-            AF.createExtend(left, DF.variable(`${KEY}0`), str('x')),
-            AF.createExtend(right, DF.variable(`${KEY}0`), str('y')),
+            bindKey(left, 0, str('x')),
+            bindKey(right, 0, str('y')),
           ], false), expression),
           [ DF.variable('a'), DF.variable('x'), DF.variable('b'), DF.variable('y') ],
         ),
@@ -93,8 +100,8 @@ describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
       await expect(optimize(AF.createFilter(AF.createJoin([ left, right ]), expression))).resolves.toEqual(
         AF.createProject(
           AF.createFilter(AF.createJoin([
-            AF.createExtend(left, DF.variable(`${KEY}0`), variable('x')),
-            AF.createExtend(right, DF.variable(`${KEY}0`), variable('y')),
+            bindKey(left, 0, variable('x')),
+            bindKey(right, 0, variable('y')),
           ], false), expression),
           [ DF.variable('a'), DF.variable('x'), DF.variable('b'), DF.variable('y') ],
         ),
@@ -111,8 +118,8 @@ describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
       await expect(optimize(AF.createFilter(AF.createJoin([ left, right ]), expression))).resolves.toEqual(
         AF.createProject(
           AF.createFilter(AF.createJoin([
-            AF.createExtend(left, DF.variable(`${KEY}0`), str('x')),
-            AF.createExtend(right, DF.variable(`${KEY}0`), str('y')),
+            bindKey(left, 0, str('x')),
+            bindKey(right, 0, str('y')),
           ], false), expression),
           [ DF.variable('a'), DF.variable('x'), DF.variable('b'), DF.variable('y') ],
         ),
@@ -125,13 +132,9 @@ describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
       await expect(optimize(AF.createFilter(AF.createJoin(entries), expression))).resolves.toEqual(
         AF.createProject(
           AF.createFilter(AF.createJoin([
-            AF.createExtend(entries[0], DF.variable(`${KEY}0`), str('x')),
-            AF.createExtend(
-              AF.createExtend(entries[1], DF.variable(`${KEY}0`), str('y')),
-              DF.variable(`${KEY}1`),
-              str('y'),
-            ),
-            AF.createExtend(entries[2], DF.variable(`${KEY}1`), str('z')),
+            bindKey(entries[0], 0, str('x')),
+            bindKey(bindKey(entries[1], 0, str('y')), 1, str('y')),
+            bindKey(entries[2], 1, str('z')),
           ], false), expression),
           [ 'a', 'x', 'b', 'y', 'c', 'z' ].map(name => DF.variable(name)),
         ),
@@ -145,8 +148,8 @@ describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
       await expect(optimize(AF.createFilter(AF.createJoin([ left, right ], false), expression))).resolves.toEqual(
         AF.createProject(
           AF.createFilter(AF.createJoin([
-            AF.createExtend(left, DF.variable(`${KEY}0`), str('x')),
-            AF.createExtend(right, DF.variable(`${KEY}0`), str('y')),
+            bindKey(left, 0, str('x')),
+            bindKey(right, 0, str('y')),
           ], false), expression),
           [ 'a', 'x', 'v', 'b', 'y', 'w' ].map(name => DF.variable(name)),
         ),
@@ -158,8 +161,8 @@ describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
       const right = pattern('b', 'y');
       const expression = strEquals(`${KEY}0`, 'y');
       const result = <Algebra.Project> await optimize(AF.createFilter(AF.createJoin([ left, right ]), expression));
-      expect((<Algebra.Extend> (<Algebra.Join> (<Algebra.Filter> result.input).input).input[0]).variable)
-        .toEqual(DF.variable(`${KEY}1`));
+      expect((<Algebra.Extend> (<Algebra.Filter> (<Algebra.Join> (<Algebra.Filter> result.input).input).input[0])
+        .input).variable).toEqual(DF.variable(`${KEY}1`));
     });
 
     it('keeps the metadata of the filter', async() => {
@@ -175,14 +178,14 @@ describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
       const operation = AF.createFilter(AF.createJoin([ inner, pattern('c', 'z') ], false), strEquals('z', 'x'));
       const result = <Algebra.Project> await optimize(operation);
       const join = <Algebra.Join> (<Algebra.Filter> result.input).input;
-      expect(join.input[0]).toMatchObject({ type: 'extend', variable: DF.variable(`${KEY}1`), input: {
+      expect(join.input[0]).toMatchObject({ type: 'filter', input: { type: 'extend', variable: DF.variable(`${KEY}1`), input: {
         type: 'project',
         input: { type: 'filter', input: { type: 'join', input: [
-          { type: 'extend', variable: DF.variable(`${KEY}0`) },
-          { type: 'extend', variable: DF.variable(`${KEY}0`) },
+          { type: 'filter', input: { type: 'extend', variable: DF.variable(`${KEY}0`) }},
+          { type: 'filter', input: { type: 'extend', variable: DF.variable(`${KEY}0`) }},
         ]}},
-      }});
-      expect(join.input[1]).toMatchObject({ type: 'extend', variable: DF.variable(`${KEY}1`) });
+      }}});
+      expect(join.input[1]).toMatchObject({ type: 'filter', input: { type: 'extend', variable: DF.variable(`${KEY}1`) }});
     });
 
     it.each([

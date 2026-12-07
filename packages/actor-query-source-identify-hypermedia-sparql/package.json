@@ -42,6 +42,7 @@
   },
   "dependencies": {
     "@comunica/bus-http": "^5.5.1",
+    "@comunica/bus-http-invalidate": "^5.5.1",
     "@comunica/bus-merge-bindings-context": "^5.5.1",
     "@comunica/bus-query-serialize": "^5.5.1",
     "@comunica/bus-query-source-identify-hypermedia": "^5.5.1",

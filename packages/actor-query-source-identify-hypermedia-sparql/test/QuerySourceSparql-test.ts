@@ -3847,6 +3847,28 @@ describe('QuerySourceSparql', () => {
     });
   });
 
+  describe('operationToNormalizedCountQuery', () => {
+    it.each([
+      [
+        'the default graph',
+        AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('c')),
+        'SELECT ( COUNT( * ) AS ?count ) WHERE { ?s <ex:p> ?o . }',
+      ],
+      [
+        'a named graph',
+        AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('c'), DF.namedNode('ex:g')),
+        'SELECT ( COUNT( * ) AS ?count ) WHERE { GRAPH <ex:g> { ?s <ex:p> ?o . } }',
+      ],
+      [
+        'a variable graph',
+        AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('c'), DF.variable('h')),
+        'SELECT ( COUNT( * ) AS ?count ) WHERE { GRAPH ?g { ?s <ex:p> ?o . } }',
+      ],
+    ])('should count a pattern in %s', async(_, pattern, expected) => {
+      await expect(source.operationToNormalizedCountQuery(pattern)).resolves.toBe(expected);
+    });
+  });
+
   describe('getOperationUndefs', () => {
     it('should be empty for a triple pattern', () => {
       expect(QuerySourceSparql.getOperationUndefs(
@@ -3900,6 +3922,21 @@ describe('QuerySourceSparql', () => {
           AF.createPattern(iriS, DF.variable('p2'), iriO),
         ),
       )).toEqual([ DF.variable('unbound'), DF.variable('p2') ]);
+    });
+
+    it('should handle a filter that requires undefs to be bound', () => {
+      expect(QuerySourceSparql.getOperationUndefs(
+        AF.createFilter(
+          AF.createLeftJoin(
+            AF.createPattern(iriS, DF.variable('p1'), iriO),
+            AF.createJoin([
+              AF.createPattern(iriS, DF.variable('p2'), iriO),
+              AF.createPattern(iriS, DF.variable('p3'), iriO),
+            ]),
+          ),
+          AF.createOperatorExpression('bound', [ AF.createTermExpression(DF.variable('p2')) ]),
+        ),
+      )).toEqual([ DF.variable('p3') ]);
     });
 
     it('should handle values with undefs', () => {

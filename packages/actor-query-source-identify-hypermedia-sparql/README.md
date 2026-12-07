@@ -51,6 +51,8 @@ After installing, this package can be added to your engine's configuration as fo
 * `countTimeout`: Timeout in ms of how long count queries are allowed to take. If the timeout is reached, an infinity cardinality is returned. Defaults to `3000`.
 * `cardinalityCountQueries`: If count queries should be sent to obtain the cardinality of (sub)queries. If set to false, resulting cardinalities will always be considered infinity. Defaults to `true`
 * `cardinalityEstimateConstruction`: If cardinality estimates for larger queries should be constructed locally from (sub)query cardinalities when possible, which come from earlier count queries and from VoID descriptions of the endpoint. Defaults to `true`. If set to false, count queries will be sent for every operation at all levels, and VoID descriptions are not used.
+* `countAvoidDuration`: If a COUNT query times out for an endpoint, no further COUNT queries are sent to that endpoint for this duration in ms, or until its HTTP cache is invalidated. A value of 0 or less disables this. Defaults to `3600000`.
+* `httpInvalidator`: A mediator over the [HTTP invalidate bus](https://github.com/comunica/comunica/tree/master/packages/bus-http-invalidate).
 * `sparqlServerSoftwarePatterns`: An optional list of regular expressions to match against the `Server` HTTP response header. If a match is found, the source is identified as a SPARQL endpoint.
 
 ## Endpoint Server Header Report
