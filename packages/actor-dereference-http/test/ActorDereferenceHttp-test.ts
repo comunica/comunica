@@ -5,6 +5,7 @@ import { ActionContext, Bus } from '@comunica/core';
 import { LoggerVoid } from '@comunica/logger-void';
 import { MediatorRace } from '@comunica/mediator-race';
 import type { IActionContext, ICachePolicy } from '@comunica/types';
+import arrayifyStream from 'arrayify-stream';
 import { ActorDereferenceHttp } from '../lib/ActorDereferenceHttp';
 import { DereferenceCachePolicyHttpWrapper } from '../lib/DereferenceCachePolicyHttpWrapper';
 import '@comunica/utils-jest';
@@ -227,6 +228,30 @@ describe('ActorDereferenceHttp', () => {
       const output = await actor.run({ url: 'https://www.google.com/noweb', context });
       expect(output.url).toBe('https://www.google.com/index.html');
       expect(output.headers).toEqual(headers);
+    });
+
+    it('should destroy a Node.JS response body when its data is closed', async() => {
+      const body = Readable.from([ 'DUMMY BODY' ]);
+      mediatorHttp.mediate = async() => ({ body, headers: new Headers(), status: 200, url: 'https://www.google.com/' });
+      const output = await actor.run({ url: 'https://www.google.com/', context });
+      await output.data.close!();
+      expect(body.destroyed).toBe(true);
+    });
+
+    it('should cancel a web response body when its data is closed', async() => {
+      const cancel = jest.fn();
+      const body = new ReadableStream({ cancel });
+      mediatorHttp.mediate = async() => ({ body, headers: new Headers(), status: 200, url: 'https://www.google.com/' });
+      const output = await actor.run({ url: 'https://www.google.com/', context });
+      await output.data.close!();
+      expect(cancel).toHaveBeenCalledTimes(1);
+    });
+
+    it('should return empty data for a response without a body', async() => {
+      mediatorHttp.mediate = async() => ({ body: null, headers: new Headers(), status: 200, url: 'https://www.google.com/' });
+      const output = await actor.run({ url: 'https://www.google.com/', context });
+      expect(output.exists).toBe(true);
+      await expect(arrayifyStream(output.data)).resolves.toEqual([]);
     });
 
     it('should not run on a 404', async() => {

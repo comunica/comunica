@@ -9,6 +9,7 @@ import { ActorHttp } from '@comunica/bus-http';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { failTest, passTestVoid } from '@comunica/core';
 import { stringify as stringifyStream } from '@jeswr/stream-to-string';
+import type { Readable } from 'readable-stream';
 import { resolve as resolveRelative } from 'relative-to-absolute-iri';
 import { DereferenceCachePolicyHttpWrapper } from './DereferenceCachePolicyHttpWrapper';
 
@@ -107,7 +108,9 @@ export abstract class ActorDereferenceHttpBase extends ActorDereference implemen
     // Return the parsed quad stream and whether or not only triples are supported
     return {
       url,
-      data: exists ? ActorHttp.toNodeReadable(httpResponse.body) : emptyReadable(),
+      data: exists && httpResponse.body ?
+        ActorDereferenceHttpBase.toClosableReadable(httpResponse.body) :
+        emptyReadable(),
       exists,
       requestTime,
       status: httpResponse.status,
@@ -121,6 +124,19 @@ export abstract class ActorDereferenceHttpBase extends ActorDereference implemen
   }
 
   protected abstract getMaxAcceptHeaderLength(): number;
+
+  /**
+   * Convert an HTTP response body into a readable stream that cancels the response when it is closed.
+   * @param body The HTTP response body.
+   * @return The readable stream.
+   */
+  public static toClosableReadable(body: ReadableStream): IActorDereferenceOutput['data'] {
+    const data = <Readable & IActorDereferenceOutput['data']> ActorHttp.toNodeReadable(body);
+    data.close = () => {
+      data.destroy();
+    };
+    return data;
+  }
 
   public static async establishAcceptHeader(
     action: IActionDereference,

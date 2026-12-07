@@ -46,6 +46,7 @@
     "@comunica/core": "^5.5.1",
     "@comunica/types": "^5.5.1",
     "@jeswr/stream-to-string": "^2.0.0",
+    "readable-stream": "^4.8.0",
     "relative-to-absolute-iri": "^1.0.7"
   },
   "browser": {
