@@ -29,7 +29,7 @@ SELECT * WHERE {
   ?city ex:country ex:country1 .
 }`;
 
-type RequestType = 'count' | 'ask' | 'select';
+type RequestType = 'count' | 'count-batch' | 'ask' | 'select';
 type CountFailure = 'error' | 'timeout';
 
 interface IRequest {
@@ -47,7 +47,12 @@ function createStore(turtle: string): RdfStore {
 }
 
 function getRequestType(query: string): RequestType {
-  if (query.includes('COUNT(')) {
+  // Batched COUNT queries are sent as a single SELECT query with a COUNT per COUNT query
+  const counts = query.split('COUNT(').length - 1;
+  if (counts > 1) {
+    return 'count-batch';
+  }
+  if (counts === 1) {
     return 'count';
   }
   // Batched ASK queries are sent as a SELECT query with an EXISTS per ASK query
@@ -98,7 +103,7 @@ describe('System test: QuerySparql over SPARQL endpoints that fail COUNT queries
 
       const type = getRequestType(query);
       requests.push({ endpoint, type, query });
-      if (type === 'count' && failingEndpoints.includes(endpoint)) {
+      if ((type === 'count' || type === 'count-batch') && failingEndpoints.includes(endpoint)) {
         if (failure === 'error') {
           return new Response('Query timed out', { status: 500 });
         }
@@ -165,8 +170,10 @@ describe('System test: QuerySparql over SPARQL endpoints that fail COUNT queries
       expect(expectedBindings).toHaveLength(4);
       await expect(queryBindings()).resolves.toEqualBindingsArray([ ...expectedBindings ], true);
 
-      // A COUNT query is sent for each pattern
-      expect(countQueries('count')).toEqual({ [PEOPLE_ENDPOINT]: 3, [PLACES_ENDPOINT]: 3 });
+      // The COUNT queries of all patterns are sent in a batch, and on their own where the batch failed
+      expect(countQueries('count-batch')).toEqual({ [PEOPLE_ENDPOINT]: 1, [PLACES_ENDPOINT]: 1 });
+      expect(countQueries('count')).toEqual(Object.fromEntries(ENDPOINTS
+        .map(endpoint => [ endpoint, failingEndpoints.includes(endpoint) ? 3 : 0 ])));
       expect(countQueries('ask')).toEqual(expectedAskQueries());
 
       // Patterns are only sent to endpoints that have results for them
@@ -181,7 +188,8 @@ describe('System test: QuerySparql over SPARQL endpoints that fail COUNT queries
       requests.splice(0);
 
       await expect(queryBindings()).resolves.toEqualBindingsArray([ ...expectedBindings ], true);
-      expect(ENDPOINTS.filter(endpoint => getQueries(endpoint, 'count').length > 0))
+      expect(ENDPOINTS.filter(endpoint =>
+        getQueries(endpoint, 'count').length + getQueries(endpoint, 'count-batch').length > 0))
         .toEqual(ENDPOINTS.filter(endpoint => !failingEndpoints.includes(endpoint)));
       expect(countQueries('ask')).toEqual(expectedAskQueries());
     });

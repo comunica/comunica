@@ -8,6 +8,7 @@ import type {
   FunctionArgumentsCache,
   IActionContext,
   IAskBatchEntry,
+  ICountBatchEntry,
   ICliArgsHandler,
   IDataDestination,
   IPhysicalQueryPlanLogger,
@@ -478,6 +479,10 @@ export const KeysQueryOperation = {
    * The entry for an ASK query in a batch of ASK queries to send together.
    */
   askBatchEntry: new ActionContextKey<IAskBatchEntry>('@comunica/bus-query-operation:askBatchEntry'),
+  /**
+   * The entry for a COUNT query in a batch of COUNT queries to send together.
+   */
+  countBatchEntry: new ActionContextKey<ICountBatchEntry>('@comunica/bus-query-operation:countBatchEntry'),
 };
 
 export const KeysRdfParseJsonLd = {

@@ -10,12 +10,15 @@ import { failTest, passTestVoid } from '@comunica/core';
 import type {
   ComunicaDataFactory,
   IActionContext,
+  IAskBatchQuery,
+  ICountBatchQuery,
+  IQueryBatchEntry,
   IQuerySourceWrapper,
   MetadataBindings,
   QueryResultCardinality,
 } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, isKnownSubType } from '@comunica/utils-algebra';
-import { AskBatch, doesShapeAcceptOperationInContext, getOperationSource } from '@comunica/utils-query-operation';
+import { doesShapeAcceptOperationInContext, getOperationSource, QueryBatch } from '@comunica/utils-query-operation';
 
 /**
  * A comunica Prune Empty Source Operations Optimize Query Operation Actor.
@@ -24,12 +27,14 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
   private readonly useAskIfSupported: boolean;
   private readonly askTimeout: number;
   private readonly batchAskQueries: boolean;
+  private readonly batchCountQueries: boolean;
 
   public constructor(args: IActorOptimizeQueryOperationPruneEmptySourceOperationsArgs) {
     super(args);
     this.useAskIfSupported = args.useAskIfSupported;
     this.askTimeout = args.askTimeout ?? 3000;
     this.batchAskQueries = args.batchAskQueries ?? true;
+    this.batchCountQueries = args.batchCountQueries ?? true;
   }
 
   public async test(action: IActionOptimizeQueryOperation): Promise<TestResult<IActorTest>> {
@@ -68,16 +73,12 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
       [Algebra.Types.FROM]: { preVisitor: () => ({ continue: false }) },
     });
 
-    // Prepare an ASK batch per source with an entry for each operation, so their ASK queries can be sent in bulk.
-    const batches = new Map<IQuerySourceWrapper, AskBatch>();
-    const batchEntries = this.batchAskQueries ?
-      collectedOperations.map((collectedOperation) => {
-        const source = getOperationSource(collectedOperation)!;
-        if (!batches.has(source)) {
-          batches.set(source, new AskBatch());
-        }
-        return batches.get(source)!.createEntry();
-      }) :
+    // Prepare ASK and COUNT batches per source with an entry for each operation, so their queries can be sent in bulk.
+    const askBatchEntries = this.batchAskQueries ?
+      this.createBatchEntries<IAskBatchQuery, boolean>(collectedOperations) :
+      undefined;
+    const countBatchEntries = this.batchCountQueries ?
+      this.createBatchEntries<ICountBatchQuery, number | undefined>(collectedOperations) :
       undefined;
 
     // Determine in an async manner whether or not these sources return non-empty results
@@ -86,17 +87,25 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
       const checkOperation = collectedOperation.type === Algebra.Types.LINK ?
         algebraFactory.createPattern(dataFactory.variable('s'), collectedOperation.iri, dataFactory.variable('o')) :
         collectedOperation;
+      let context = action.context;
+      if (askBatchEntries) {
+        context = context.set(KeysQueryOperation.askBatchEntry, askBatchEntries[index]);
+      }
+      if (countBatchEntries) {
+        context = context.set(KeysQueryOperation.countBatchEntry, countBatchEntries[index]);
+      }
       try {
         if (!await this.hasSourceResults(
           algebraFactory,
           getOperationSource(collectedOperation)!,
           checkOperation,
-          batchEntries ? action.context.set(KeysQueryOperation.askBatchEntry, batchEntries[index]) : action.context,
+          context,
         )) {
           emptyOperations.add(collectedOperation);
         }
       } finally {
-        batchEntries?.[index].release();
+        askBatchEntries?.[index].release();
+        countBatchEntries?.[index].release();
       }
     }));
 
@@ -107,6 +116,24 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
     }
 
     return { operation, context: action.context };
+  }
+
+  /**
+   * Create a batch per source with an entry for each of the given operations.
+   * @param operations Operations with a source.
+   * @return The batch entry of each operation.
+   */
+  protected createBatchEntries<Q, A>(operations: Algebra.Operation[]): IQueryBatchEntry<Q, A>[] {
+    const batches = new Map<IQuerySourceWrapper, QueryBatch<Q, A>>();
+    return operations.map((operation) => {
+      const source = getOperationSource(operation)!;
+      let batch = batches.get(source);
+      if (!batch) {
+        batch = new QueryBatch();
+        batches.set(source, batch);
+      }
+      return batch.createEntry();
+    });
   }
 
   /**
@@ -272,19 +299,27 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
         mergedContext,
       );
       if (askSupported) {
+        // No COUNT query is sent here, and the ASK query may wait for checks that wait for the COUNT batch.
+        context.get(KeysQueryOperation.countBatchEntry)?.release();
         return this.queryAsk(source, askOperation, mergedContext);
       }
     }
 
     // Fall back to sending the full operation, and extracting the cardinality from metadata
     const bindingsStream = source.source.queryBindings(input, mergedContext);
-    const cardinality = await new Promise<QueryResultCardinality>((resolve, reject) => {
-      bindingsStream.on('error', reject);
-      bindingsStream.getProperty('metadata', (metadata: MetadataBindings) => {
-        bindingsStream.destroy();
-        resolve(metadata.cardinality);
+    let cardinality: QueryResultCardinality;
+    try {
+      cardinality = await new Promise<QueryResultCardinality>((resolve, reject) => {
+        bindingsStream.on('error', reject);
+        bindingsStream.getProperty('metadata', (metadata: MetadataBindings) => {
+          bindingsStream.destroy();
+          resolve(metadata.cardinality);
+        });
       });
-    });
+    } finally {
+      // The ASK query below may wait for checks that wait for the COUNT batch, so it must not wait for this one.
+      context.get(KeysQueryOperation.countBatchEntry)?.release();
+    }
 
     // If the cardinality is an estimate, such as from a VoID description,
     // verify it using ASK if the source supports it.
@@ -371,4 +406,9 @@ export interface IActorOptimizeQueryOperationPruneEmptySourceOperationsArgs exte
    * @default {true}
    */
   batchAskQueries?: boolean;
+  /**
+   * If the COUNT queries to a source should be batched in a single request.
+   * @default {true}
+   */
+  batchCountQueries?: boolean;
 }
