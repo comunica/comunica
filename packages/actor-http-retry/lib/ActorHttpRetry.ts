@@ -178,9 +178,8 @@ export class ActorHttpRetry extends ActorHttp {
   }
 
   /**
-   * Retry rate-limited requests, and requests that lost their connection,
+   * Retry rate-limited requests and lost connections,
    * for when no retry count is set in the context.
-   * Requests that lost their connection are only retried if they may be sent again (see isRetryableOnError).
    * @param {IActionHttp} action The HTTP action.
    */
   public async runRateLimitRetries(action: IActionHttp): Promise<IActorHttpOutput> {
@@ -200,7 +199,6 @@ export class ActorHttpRetry extends ActorHttp {
           context: action.context.set(ActorHttpRetry.keyWrapped, true),
         });
       } catch (error: unknown) {
-        // A lost connection says nothing about the request itself, so it is sent again on a new connection.
         if (!retryOnConnectionLoss || attempt === attemptLimit || !ActorHttpRetry.isConnectionLostError(error) ||
           ActorHttpRetry.isAbortedByCaller(action)) {
           throw error;
@@ -242,8 +240,7 @@ export class ActorHttpRetry extends ActorHttp {
   }
 
   /**
-   * Check if the given error was caused by losing the connection to the server, such as when the server closed it,
-   * as opposed to, e.g., not being able to connect at all.
+   * Check if the given error was caused by losing the connection to the server.
    * @param {unknown} error An error, of which the cause may be the actual error.
    */
   public static isConnectionLostError(error: unknown): boolean {
