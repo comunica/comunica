@@ -830,6 +830,61 @@ describe('QuerySourceSparql', () => {
       expect(mediatorHttp.mediate).toHaveBeenCalledTimes(4);
     });
 
+    describe('with identical COUNT queries', () => {
+      beforeEach(() => {
+        // Without a cache, results of earlier COUNT queries are not reused
+        source = new QuerySourceSparql(
+          url,
+          url,
+          ctx,
+          mediatorHttp,
+          mediatorQuerySerialize,
+          'values',
+          DF,
+          AF,
+          BF,
+          false,
+          0,
+          10,
+          true,
+          true,
+          0,
+          false,
+          {},
+        );
+      });
+
+      function countRequests(): number {
+        return mediatorHttp.mediate.mock.calls.filter((call: any) => isCountQuery(call[0].init.body.toString())).length;
+      }
+
+      it('should send one COUNT query while an identical one is being sent', async() => {
+        const stream1 = source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO, DF.defaultGraph()), ctx);
+        const stream2 = source.queryBindings(AF.createPattern(iriS, DF.variable('q'), iriO, DF.defaultGraph()), ctx);
+        const metadata = await Promise.all([
+          new Promise(resolve => stream1.getProperty('metadata', resolve)),
+          new Promise(resolve => stream2.getProperty('metadata', resolve)),
+        ]);
+        expect(metadata[0]).toMatchObject({ cardinality: { type: 'exact', value: 3, dataset: url }});
+        expect(metadata[1]).toMatchObject({ cardinality: { type: 'exact', value: 3, dataset: url }});
+        expect(countRequests()).toBe(1);
+        stream1.destroy();
+        stream2.destroy();
+      });
+
+      it('should send an identical COUNT query again once the earlier one was answered', async() => {
+        const stream1 = source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO, DF.defaultGraph()), ctx);
+        await expect(new Promise(resolve => stream1.getProperty('metadata', resolve))).resolves
+          .toMatchObject({ cardinality: { type: 'exact', value: 3, dataset: url }});
+        const stream2 = source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO, DF.defaultGraph()), ctx);
+        await expect(new Promise(resolve => stream2.getProperty('metadata', resolve))).resolves
+          .toMatchObject({ cardinality: { type: 'exact', value: 3, dataset: url }});
+        expect(countRequests()).toBe(2);
+        stream1.destroy();
+        stream2.destroy();
+      });
+    });
+
     it('should not cache if cache is disabled', async() => {
       source = new QuerySourceSparql(
         url,

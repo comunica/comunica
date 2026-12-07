@@ -67,6 +67,10 @@ export class QuerySourceSparql implements IQuerySource {
 
   private readonly endpointFetcher: SparqlEndpointFetcher;
   private readonly cache: LRUCache<string, QueryResultCardinality> | undefined;
+  /**
+   * COUNT requests that are being sent, by query, which are shared like the cache.
+   */
+  private readonly pendingCounts = new Map<string, Promise<QueryResultCardinality>>();
 
   /**
    * The number of HTTP requests made for each physical query plan node.
@@ -496,44 +500,17 @@ export class QuerySourceSparql implements IQuerySource {
           return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         }
 
-        // On timeout, the request is aborted, so that it does not keep occupying the endpoint.
-        const httpTimeout = context.get(KeysHttp.httpTimeout);
-        const countContext = context
-          .set(KeysHttp.httpTimeout, httpTimeout ? Math.min(httpTimeout, this.countTimeout) : this.countTimeout)
-          .set(KeysHttp.httpBodyTimeout, true);
-        const varCount = this.dataFactory.variable('count');
-        let bindingsStream: BindingsStream;
-        try {
-          bindingsStream = await this.queryBindingsRemote(this.url, countQuery, [ varCount ], countContext, []);
-        } catch {
-          this.activateCountAvoidance(context, operation);
-          return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
+        // Identical COUNT queries that are still being sent share one request.
+        let pendingCount = this.pendingCounts.get(countQuery);
+        if (!pendingCount) {
+          pendingCount = this.sendCountQuery(context, operation, countQuery);
+          this.pendingCounts.set(countQuery, pendingCount);
+          const removePendingCount = (): void => {
+            this.pendingCounts.delete(countQuery);
+          };
+          pendingCount.then(removePendingCount, removePendingCount);
         }
-        bindingsStream
-          .on('data', (bindings: Bindings) => {
-            const count = bindings.get(varCount);
-            const cardinality: QueryResultCardinality = {
-              type: 'estimate',
-              value: Number.POSITIVE_INFINITY,
-              dataset: this.url,
-            };
-            if (count) {
-              const cardinalityValue: number = Number.parseInt(count.value, 10);
-              if (!Number.isNaN(cardinalityValue)) {
-                cardinality.type = 'exact';
-                cardinality.value = cardinalityValue;
-                this.cache?.set(countQuery, cardinality);
-              }
-            }
-            return resolve(cardinality);
-          })
-          .on('error', () => {
-            resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
-            this.activateCountAvoidance(context, operation);
-          })
-          .on('end', () => {
-            resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
-          });
+        return resolve(await pendingCount);
       } catch (error: unknown) {
         reject(error);
       }
@@ -548,6 +525,60 @@ export class QuerySourceSparql implements IQuerySource {
         cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url },
         variables: variablesCount,
       }));
+  }
+
+  /**
+   * Send a COUNT query, and determine the cardinality from its result.
+   * If the request fails or the result is invalid, the cardinality is infinite.
+   * @param context The context of the query that needs the COUNT.
+   * @param operation The operation of the COUNT query.
+   * @param countQuery The COUNT query.
+   */
+  protected async sendCountQuery(
+    context: IActionContext,
+    operation: Algebra.Operation,
+    countQuery: string,
+  ): Promise<QueryResultCardinality> {
+    // On timeout, the request is aborted, so that it does not keep occupying the endpoint.
+    const httpTimeout = context.get(KeysHttp.httpTimeout);
+    const countContext = context
+      .set(KeysHttp.httpTimeout, httpTimeout ? Math.min(httpTimeout, this.countTimeout) : this.countTimeout)
+      .set(KeysHttp.httpBodyTimeout, true);
+    const varCount = this.dataFactory.variable('count');
+    let bindingsStream: BindingsStream;
+    try {
+      bindingsStream = await this.queryBindingsRemote(this.url, countQuery, [ varCount ], countContext, []);
+    } catch {
+      this.activateCountAvoidance(context, operation);
+      return { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url };
+    }
+    return new Promise<QueryResultCardinality>((resolve) => {
+      bindingsStream
+        .on('data', (bindings: Bindings) => {
+          const count = bindings.get(varCount);
+          const cardinality: QueryResultCardinality = {
+            type: 'estimate',
+            value: Number.POSITIVE_INFINITY,
+            dataset: this.url,
+          };
+          if (count) {
+            const cardinalityValue: number = Number.parseInt(count.value, 10);
+            if (!Number.isNaN(cardinalityValue)) {
+              cardinality.type = 'exact';
+              cardinality.value = cardinalityValue;
+              this.cache?.set(countQuery, cardinality);
+            }
+          }
+          resolve(cardinality);
+        })
+        .on('error', () => {
+          resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
+          this.activateCountAvoidance(context, operation);
+        })
+        .on('end', () => {
+          resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
+        });
+    });
   }
 
   /**
