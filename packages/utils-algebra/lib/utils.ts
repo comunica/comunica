@@ -621,9 +621,7 @@ export function areOperationsEqual(operationA: Operation, operationB: Operation)
 }
 
 /**
- * Serialize an operation, ignoring the metadata of it and of its nested operations, such as source annotations.
- * Two operations are equal according to `areOperationsEqual` exactly when their serializations are equal,
- * so this can be used as a key to deduplicate operations.
+ * Canonically serialize an operation, excluding metadata.
  * @param operation An operation.
  */
 export function serializeOperationWithoutMetadata(operation: Operation): string {

@@ -286,9 +286,7 @@ export class ActorRdfJoinSelectivityVariableCounting extends ActorRdfJoinSelecti
   }
 
   public static getOperationsJoinCost(operations: Algebra.Operation[]): number {
-    // Determine all operations that select values (patterns and paths).
-    // Within an operation, copies that only differ in metadata count once,
-    // such as the per-source branches of a federated union.
+    // Determine all operations that select values (patterns and paths)
     const patterns: (Algebra.Pattern | Algebra.Path)[] = [];
     for (const operation of operations) {
       const patternKeys = new Set<string>();

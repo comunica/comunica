@@ -711,6 +711,19 @@ describe('ActorRdfJoinSelectivityVariableCounting', () => {
         ]));
       });
 
+      it('should count equal patterns in different operations separately', async() => {
+        const pattern = (source: string): Algebra.Pattern => Object.assign(F.createPattern(
+          DF.variable('s'),
+          DF.namedNode('ex:p'),
+          DF.variable('o'),
+          DF.namedNode('ex:g'),
+        ), { metadata: { source }});
+        expect(ActorRdfJoinSelectivityVariableCounting.getOperationsJoinCost([
+          F.createUnion([ pattern('a'), pattern('b') ]),
+          F.createUnion([ pattern('a'), pattern('b') ]),
+        ])).toEqual(7 / 9 * (7 / 9));
+      });
+
       it('should handle non-quad-patterns', async() => {
         expect(ActorRdfJoinSelectivityVariableCounting.getOperationsJoinCost([
           F.createPattern(
