@@ -104,7 +104,14 @@ describe('System test: QuerySparql with custom SERVICE executors', () => {
     await expect(queryRows(`${PREFIX}SELECT ?x ?v ?w WHERE {
       ?x :val ?v .
       SERVICE <${SERVICE}> { ?x :w ?w }
-    }`, { sources: [ createStore() ], serviceExecutors: { [SERVICE]: createSubjectExecutor(calls) }})).resolves.toEqual([
+    }`, {
+      sources: [ createStore() ],
+      // Without a cardinality, every join has an infinite cost, which leaves the choice of join to actor order.
+      serviceExecutors: { [SERVICE]: {
+        ...createSubjectExecutor(calls),
+        getMetadata: async() => ({ cardinality: { type: 'estimate', value: 100 }}),
+      }},
+    })).resolves.toEqual([
       { x: 'http://example.org/a', v: '1', w: 'w-a' },
       { x: 'http://example.org/b', v: '2', w: 'w-b' },
     ]);

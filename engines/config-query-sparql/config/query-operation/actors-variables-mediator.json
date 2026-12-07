@@ -1,0 +1,126 @@
+{
+  "@context": [
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-bgp-join/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-extend/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-filter/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-group/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-join/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-leftjoin/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-minus/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-nodes/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-path-alt/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-path-inv/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-path-link/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-path-nps/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-path-one-or-more/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-path-seq/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-path-zero-or-more/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-path-zero-or-one/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-project/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-source/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-union/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-query-operation-union-ordered/^5.0.0/components/context.jsonld"
+  ],
+  "@graph": [
+    {
+      "@id": "urn:comunica:default:query-operation/actors#bgp",
+      "@type": "ActorQueryOperationBgpJoin",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#extend",
+      "@type": "ActorQueryOperationExtend",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#filter",
+      "@type": "ActorQueryOperationFilter",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#group",
+      "@type": "ActorQueryOperationGroup",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#join",
+      "@type": "ActorQueryOperationJoin",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#leftjoin",
+      "@type": "ActorQueryOperationLeftJoin",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#minus",
+      "@type": "ActorQueryOperationMinus",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#nodes",
+      "@type": "ActorQueryOperationNodes",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#path-alt",
+      "@type": "ActorQueryOperationPathAlt",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#path-inv",
+      "@type": "ActorQueryOperationPathInv",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#path-link",
+      "@type": "ActorQueryOperationPathLink",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#path-nps",
+      "@type": "ActorQueryOperationPathNps",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#path-one-or-more",
+      "@type": "ActorQueryOperationPathOneOrMore",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#path-seq",
+      "@type": "ActorQueryOperationPathSeq",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#path-zero-or-more",
+      "@type": "ActorQueryOperationPathZeroOrMore",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#path-zero-or-one",
+      "@type": "ActorQueryOperationPathZeroOrOne",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#project",
+      "@type": "ActorQueryOperationProject",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#source",
+      "@type": "ActorQueryOperationSource",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#union",
+      "@type": "ActorQueryOperationUnion",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    },
+    {
+      "@id": "urn:comunica:default:query-operation/actors#union-ordered",
+      "@type": "ActorQueryOperationUnionOrdered",
+      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+    }
+  ]
+}

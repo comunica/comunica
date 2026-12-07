@@ -61,6 +61,7 @@ export class ActorQueryOperationSource extends ActorQueryOperation {
     }
 
     const output = await this.runDelegated(action);
+    this.tightenMetadataVariables(action.operation, action.context, output);
 
     // Allow consumers of this output to find the node that produced it
     planNode?.setOutput(output);
