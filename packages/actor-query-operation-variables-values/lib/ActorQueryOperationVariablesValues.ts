@@ -18,8 +18,9 @@ export class ActorQueryOperationVariablesValues extends ActorQueryOperationVaria
 
   protected async getVariables(operation: Algebra.Values): Promise<MetadataVariable[]> {
     return operation.variables.map((variable) => {
+      // Unlike `in`, this ignores keys a row inherits from Object.prototype, such as `constructor`.
       const values = operation.bindings
-        .flatMap(binding => variable.value in binding ? [ binding[variable.value] ] : []);
+        .flatMap(binding => Object.hasOwn(binding, variable.value) ? [ binding[variable.value] ] : []);
       return withTermTypes(
         { variable, canBeUndef: values.length < operation.bindings.length },
         uniteTermTypes(values.map(value => [ value.termType ])),

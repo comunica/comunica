@@ -38,4 +38,15 @@ describe('ActorQueryOperationVariablesValues', () => {
       { variable: DF.variable('x'), canBeUndef: true, termTypes: []},
     ]});
   });
+
+  it('should not take inherited keys of a row for values', async() => {
+    const operation = AF.createValues([ DF.variable('x'), DF.variable('constructor') ], [
+      { x: DF.namedNode('ex:a') },
+      { x: DF.namedNode('ex:b') },
+    ]);
+    await expect(actor.run({ operation, context })).resolves.toEqual({ variables: [
+      { variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'NamedNode' ]},
+      { variable: DF.variable('constructor'), canBeUndef: true, termTypes: []},
+    ]});
+  });
 });

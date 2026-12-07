@@ -1,4 +1,5 @@
 import { BusQueryOperationVariables } from '@comunica/bus-query-operation-variables';
+import { KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
@@ -29,6 +30,17 @@ describe('ActorQueryOperationVariablesPath', () => {
       { variable: DF.variable('s'), canBeUndef: false },
       { variable: DF.variable('o'), canBeUndef: false },
       { variable: DF.variable('g'), canBeUndef: false, termTypes: [ 'NamedNode', 'BlankNode' ]},
+    ]});
+  });
+
+  it('should certainly bind the graph to any term type in union default graph mode', async() => {
+    const operation = AF.createPath(DF.variable('s'), predicate, DF.variable('o'), DF.variable('g'));
+    await expect(actor.run({ operation, context: new ActionContext({
+      [KeysQueryOperation.unionDefaultGraph.name]: true,
+    }) })).resolves.toEqual({ variables: [
+      { variable: DF.variable('s'), canBeUndef: false },
+      { variable: DF.variable('o'), canBeUndef: false },
+      { variable: DF.variable('g'), canBeUndef: false },
     ]});
   });
 });

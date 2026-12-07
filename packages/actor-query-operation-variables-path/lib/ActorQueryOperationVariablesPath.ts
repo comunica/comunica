@@ -2,9 +2,8 @@ import type { IActorQueryOperationVariablesArgs } from '@comunica/bus-query-oper
 import {
   ActorQueryOperationVariablesTyped,
   narrowVariable,
-  termTypesOfPosition,
+  termTypesOfPatternPosition,
 } from '@comunica/bus-query-operation-variables';
-import { KeysInitQuery } from '@comunica/context-entries';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import { Algebra, algebraUtils } from '@comunica/utils-algebra';
 
@@ -19,7 +18,7 @@ export class ActorQueryOperationVariablesPath extends ActorQueryOperationVariabl
   }
 
   protected async getVariables(operation: Algebra.Path, context: IActionContext): Promise<MetadataVariable[]> {
-    const graphTermTypes = termTypesOfPosition('graph', context.get(KeysInitQuery.rdfVariant));
+    const graphTermTypes = termTypesOfPatternPosition('graph', context);
     return algebraUtils.inScopeVariables(operation).map((variable) => {
       const certainlyBound = { variable, canBeUndef: false };
       return variable.equals(operation.graph) ? narrowVariable(certainlyBound, graphTermTypes) : certainlyBound;

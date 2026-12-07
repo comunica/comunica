@@ -1,9 +1,12 @@
+import { KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext, failTest, passTest } from '@comunica/core';
-import type { MetadataVariable } from '@comunica/types';
+import type { IQuerySourceWrapper, MetadataVariable } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
+import { assignOperationSource } from '@comunica/utils-query-operation';
 import { DataFactory } from 'rdf-data-factory';
 import {
   indexVariables,
+  isDelegatedToSilentSource,
   joinedVariables,
   KEY_CONTEXT_OPERATION_VARIABLES_CACHE,
   mediateOperationVariables,
@@ -147,6 +150,41 @@ describe('OperationVariables', () => {
       await expect(mediateOperationVariables(mediator, operation, cachingContext)).resolves.toBe(variables);
       await expect(mediateOperationVariables(mediator, operation, cachingContext)).resolves.toBe(variables);
       expect(actor.runObservable).toHaveBeenCalledTimes(1);
+    });
+
+    it('should fall back to the variables in scope for an operation delegated to a silent source', async() => {
+      const silentSource = <IQuerySourceWrapper> <unknown> {
+        source: { referenceValue: 'ex:source' },
+        context: new ActionContext({ [KeysQueryOperation.silent.name]: true }),
+      };
+      await expect(mediateOperationVariables(mediator, assignOperationSource(operation, silentSource), context))
+        .resolves.toStrictEqual(fallback);
+      expect(mediator.mediateActor).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('isDelegatedToSilentSource', () => {
+    const operation = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('o'));
+
+    function delegated(sourceContext?: ActionContext): typeof operation {
+      return assignOperationSource(operation, <IQuerySourceWrapper> <unknown> {
+        source: { referenceValue: 'ex:source' },
+        context: sourceContext,
+      });
+    }
+
+    it('should be false for an operation not delegated to a source', () => {
+      expect(isDelegatedToSilentSource(operation)).toBe(false);
+    });
+
+    it('should be false for an operation delegated to a regular source', () => {
+      expect(isDelegatedToSilentSource(delegated())).toBe(false);
+      expect(isDelegatedToSilentSource(delegated(new ActionContext()))).toBe(false);
+    });
+
+    it('should be true for an operation delegated to the target of a SERVICE SILENT clause', () => {
+      expect(isDelegatedToSilentSource(delegated(new ActionContext({ [KeysQueryOperation.silent.name]: true }))))
+        .toBe(true);
     });
   });
 });

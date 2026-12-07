@@ -1,4 +1,5 @@
-import type { BoundTermType, MetadataVariable, RdfVariant } from '@comunica/types';
+import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
+import type { BoundTermType, IActionContext, MetadataVariable, RdfVariant } from '@comunica/types';
 import type { QuadTermName } from 'rdf-terms';
 
 /**
@@ -69,4 +70,21 @@ export function termTypesOfPosition(
     return [ 'NamedNode' ];
   }
   return position === 'subject' && rdfVariant === 'symmetricRdf' ? ANY_TERM_TYPES : RESOURCE_TERM_TYPES;
+}
+
+/**
+ * The term types a variable at a position of a pattern or path can be bound to in the given context.
+ * In union default graph mode, a graph variable is also bound to the default graph, which is no bound term type.
+ * @param position The quad position.
+ * @param context The action context, of which the RDF variant and union default graph mode are used.
+ * @return The term types the position admits.
+ */
+export function termTypesOfPatternPosition(
+  position: QuadTermName,
+  context: IActionContext,
+): readonly BoundTermType[] {
+  if (position === 'graph' && context.get(KeysQueryOperation.unionDefaultGraph)) {
+    return ANY_TERM_TYPES;
+  }
+  return termTypesOfPosition(position, context.get(KeysInitQuery.rdfVariant));
 }

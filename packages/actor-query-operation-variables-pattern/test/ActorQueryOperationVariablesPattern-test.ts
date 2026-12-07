@@ -1,5 +1,5 @@
 import { BusQueryOperationVariables } from '@comunica/bus-query-operation-variables';
-import { KeysInitQuery } from '@comunica/context-entries';
+import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
@@ -59,6 +59,16 @@ describe('ActorQueryOperationVariablesPattern', () => {
       [KeysInitQuery.rdfVariant.name]: 'symmetricRdf',
     }) })).resolves.toEqual({ variables: [
       { variable: DF.variable('s'), canBeUndef: false },
+    ]});
+  });
+
+  it('should bind a graph to any term type in union default graph mode', async() => {
+    const operation = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.namedNode('ex:o'), DF.variable('g'));
+    await expect(actor.run({ operation, context: new ActionContext({
+      [KeysQueryOperation.unionDefaultGraph.name]: true,
+    }) })).resolves.toEqual({ variables: [
+      { variable: DF.variable('s'), canBeUndef: false, termTypes: RESOURCE },
+      { variable: DF.variable('g'), canBeUndef: false },
     ]});
   });
 });

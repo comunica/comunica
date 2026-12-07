@@ -1,7 +1,9 @@
+import { KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContextKey } from '@comunica/core';
 import type { BoundTermType, IActionContext, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { algebraUtils } from '@comunica/utils-algebra';
+import { getOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { uniqTerms } from 'rdf-terms';
 import type { MediatorQueryOperationVariables } from './ActorQueryOperationVariables';
@@ -166,11 +168,33 @@ async function computeOperationVariables(
   operation: Algebra.Operation,
   context: IActionContext,
 ): Promise<MetadataVariable[]> {
+  if (isDelegatedToSilentSource(operation)) {
+    return inScopeVariablesPossiblyUndefined(operation);
+  }
   const action = { operation, context };
   // Publishing rejects when no actor is subscribed for the operation type at all.
   const actor = await mediator.mediateActor(action).catch(() => {});
   if (!actor?.isPassed()) {
-    return algebraUtils.inScopeVariables(operation).map(variable => ({ variable, canBeUndef: true }));
+    return inScopeVariablesPossiblyUndefined(operation);
   }
   return (await actor.get().runObservable(action, actor.getSideData())).variables;
+}
+
+/**
+ * The variables in scope of an operation, each possibly undefined and of any term type.
+ * @param operation The operation.
+ * @return Its variables, about which nothing is known.
+ */
+function inScopeVariablesPossiblyUndefined(operation: Algebra.Operation): MetadataVariable[] {
+  return algebraUtils.inScopeVariables(operation).map(variable => ({ variable, canBeUndef: true }));
+}
+
+/**
+ * Whether an operation is delegated to the target of a SERVICE SILENT clause,
+ * which yields a single empty solution instead of the solutions of the operation when it fails.
+ * @param operation The operation.
+ * @return Whether no variable of the operation is certainly bound.
+ */
+export function isDelegatedToSilentSource(operation: Algebra.Operation): boolean {
+  return Boolean(getOperationSource(operation)?.context?.get(KeysQueryOperation.silent));
 }
