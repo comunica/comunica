@@ -573,6 +573,7 @@ export class QuerySourceSparql implements IQuerySource {
         operation.subject.termType === 'Variable' ? this.dataFactory.variable('s') : operation.subject,
         operation.predicate.termType === 'Variable' ? this.dataFactory.variable('p') : operation.predicate,
         operation.object.termType === 'Variable' ? this.dataFactory.variable('o') : operation.object,
+        operation.graph.termType === 'Variable' ? this.dataFactory.variable('g') : operation.graph,
       ) :
       operation;
     return await this.operationToCountQuery(
