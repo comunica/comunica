@@ -48,6 +48,17 @@ describe('Term', () => {
         const num = new IntegerLiteral(1e8);
         expect(num.toRDF(DF).value).toBe('100000000');
       });
+
+      it('should not use exponential notation for very large integer numbers', () => {
+        expect(new IntegerLiteral(1e21).toRDF(DF).value).toBe('1000000000000000000000');
+        expect(new IntegerLiteral(-1e21).toRDF(DF).value).toBe('-1000000000000000000000');
+        expect(new IntegerLiteral(2 ** 80).toRDF(DF).value).toBe('1208925819614629174706176');
+        expect(new IntegerLiteral(1e300).toRDF(DF).value).toMatch(/^1\d{300}$/u);
+      });
+
+      it('should not fail on non-finite numbers', () => {
+        expect(() => new IntegerLiteral(Number.POSITIVE_INFINITY).toRDF(DF)).not.toThrow();
+      });
     });
 
     describe('like decimals', () => {
@@ -79,6 +90,16 @@ describe('Term', () => {
       it('should properly express large negative decimal numbers', () => {
         const num = new DecimalLiteral(-100000000000.3);
         expect(num.toRDF(DF).value).toBe('-100000000000.3');
+      });
+
+      it('should not use exponential notation for very large decimal numbers', () => {
+        expect(new DecimalLiteral(1e21).toRDF(DF).value).toBe('1000000000000000000000.0');
+        expect(new DecimalLiteral(-1e21).toRDF(DF).value).toBe('-1000000000000000000000.0');
+        expect(new DecimalLiteral(2 ** 80).toRDF(DF).value).toBe('1208925819614629174706176.0');
+      });
+
+      it('should not fail on non-finite numbers', () => {
+        expect(() => new DecimalLiteral(Number.POSITIVE_INFINITY).toRDF(DF)).not.toThrow();
       });
     });
 

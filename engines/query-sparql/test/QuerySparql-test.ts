@@ -2,6 +2,7 @@
 
 import { once } from 'node:events';
 import { Readable } from 'node:stream';
+import { QuerySourceRdfJs } from '@comunica/actor-query-source-identify-rdfjs';
 import { KeysHttpWayback, KeysInitQuery, KeysQuerySourceIdentify } from '@comunica/context-entries';
 import { Logger } from '@comunica/types';
 import type { ExtensionAggregator, QueryBindings, QueryStringContext } from '@comunica/types';
@@ -9,6 +10,7 @@ import { AlgebraFactory } from '@comunica/utils-algebra';
 import type { Bindings } from '@comunica/utils-bindings-factory';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { BlankNodeScoped } from '@comunica/utils-data-factory';
+import { assignOperationSource } from '@comunica/utils-query-operation';
 import { stringify as stringifyStream } from '@jeswr/stream-to-string';
 import type * as RDF from '@rdfjs/types';
 import arrayifyStream from 'arrayify-stream';
@@ -2813,6 +2815,32 @@ WHERE { }
       });
     });
 
+    describe('blank nodes created per solution', () => {
+      it('should not merge CONSTRUCT template blank nodes whose labels end in digits', async() => {
+        const quads = await arrayifyStream(await engine.queryQuads(`
+          PREFIX : <http://example.org/>
+          CONSTRUCT { _:a :p ?o . _:a1 :q ?o }
+          WHERE { VALUES ?o { 0 1 2 3 4 5 6 7 8 9 10 11 } }
+        `, { sources: [ new Store() ]}));
+
+        expect(quads).toHaveLength(24);
+        expect(new Set(quads.map(quad => quad.subject.value)).size).toBe(24);
+      });
+
+      it('should not merge BNODE() results of different subqueries', async() => {
+        const bindings = await arrayifyStream(await engine.queryBindings(`
+          SELECT ?b WHERE {
+            { SELECT (BNODE("a") AS ?b) {} }
+            UNION
+            { SELECT (BNODE("a") AS ?b) {} }
+          }
+        `, { sources: [ new Store() ]}));
+
+        expect(bindings).toHaveLength(2);
+        expect(bindings[0].get(DF.variable('b'))).not.toEqual(bindings[1].get(DF.variable('b')));
+      });
+    });
+
     // Several of these cases mirror https://github.com/bergos/comunica-tests,
     // which checks the behaviour that shacl-engine (https://github.com/rdf-ext/shacl-engine)
     // relies on for SHACL pre-binding. Their names are referenced per test below.
@@ -4836,6 +4864,37 @@ CONSTRUCT {
           [ DF.variable('s'), DF.namedNode('ex:s2') ],
         ]),
       ], true);
+    });
+  });
+
+  describe('Nodes operation', () => {
+    /**
+     * Query the nodes of a store where ex:a is the subject of two triples.
+     * N3 stores do not index nodes, so the nodes actor evaluates the operation.
+     * @return The result binding the nodes to ?n.
+     */
+    async function queryNodes(): Promise<QueryBindings> {
+      const store = new Store([
+        DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:b')),
+        DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:q'), DF.namedNode('ex:c')),
+      ]);
+      const nodes = assignOperationSource(
+        factory.createNodes(DF.defaultGraph(), DF.variable('n')),
+        { source: new QuerySourceRdfJs(store, DF, BF) },
+      );
+      return <QueryBindings> await engine.query(nodes, { sources: [ store ]});
+    }
+
+    it('should return each node once', async() => {
+      await expect((await queryNodes()).execute()).resolves.toEqualBindingsStream([
+        BF.fromRecord({ n: DF.namedNode('ex:a') }),
+        BF.fromRecord({ n: DF.namedNode('ex:b') }),
+        BF.fromRecord({ n: DF.namedNode('ex:c') }),
+      ], true);
+    });
+
+    it('should only have the node variable in its metadata', async() => {
+      expect((await (await queryNodes()).metadata()).variables).toEqualRdfTermArray([ DF.variable('n') ]);
     });
   });
 
