@@ -617,10 +617,14 @@ export function copyMetadata<T extends Operation>(op: T, original: Operation): T
  * @param operationB An operation.
  */
 export function areOperationsEqual(operationA: Operation, operationB: Operation): boolean {
-  return serializeWithoutMetadata(operationA) === serializeWithoutMetadata(operationB);
+  return serializeOperationWithoutMetadata(operationA) === serializeOperationWithoutMetadata(operationB);
 }
 
-function serializeWithoutMetadata(operation: Operation): string {
+/**
+ * Canonically serialize an operation, excluding metadata.
+ * @param operation An operation.
+ */
+export function serializeOperationWithoutMetadata(operation: Operation): string {
   return JSON.stringify(operation, (key, value) => key === 'metadata' ? undefined : value);
 }
 

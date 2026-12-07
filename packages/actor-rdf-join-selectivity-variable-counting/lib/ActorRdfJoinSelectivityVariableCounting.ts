@@ -289,13 +289,21 @@ export class ActorRdfJoinSelectivityVariableCounting extends ActorRdfJoinSelecti
     // Determine all operations that select values (patterns and paths)
     const patterns: (Algebra.Pattern | Algebra.Path)[] = [];
     for (const operation of operations) {
+      const patternKeys = new Set<string>();
+      const addPattern = (pattern: Algebra.Pattern | Algebra.Path): void => {
+        const key = algebraUtils.serializeOperationWithoutMetadata(pattern);
+        if (!patternKeys.has(key)) {
+          patternKeys.add(key);
+          patterns.push(pattern);
+        }
+      };
       algebraUtils.visitOperation(operation, {
         [Algebra.Types.PATTERN]: { preVisitor: (pattern) => {
-          patterns.push(pattern);
+          addPattern(pattern);
           return { continue: false };
         } },
         [Algebra.Types.PATH]: { preVisitor: (path) => {
-          patterns.push(path);
+          addPattern(path);
           return { continue: false };
         } },
       });
