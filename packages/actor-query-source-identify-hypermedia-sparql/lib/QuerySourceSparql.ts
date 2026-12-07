@@ -24,6 +24,7 @@ import { MetadataValidationState, onFirstMetadataRequest } from '@comunica/utils
 import {
   canExpressionBeUndef,
   estimateCardinality,
+  getExpressionBoundVariables,
   getOperationEquivalentQueryString,
   getOriginalSparqlQueryString,
 } from '@comunica/utils-query-operation';
@@ -606,6 +607,7 @@ export class QuerySourceSparql implements IQuerySource {
         operation.subject.termType === 'Variable' ? this.dataFactory.variable('s') : operation.subject,
         operation.predicate.termType === 'Variable' ? this.dataFactory.variable('p') : operation.predicate,
         operation.object.termType === 'Variable' ? this.dataFactory.variable('o') : operation.object,
+        operation.graph.termType === 'Variable' ? this.dataFactory.variable('g') : operation.graph,
       ) :
       operation;
     return await this.operationToCountQuery(
@@ -959,6 +961,12 @@ export class QuerySourceSparql implements IQuerySource {
           variables.push(extend.variable);
         }
         return {};
+      } },
+      [Algebra.Types.FILTER]: { preVisitor: (filter) => {
+        const boundVariables = getExpressionBoundVariables(filter.expression);
+        variables.push(...QuerySourceSparql.getOperationUndefs(filter.input)
+          .filter(variable => !boundVariables.some(boundVariable => boundVariable.equals(variable))));
+        return { continue: false };
       } },
       [Algebra.Types.LEFT_JOIN]: { preVisitor: (subOperation) => {
         variables.push(...QuerySourceSparql.getOperationUndefs(subOperation.input[0]));

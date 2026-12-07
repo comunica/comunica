@@ -1,3 +1,4 @@
+import { ActorFunctionFactoryExpressionBound } from '@comunica/actor-function-factory-expression-bound';
 import {
   ActorFunctionFactoryExpressionConcat,
 } from '@comunica/actor-function-factory-expression-concat';
@@ -106,6 +107,7 @@ describe('ActorQueryOperationFilter', () => {
         mediatorQueryOperation,
         mediatorFunctionFactory: createFuncMediator([
           args => new ActorFunctionFactoryTermAddition(args),
+          args => new ActorFunctionFactoryExpressionBound(args),
           args => new ActorFunctionFactoryTermEquality(args),
           args => new ActorFunctionFactoryTermStr(args),
           args => new ActorFunctionFactoryExpressionConcat(args),
@@ -228,6 +230,33 @@ describe('ActorQueryOperationFilter', () => {
         // This is here to force the stream to start.
       });
       await new Promise<void>(resolve => output.bindingsStream.on('error', () => resolve()));
+    });
+
+    it('should mark the variables that the filter requires to be bound as never undefined', async() => {
+      const mediate = mediatorQueryOperation.mediate;
+      mediatorQueryOperation.mediate = async(arg: any) => ({
+        ...await mediate(arg),
+        metadata: () => Promise.resolve({
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: true },
+            { variable: DF.variable('b'), canBeUndef: true },
+          ],
+        }),
+      });
+      const op = {
+        operation: AF.createFilter(AF.createBgp([]), parse('bound(?a)')),
+        context,
+      };
+      const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
+      await expect(output.metadata()).resolves
+        .toMatchObject({
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: false },
+            { variable: DF.variable('b'), canBeUndef: true },
+          ],
+        });
     });
 
     it('should use and respect the baseIRI from the expression context', async() => {
