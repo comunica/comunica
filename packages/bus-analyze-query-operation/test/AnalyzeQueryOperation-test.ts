@@ -1,5 +1,8 @@
+import { KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext, ActionContextKey } from '@comunica/core';
+import type { IQuerySourceWrapper } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
+import { assignOperationSource } from '@comunica/utils-query-operation';
 import { DataFactory } from 'rdf-data-factory';
 import type { IQueryOperationProperty } from '../lib';
 import { analyzeQueryOperation, KEY_CONTEXT_ANALYSIS_CACHE, withAnalysisCache } from '../lib';
@@ -45,6 +48,15 @@ describe('AnalyzeQueryOperation', () => {
     it('should give the value where the operation is evaluated', async() => {
       await expect(analyzeQueryOperation(mediator, property, operation, context.set(KEY_CONTEXT_PLACE, 'exists')))
         .resolves.toBe('computed@exists');
+    });
+
+    it('should compute the value of an operation delegated to a source in the context of that source', async() => {
+      const delegated = assignOperationSource(operation, <IQuerySourceWrapper> <unknown> {
+        source: { referenceValue: 'ex:source' },
+        context: new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true }),
+      });
+      await analyzeQueryOperation(mediator, property, delegated, context);
+      expect(mediator.mediate.mock.calls[0][0].context.get(KeysQueryOperation.unionDefaultGraph)).toBe(true);
     });
 
     it('should compute the value of each operation and property once with a cache', async() => {

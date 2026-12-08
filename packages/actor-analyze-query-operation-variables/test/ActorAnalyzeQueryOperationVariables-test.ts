@@ -5,7 +5,7 @@ import {
   PROPERTY_VARIABLES,
   withExistenceScope,
 } from '@comunica/bus-analyze-query-operation';
-import { KeysInitQuery } from '@comunica/context-entries';
+import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
 import { MediatorCombinePipeline } from '@comunica/mediator-combine-pipeline';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
@@ -111,6 +111,15 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
       await expect(variablesOf(operation, new ActionContext({ [KeysInitQuery.rdfVariant.name]: 'symmetricRdf' })))
         .resolves.toEqual([{ variable: DF.variable('s'), canBeUndef: false }]);
     });
+    it('should bind a graph to any term type in union default graph mode', async() => {
+      const operation = AF
+        .createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.namedNode('ex:o'), DF.variable('g'));
+      await expect(variablesOf(operation, new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true })))
+        .resolves.toEqual([
+          { variable: DF.variable('s'), canBeUndef: false, termTypes: RESOURCE },
+          { variable: DF.variable('g'), canBeUndef: false },
+        ]);
+    });
   });
 
   describe('for paths', () => {
@@ -123,6 +132,14 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
         { variable: DF.variable('o'), canBeUndef: false },
         { variable: DF.variable('g'), canBeUndef: false, termTypes: RESOURCE },
       ]);
+    });
+    it('should certainly bind the graph to any term type in union default graph mode', async() => {
+      await expect(variablesOf(operation, new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true })))
+        .resolves.toEqual([
+          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('o'), canBeUndef: false },
+          { variable: DF.variable('g'), canBeUndef: false },
+        ]);
     });
   });
 
@@ -150,6 +167,15 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
       await expect(variablesOf(AF.createGraph(graphInput, DF.variable('h')))).resolves.toEqual([
         { variable: DF.variable('g'), canBeUndef: false, termTypes: [ 'NamedNode', 'Literal' ]},
         { variable: DF.variable('h'), canBeUndef: false, termTypes: RESOURCE },
+      ]);
+    });
+
+    it('should certainly bind a graph variable to any term type in union default graph mode', async() => {
+      const unionDefaultGraph = new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true });
+      await expect(variablesOf(AF.createGraph(graphInput, DF.variable('x')), unionDefaultGraph)).resolves.toEqual([
+        { variable: DF.variable('g'), canBeUndef: false, termTypes: [ 'NamedNode', 'Literal' ]},
+        { variable: DF.variable('h'), canBeUndef: true, termTypes: [ 'NamedNode' ]},
+        { variable: DF.variable('x'), canBeUndef: false },
       ]);
     });
 

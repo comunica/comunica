@@ -7,13 +7,12 @@ import {
   uniteTermTypes,
   withTermTypes,
 } from '@comunica/bus-analyze-query-operation';
-import { KeysInitQuery } from '@comunica/context-entries';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { algebraUtils } from '@comunica/utils-algebra';
 import { forEachTermsNested } from 'rdf-terms';
 import { ExpressionAnalysis } from './ExpressionAnalysis';
-import { termTypesOfPosition } from './PositionTermTypes';
+import { termTypesOfPatternPosition } from './PositionTermTypes';
 import { overrideVariable, projectVariables } from './VariableCombinations';
 
 /**
@@ -58,11 +57,10 @@ Promise<MetadataVariable[]> {
 export async function variablesOfPattern(operation: Algebra.Pattern, args: IVariablesRuleArgs):
 Promise<MetadataVariable[]> {
   const variables = new Map<string, MetadataVariable>();
-  const rdfVariant = args.context.get(KeysInitQuery.rdfVariant);
   forEachTermsNested(operation, (term, positions) => {
     if (term.termType === 'Variable') {
       const variable = variables.get(term.value) ?? { variable: term, canBeUndef: false };
-      variables.set(term.value, narrowVariable(variable, termTypesOfPosition(positions.at(-1)!, rdfVariant)));
+      variables.set(term.value, narrowVariable(variable, termTypesOfPatternPosition(positions.at(-1)!, args.context)));
     }
   });
   return [ ...variables.values() ];
@@ -76,7 +74,7 @@ Promise<MetadataVariable[]> {
  */
 export async function variablesOfPath(operation: Algebra.Path, args: IVariablesRuleArgs):
 Promise<MetadataVariable[]> {
-  const graphTermTypes = termTypesOfPosition('graph', args.context.get(KeysInitQuery.rdfVariant));
+  const graphTermTypes = termTypesOfPatternPosition('graph', args.context);
   return algebraUtils.inScopeVariables(operation).map((variable) => {
     const certainlyBound = { variable, canBeUndef: false };
     return variable.equals(operation.graph) ? narrowVariable(certainlyBound, graphTermTypes) : certainlyBound;
@@ -96,7 +94,7 @@ Promise<MetadataVariable[]> {
   if (operation.name.termType !== 'Variable') {
     return variables;
   }
-  const graphTermTypes = termTypesOfPosition('graph', args.context.get(KeysInitQuery.rdfVariant));
+  const graphTermTypes = termTypesOfPatternPosition('graph', args.context);
   const inputVariable = indexVariables(variables).get(operation.name.value);
   return overrideVariable(variables, inputVariable?.canBeUndef === false ?
     narrowVariable(inputVariable, graphTermTypes) :
