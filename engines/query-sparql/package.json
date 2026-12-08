@@ -197,6 +197,7 @@
     "@comunica/actor-hash-bindings-murmur": "^5.5.1",
     "@comunica/actor-hash-quads-murmur": "^5.5.1",
     "@comunica/actor-http-fetch": "^5.5.1",
+    "@comunica/actor-http-limit-concurrency": "^5.5.1",
     "@comunica/actor-http-limit-rate": "^5.5.1",
     "@comunica/actor-http-proxy": "^5.5.1",
     "@comunica/actor-http-retry": "^5.5.1",
