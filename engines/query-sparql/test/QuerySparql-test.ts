@@ -3388,6 +3388,10 @@ WHERE { }
       // These cases follow https://www.w3.org/TR/sparql12-query/#defn_evalGraph
       let store: RdfStore;
 
+      function quadIn(graph: RDF.Quad_Graph, subject: string, object: string): RDF.Quad {
+        return DF.quad(DF.namedNode(subject), DF.namedNode('ex:p'), DF.namedNode(object), graph);
+      }
+
       beforeEach(() => {
         store = RdfStore.createDefault();
         store.addQuad(quadIn(DF.defaultGraph(), 'ex:s0', 'ex:o0'));
@@ -3395,10 +3399,6 @@ WHERE { }
         store.addQuad(quadIn(DF.namedNode('ex:g1'), 'ex:s2', 'ex:g1'));
         store.addQuad(quadIn(DF.namedNode('ex:g2'), 'ex:s3', 'ex:o3'));
       });
-
-      function quadIn(graph: RDF.Quad_Graph, subject: string, object: string): RDF.Quad {
-        return DF.quad(DF.namedNode(subject), DF.namedNode('ex:p'), DF.namedNode(object), graph);
-      }
 
       async function query(queryString: string, sources: RdfStore[] = [ store ]): Promise<Record<string, string>[]> {
         const bindingsStream = await engine.queryBindings(`PREFIX ex: <ex:> ${queryString}`, { sources });
@@ -3454,6 +3454,14 @@ WHERE { }
         await expect(bindingsStream.toArray()).resolves.toHaveLength(3);
       });
 
+      it('should evaluate over the default graph if it is the union of all graphs', async() => {
+        const bindingsStream = await engine.queryBindings(
+          `SELECT ?s { ?s ?p ?o FILTER(!BOUND(?g)) }`,
+          { sources: [ store ], unionDefaultGraph: true },
+        );
+        await expect(bindingsStream.toArray()).resolves.toHaveLength(4);
+      });
+
       it('should have a solution for every named graph that exists', async() => {
         await expect(query(`SELECT * { GRAPH ?g { } }`)).resolves.toEqual([{ g: 'ex:g1' }, { g: 'ex:g2' }]);
         await expect(query(`SELECT * { GRAPH ?g { VALUES ?x { 1 } } }`)).resolves
@@ -3480,6 +3488,15 @@ WHERE { }
       it('should restrict the named graphs to those of FROM NAMED', async() => {
         await expect(query(`SELECT * FROM NAMED ex:g2 { GRAPH ?g { SELECT (COUNT(*) AS ?c) { ?s ?p ?o } } }`))
           .resolves.toEqual([{ c: '1', g: 'ex:g2' }]);
+        await expect(query(`
+SELECT * FROM NAMED ex:g2 {
+  { GRAPH ?g { SELECT (COUNT(*) AS ?c) { ?s ?p ?o } } }
+  UNION { ?s ?p ?o }
+  }`))
+          .resolves.toEqual([{ c: '1', g: 'ex:g2' }]);
+        await expect(query(`SELECT * FROM ex:g1 FROM ex:g2 {
+           { SELECT (COUNT(*) AS ?c) { ?s ?p ?o } }
+        }`)).resolves.toEqual([{ c: '3' }]);
         await expect(query(`SELECT * FROM ex:g1 FROM NAMED ex:g2 {
           GRAPH ex:g1 { SELECT (COUNT(*) AS ?c) { ?s ?p ?o } }
         }`)).resolves.toEqual([]);
