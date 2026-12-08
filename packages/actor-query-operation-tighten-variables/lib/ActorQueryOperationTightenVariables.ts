@@ -12,19 +12,24 @@ import type {
 } from '@comunica/bus-query-operation';
 import { ActorQueryOperation } from '@comunica/bus-query-operation';
 import type { IActorTest, TestResult } from '@comunica/core';
-import { ActionContextKey, failTest, passTest } from '@comunica/core';
+import { failTest, passTest } from '@comunica/core';
 import type { IQueryOperationResult, MetadataBindings } from '@comunica/types';
-import type { Algebra } from '@comunica/utils-algebra';
 import { cachifyMetadata } from '@comunica/utils-metadata';
 
 /**
  * A comunica Tighten Variables Query Operation Actor.
  * It wraps every query operation, tightening the variables in the metadata of its output
- * with those the analyze query operation bus computes for the operation.
+ * with those the analyze query operation bus computes for the operation,
+ * where the output leaves a variable possibly undefined.
  */
 export class ActorQueryOperationTightenVariables extends ActorQueryOperation {
   public readonly mediatorQueryOperation: MediatorQueryOperation;
   public readonly mediatorAnalyzeQueryOperation: MediatorAnalyzeQueryOperation;
+  /**
+   * The actions this actor runs the operations it wraps with, so it does not wrap them again.
+   * Marking the action instead of its context saves copying the context for every operation.
+   */
+  private readonly wrappedActions = new WeakSet<IActionQueryOperation>();
 
   public constructor(args: IActorQueryOperationTightenVariablesArgs) {
     super(args);
@@ -33,7 +38,7 @@ export class ActorQueryOperationTightenVariables extends ActorQueryOperation {
   }
 
   public async test(action: IActionQueryOperation): Promise<TestResult<IActorTest>> {
-    if (action.context.get(KEY_CONTEXT_TIGHTENED_OPERATION) === action.operation) {
+    if (this.wrappedActions.has(action)) {
       return failTest(`Actor ${this.name} already tightens this operation`);
     }
     // Always wrap an operation that is not wrapped yet.
@@ -42,15 +47,25 @@ export class ActorQueryOperationTightenVariables extends ActorQueryOperation {
 
   public async run(action: IActionQueryOperation): Promise<IQueryOperationResult> {
     const { operation } = action;
-    const context = withAnalysisCache(action.context).set(KEY_CONTEXT_TIGHTENED_OPERATION, operation);
-    const output = await this.mediatorQueryOperation.mediate({ ...action, context });
+    const wrappedAction = { ...action, context: withAnalysisCache(action.context) };
+    this.wrappedActions.add(wrappedAction);
+    const output = await this.mediatorQueryOperation.mediate(wrappedAction);
     if (output.type === 'bindings') {
       const { metadata } = output;
       output.metadata = cachifyMetadata(async(): Promise<MetadataBindings> => {
-        const [ outputMetadata, staticVariables ] = await Promise.all([
-          metadata(),
-          analyzeQueryOperation(this.mediatorAnalyzeQueryOperation, PROPERTY_VARIABLES, operation, context),
-        ]);
+        const outputMetadata = await metadata();
+        // Where every variable is certainly bound, the analysis could only add term types,
+        // which consumers can compute themselves through analyzeQueryOperation.
+        // This spares analyzing the operations created per binding, whose variables are typically all bound.
+        if (!outputMetadata.variables.some(variable => variable.canBeUndef)) {
+          return outputMetadata;
+        }
+        const staticVariables = await analyzeQueryOperation(
+          this.mediatorAnalyzeQueryOperation,
+          PROPERTY_VARIABLES,
+          operation,
+          wrappedAction.context,
+        );
         return { ...outputMetadata, variables: tightenVariables(outputMetadata.variables, staticVariables) };
       });
     }
@@ -68,10 +83,3 @@ export interface IActorQueryOperationTightenVariablesArgs extends IActorQueryOpe
    */
   mediatorAnalyzeQueryOperation: MediatorAnalyzeQueryOperation;
 }
-
-/**
- * Key that stores the operation being tightened, so the wrapped run of that operation is not wrapped again.
- */
-export const KEY_CONTEXT_TIGHTENED_OPERATION = new ActionContextKey<Algebra.Operation>(
-  '@comunica/actor-query-operation-tighten-variables:tightened',
-);

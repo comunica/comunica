@@ -8,6 +8,9 @@ import type { IQueryOperationProperty } from './QueryOperationProperty';
 /**
  * Caches the values of the properties of each operation of a query, by property name,
  * so ancestors reuse what was computed for their inputs.
+ * It is keyed on the operation object alone, so it assumes each operation is analyzed in a single context,
+ * and it holds an entry only as long as its operation is in use, as it holds operations weakly.
+ * A failed computation stays cached as a rejected promise.
  */
 export const KEY_CONTEXT_ANALYSIS_CACHE = new ActionContextKey<
   Map<string, WeakMap<Algebra.Operation, Promise<unknown>>>

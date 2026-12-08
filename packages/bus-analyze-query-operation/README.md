@@ -21,9 +21,13 @@ $ yarn add @comunica/bus-analyze-query-operation
 A property, such as `PROPERTY_VARIABLES`, is an `IQueryOperationProperty`:
 a name, a way to combine two values of the same operation, the value of an operation nothing is known about,
 and the value of an operation where it is evaluated, such as within an EXISTS or by a SERVICE SILENT target.
-Analyze the pattern of an EXISTS in the context `withExistenceScope` gives, with the solution it is evaluated for.
+Analyze the pattern of an EXISTS in the context `withExistenceScope` gives, with the solution it is evaluated for,
+where it is analyzed apart from that solution, such as by an optimizer;
+Comunica itself evaluates an EXISTS by substituting the solution into its pattern, which needs no such scope.
 Compute it via `analyzeQueryOperation`, which falls back to that unknown value where no actor computes the property.
 Values are cached per operation if the context holds a cache, as `withAnalysisCache` adds.
+That cache is keyed on the operation object alone, so it assumes each operation is analyzed in a single context,
+which is why `withExistenceScope` starts a cache of its own; a failed computation stays cached as well.
 
 ## Bus usage
 

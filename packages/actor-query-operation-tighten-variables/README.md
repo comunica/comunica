@@ -6,6 +6,12 @@ A [Query Operation](https://github.com/comunica/comunica/tree/master/packages/bu
 with those the [Analyze Query Operation bus](https://github.com/comunica/comunica/tree/master/packages/bus-analyze-query-operation) computes for the operation,
 making them certainly bound or restricting their term types wherever that bus can tell.
 
+It only analyzes an operation whose output leaves some variable possibly undefined,
+as the analysis could otherwise only add term types.
+This spares the operations created once per binding, such as those of bind joins and `EXISTS`,
+whose variables are typically all bound already.
+A consumer that needs term types regardless computes them with `analyzeQueryOperation`.
+
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).
 

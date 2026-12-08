@@ -18,6 +18,11 @@ export abstract class ActorAnalyzeQueryOperationTyped<T, O extends Algebra.Opera
   extends ActorAnalyzeQueryOperation {
   public readonly mediatorAnalyzeQueryOperation: MediatorAnalyzeQueryOperation;
   public readonly property: IQueryOperationProperty<T>;
+  /**
+   * The start of the message of a failed test, built once, as an actor fails the test of every operation type
+   * it does not handle.
+   */
+  private readonly failMessage: string;
 
   protected constructor(
     args: IActorAnalyzeQueryOperationTypedArgs,
@@ -28,12 +33,13 @@ export abstract class ActorAnalyzeQueryOperationTyped<T, O extends Algebra.Opera
     super(<IActorAnalyzeQueryOperationArgs>{ ...args, property });
     this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
     this.property = property;
+    this.failMessage =
+      `Actor ${this.name} only computes the ${property.name} of ${operationTypes.join(', ')} operations, but got `;
   }
 
   public async test(action: IActionAnalyzeQueryOperation): Promise<TestResult<IActorTest>> {
     if (!this.operationTypes.includes(action.operation.type)) {
-      return failTest(`Actor ${this.name} only computes the ${this.property.name} of ${
-        this.operationTypes.join(', ')} operations, but got ${action.operation.type}`);
+      return failTest(this.failMessage + action.operation.type);
     }
     return passTestVoid();
   }

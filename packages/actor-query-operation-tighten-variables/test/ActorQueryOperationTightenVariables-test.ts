@@ -4,10 +4,7 @@ import type { IActionContext } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import { DataFactory } from 'rdf-data-factory';
-import {
-  ActorQueryOperationTightenVariables,
-  KEY_CONTEXT_TIGHTENED_OPERATION,
-} from '../lib/ActorQueryOperationTightenVariables';
+import { ActorQueryOperationTightenVariables } from '../lib/ActorQueryOperationTightenVariables';
 import '@comunica/utils-jest';
 
 const DF = new DataFactory();
@@ -45,16 +42,18 @@ describe('ActorQueryOperationTightenVariables', () => {
     await expect(actor.test({ operation, context })).resolves.toPassTest({ httpRequests: Number.NEGATIVE_INFINITY });
   });
 
-  it('should not test on the operation it tightens', async() => {
-    await expect(actor.test({ operation, context: context.set(KEY_CONTEXT_TIGHTENED_OPERATION, operation) }))
-      .resolves.toFailTest('Actor actor already tightens this operation');
+  it('should not test on the action it runs the operation it tightens with', async() => {
+    await actor.run({ operation, context });
+    const wrappedAction = mediatorQueryOperation.mediate.mock.calls[0][0];
+    await expect(actor.test(wrappedAction)).resolves.toFailTest('Actor actor already tightens this operation');
+    await expect(actor.test({ ...wrappedAction })).resolves.toPassTest({ httpRequests: Number.NEGATIVE_INFINITY });
   });
 
-  it('should run the operation with a cache and marked as tightened', async() => {
+  it('should run the operation with a cache', async() => {
     await actor.run({ operation, context });
-    const { context: innerContext } = mediatorQueryOperation.mediate.mock.calls[0][0];
-    expect(innerContext.get(KEY_CONTEXT_TIGHTENED_OPERATION)).toBe(operation);
-    expect(innerContext.get(KEY_CONTEXT_ANALYSIS_CACHE)).toBeInstanceOf(Map);
+    const wrappedAction = mediatorQueryOperation.mediate.mock.calls[0][0];
+    expect(wrappedAction.operation).toBe(operation);
+    expect(wrappedAction.context.get(KEY_CONTEXT_ANALYSIS_CACHE)).toBeInstanceOf(Map);
   });
 
   it('should keep the cache of the query', async() => {
@@ -77,6 +76,14 @@ describe('ActorQueryOperationTightenVariables', () => {
     await expect(output.metadata()).resolves.toEqual(expected);
     expect(metadata).toHaveBeenCalledTimes(2);
     expect(mediatorAnalyzeQueryOperation.mediate).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not analyze the operation when every variable is certainly bound', async() => {
+    const outputMetadata = { state, variables: [{ variable: DF.variable('s'), canBeUndef: false }]};
+    metadata.mockResolvedValue(outputMetadata);
+    const output: any = await actor.run({ operation, context });
+    await expect(output.metadata()).resolves.toBe(outputMetadata);
+    expect(mediatorAnalyzeQueryOperation.mediate).not.toHaveBeenCalled();
   });
 
   it('should leave outputs other than bindings', async() => {
