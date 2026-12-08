@@ -242,8 +242,14 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
     return found;
   }
 
+  /**
+   * Group the entries of a join by whether they bind all, some, or none of the given variables.
+   * @param operation A join operation.
+   * @param expressionVariables The variables of an expression.
+   * @return The entries that bind all, some, and none of the variables.
+   */
   protected getOverlappingOperations(
-    operation: Algebra.Union | Algebra.Join,
+    operation: Algebra.Join,
     expressionVariables: RDF.Variable[],
   ): {
       fullyOverlapping: Algebra.Operation[];
@@ -342,34 +348,25 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
         notOverlapping,
       } = this.getOverlappingOperations(operation, expressionVariables);
 
-      // Keep the filter if no entry binds any of its variables, as it must still be evaluated over them as unbound
-      if (notOverlapping.length === operation.input.length) {
+      // Keep the filter in place if no entry binds all its variables, and no entry can be moved out of it.
+      // Entries that bind none of its variables can only be moved out if another entry binds some of them.
+      if (fullyOverlapping.length === 0 && (partiallyOverlapping.length === 0 || notOverlapping.length === 0)) {
         return [ false, factory.createFilter(operation, expression) ];
       }
 
+      // Push down into the entries that bind all its variables, or else around the entries that bind some of them
       const joins: Algebra.Operation[] = [];
-      let isModified = false;
       if (fullyOverlapping.length > 0) {
-        isModified = true;
         joins.push(factory.createJoin(fullyOverlapping
           .map(input => this.filterPushdown(expression, expressionVariables, input, factory, context)[1])));
-      }
-      if (partiallyOverlapping.length > 0) {
+        joins.push(...partiallyOverlapping);
+      } else {
         joins.push(factory.createFilter(factory.createJoin(partiallyOverlapping, false), expression));
       }
-      if (notOverlapping.length > 0) {
-        joins.push(...notOverlapping);
-      }
+      joins.push(...notOverlapping);
 
-      if (joins.length > 1) {
-        isModified = true;
-      }
-
-      if (isModified) {
-        this.logDebug(context, `Push down filter across join entries with ${fullyOverlapping.length} fully overlapping, ${partiallyOverlapping.length} partially overlapping, and ${notOverlapping.length} not overlapping`);
-      }
-
-      return [ isModified, joins.length === 1 ? joins[0] : factory.createJoin(joins) ];
+      this.logDebug(context, `Push down filter across join entries with ${fullyOverlapping.length} fully overlapping, ${partiallyOverlapping.length} partially overlapping, and ${notOverlapping.length} not overlapping`);
+      return [ true, joins.length === 1 ? joins[0] : factory.createJoin(joins) ];
     }
     if (isKnownOperation(operation, Algebra.Types.PROJECT)) {
       // Only push down if all variables are projected, as the others are unbound here but may be bound inside
