@@ -1,10 +1,9 @@
 import {
-  indexVariables,
+  ANY_TERM_TYPES,
   joinedVariables,
   narrowVariable,
   silencedVariables,
   unitedVariables,
-  uniteTermTypes,
   withTermTypes,
 } from '@comunica/bus-analyze-query-operation';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
@@ -82,8 +81,8 @@ Promise<MetadataVariable[]> {
 }
 
 /**
- * The variables of a GRAPH clause: those of its input, and a variable graph name certainly bound to a graph name.
- * The input narrows the graph name further only where it binds it certainly, as the graph binds it otherwise.
+ * The variables of a GRAPH clause: those of its input, joined with a variable graph name,
+ * which the clause certainly binds to a graph name.
  * @param operation The GRAPH clause.
  * @param args The arguments of the rule.
  * @return Its variables.
@@ -94,11 +93,11 @@ Promise<MetadataVariable[]> {
   if (operation.name.termType !== 'Variable') {
     return variables;
   }
-  const graphTermTypes = termTypesOfPatternPosition('graph', args.context);
-  const inputVariable = indexVariables(variables).get(operation.name.value);
-  return overrideVariable(variables, inputVariable?.canBeUndef === false ?
-    narrowVariable(inputVariable, graphTermTypes) :
-    withTermTypes({ variable: operation.name, canBeUndef: false }, graphTermTypes));
+  const graphName = withTermTypes(
+    { variable: operation.name, canBeUndef: false },
+    termTypesOfPatternPosition('graph', args.context),
+  );
+  return joinedVariables([ variables, [ graphName ]]);
 }
 
 /**
@@ -108,12 +107,18 @@ Promise<MetadataVariable[]> {
  */
 export async function variablesOfValues(operation: Algebra.Values): Promise<MetadataVariable[]> {
   return operation.variables.map((variable) => {
-    // Unlike `in`, this ignores keys a row inherits from Object.prototype, such as `constructor`.
-    const values = operation.bindings
-      .flatMap(binding => Object.hasOwn(binding, variable.value) ? [ binding[variable.value] ] : []);
+    let boundRows = 0;
+    const termTypes = new Set<string>();
+    for (const binding of operation.bindings) {
+      // Unlike `in`, this ignores keys a row inherits from Object.prototype, such as `constructor`.
+      if (Object.hasOwn(binding, variable.value)) {
+        boundRows++;
+        termTypes.add(binding[variable.value].termType);
+      }
+    }
     return withTermTypes(
-      { variable, canBeUndef: values.length < operation.bindings.length },
-      uniteTermTypes(values.map(value => [ value.termType ])),
+      { variable, canBeUndef: boundRows < operation.bindings.length },
+      ANY_TERM_TYPES.filter(termType => termTypes.has(termType)),
     );
   });
 }
@@ -153,7 +158,8 @@ Promise<MetadataVariable[]> {
 }
 
 /**
- * The variables of an OPTIONAL, which keeps what its left input binds certainly, and possibly binds any other.
+ * The variables of an OPTIONAL: those of the join of its left input with its right one,
+ * which may be missing from a solution, so it binds none of its variables certainly.
  * @param operation The left join.
  * @param args The arguments of the rule.
  * @return Its variables.
@@ -161,11 +167,7 @@ Promise<MetadataVariable[]> {
 export async function variablesOfLeftJoin(operation: Algebra.LeftJoin, args: IVariablesRuleArgs):
 Promise<MetadataVariable[]> {
   const [ left, right ] = await Promise.all(operation.input.map(args.variablesOf));
-  const leftByName = indexVariables(left);
-  return unitedVariables([ left, right ]).map((variable) => {
-    const leftVariable = leftByName.get(variable.variable.value);
-    return leftVariable?.canBeUndef === false ? leftVariable : variable;
-  });
+  return joinedVariables([ left, silencedVariables(right) ]);
 }
 
 /**
@@ -225,7 +227,7 @@ export async function variablesOfService(operation: Algebra.Service, args: IVari
 Promise<MetadataVariable[]> {
   let variables = await args.variablesOf(operation.input);
   if (operation.name.termType === 'Variable') {
-    const serviceNameVariable = indexVariables(variables).get(operation.name.value) ??
+    const serviceNameVariable = variables.find(variable => variable.variable.equals(operation.name)) ??
       { variable: operation.name, canBeUndef: true };
     variables = overrideVariable(variables, narrowVariable(serviceNameVariable, [ 'NamedNode' ]));
   }

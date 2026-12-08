@@ -11,9 +11,10 @@ import { neverBoundVariable } from './VariableCombinations';
 import type { IVariablesRuleArgs } from './VariablesRules';
 
 /**
- * The term type each term type test requires.
+ * The term types each test of a single term requires it to have, any for BOUND.
  */
 const TERM_TYPE_TESTS = new Map<string, readonly BoundTermType[]>([
+  [ 'bound', ANY_TERM_TYPES ],
   [ 'isiri', [ 'NamedNode' ]],
   [ 'isuri', [ 'NamedNode' ]],
   [ 'isblank', [ 'BlankNode' ]],
@@ -95,9 +96,6 @@ function termTypesAllowedBy(
   index: number,
   expressionAnalysis: ExpressionAnalysis,
 ): readonly BoundTermType[] | undefined {
-  if (operator === 'bound') {
-    return ANY_TERM_TYPES;
-  }
   if (operator === 'sameterm') {
     return expressionAnalysis.termTypesOf(args[1 - index]);
   }

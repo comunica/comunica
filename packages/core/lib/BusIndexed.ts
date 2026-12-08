@@ -89,7 +89,7 @@ export class BusIndexed<A extends Actor<I, T, O, any>, I extends IAction, T exte
 
   protected getActorIdentifiers(actor: A): string[] | undefined {
     const identifierValue = <string | string[] | undefined> this.actorIdentifierFields
-      .reduce((object: any, field): A => object?.[field], actor);
+      .reduce((object: any, field): A => object[field], actor);
     if (!identifierValue) {
       return;
     }
@@ -97,7 +97,7 @@ export class BusIndexed<A extends Actor<I, T, O, any>, I extends IAction, T exte
   }
 
   protected getActionIdentifier(action: I): string {
-    return this.actionIdentifierFields.reduce((object: any, field): A => object?.[field], action);
+    return this.actionIdentifierFields.reduce((object: any, field): A => object[field], action);
   }
 }
 

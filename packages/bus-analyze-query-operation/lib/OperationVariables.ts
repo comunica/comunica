@@ -58,18 +58,30 @@ export function narrowVariable(variable: MetadataVariable, termTypes: readonly B
 
 /**
  * Collects the variables of the given inputs, combining the entries of each variable name.
- * @param inputs The variables of each input.
- * @param combine Combines the entries of one variable, one per input, undefined for an input not having it in scope.
+ * @param inputs The variables of each input, each having a variable at most once.
+ * @param combine Combines the entries of one variable, of the inputs having it in scope,
+ * and whether every input has it in scope.
  * @return The combined variables, in order of first occurrence.
  */
 function combineVariables(
   inputs: MetadataVariable[][],
-  combine: (entries: (MetadataVariable | undefined)[]) => { canBeUndef: boolean; termTypes: readonly BoundTermType[] },
+  combine: (entries: MetadataVariable[], inEveryInput: boolean) =>
+  { canBeUndef: boolean; termTypes: readonly BoundTermType[] },
 ): MetadataVariable[] {
-  const indexedInputs = inputs.map(indexVariables);
-  return uniqTerms(inputs.flat().map(entry => entry.variable)).map((variable) => {
-    const { canBeUndef, termTypes } = combine(indexedInputs.map(input => input.get(variable.value)));
-    return withTermTypes({ variable, canBeUndef }, termTypes);
+  const entriesByName = new Map<string, MetadataVariable[]>();
+  for (const input of inputs) {
+    for (const entry of input) {
+      const entries = entriesByName.get(entry.variable.value);
+      if (entries) {
+        entries.push(entry);
+      } else {
+        entriesByName.set(entry.variable.value, [ entry ]);
+      }
+    }
+  }
+  return [ ...entriesByName.values() ].map((entries) => {
+    const { canBeUndef, termTypes } = combine(entries, entries.length === inputs.length);
+    return withTermTypes({ variable: entries[0].variable, canBeUndef }, termTypes);
   });
 }
 
@@ -81,7 +93,7 @@ function combineVariables(
  */
 export function joinedVariables(inputs: MetadataVariable[][]): MetadataVariable[] {
   return combineVariables(inputs, (entries) => {
-    const certainEntries = entries.filter(entry => entry?.canBeUndef === false);
+    const certainEntries = entries.filter(entry => !entry.canBeUndef);
     return certainEntries.length > 0 ?
         { canBeUndef: false, termTypes: intersectTermTypes(certainEntries.map(termTypesOfVariable)) } :
         { canBeUndef: true, termTypes: uniteTermTypes(entries.map(termTypesOfVariable)) };
@@ -95,8 +107,8 @@ export function joinedVariables(inputs: MetadataVariable[][]): MetadataVariable[
  * @return The variables of their union.
  */
 export function unitedVariables(inputs: MetadataVariable[][]): MetadataVariable[] {
-  return combineVariables(inputs, entries => ({
-    canBeUndef: entries.some(entry => entry?.canBeUndef !== false),
+  return combineVariables(inputs, (entries, inEveryInput) => ({
+    canBeUndef: !inEveryInput || entries.some(entry => entry.canBeUndef),
     termTypes: uniteTermTypes(entries.map(termTypesOfVariable)),
   }));
 }

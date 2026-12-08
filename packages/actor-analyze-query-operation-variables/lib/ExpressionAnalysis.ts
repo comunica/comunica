@@ -161,8 +161,11 @@ export class ExpressionAnalysis {
     const { operator, args } = expression;
     // TRIPLE evaluates if each argument evaluates to a term its position admits.
     if (operator === 'triple' && args.length === TRIPLE_POSITIONS.length) {
-      return TRIPLE_POSITIONS.every((position, index) =>
-        this.certainlyEvaluates(args[index]) && this.positionAdmits(position, this.termTypesOf(args[index])));
+      return this.componentsCertainlyEvaluate(
+        args,
+        arg => this.certainlyEvaluates(arg),
+        arg => this.termTypesOf(arg),
+      );
     }
     // SUBJECT, PREDICATE and OBJECT evaluate if their argument evaluates to a triple term.
     return isTripleAccessor(operator, args) &&
@@ -211,11 +214,29 @@ export class ExpressionAnalysis {
     }
     if (term.termType === 'Quad') {
       // A triple term has no graph, so a quad with one is no term an expression can construct.
-      return term.graph.termType === 'DefaultGraph' && TRIPLE_POSITIONS.every(position =>
-        this.termCertainlyEvaluates(term[position]) &&
-        this.positionAdmits(position, this.termTypesOfTerm(term[position])));
+      return term.graph.termType === 'DefaultGraph' && this.componentsCertainlyEvaluate(
+        TRIPLE_POSITIONS.map(position => term[position]),
+        component => this.termCertainlyEvaluates(component),
+        component => this.termTypesOfTerm(component),
+      );
     }
     return true;
+  }
+
+  /**
+   * Whether the components of a triple term certainly evaluate, each to a term its position admits.
+   * @param components The component at each position, in the order of TRIPLE_POSITIONS.
+   * @param evaluates Whether a component certainly evaluates.
+   * @param termTypesOf The term types a component evaluates to.
+   * @return Whether the triple term certainly evaluates.
+   */
+  protected componentsCertainlyEvaluate<C>(
+    components: C[],
+    evaluates: (component: C) => boolean,
+    termTypesOf: (component: C) => readonly BoundTermType[],
+  ): boolean {
+    return TRIPLE_POSITIONS.every((position, index) =>
+      evaluates(components[index]) && this.positionAdmits(position, termTypesOf(components[index])));
   }
 
   /**

@@ -19,6 +19,10 @@ export abstract class ActorAnalyzeQueryOperationTyped<T, O extends Algebra.Opera
   public readonly mediatorAnalyzeQueryOperation: MediatorAnalyzeQueryOperation;
   public readonly property: IQueryOperationProperty<T>;
   /**
+   * The name of the property this actor computes, on which the bus indexes it.
+   */
+  public readonly propertyName: string;
+  /**
    * The start of the message of a failed test, built once, as an actor fails the test of every operation type
    * it does not handle.
    */
@@ -30,9 +34,10 @@ export abstract class ActorAnalyzeQueryOperationTyped<T, O extends Algebra.Opera
     public readonly operationTypes: string[],
   ) {
     // Pass via args so the bus can index on it during subscription in Actor's constructor.
-    super(<IActorAnalyzeQueryOperationArgs>{ ...args, property });
+    super(<IActorAnalyzeQueryOperationArgs>{ ...args, propertyName: property.name });
     this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
     this.property = property;
+    this.propertyName = property.name;
     this.failMessage =
       `Actor ${this.name} only computes the ${property.name} of ${operationTypes.join(', ')} operations, but got `;
   }

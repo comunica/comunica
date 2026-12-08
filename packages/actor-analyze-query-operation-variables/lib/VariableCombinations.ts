@@ -32,6 +32,6 @@ export function projectVariables(
  * @return The variables with it, appended if none had its name.
  */
 export function overrideVariable(variables: MetadataVariable[], variable: MetadataVariable): MetadataVariable[] {
-  const overridden = variables.map(entry => entry.variable.equals(variable.variable) ? variable : entry);
-  return overridden.includes(variable) ? overridden : [ ...variables, variable ];
+  const index = variables.findIndex(entry => entry.variable.equals(variable.variable));
+  return index < 0 ? [ ...variables, variable ] : variables.with(index, variable);
 }

@@ -23,7 +23,7 @@ class ActorAnyProperty extends ActorAnalyzeQueryOperation {
 
 class ActorProperty extends ActorAnyProperty {
   public constructor(args: IActorAnalyzeQueryOperationArgs, public readonly property: IQueryOperationProperty<any>) {
-    super(<IActorAnalyzeQueryOperationArgs>{ ...args, property });
+    super(<IActorAnalyzeQueryOperationArgs>{ ...args, propertyName: property.name });
   }
 }
 

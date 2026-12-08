@@ -3,7 +3,8 @@ import { BusIndexed } from '@comunica/core';
 import type { ActorAnalyzeQueryOperation, IActionAnalyzeQueryOperation } from './ActorAnalyzeQueryOperation';
 
 /**
- * Bus for computing properties of query operations, indexing actors on the property they compute.
+ * Bus for computing properties of query operations, indexing actors on the name of the property they compute,
+ * their `propertyName`. Actors without one, such as those computing several properties, receive every action.
  */
 export class BusAnalyzeQueryOperation extends BusIndexed<
   ActorAnalyzeQueryOperation,
@@ -14,7 +15,7 @@ export class BusAnalyzeQueryOperation extends BusIndexed<
   public constructor(args: IBusArgs) {
     super({
       ...args,
-      actorIdentifierFields: [ 'property', 'name' ],
+      actorIdentifierFields: [ 'propertyName' ],
       actionIdentifierFields: [ 'property', 'name' ],
     });
   }
