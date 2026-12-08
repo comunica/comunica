@@ -41,8 +41,8 @@
     "build:components": "componentsjs-generator"
   },
   "dependencies": {
+    "@comunica/bus-analyze-query-operation": "^5.5.1",
     "@comunica/bus-query-operation": "^5.5.1",
-    "@comunica/bus-query-operation-variables": "^5.5.1",
     "@comunica/core": "^5.5.1",
     "@comunica/types": "^5.5.1",
     "@comunica/utils-algebra": "^5.5.0",

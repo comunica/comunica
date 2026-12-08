@@ -1,9 +1,0 @@
-{
-  "@context": [
-    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/bus-query-operation-variables/^5.0.0/components/context.jsonld",
-    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/mediator-race/^5.0.0/components/context.jsonld"
-  ],
-  "@id": "urn:comunica:default:query-operation-variables/mediators#main",
-  "@type": "MediatorRace",
-  "bus": { "@id": "ActorQueryOperationVariables:_default_bus" }
-}

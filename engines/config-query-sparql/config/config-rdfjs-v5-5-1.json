@@ -4,8 +4,8 @@
   ],
   "import": [
     "ccqs:config/config-rdfjs-v5-4-1.json",
-    "ccqs:config/query-operation/actors/query/tighten-variables.json",
-    "ccqs:config/query-operation-variables/actors.json",
-    "ccqs:config/query-operation-variables/mediators.json"
+    "ccqs:config/analyze-query-operation/actors.json",
+    "ccqs:config/analyze-query-operation/mediators.json",
+    "ccqs:config/query-operation/actors/query/tighten-variables.json"
   ]
 }

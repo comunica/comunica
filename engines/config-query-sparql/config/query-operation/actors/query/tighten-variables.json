@@ -11,7 +11,7 @@
       "@id": "urn:comunica:default:query-operation/actors#tighten-variables",
       "@type": "ActorQueryOperationTightenVariables",
       "mediatorQueryOperation": { "@id": "urn:comunica:default:query-operation/mediators#main" },
-      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+      "mediatorAnalyzeQueryOperation": { "@id": "urn:comunica:default:analyze-query-operation/mediators#main" }
     }
   ]
 }

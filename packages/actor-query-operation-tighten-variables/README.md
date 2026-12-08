@@ -3,7 +3,7 @@
 [![npm version](https://badge.fury.io/js/%40comunica%2Factor-query-operation-tighten-variables.svg)](https://www.npmjs.com/package/@comunica/actor-query-operation-tighten-variables)
 
 A [Query Operation](https://github.com/comunica/comunica/tree/master/packages/bus-query-operation) actor that tightens the variables in the metadata of every query operation output
-with those the [Query Operation Variables bus](https://github.com/comunica/comunica/tree/master/packages/bus-query-operation-variables) computes for the operation,
+with those the [Analyze Query Operation bus](https://github.com/comunica/comunica/tree/master/packages/bus-analyze-query-operation) computes for the operation,
 making them certainly bound or restricting their term types wherever that bus can tell.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
@@ -32,7 +32,7 @@ After installing, this package can be added to your engine's configuration as fo
       "@id": "urn:comunica:default:query-operation/actors#tighten-variables",
       "@type": "ActorQueryOperationTightenVariables",
       "mediatorQueryOperation": { "@id": "urn:comunica:default:query-operation/mediators#main" },
-      "mediatorQueryOperationVariables": { "@id": "urn:comunica:default:query-operation-variables/mediators#main" }
+      "mediatorAnalyzeQueryOperation": { "@id": "urn:comunica:default:analyze-query-operation/mediators#main" }
     }
   ]
 }
@@ -41,4 +41,4 @@ After installing, this package can be added to your engine's configuration as fo
 ### Config Parameters
 
 * `mediatorQueryOperation`: A mediator over the [Query Operation bus](https://github.com/comunica/comunica/tree/master/packages/bus-query-operation) that runs the wrapped operation.
-* `mediatorQueryOperationVariables`: A mediator over the [Query Operation Variables bus](https://github.com/comunica/comunica/tree/master/packages/bus-query-operation-variables).
+* `mediatorAnalyzeQueryOperation`: A mediator over the [Analyze Query Operation bus](https://github.com/comunica/comunica/tree/master/packages/bus-analyze-query-operation).
