@@ -2,7 +2,7 @@ import type { MediatorRdfJoinEntriesSort } from '@comunica/bus-rdf-join-entries-
 import type {
   MediatorRdfJoinSelectivity,
 } from '@comunica/bus-rdf-join-selectivity';
-import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
+import { KeysInitQuery } from '@comunica/context-entries';
 import type { IAction, IActorArgs, Mediate, TestResult } from '@comunica/core';
 import { passTest, failTest, Actor } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
@@ -21,7 +21,7 @@ import type {
 } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { cachifyMetadata, MetadataValidationState } from '@comunica/utils-metadata';
-import { getOperationSource } from '@comunica/utils-query-operation';
+import { isDelegatedToSilentSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 
 /**
@@ -452,7 +452,7 @@ TS
     // The target of a SERVICE SILENT clause must produce exactly one empty solution when it fails,
     // which it could not do if it were invoked once per chunk.
     if (this.pushesBindingsToSource && action.entries
-      .some(entry => getOperationSource(entry.operation)?.context?.get(KeysQueryOperation.silent))) {
+      .some(entry => isDelegatedToSilentSource(entry.operation))) {
       return failTest(`${this.name} can not push bindings into the target of a SERVICE SILENT clause.`);
     }
 

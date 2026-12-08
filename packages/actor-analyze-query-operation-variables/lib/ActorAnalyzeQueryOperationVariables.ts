@@ -1,5 +1,9 @@
 import type { IActorAnalyzeQueryOperationTypedArgs } from '@comunica/bus-analyze-query-operation';
-import { ActorAnalyzeQueryOperationTyped, PROPERTY_VARIABLES } from '@comunica/bus-analyze-query-operation';
+import {
+  ActorAnalyzeQueryOperationTyped,
+  analyzeQueryOperation,
+  PROPERTY_VARIABLES,
+} from '@comunica/bus-analyze-query-operation';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 import { variablesOfFilter } from './FilterVariables';
@@ -22,7 +26,7 @@ import {
 /**
  * The rule computing the variables of each SPARQL operation type.
  */
-export const VARIABLES_RULES = new Map<string, VariablesRule>([
+const VARIABLES_RULES = new Map<string, VariablesRule>([
   [ Algebra.Types.BGP, variablesOfJoin ],
   [ Algebra.Types.DISTINCT, variablesOfInput ],
   [ Algebra.Types.EXTEND, variablesOfExtend ],
@@ -54,9 +58,10 @@ export class ActorAnalyzeQueryOperationVariables extends ActorAnalyzeQueryOperat
   }
 
   protected analyze(operation: Algebra.Operation, context: IActionContext): Promise<MetadataVariable[]> {
+    const mediator = this.mediatorAnalyzeQueryOperation;
     return VARIABLES_RULES.get(operation.type)!(operation, {
       context,
-      variablesOf: input => this.analyzeOperation(PROPERTY_VARIABLES, input, context),
+      variablesOf: input => analyzeQueryOperation(mediator, PROPERTY_VARIABLES, input, context),
     });
   }
 }

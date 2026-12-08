@@ -21,12 +21,14 @@ const PROPERTY_MAX_SOLUTIONS: IQueryOperationProperty<number> = {
   name: 'maxSolutions',
   combine: Math.min,
   unknown: () => Number.POSITIVE_INFINITY,
+  silenced: maxSolutions => Math.max(maxSolutions, 1),
 };
 
 const PROPERTY_OTHER: IQueryOperationProperty<string> = {
   name: 'other',
   combine: valueA => valueA,
   unknown: () => 'unknown',
+  silenced: value => value,
 };
 
 class ActorPattern extends ActorAnalyzeQueryOperationTyped<number, Algebra.Pattern> {
@@ -45,7 +47,7 @@ class ActorDistinct extends ActorAnalyzeQueryOperationTyped<number, Algebra.Dist
   }
 
   protected analyze(operation: Algebra.Distinct, context: IActionContext): Promise<number> {
-    return this.analyzeOperation(PROPERTY_MAX_SOLUTIONS, operation.input, context);
+    return analyzeQueryOperation(this.mediatorAnalyzeQueryOperation, PROPERTY_MAX_SOLUTIONS, operation.input, context);
   }
 }
 

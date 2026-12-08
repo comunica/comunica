@@ -14,7 +14,7 @@ export class BusAnalyzeQueryOperation extends BusIndexed<
   public constructor(args: IBusArgs) {
     super({
       ...args,
-      actorIdentifierFields: [ 'propertyName' ],
+      actorIdentifierFields: [ 'property', 'name' ],
       actionIdentifierFields: [ 'property', 'name' ],
     });
   }

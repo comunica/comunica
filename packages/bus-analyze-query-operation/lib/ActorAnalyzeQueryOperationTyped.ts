@@ -8,7 +8,6 @@ import type {
   MediatorAnalyzeQueryOperation,
 } from './ActorAnalyzeQueryOperation';
 import { ActorAnalyzeQueryOperation } from './ActorAnalyzeQueryOperation';
-import { analyzeQueryOperation } from './AnalyzeQueryOperation';
 import type { IQueryOperationProperty } from './QueryOperationProperty';
 
 /**
@@ -18,22 +17,22 @@ import type { IQueryOperationProperty } from './QueryOperationProperty';
 export abstract class ActorAnalyzeQueryOperationTyped<T, O extends Algebra.Operation = Algebra.Operation>
   extends ActorAnalyzeQueryOperation {
   public readonly mediatorAnalyzeQueryOperation: MediatorAnalyzeQueryOperation;
-  public readonly propertyName: string;
+  public readonly property: IQueryOperationProperty<T>;
 
   protected constructor(
     args: IActorAnalyzeQueryOperationTypedArgs,
-    public readonly property: IQueryOperationProperty<T>,
+    property: IQueryOperationProperty<T>,
     public readonly operationTypes: string[],
   ) {
     // Pass via args so the bus can index on it during subscription in Actor's constructor.
-    super(<IActorAnalyzeQueryOperationArgs>{ ...args, propertyName: property.name });
+    super(<IActorAnalyzeQueryOperationArgs>{ ...args, property });
     this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
-    this.propertyName = property.name;
+    this.property = property;
   }
 
   public async test(action: IActionAnalyzeQueryOperation): Promise<TestResult<IActorTest>> {
     if (!this.operationTypes.includes(action.operation.type)) {
-      return failTest(`Actor ${this.name} only computes the ${this.propertyName} of ${
+      return failTest(`Actor ${this.name} only computes the ${this.property.name} of ${
         this.operationTypes.join(', ')} operations, but got ${action.operation.type}`);
     }
     return passTestVoid();
@@ -54,26 +53,11 @@ export abstract class ActorAnalyzeQueryOperationTyped<T, O extends Algebra.Opera
    * @return Its value.
    */
   protected abstract analyze(operation: O, context: IActionContext): Promise<T>;
-
-  /**
-   * Computes a property of another operation, such as an input, as the actors on the bus do.
-   * @param property The property.
-   * @param operation The operation.
-   * @param context The action context.
-   * @return Its value.
-   */
-  protected analyzeOperation<U>(
-    property: IQueryOperationProperty<U>,
-    operation: Algebra.Operation,
-    context: IActionContext,
-  ): Promise<U> {
-    return analyzeQueryOperation(this.mediatorAnalyzeQueryOperation, property, operation, context);
-  }
 }
 
 export interface IActorAnalyzeQueryOperationTypedArgs extends IActorAnalyzeQueryOperationArgs {
   /**
-   * The mediator computing properties of other operations, such as inputs.
+   * The mediator computing properties of other operations, such as inputs, through `analyzeQueryOperation`.
    */
   mediatorAnalyzeQueryOperation: MediatorAnalyzeQueryOperation;
 }

@@ -41,14 +41,15 @@ export class ActorQueryOperationTightenVariables extends ActorQueryOperation {
   }
 
   public async run(action: IActionQueryOperation): Promise<IQueryOperationResult> {
-    const context = withAnalysisCache(action.context).set(KEY_CONTEXT_TIGHTENED_OPERATION, action.operation);
+    const { operation } = action;
+    const context = withAnalysisCache(action.context).set(KEY_CONTEXT_TIGHTENED_OPERATION, operation);
     const output = await this.mediatorQueryOperation.mediate({ ...action, context });
     if (output.type === 'bindings') {
       const { metadata } = output;
       output.metadata = cachifyMetadata(async(): Promise<MetadataBindings> => {
         const [ outputMetadata, staticVariables ] = await Promise.all([
           metadata(),
-          analyzeQueryOperation(this.mediatorAnalyzeQueryOperation, PROPERTY_VARIABLES, action.operation, context),
+          analyzeQueryOperation(this.mediatorAnalyzeQueryOperation, PROPERTY_VARIABLES, operation, context),
         ]);
         return { ...outputMetadata, variables: tightenVariables(outputMetadata.variables, staticVariables) };
       });

@@ -1,8 +1,7 @@
-import { KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContextKey } from '@comunica/core';
 import type { IActionContext } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
-import { getOperationSource } from '@comunica/utils-query-operation';
+import { isDelegatedToSilentSource } from '@comunica/utils-query-operation';
 import type { MediatorAnalyzeQueryOperation } from './ActorAnalyzeQueryOperation';
 import type { IQueryOperationProperty } from './QueryOperationProperty';
 
@@ -38,15 +37,18 @@ export function analyzeQueryOperation<T>(
   context: IActionContext,
 ): Promise<T> {
   const cache = context.get(KEY_CONTEXT_ANALYSIS_CACHE);
-  let values = cache?.get(property.name);
-  if (cache && !values) {
+  if (!cache) {
+    return computeProperty(mediator, property, operation, context);
+  }
+  let values = cache.get(property.name);
+  if (!values) {
     values = new WeakMap();
     cache.set(property.name, values);
   }
-  let value = <Promise<T> | undefined> values?.get(operation);
+  let value = <Promise<T> | undefined> values.get(operation);
   if (!value) {
     value = computeProperty(mediator, property, operation, context);
-    values?.set(operation, value);
+    values.set(operation, value);
   }
   return value;
 }
@@ -65,19 +67,7 @@ async function computeProperty<T>(
   operation: Algebra.Operation,
   context: IActionContext,
 ): Promise<T> {
-  if (isDelegatedToSilentSource(operation)) {
-    return property.unknown(operation);
-  }
   const { value } = await mediator.mediate({ operation, property, context });
-  return value === undefined ? property.unknown(operation) : <T> value;
-}
-
-/**
- * Whether an operation is delegated to the target of a SERVICE SILENT clause,
- * which yields a single empty solution instead of the solutions of the operation when it fails.
- * @param operation The operation.
- * @return Whether nothing is known about the solutions of the operation.
- */
-export function isDelegatedToSilentSource(operation: Algebra.Operation): boolean {
-  return Boolean(getOperationSource(operation)?.context?.get(KeysQueryOperation.silent));
+  const knownValue = value === undefined ? property.unknown(operation) : <T> value;
+  return isDelegatedToSilentSource(operation) ? property.silenced(knownValue, operation) : knownValue;
 }

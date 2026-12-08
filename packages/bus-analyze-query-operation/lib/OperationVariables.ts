@@ -4,7 +4,7 @@ import { algebraUtils, transformer } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
 import { uniqTerms } from 'rdf-terms';
 import type { IQueryOperationProperty } from './QueryOperationProperty';
-import { admitsAnyTermType, intersectTermTypes, termTypesOfVariable, uniteTermTypes } from './TermTypes';
+import { admitsAnyTermType, intersectTermTypes, termTypesOfVariable } from './TermTypes';
 
 /**
  * The variables in scope of the solutions of an operation.
@@ -12,8 +12,9 @@ import { admitsAnyTermType, intersectTermTypes, termTypesOfVariable, uniteTermTy
  */
 export const PROPERTY_VARIABLES: IQueryOperationProperty<MetadataVariable[]> = {
   name: 'variables',
-  combine: tightenVariables,
+  combine: meetVariables,
   unknown: unknownVariables,
+  silenced: silencedVariables,
 };
 
 /**
@@ -47,74 +48,6 @@ export function narrowVariable(variable: MetadataVariable, termTypes: readonly B
 }
 
 /**
- * A variable that is in scope but never bound, such as a projected variable its input does not bind.
- * @param variable The variable.
- * @return The variable, possibly undefined and of no term type.
- */
-export function neverBoundVariable(variable: RDF.Variable): MetadataVariable {
-  return { variable, canBeUndef: true, termTypes: []};
-}
-
-/**
- * Selects variables from those of an input, of which those the input does not bind are never bound.
- * @param inputVariables The variables of the input.
- * @param selectedVariables The variables to select, such as those of a projection.
- * @return The selected variables.
- */
-export function projectVariables(
-  inputVariables: MetadataVariable[],
-  selectedVariables: RDF.Variable[],
-): MetadataVariable[] {
-  const inputByName = indexVariables(inputVariables);
-  return selectedVariables.map(variable => inputByName.get(variable.value) ?? neverBoundVariable(variable));
-}
-
-/**
- * Collects the variables of the given inputs, combining the entries of each variable name.
- * @param inputs The variables of each input.
- * @param combine Combines the entries of one variable, one per input, undefined for an input not having it in scope.
- * @return The combined variables, in order of first occurrence.
- */
-function combineVariables(
-  inputs: MetadataVariable[][],
-  combine: (entries: (MetadataVariable | undefined)[]) => { canBeUndef: boolean; termTypes: readonly BoundTermType[] },
-): MetadataVariable[] {
-  const indexedInputs = inputs.map(indexVariables);
-  return uniqTerms(inputs.flat().map(entry => entry.variable)).map((variable) => {
-    const { canBeUndef, termTypes } = combine(indexedInputs.map(input => input.get(variable.value)));
-    return withTermTypes({ variable, canBeUndef }, termTypes);
-  });
-}
-
-/**
- * The variables of the join of the given inputs, which merges a solution of each.
- * A variable is certainly bound where an input binds it certainly, which then decides its term types.
- * @param inputs The variables of each input.
- * @return The variables of their join.
- */
-export function joinedVariables(inputs: MetadataVariable[][]): MetadataVariable[] {
-  return combineVariables(inputs, (entries) => {
-    const certainEntries = entries.filter(entry => entry?.canBeUndef === false);
-    return certainEntries.length > 0 ?
-        { canBeUndef: false, termTypes: intersectTermTypes(certainEntries.map(termTypesOfVariable)) } :
-        { canBeUndef: true, termTypes: uniteTermTypes(entries.map(termTypesOfVariable)) };
-  });
-}
-
-/**
- * The variables of the union of the given inputs, which takes each solution from one of them.
- * A variable is certainly bound only where every input binds it certainly, and takes the term types of any.
- * @param inputs The variables of each input.
- * @return The variables of their union.
- */
-export function unitedVariables(inputs: MetadataVariable[][]): MetadataVariable[] {
-  return combineVariables(inputs, entries => ({
-    canBeUndef: entries.some(entry => entry?.canBeUndef !== false),
-    termTypes: uniteTermTypes(entries.map(termTypesOfVariable)),
-  }));
-}
-
-/**
  * Tightens variables with other variables of the same operation, which hold for them as well.
  * @param variables The variables to tighten, such as those in the metadata of a query operation output.
  * @param staticVariables Other variables of that operation, such as those computed without evaluating it.
@@ -133,6 +66,27 @@ export function tightenVariables(
     const canBeUndef = variable.canBeUndef && staticVariable.canBeUndef;
     return { ...narrowVariable(variable, termTypesOfVariable(staticVariable)), canBeUndef };
   });
+}
+
+/**
+ * Combines two computations of the variables of the same operation into one as tight as both.
+ * A variable out of scope in either is never bound, so it is left out.
+ * @param variablesA Variables of the operation.
+ * @param variablesB Other variables of the operation.
+ * @return The variables in scope in both, certainly bound or restricted in term types wherever either says so.
+ */
+export function meetVariables(variablesA: MetadataVariable[], variablesB: MetadataVariable[]): MetadataVariable[] {
+  const namesB = new Set(variablesB.map(variable => variable.variable.value));
+  return tightenVariables(variablesA.filter(variable => namesB.has(variable.variable.value)), variablesB);
+}
+
+/**
+ * The variables of an operation that yields a single empty solution instead of its solutions when it fails.
+ * @param variables The variables of the operation when it does not fail.
+ * @return The same variables, none certainly bound.
+ */
+export function silencedVariables(variables: MetadataVariable[]): MetadataVariable[] {
+  return variables.map(variable => ({ ...variable, canBeUndef: true }));
 }
 
 /**

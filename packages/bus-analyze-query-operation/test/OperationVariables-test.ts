@@ -4,13 +4,11 @@ import { AlgebraFactory } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
 import {
   indexVariables,
-  joinedVariables,
+  meetVariables,
   narrowVariable,
-  neverBoundVariable,
-  projectVariables,
   PROPERTY_VARIABLES,
+  silencedVariables,
   tightenVariables,
-  unitedVariables,
   unknownVariables,
   withTermTypes,
 } from '../lib/OperationVariables';
@@ -59,46 +57,6 @@ describe('OperationVariables', () => {
     });
   });
 
-  describe('projectVariables', () => {
-    it('should select the variables of the input, and never bind the others', () => {
-      expect(projectVariables(
-        [ variable('x', false), variable('y', false, [ 'Literal' ]) ],
-        [ DF.variable('y'), DF.variable('z') ],
-      )).toStrictEqual([ variable('y', false, [ 'Literal' ]), neverBoundVariable(DF.variable('z')) ]);
-    });
-  });
-
-  describe('joinedVariables', () => {
-    it('should make a variable certain with the term types of all inputs binding it certainly', () => {
-      expect(joinedVariables([
-        [ variable('x', false, [ 'NamedNode', 'Literal' ]) ],
-        [ variable('x', true, [ 'BlankNode' ]) ],
-        [ variable('x', false, [ 'Literal' ]) ],
-      ])).toStrictEqual([ variable('x', false, [ 'Literal' ]) ]);
-    });
-
-    it('should make a variable bound by no input certainly possibly undefined with the term types of any', () => {
-      expect(joinedVariables([
-        [ variable('x', true, [ 'NamedNode' ]), variable('y', false) ],
-        [ variable('x', true, [ 'Literal' ]) ],
-      ])).toStrictEqual([ variable('x', true, [ 'NamedNode', 'Literal' ]), variable('y', false) ]);
-    });
-  });
-
-  describe('unitedVariables', () => {
-    it('should make a variable certain only if all inputs bind it certainly', () => {
-      expect(unitedVariables([
-        [ variable('x', false, [ 'NamedNode' ]), variable('y', false, [ 'Literal' ]) ],
-        [ variable('x', false, [ 'Literal' ]) ],
-      ])).toStrictEqual([ variable('x', false, [ 'NamedNode', 'Literal' ]), variable('y', true, [ 'Literal' ]) ]);
-    });
-
-    it('should make a variable possibly undefined if an input may not bind it', () => {
-      expect(unitedVariables([[ variable('x', true, [ 'NamedNode' ]) ], [ variable('x', false, [ 'NamedNode' ]) ]]))
-        .toStrictEqual([ variable('x', true, [ 'NamedNode' ]) ]);
-    });
-  });
-
   describe('tightenVariables', () => {
     it('should tighten variables with the static variables of the same name', () => {
       expect(tightenVariables(
@@ -109,6 +67,22 @@ describe('OperationVariables', () => {
         variable('y', true, [ 'Literal' ]),
         variable('z', true),
       ]);
+    });
+  });
+
+  describe('meetVariables', () => {
+    it('should tighten the variables in scope in both, and leave out the others', () => {
+      expect(meetVariables(
+        [ variable('x', true, [ 'NamedNode', 'Literal' ]), variable('y', true) ],
+        [ variable('z', true), variable('x', false, [ 'Literal', 'Quad' ]) ],
+      )).toStrictEqual([ variable('x', false, [ 'Literal' ]) ]);
+    });
+  });
+
+  describe('silencedVariables', () => {
+    it('should make every variable possibly undefined', () => {
+      expect(silencedVariables([ variable('x', false, [ 'Literal' ]), variable('y', true) ]))
+        .toStrictEqual([ variable('x', true, [ 'Literal' ]), variable('y', true) ]);
     });
   });
 
@@ -133,9 +107,14 @@ describe('OperationVariables', () => {
   });
 
   describe('PROPERTY_VARIABLES', () => {
-    it('should combine variables by tightening them', () => {
+    it('should combine variables by meeting them', () => {
       expect(PROPERTY_VARIABLES.combine([ variable('x', true, [ 'Literal', 'NamedNode' ]) ], [ variable('x', false) ]))
         .toStrictEqual([ variable('x', false, [ 'NamedNode', 'Literal' ]) ]);
+    });
+
+    it('should make every variable of a silenced operation possibly undefined', () => {
+      const operation = AF.createPattern(DF.variable('x'), DF.namedNode('ex:p'), DF.namedNode('ex:o'));
+      expect(PROPERTY_VARIABLES.silenced([ variable('x', false) ], operation)).toStrictEqual([ variable('x', true) ]);
     });
 
     it('should possibly bind any variable of an unknown operation', () => {

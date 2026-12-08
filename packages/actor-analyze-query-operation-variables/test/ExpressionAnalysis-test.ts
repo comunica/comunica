@@ -1,3 +1,4 @@
+import { ANY_TERM_TYPES } from '@comunica/bus-analyze-query-operation';
 import { KeysInitQuery } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
 import type { MetadataVariable } from '@comunica/types';
@@ -5,7 +6,6 @@ import { AlgebraFactory } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
 import { DataFactory } from 'rdf-data-factory';
 import { ExpressionAnalysis } from '../lib/ExpressionAnalysis';
-import { ANY_TERM_TYPES } from '../lib/TermTypes';
 
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);

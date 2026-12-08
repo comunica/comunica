@@ -22,4 +22,12 @@ export interface IQueryOperationProperty<T> {
    * @return Its value.
    */
   unknown: (operation: Algebra.Operation) => T;
+  /**
+   * The value of an operation that yields a single empty solution instead of its solutions when it fails,
+   * as the target of a SERVICE SILENT clause does.
+   * @param value The value of the operation when it does not fail.
+   * @param operation The operation.
+   * @return Its value.
+   */
+  silenced: (value: T, operation: Algebra.Operation) => T;
 }

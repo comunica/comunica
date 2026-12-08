@@ -282,7 +282,7 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
 
     it('should replace a target its input binds already', async() => {
       await expect(variablesOf(AF.createExtend(input, DF.variable('x'), term(DF.namedNode('ex:a'))))).resolves
-        .toEqual([ y, { variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'NamedNode' ]}]);
+        .toEqual([{ variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'NamedNode' ]}, y ]);
     });
   });
 

@@ -42,9 +42,11 @@
   },
   "dependencies": {
     "@comunica/bus-analyze-query-operation": "^5.5.1",
+    "@comunica/context-entries": "^5.5.1",
     "@comunica/types": "^5.5.1",
     "@comunica/utils-algebra": "^5.5.0",
     "@comunica/utils-query-operation": "^5.5.1",
+    "@rdfjs/types": "*",
     "rdf-terms": "^2.0.0"
   }
 }

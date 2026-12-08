@@ -1,11 +1,7 @@
 import {
-  ExpressionAnalysis,
   indexVariables,
-  joinedVariables,
   narrowVariable,
-  projectVariables,
-  termTypesOfPatternPosition,
-  unitedVariables,
+  PROPERTY_VARIABLES,
   uniteTermTypes,
   withTermTypes,
 } from '@comunica/bus-analyze-query-operation';
@@ -14,6 +10,14 @@ import type { Algebra } from '@comunica/utils-algebra';
 import { algebraUtils } from '@comunica/utils-algebra';
 import { canAggregateBeUndef } from '@comunica/utils-query-operation';
 import { forEachTermsNested } from 'rdf-terms';
+import { ExpressionAnalysis } from './ExpressionAnalysis';
+import { termTypesOfPatternPosition } from './PositionTermTypes';
+import {
+  joinedVariables,
+  overrideVariable,
+  projectVariables,
+  unitedVariables,
+} from './VariableCombinations';
 
 /**
  * What a rule can use to compute the variables of an operation.
@@ -34,8 +38,7 @@ export interface IVariablesRuleArgs {
 /**
  * Computes the variables of operations of one type.
  */
-export type VariablesRule<O extends Algebra.Operation = any> =
-  (operation: O, args: IVariablesRuleArgs) => Promise<MetadataVariable[]>;
+export type VariablesRule = (operation: any, args: IVariablesRuleArgs) => Promise<MetadataVariable[]>;
 
 /**
  * The variables of an operation that passes on the solutions of its input, such as DISTINCT or SLICE.
@@ -175,7 +178,7 @@ Promise<MetadataVariable[]> {
     { variable: aggregate.variable, canBeUndef: canAggregateBeUndef(aggregate) },
     expressionAnalysis.termTypesOf(aggregate),
   ));
-  return [ ...indexVariables([ ...projectVariables(inputVariables, operation.variables), ...aggregates ]).values() ];
+  return aggregates.reduce(overrideVariable, projectVariables(inputVariables, operation.variables));
 }
 
 /**
@@ -189,13 +192,10 @@ Promise<MetadataVariable[]> {
   const inputVariables = await args.variablesOf(operation.input);
   const expressionAnalysis = new ExpressionAnalysis(inputVariables, args.context);
   // Binding a variable the input binds already is an error, so the target is never one of the input.
-  return [
-    ...inputVariables.filter(variable => !variable.variable.equals(operation.variable)),
-    withTermTypes(
-      { variable: operation.variable, canBeUndef: !expressionAnalysis.certainlyEvaluates(operation.expression) },
-      expressionAnalysis.termTypesOf(operation.expression),
-    ),
-  ];
+  return overrideVariable(inputVariables, withTermTypes(
+    { variable: operation.variable, canBeUndef: !expressionAnalysis.certainlyEvaluates(operation.expression) },
+    expressionAnalysis.termTypesOf(operation.expression),
+  ));
 }
 
 /**
@@ -207,10 +207,11 @@ Promise<MetadataVariable[]> {
  */
 export async function variablesOfService(operation: Algebra.Service, args: IVariablesRuleArgs):
 Promise<MetadataVariable[]> {
-  const variables = indexVariables(await args.variablesOf(operation.input));
+  let variables = await args.variablesOf(operation.input);
   if (operation.name.termType === 'Variable') {
-    const serviceNameVariable = variables.get(operation.name.value) ?? { variable: operation.name, canBeUndef: true };
-    variables.set(operation.name.value, narrowVariable(serviceNameVariable, [ 'NamedNode' ]));
+    const serviceNameVariable = indexVariables(variables).get(operation.name.value) ??
+      { variable: operation.name, canBeUndef: true };
+    variables = overrideVariable(variables, narrowVariable(serviceNameVariable, [ 'NamedNode' ]));
   }
-  return [ ...variables.values() ].map(variable => operation.silent ? { ...variable, canBeUndef: true } : variable);
+  return operation.silent ? PROPERTY_VARIABLES.silenced(variables, operation) : variables;
 }

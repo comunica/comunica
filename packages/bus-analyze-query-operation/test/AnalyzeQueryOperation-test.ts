@@ -5,12 +5,7 @@ import { AlgebraFactory } from '@comunica/utils-algebra';
 import { assignOperationSource } from '@comunica/utils-query-operation';
 import { DataFactory } from 'rdf-data-factory';
 import type { IQueryOperationProperty } from '../lib';
-import {
-  analyzeQueryOperation,
-  isDelegatedToSilentSource,
-  KEY_CONTEXT_ANALYSIS_CACHE,
-  withAnalysisCache,
-} from '../lib';
+import { analyzeQueryOperation, KEY_CONTEXT_ANALYSIS_CACHE, withAnalysisCache } from '../lib';
 
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);
@@ -22,6 +17,7 @@ describe('AnalyzeQueryOperation', () => {
     name: 'description',
     combine: valueA => valueA,
     unknown: unknownOperation => `unknown ${unknownOperation.type}`,
+    silenced: (value, silencedOperation) => `silenced ${value} ${silencedOperation.type}`,
   };
 
   function delegated(sourceContext?: ActionContext): typeof operation {
@@ -63,11 +59,15 @@ describe('AnalyzeQueryOperation', () => {
       expect(mediator.mediate).toHaveBeenCalledTimes(2);
     });
 
-    it('should fall back to the unknown value for an operation delegated to a silent source', async() => {
+    it('should silence the value of an operation delegated to a silent source', async() => {
       const silentContext = new ActionContext({ [KeysQueryOperation.silent.name]: true });
       await expect(analyzeQueryOperation(mediator, property, delegated(silentContext), context))
-        .resolves.toBe('unknown pattern');
-      expect(mediator.mediate).not.toHaveBeenCalled();
+        .resolves.toBe('silenced computed pattern');
+    });
+
+    it('should not silence the value of an operation delegated to a regular source', async() => {
+      await expect(analyzeQueryOperation(mediator, property, delegated(new ActionContext()), context))
+        .resolves.toBe('computed');
     });
   });
 
@@ -79,22 +79,6 @@ describe('AnalyzeQueryOperation', () => {
     it('should keep the cache of a context with one', () => {
       const cachingContext = withAnalysisCache(context);
       expect(withAnalysisCache(cachingContext)).toBe(cachingContext);
-    });
-  });
-
-  describe('isDelegatedToSilentSource', () => {
-    it('should be false for an operation not delegated to a source', () => {
-      expect(isDelegatedToSilentSource(operation)).toBe(false);
-    });
-
-    it('should be false for an operation delegated to a regular source', () => {
-      expect(isDelegatedToSilentSource(delegated())).toBe(false);
-      expect(isDelegatedToSilentSource(delegated(new ActionContext()))).toBe(false);
-    });
-
-    it('should be true for an operation delegated to the target of a SERVICE SILENT clause', () => {
-      expect(isDelegatedToSilentSource(delegated(new ActionContext({ [KeysQueryOperation.silent.name]: true }))))
-        .toBe(true);
     });
   });
 });
