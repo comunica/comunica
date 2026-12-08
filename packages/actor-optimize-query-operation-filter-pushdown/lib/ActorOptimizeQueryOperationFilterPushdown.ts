@@ -275,8 +275,6 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
    * Recursively push down the given expression into the given operation if possible.
    * Different operators have different semantics for choosing whether or not to push down,
    * and how this pushdown is done.
-   * For every passed operator, it is checked whether or not the filter will have any effect on the operation.
-   * If not, the filter is voided.
    * @param expression An expression to push down.
    * @param expressionVariables The variables inside the given expression.
    * @param operation The operation to push down into.
@@ -344,6 +342,11 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
         notOverlapping,
       } = this.getOverlappingOperations(operation, expressionVariables);
 
+      // Keep the filter if no entry binds any of its variables, as it must still be evaluated over them as unbound
+      if (notOverlapping.length === operation.input.length) {
+        return [ false, factory.createFilter(operation, expression) ];
+      }
+
       const joins: Algebra.Operation[] = [];
       let isModified = false;
       if (fullyOverlapping.length > 0) {
@@ -368,67 +371,26 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
 
       return [ isModified, joins.length === 1 ? joins[0] : factory.createJoin(joins) ];
     }
-    if (isKnownOperation(operation, Algebra.Types.NOP)) {
-      // Keep expressions without variables, as these may still reject the single empty solution
-      if (expressionVariables.length === 0) {
-        return [ false, factory.createFilter(operation, expression) ];
-      }
-      return [ true, operation ];
-    }
     if (isKnownOperation(operation, Algebra.Types.PROJECT)) {
-      // Push down if variables overlap, or if there are no variables
-      if (expressionVariables.length === 0 || this.variablesIntersect(operation.variables, expressionVariables)) {
+      // Only push down if all variables are projected, as the others are unbound here but may be bound inside
+      if (this.variablesSubSetOf(expressionVariables, operation.variables)) {
         return [ true, factory.createProject(
           this.filterPushdown(expression, expressionVariables, operation.input, factory, context)[1],
           operation.variables,
         ) ];
       }
-      // Void expression otherwise
-      return [ true, operation ];
+      return [ false, factory.createFilter(operation, expression) ];
     }
     if (isKnownOperation(operation, Algebra.Types.UNION)) {
-      // Determine overlapping operations
-      const {
-        fullyOverlapping,
-        partiallyOverlapping,
-        notOverlapping,
-      } = this.getOverlappingOperations(operation, expressionVariables);
-
       if (operation.input
         .some(input => ActorOptimizeQueryOperationFilterPushdown.hasVariableServiceTarget(input))) {
         return [ false, factory.createFilter(operation, expression) ];
       }
 
-      const unions: Algebra.Operation[] = [];
-      let isModified = false;
-      if (fullyOverlapping.length > 0) {
-        isModified = true;
-        unions.push(factory.createUnion(fullyOverlapping
-          .map(input => this.filterPushdown(expression, expressionVariables, input, factory, context)[1])));
-      }
-      if (partiallyOverlapping.length > 0) {
-        unions.push(factory.createFilter(factory.createUnion(partiallyOverlapping, false), expression));
-      }
-      if (notOverlapping.length > 0) {
-        unions.push(...notOverlapping);
-      }
-
-      if (unions.length > 1) {
-        isModified = true;
-      }
-
-      if (isModified) {
-        this.logDebug(context, `Push down filter across union entries with ${fullyOverlapping.length} fully overlapping, ${partiallyOverlapping.length} partially overlapping, and ${notOverlapping.length} not overlapping`);
-      }
-
-      return [ isModified, unions.length === 1 ? unions[0] : factory.createUnion(unions) ];
-    }
-    if (isKnownOperation(operation, Algebra.Types.VALUES)) {
-      // Only keep filter if it overlaps with the variables, or if there are no variables
-      if (expressionVariables.length === 0 || this.variablesIntersect(operation.variables, expressionVariables)) {
-        return [ false, factory.createFilter(operation, expression) ];
-      }
-      return [ true, operation ];
+      // Push down into every entry, as the filter applies to the solutions of each entry separately
+      this.logDebug(context, `Push down filter into ${operation.input.length} union entries`);
+      return [ true, factory.createUnion(operation.input
+        .map(input => this.filterPushdown(expression, expressionVariables, input, factory, context)[1])) ];
     }
     if (isKnownOperation(operation, Algebra.Types.LEFT_JOIN)) {
       if (this.pushIntoLeftJoins) {

@@ -2745,6 +2745,31 @@ WHERE { }
       });
     });
 
+    describe('FILTER on variables that its input does not bind', () => {
+      const store = new Store([
+        DF.quad(DF.namedNode('ex:s1'), DF.namedNode('ex:p'), DF.namedNode('ex:a')),
+        DF.quad(DF.namedNode('ex:s2'), DF.namedNode('ex:q'), DF.namedNode('ex:b')),
+      ]);
+
+      it.each([
+        [ 'a pattern', 'SELECT * { ?s <ex:p> ?o FILTER(?x = <ex:a>) }' ],
+        [ 'a join', 'SELECT * { ?s <ex:p> ?o . ?s <ex:p> ?o2 FILTER(?x = <ex:a>) }' ],
+        [ 'a projection', 'SELECT * { { SELECT ?s { ?s ?p ?o } } FILTER(?o = <ex:a>) }' ],
+        [ 'values', 'SELECT * { VALUES ?s { <ex:s1> } FILTER(?x = <ex:a>) }' ],
+      ])('rejects all solutions of %s', async(_, query) => {
+        await expect((await engine.queryBindings(query, { sources: [ store ]})).toArray()).resolves.toHaveLength(0);
+      });
+
+      it('rejects the solutions of union entries that do not bind them', async() => {
+        const bindings = await (await engine.queryBindings(`
+          SELECT * { { ?s <ex:p> ?o } UNION { ?s <ex:q> ?x } FILTER(?o = <ex:a>) }
+        `, { sources: [ store ]})).toArray();
+
+        expect(bindings).toHaveLength(1);
+        expect(bindings[0].get('s')).toEqualRdfTerm(DF.namedNode('ex:s1'));
+      });
+    });
+
     describe('count distinct with UNION and partially unbound variables', () => {
       it('should correctly count distinct values when a variable is only bound in one UNION branch', async() => {
         // Regression test: COUNT(DISTINCT ?x) should ignore bindings where ?x is unbound
