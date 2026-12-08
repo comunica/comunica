@@ -23,6 +23,7 @@ export class CountAggregator extends AggregateEvaluator implements IBindingsAggr
 
   /**
    * COUNT removes all error elements before counting, so every expression error skips its solution.
+   * See the {@link https://www.w3.org/TR/sparql11-query/#defn_aggCount | SPARQL spec}.
    * @param error The error thrown while evaluating the expression for a solution.
    * @returns True if the error is an expression error.
    */
