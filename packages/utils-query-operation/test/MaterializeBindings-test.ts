@@ -212,7 +212,7 @@ describe('materializeOperation', () => {
         bindingsA,
         AF,
         BF,
-      )).toEqual(AF.createValues([], []));
+      )).toEqual(AF.createUnion([]));
     });
 
     it('should materialize within the input of an unbound variable name and an IRI name', () => {

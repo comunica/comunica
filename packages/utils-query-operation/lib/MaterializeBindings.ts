@@ -90,7 +90,7 @@ export function materializeOperation(
         const graphName = materializeTerm(graphOp.name, bindings);
         if (![ 'Variable', 'NamedNode', 'BlankNode' ].includes(graphName.termType)) {
           // Only IRIs and blank nodes can name a graph, so other terms have no solutions.
-          return algebraFactory.createValues([], []);
+          return algebraFactory.createUnion([]);
         }
         // The graph variable is only bound after evaluating the GRAPH clause, so it is not materialized within it.
         const unbindGraphVariable = (bindingsIn: Bindings): Bindings => graphOp.name.termType === 'Variable' ?

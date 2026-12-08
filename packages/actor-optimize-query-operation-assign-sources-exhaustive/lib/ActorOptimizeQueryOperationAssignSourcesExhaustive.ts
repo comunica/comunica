@@ -119,7 +119,7 @@ export class ActorOptimizeQueryOperationAssignSourcesExhaustive extends ActorOpt
       },
       [Algebra.Types.GRAPH]: {
         preVisitor: () => ({ continue: false }),
-        // The SERVICE clauses within a GRAPH operation are kept, so that they remain outside the scope of its graph.
+        // SERVICE clauses within a graph operation are not influenced by the graph operation.
         transform: graphOp => assignOperationDatasetSources({
           ...graphOp,
           input: this.assignExhaustive(factory, graphOp.input, sources, {}, withinService),
