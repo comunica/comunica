@@ -14,7 +14,7 @@ import type {
 } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { canAggregateBeUndef, getGroupOutputCardinality, getSafeBindings } from '@comunica/utils-query-operation';
+import { getGroupOutputCardinality, getSafeBindings } from '@comunica/utils-query-operation';
 import { ArrayIterator, TransformIterator } from 'asynciterator';
 import { GroupsState } from './GroupsState';
 
@@ -125,7 +125,11 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
    * true otherwise.
    */
   public static canAggregateBeUndef(aggregate: Algebra.BoundAggregate): boolean {
-    return canAggregateBeUndef(aggregate);
+    if (aggregate.aggregator !== 'count') {
+      return true;
+    }
+    const { subType } = aggregate.expression;
+    return subType !== Algebra.ExpressionTypes.WILDCARD && subType !== Algebra.ExpressionTypes.TERM;
   }
 }
 

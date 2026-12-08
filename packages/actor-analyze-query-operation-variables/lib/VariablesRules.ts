@@ -1,23 +1,20 @@
 import {
   indexVariables,
+  joinedVariables,
   narrowVariable,
-  PROPERTY_VARIABLES,
+  silencedVariables,
+  unitedVariables,
   uniteTermTypes,
   withTermTypes,
 } from '@comunica/bus-analyze-query-operation';
+import { KeysInitQuery } from '@comunica/context-entries';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { algebraUtils } from '@comunica/utils-algebra';
-import { canAggregateBeUndef } from '@comunica/utils-query-operation';
 import { forEachTermsNested } from 'rdf-terms';
 import { ExpressionAnalysis } from './ExpressionAnalysis';
-import { termTypesOfPatternPosition } from './PositionTermTypes';
-import {
-  joinedVariables,
-  overrideVariable,
-  projectVariables,
-  unitedVariables,
-} from './VariableCombinations';
+import { termTypesOfPosition } from './PositionTermTypes';
+import { overrideVariable, projectVariables } from './VariableCombinations';
 
 /**
  * What a rule can use to compute the variables of an operation.
@@ -61,11 +58,11 @@ Promise<MetadataVariable[]> {
 export async function variablesOfPattern(operation: Algebra.Pattern, args: IVariablesRuleArgs):
 Promise<MetadataVariable[]> {
   const variables = new Map<string, MetadataVariable>();
+  const rdfVariant = args.context.get(KeysInitQuery.rdfVariant);
   forEachTermsNested(operation, (term, positions) => {
     if (term.termType === 'Variable') {
       const variable = variables.get(term.value) ?? { variable: term, canBeUndef: false };
-      const termTypes = termTypesOfPatternPosition(positions.at(-1)!, args.context);
-      variables.set(term.value, narrowVariable(variable, termTypes));
+      variables.set(term.value, narrowVariable(variable, termTypesOfPosition(positions.at(-1)!, rdfVariant)));
     }
   });
   return [ ...variables.values() ];
@@ -79,7 +76,7 @@ Promise<MetadataVariable[]> {
  */
 export async function variablesOfPath(operation: Algebra.Path, args: IVariablesRuleArgs):
 Promise<MetadataVariable[]> {
-  const graphTermTypes = termTypesOfPatternPosition('graph', args.context);
+  const graphTermTypes = termTypesOfPosition('graph', args.context.get(KeysInitQuery.rdfVariant));
   return algebraUtils.inScopeVariables(operation).map((variable) => {
     const certainlyBound = { variable, canBeUndef: false };
     return variable.equals(operation.graph) ? narrowVariable(certainlyBound, graphTermTypes) : certainlyBound;
@@ -99,7 +96,7 @@ Promise<MetadataVariable[]> {
   if (operation.name.termType !== 'Variable') {
     return variables;
   }
-  const graphTermTypes = termTypesOfPatternPosition('graph', args.context);
+  const graphTermTypes = termTypesOfPosition('graph', args.context.get(KeysInitQuery.rdfVariant));
   const inputVariable = indexVariables(variables).get(operation.name.value);
   return overrideVariable(variables, inputVariable?.canBeUndef === false ?
     narrowVariable(inputVariable, graphTermTypes) :
@@ -194,8 +191,9 @@ export async function variablesOfGroup(operation: Algebra.Group, args: IVariable
 Promise<MetadataVariable[]> {
   const inputVariables = await args.variablesOf(operation.input);
   const expressionAnalysis = new ExpressionAnalysis(inputVariables, args.context);
+  // COUNT drops the unbound and erroring values it counts, so it always yields an integer; others can fail.
   const aggregates = operation.aggregates.map(aggregate => withTermTypes(
-    { variable: aggregate.variable, canBeUndef: canAggregateBeUndef(aggregate) },
+    { variable: aggregate.variable, canBeUndef: aggregate.aggregator !== 'count' },
     expressionAnalysis.termTypesOf(aggregate),
   ));
   return aggregates.reduce(overrideVariable, projectVariables(inputVariables, operation.variables));
@@ -233,5 +231,5 @@ Promise<MetadataVariable[]> {
       { variable: operation.name, canBeUndef: true };
     variables = overrideVariable(variables, narrowVariable(serviceNameVariable, [ 'NamedNode' ]));
   }
-  return operation.silent ? PROPERTY_VARIABLES.silenced(variables, operation) : variables;
+  return operation.silent ? silencedVariables(variables) : variables;
 }

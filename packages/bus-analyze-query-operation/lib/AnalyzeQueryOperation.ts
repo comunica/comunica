@@ -1,7 +1,6 @@
 import { ActionContextKey } from '@comunica/core';
 import type { IActionContext } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
-import { getOperationSource, isDelegatedToSilentSource } from '@comunica/utils-query-operation';
 import type { MediatorAnalyzeQueryOperation } from './ActorAnalyzeQueryOperation';
 import type { IQueryOperationProperty } from './QueryOperationProperty';
 
@@ -59,7 +58,7 @@ export function analyzeQueryOperation<T>(
  * @param property The property.
  * @param operation The operation.
  * @param context The action context.
- * @return Its value, or the value of an unknown operation where no actor computes it.
+ * @return Its value where it is evaluated, or that of an unknown operation where no actor computes it.
  */
 async function computeProperty<T>(
   mediator: MediatorAnalyzeQueryOperation,
@@ -67,13 +66,6 @@ async function computeProperty<T>(
   operation: Algebra.Operation,
   context: IActionContext,
 ): Promise<T> {
-  // A source evaluates the operation delegated to it in the query context merged with its own one.
-  const sourceContext = getOperationSource(operation)?.context;
-  const { value } = await mediator.mediate({
-    operation,
-    property,
-    context: sourceContext ? context.merge(sourceContext) : context,
-  });
-  const knownValue = value === undefined ? property.unknown(operation) : <T> value;
-  return isDelegatedToSilentSource(operation) ? property.silenced(knownValue, operation) : knownValue;
+  const { value } = await mediator.mediate({ operation, property, context });
+  return property.inContext(value === undefined ? property.unknown(operation) : <T> value, operation, context);
 }

@@ -1,7 +1,6 @@
-import type { Algebra } from '@comunica/utils-algebra';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
-import { canAggregateBeUndef, canExpressionBeUndef } from '../lib/Expressions';
+import { canExpressionBeUndef } from '../lib/Expressions';
 
 const AF = new AlgebraFactory();
 const DF = new DataFactory();
@@ -31,20 +30,6 @@ describe('Expressions', () => {
       [ 'variables absent from the input', DF.variable('absent'), true ],
     ])('should handle %s', (_description, term, canBeUndef) => {
       expect(canExpressionBeUndef(AF.createTermExpression(term), () => inputVariables)).toBe(canBeUndef);
-    });
-  });
-
-  describe('canAggregateBeUndef', () => {
-    const variable = DF.variable('result');
-    const termY = AF.createTermExpression(DF.variable('y'));
-
-    it.each(<[string, 'count' | 'sum', Algebra.Expression, boolean][]> [
-      [ 'COUNT over a wildcard', 'count', AF.createWildcardExpression(), false ],
-      [ 'COUNT over a variable', 'count', termY, false ],
-      [ 'COUNT over an operator', 'count', AF.createOperatorExpression('+', [ termY, termY ]), true ],
-      [ 'other aggregates', 'sum', termY, true ],
-    ])('should handle %s', (_description, aggregator, expression, canBeUndef) => {
-      expect(canAggregateBeUndef(AF.createBoundAggregate(variable, aggregator, expression, false))).toBe(canBeUndef);
     });
   });
 });

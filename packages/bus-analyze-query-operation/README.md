@@ -20,7 +20,8 @@ $ yarn add @comunica/bus-analyze-query-operation
 
 A property, such as `PROPERTY_VARIABLES`, is an `IQueryOperationProperty`:
 a name, a way to combine two values of the same operation, the value of an operation nothing is known about,
-and the value of an operation that yields a single empty solution when it fails, as SERVICE SILENT targets do.
+and the value of an operation where it is evaluated, such as within an EXISTS or by a SERVICE SILENT target.
+Analyze the pattern of an EXISTS in the context `withExistenceScope` gives, with the solution it is evaluated for.
 Compute it via `analyzeQueryOperation`, which falls back to that unknown value where no actor computes the property.
 Values are cached per operation if the context holds a cache, as `withAnalysisCache` adds.
 

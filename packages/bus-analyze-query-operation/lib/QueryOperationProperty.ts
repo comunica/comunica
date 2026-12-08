@@ -1,3 +1,4 @@
+import type { IActionContext } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 
 /**
@@ -23,11 +24,11 @@ export interface IQueryOperationProperty<T> {
    */
   unknown: (operation: Algebra.Operation) => T;
   /**
-   * The value of an operation that yields a single empty solution instead of its solutions when it fails,
-   * as the target of a SERVICE SILENT clause does.
-   * @param value The value of the operation when it does not fail.
+   * The value of an operation where it is evaluated, such as within an EXISTS or by the target of a SERVICE SILENT.
+   * @param value The value of the operation on its own.
    * @param operation The operation.
-   * @return Its value.
+   * @param context The action context it is analyzed in.
+   * @return Its value there.
    */
-  silenced: (value: T, operation: Algebra.Operation) => T;
+  inContext: (value: T, operation: Algebra.Operation, context: IActionContext) => T;
 }

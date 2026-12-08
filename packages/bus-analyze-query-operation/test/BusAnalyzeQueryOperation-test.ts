@@ -32,7 +32,7 @@ describe('BusAnalyzeQueryOperation', () => {
     name: 'description',
     combine: valueA => valueA,
     unknown: () => 'unknown',
-    silenced: value => value,
+    inContext: value => value,
   };
   const action: IActionAnalyzeQueryOperation = {
     operation: AF.createNop(),

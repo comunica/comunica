@@ -1,13 +1,6 @@
-import {
-  indexVariables,
-  intersectTermTypes,
-  termTypesOfVariable,
-  uniteTermTypes,
-  withTermTypes,
-} from '@comunica/bus-analyze-query-operation';
-import type { BoundTermType, MetadataVariable } from '@comunica/types';
+import { indexVariables } from '@comunica/bus-analyze-query-operation';
+import type { MetadataVariable } from '@comunica/types';
 import type * as RDF from '@rdfjs/types';
-import { uniqTerms } from 'rdf-terms';
 
 /**
  * A variable that is in scope but never bound, such as a projected variable its input does not bind.
@@ -30,51 +23,6 @@ export function projectVariables(
 ): MetadataVariable[] {
   const inputByName = indexVariables(inputVariables);
   return selectedVariables.map(variable => inputByName.get(variable.value) ?? neverBoundVariable(variable));
-}
-
-/**
- * Collects the variables of the given inputs, combining the entries of each variable name.
- * @param inputs The variables of each input.
- * @param combine Combines the entries of one variable, one per input, undefined for an input not having it in scope.
- * @return The combined variables, in order of first occurrence.
- */
-function combineVariables(
-  inputs: MetadataVariable[][],
-  combine: (entries: (MetadataVariable | undefined)[]) => { canBeUndef: boolean; termTypes: readonly BoundTermType[] },
-): MetadataVariable[] {
-  const indexedInputs = inputs.map(indexVariables);
-  return uniqTerms(inputs.flat().map(entry => entry.variable)).map((variable) => {
-    const { canBeUndef, termTypes } = combine(indexedInputs.map(input => input.get(variable.value)));
-    return withTermTypes({ variable, canBeUndef }, termTypes);
-  });
-}
-
-/**
- * The variables of the join of the given inputs, which merges a solution of each.
- * A variable is certainly bound where an input binds it certainly, which then decides its term types.
- * @param inputs The variables of each input.
- * @return The variables of their join.
- */
-export function joinedVariables(inputs: MetadataVariable[][]): MetadataVariable[] {
-  return combineVariables(inputs, (entries) => {
-    const certainEntries = entries.filter(entry => entry?.canBeUndef === false);
-    return certainEntries.length > 0 ?
-        { canBeUndef: false, termTypes: intersectTermTypes(certainEntries.map(termTypesOfVariable)) } :
-        { canBeUndef: true, termTypes: uniteTermTypes(entries.map(termTypesOfVariable)) };
-  });
-}
-
-/**
- * The variables of the union of the given inputs, which takes each solution from one of them.
- * A variable is certainly bound only where every input binds it certainly, and takes the term types of any.
- * @param inputs The variables of each input.
- * @return The variables of their union.
- */
-export function unitedVariables(inputs: MetadataVariable[][]): MetadataVariable[] {
-  return combineVariables(inputs, entries => ({
-    canBeUndef: entries.some(entry => entry?.canBeUndef !== false),
-    termTypes: uniteTermTypes(entries.map(termTypesOfVariable)),
-  }));
 }
 
 /**

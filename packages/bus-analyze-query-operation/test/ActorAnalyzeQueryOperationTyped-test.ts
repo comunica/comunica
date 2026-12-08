@@ -21,14 +21,14 @@ const PROPERTY_MAX_SOLUTIONS: IQueryOperationProperty<number> = {
   name: 'maxSolutions',
   combine: Math.min,
   unknown: () => Number.POSITIVE_INFINITY,
-  silenced: maxSolutions => Math.max(maxSolutions, 1),
+  inContext: maxSolutions => maxSolutions,
 };
 
 const PROPERTY_OTHER: IQueryOperationProperty<string> = {
   name: 'other',
   combine: valueA => valueA,
   unknown: () => 'unknown',
-  silenced: value => value,
+  inContext: value => value,
 };
 
 class ActorPattern extends ActorAnalyzeQueryOperationTyped<number, Algebra.Pattern> {

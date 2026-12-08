@@ -1,14 +1,12 @@
-import { KeysQueryOperation } from '@comunica/context-entries';
-import { ActionContext } from '@comunica/core';
-import type { IQuerySourceWrapper } from '@comunica/types';
+import { ActionContext, ActionContextKey } from '@comunica/core';
 import { AlgebraFactory } from '@comunica/utils-algebra';
-import { assignOperationSource } from '@comunica/utils-query-operation';
 import { DataFactory } from 'rdf-data-factory';
 import type { IQueryOperationProperty } from '../lib';
 import { analyzeQueryOperation, KEY_CONTEXT_ANALYSIS_CACHE, withAnalysisCache } from '../lib';
 
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);
+const KEY_CONTEXT_PLACE = new ActionContextKey<string>('place');
 
 describe('AnalyzeQueryOperation', () => {
   const context = new ActionContext();
@@ -17,15 +15,8 @@ describe('AnalyzeQueryOperation', () => {
     name: 'description',
     combine: valueA => valueA,
     unknown: unknownOperation => `unknown ${unknownOperation.type}`,
-    silenced: (value, silencedOperation) => `silenced ${value} ${silencedOperation.type}`,
+    inContext: (value, _operation, valueContext) => `${value}@${valueContext.get(KEY_CONTEXT_PLACE) ?? 'query'}`,
   };
-
-  function delegated(sourceContext?: ActionContext): typeof operation {
-    return assignOperationSource(operation, <IQuerySourceWrapper> <unknown> {
-      source: { referenceValue: 'ex:source' },
-      context: sourceContext,
-    });
-  }
 
   describe('analyzeQueryOperation', () => {
     let mediator: any;
@@ -35,13 +26,14 @@ describe('AnalyzeQueryOperation', () => {
     });
 
     it('should compute the value through the mediator', async() => {
-      await expect(analyzeQueryOperation(mediator, property, operation, context)).resolves.toBe('computed');
+      await expect(analyzeQueryOperation(mediator, property, operation, context)).resolves.toBe('computed@query');
       expect(mediator.mediate).toHaveBeenCalledWith({ operation, property, context });
     });
 
     it('should fall back to the unknown value if no actor computes one', async() => {
       mediator.mediate.mockImplementation(async(action: object) => action);
-      await expect(analyzeQueryOperation(mediator, property, operation, context)).resolves.toBe('unknown pattern');
+      await expect(analyzeQueryOperation(mediator, property, operation, context)).resolves
+        .toBe('unknown pattern@query');
     });
 
     it('should compute the value again without a cache', async() => {
@@ -50,30 +42,18 @@ describe('AnalyzeQueryOperation', () => {
       expect(mediator.mediate).toHaveBeenCalledTimes(2);
     });
 
+    it('should give the value where the operation is evaluated', async() => {
+      await expect(analyzeQueryOperation(mediator, property, operation, context.set(KEY_CONTEXT_PLACE, 'exists')))
+        .resolves.toBe('computed@exists');
+    });
+
     it('should compute the value of each operation and property once with a cache', async() => {
-      const cachingContext = withAnalysisCache(context);
+      const cached = withAnalysisCache(context);
       const otherProperty = { ...property, name: 'other' };
-      await expect(analyzeQueryOperation(mediator, property, operation, cachingContext)).resolves.toBe('computed');
-      await expect(analyzeQueryOperation(mediator, property, operation, cachingContext)).resolves.toBe('computed');
-      await expect(analyzeQueryOperation(mediator, otherProperty, operation, cachingContext)).resolves.toBe('computed');
+      await expect(analyzeQueryOperation(mediator, property, operation, cached)).resolves.toBe('computed@query');
+      await expect(analyzeQueryOperation(mediator, property, operation, cached)).resolves.toBe('computed@query');
+      await expect(analyzeQueryOperation(mediator, otherProperty, operation, cached)).resolves.toBe('computed@query');
       expect(mediator.mediate).toHaveBeenCalledTimes(2);
-    });
-
-    it('should silence the value of an operation delegated to a silent source', async() => {
-      const silentContext = new ActionContext({ [KeysQueryOperation.silent.name]: true });
-      await expect(analyzeQueryOperation(mediator, property, delegated(silentContext), context))
-        .resolves.toBe('silenced computed pattern');
-    });
-
-    it('should not silence the value of an operation delegated to a regular source', async() => {
-      await expect(analyzeQueryOperation(mediator, property, delegated(new ActionContext()), context))
-        .resolves.toBe('computed');
-    });
-
-    it('should compute the value of an operation delegated to a source in the context of that source', async() => {
-      const sourceContext = new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true });
-      await analyzeQueryOperation(mediator, property, delegated(sourceContext), context);
-      expect(mediator.mediate.mock.calls[0][0].context.get(KeysQueryOperation.unionDefaultGraph)).toBe(true);
     });
   });
 

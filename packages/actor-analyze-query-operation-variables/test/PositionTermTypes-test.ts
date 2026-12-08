@@ -1,7 +1,5 @@
 import { ANY_TERM_TYPES } from '@comunica/bus-analyze-query-operation';
-import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
-import { ActionContext } from '@comunica/core';
-import { RESOURCE_TERM_TYPES, termTypesOfPatternPosition, termTypesOfPosition } from '../lib/PositionTermTypes';
+import { RESOURCE_TERM_TYPES, termTypesOfPosition } from '../lib/PositionTermTypes';
 
 describe('PositionTermTypes', () => {
   describe('termTypesOfPosition', () => {
@@ -17,20 +15,6 @@ describe('PositionTermTypes', () => {
       [ 'graph', 'symmetricRdf', RESOURCE_TERM_TYPES ],
     ])('should give for the %s position in %s', (position, rdfVariant, termTypes) => {
       expect(termTypesOfPosition(position, rdfVariant)).toEqual(termTypes);
-    });
-  });
-
-  describe('termTypesOfPatternPosition', () => {
-    it('should give the term types of the position in the RDF variant of the context', () => {
-      const context = new ActionContext({ [KeysInitQuery.rdfVariant.name]: 'symmetricRdf' });
-      expect(termTypesOfPatternPosition('subject', context)).toEqual(ANY_TERM_TYPES);
-      expect(termTypesOfPatternPosition('graph', context)).toEqual(RESOURCE_TERM_TYPES);
-    });
-
-    it('should give any term type for the graph in union default graph mode', () => {
-      const context = new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true });
-      expect(termTypesOfPatternPosition('graph', context)).toBe(ANY_TERM_TYPES);
-      expect(termTypesOfPatternPosition('subject', context)).toEqual(RESOURCE_TERM_TYPES);
     });
   });
 });

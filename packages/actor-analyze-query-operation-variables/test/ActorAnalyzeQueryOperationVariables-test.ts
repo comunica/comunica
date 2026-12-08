@@ -3,8 +3,9 @@ import {
   analyzeQueryOperation,
   BusAnalyzeQueryOperation,
   PROPERTY_VARIABLES,
+  withExistenceScope,
 } from '@comunica/bus-analyze-query-operation';
-import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
+import { KeysInitQuery } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
 import { MediatorCombinePipeline } from '@comunica/mediator-combine-pipeline';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
@@ -64,6 +65,17 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
     ]);
   });
 
+  it('should join the solution an EXISTS is evaluated for into its pattern, but not into an aggregation', async() => {
+    const scoped = withExistenceScope(context, [{ variable: DF.variable('z'), canBeUndef: false }]);
+    const extend = AF.createExtend(input, DF.variable('v'), variable('x'));
+    const z = { variable: DF.variable('z'), canBeUndef: false };
+    await expect(variablesOf(AF.createProject(extend, [ DF.variable('v') ]), scoped)).resolves.toEqual([
+      { ...x, variable: DF.variable('v') },
+      z,
+    ]);
+    await expect(variablesOf(AF.createGroup(extend, [], []), scoped)).resolves.toEqual([]);
+  });
+
   describe('for patterns', () => {
     it('should certainly bind each variable to the term types of its position', async() => {
       const operation = AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'), DF.variable('g'));
@@ -99,16 +111,6 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
       await expect(variablesOf(operation, new ActionContext({ [KeysInitQuery.rdfVariant.name]: 'symmetricRdf' })))
         .resolves.toEqual([{ variable: DF.variable('s'), canBeUndef: false }]);
     });
-
-    it('should bind a graph to any term type in union default graph mode', async() => {
-      const operation = AF
-        .createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.namedNode('ex:o'), DF.variable('g'));
-      await expect(variablesOf(operation, new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true })))
-        .resolves.toEqual([
-          { variable: DF.variable('s'), canBeUndef: false, termTypes: RESOURCE },
-          { variable: DF.variable('g'), canBeUndef: false },
-        ]);
-    });
   });
 
   describe('for paths', () => {
@@ -121,15 +123,6 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
         { variable: DF.variable('o'), canBeUndef: false },
         { variable: DF.variable('g'), canBeUndef: false, termTypes: RESOURCE },
       ]);
-    });
-
-    it('should certainly bind the graph to any term type in union default graph mode', async() => {
-      await expect(variablesOf(operation, new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true })))
-        .resolves.toEqual([
-          { variable: DF.variable('s'), canBeUndef: false },
-          { variable: DF.variable('o'), canBeUndef: false },
-          { variable: DF.variable('g'), canBeUndef: false },
-        ]);
     });
   });
 
@@ -285,11 +278,13 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
     it('should certainly bind only the targets of counts, to the term types of each aggregate', async() => {
       const operation = AF.createGroup(input, [], [
         aggregate('count', 'count'),
+        AF.createBoundAggregate(DF.variable('countError'), 'count', operator('/', variable('y'), variable('x')), false),
         aggregate('max', 'max'),
         AF.createBoundNamedAggregate(DF.variable('named'), DF.namedNode('ex:aggregate'), [ variable('y') ], false),
       ]);
       await expect(variablesOf(operation)).resolves.toEqual([
         { variable: DF.variable('count'), canBeUndef: false, termTypes: [ 'Literal' ]},
+        { variable: DF.variable('countError'), canBeUndef: false, termTypes: [ 'Literal' ]},
         { variable: DF.variable('max'), canBeUndef: true, termTypes: [ 'Literal' ]},
         { variable: DF.variable('named'), canBeUndef: true },
       ]);
