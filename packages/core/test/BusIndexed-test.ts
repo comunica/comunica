@@ -461,4 +461,21 @@ describe('BusIndexed', () => {
       });
     });
   });
+
+  describe('A BusIndexed instance with nested actorIdentifierFields and actionIdentifierFields', () => {
+    it('should index actors missing an intermediate field as receiving every action', () => {
+      const bus = new BusIndexed({
+        name: 'bus',
+        actorIdentifierFields: [ 'property', 'name' ],
+        actionIdentifierFields: [ 'property', 'name' ],
+      });
+      const actorNamed = new (<any> Actor)({ name: 'actorNamed', bus, property: { name: 'a' }});
+      const actorUnnamed = new (<any> Actor)({ name: 'actorUnnamed', bus });
+      actorNamed.test = () => null;
+      actorUnnamed.test = () => null;
+      expect(bus.publish(<any> { property: { name: 'a' }}).map(reply => reply.actor))
+        .toEqual([ actorNamed, actorUnnamed ]);
+      expect(bus.publish(<any> {}).map(reply => reply.actor)).toEqual([ actorNamed, actorUnnamed ]);
+    });
+  });
 });

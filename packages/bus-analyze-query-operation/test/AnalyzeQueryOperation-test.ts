@@ -69,6 +69,12 @@ describe('AnalyzeQueryOperation', () => {
       await expect(analyzeQueryOperation(mediator, property, delegated(new ActionContext()), context))
         .resolves.toBe('computed');
     });
+
+    it('should compute the value of an operation delegated to a source in the context of that source', async() => {
+      const sourceContext = new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true });
+      await analyzeQueryOperation(mediator, property, delegated(sourceContext), context);
+      expect(mediator.mediate.mock.calls[0][0].context.get(KeysQueryOperation.unionDefaultGraph)).toBe(true);
+    });
   });
 
   describe('withAnalysisCache', () => {
