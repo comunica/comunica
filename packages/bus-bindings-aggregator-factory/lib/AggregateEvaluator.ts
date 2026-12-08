@@ -77,14 +77,20 @@ export abstract class AggregateEvaluator {
         }
       }
     } catch (error: unknown) {
-      // Per SPARQL spec, aggregate functions ignore unbound variables.
-      // An UnboundVariableError simply means this binding has no value for the aggregate variable,
-      // so we skip it rather than treating it as an error (which would cause the entire aggregate to fail).
-      if (error instanceof Eval.UnboundVariableError) {
-        return;
+      if (!this.isSkippableEvaluationError(error)) {
+        this.safeThrow(error);
       }
-      this.safeThrow(error);
     }
+  }
+
+  /**
+   * Whether an evaluation error skips its solution instead of leaving the aggregate unbound.
+   * By default, only unbound variables are skipped, as such a solution simply has no value to aggregate.
+   * @param error The error thrown while evaluating the expression for a solution.
+   * @returns True if the solution should be skipped.
+   */
+  protected isSkippableEvaluationError(error: unknown): boolean {
+    return error instanceof Eval.UnboundVariableError;
   }
 
   public async result(): Promise<RDF.Term | undefined> {

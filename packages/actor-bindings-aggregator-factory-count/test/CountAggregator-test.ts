@@ -1,6 +1,7 @@
 import type { IBindingsAggregator } from '@comunica/bus-bindings-aggregator-factory';
 import type { ActorExpressionEvaluatorFactory } from '@comunica/bus-expression-evaluator-factory';
-import type { IActionContext } from '@comunica/types';
+import type { IActionContext, IExpressionEvaluator } from '@comunica/types';
+import { ExpressionError } from '@comunica/utils-expression-evaluator';
 import {
   BF,
   DF,
@@ -86,6 +87,38 @@ describe('CountAggregator', () => {
 
     it('with respect to empty input', async() => {
       await expect(runAggregator(aggregator, [])).resolves.toEqual(termInt('0'));
+    });
+  });
+
+  describe('erroring expression', () => {
+    let evaluator: IExpressionEvaluator;
+    let aggregator: IBindingsAggregator;
+    const input = [
+      BF.bindings([[ DF.variable('x'), termInt('1') ]]),
+      BF.bindings([[ DF.variable('x'), termInt('2') ]]),
+    ];
+
+    beforeEach(async() => {
+      evaluator = await expressionEvaluatorFactory.run({
+        algExpr: makeAggregate('count').expression,
+        context,
+      }, undefined);
+      aggregator = new CountAggregator(evaluator, false);
+    });
+
+    it('skips the solutions with an expression error', async() => {
+      jest.spyOn(evaluator, 'evaluate').mockRejectedValueOnce(new ExpressionError('expression error'));
+      await expect(runAggregator(aggregator, input)).resolves.toEqual(termInt('1'));
+    });
+
+    it('counts zero when every solution has an expression error', async() => {
+      jest.spyOn(evaluator, 'evaluate').mockRejectedValue(new ExpressionError('expression error'));
+      await expect(runAggregator(aggregator, input)).resolves.toEqual(termInt('0'));
+    });
+
+    it('leaves the result unbound on a non-expression error', async() => {
+      jest.spyOn(evaluator, 'evaluate').mockRejectedValueOnce(new Error('programming error'));
+      await expect(runAggregator(aggregator, input)).resolves.toBeUndefined();
     });
   });
 });
