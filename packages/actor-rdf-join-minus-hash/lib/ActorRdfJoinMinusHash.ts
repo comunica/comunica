@@ -69,7 +69,6 @@ export class ActorRdfJoinMinusHash extends ActorRdfJoin {
       await new Promise((resolve) => {
         buffer.bindingsStream.on('data', bindings => index.put(bindings, true));
         buffer.bindingsStream.on('end', resolve);
-        buffer.bindingsStream.on('error', error => bindingsStream.emit('error', error));
       });
 
       // From the left-hand iterator filter out all entries of the index
@@ -81,6 +80,8 @@ export class ActorRdfJoinMinusHash extends ActorRdfJoin {
         output.bindingsStream.destroy();
       },
     });
+    // Forward errors of the buffer stream as soon as the output exists, as it may fail before the output is read
+    buffer.bindingsStream.on('error', error => bindingsStream.emit('error', error));
 
     return {
       result: {

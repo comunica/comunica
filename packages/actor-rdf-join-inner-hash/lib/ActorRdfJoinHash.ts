@@ -61,9 +61,6 @@ export class ActorRdfJoinHash extends ActorRdfJoin<IActorRdfJoinHashTestSideData
             iterator.push(bindings);
           });
           buffer.bindingsStream.on('end', resolve);
-          buffer.bindingsStream.on('error', (error) => {
-            bindingsStream.emit('error', error);
-          });
         });
 
         // Start our left-hand iterator and try to join with the index
@@ -86,6 +83,8 @@ export class ActorRdfJoinHash extends ActorRdfJoin<IActorRdfJoinHashTestSideData
           output.bindingsStream.destroy();
         },
       });
+      // Forward errors of the buffer stream as soon as the output exists, as it may fail before the output is read
+      buffer.bindingsStream.on('error', error => bindingsStream.emit('error', error));
     } else {
       /* Don't handle undefined values in bindings */
       const { hashFunction } = await this.mediatorHashBindings.mediate({ context: action.context });

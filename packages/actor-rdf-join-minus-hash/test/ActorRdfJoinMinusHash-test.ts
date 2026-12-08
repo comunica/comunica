@@ -6,7 +6,7 @@ import { ActionContext, Bus } from '@comunica/core';
 import type { IActionContext } from '@comunica/types';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import arrayifyStream from 'arrayify-stream';
-import { ArrayIterator } from 'asynciterator';
+import { ArrayIterator, BufferedIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorRdfJoinMinusHash } from '../lib/ActorRdfJoinMinusHash';
 import '@comunica/utils-jest';
@@ -197,6 +197,36 @@ IActorRdfJoinSelectivityOutput
             variables: [{ variable: DF.variable('a'), canBeUndef: false }],
           });
         await expect(arrayifyStream(result.bindingsStream)).rejects.toThrow(new Error('Error'));
+      });
+
+      it('should error if right stream errors before the output is read', async() => {
+        const errorStream = new BufferedIterator({ autoStart: false });
+        const metadata = () => Promise.resolve({
+          cardinality: 3,
+
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: false },
+          ],
+        });
+        const action: IActionRdfJoin = {
+          type: 'minus',
+          entries: [
+            {
+              output: <any> { bindingsStream: new ArrayIterator([], { autoStart: false }), metadata, type: 'bindings' },
+              operation: <any> {},
+            },
+            {
+              output: <any> { bindingsStream: errorStream, metadata, type: 'bindings' },
+              operation: <any> {},
+            },
+          ],
+          context,
+        };
+        const { result } = await actor.getOutput(action);
+
+        const output = result.bindingsStream.toArray();
+        errorStream.emit('error', new Error('Error'));
+        await expect(output).rejects.toThrow(new Error('Error'));
       });
 
       it('should error if right stream errors', async() => {
@@ -578,6 +608,36 @@ IActorRdfJoinSelectivityOutput
           ],
         });
         await expect(arrayifyStream(result.bindingsStream)).rejects.toThrow(new Error('Error'));
+      });
+
+      it('should error if right stream errors before the output is read', async() => {
+        const errorStream = new BufferedIterator({ autoStart: false });
+        const metadata = () => Promise.resolve({
+          cardinality: 3,
+
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: false },
+          ],
+        });
+        const action: IActionRdfJoin = {
+          type: 'minus',
+          entries: [
+            {
+              output: <any> { bindingsStream: new ArrayIterator([], { autoStart: false }), metadata, type: 'bindings' },
+              operation: <any> {},
+            },
+            {
+              output: <any> { bindingsStream: errorStream, metadata, type: 'bindings' },
+              operation: <any> {},
+            },
+          ],
+          context,
+        };
+        const { result } = await actor.getOutput(action);
+
+        const output = result.bindingsStream.toArray();
+        errorStream.emit('error', new Error('Error'));
+        await expect(output).rejects.toThrow(new Error('Error'));
       });
 
       it('should error if right entry errors', async() => {
