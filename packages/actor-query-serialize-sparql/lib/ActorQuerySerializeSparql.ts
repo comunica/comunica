@@ -16,9 +16,6 @@ import { Generator } from '@traqula/generator-sparql-1-2';
  * A comunica SPARQL Query Serialize Actor.
  */
 export class ActorQuerySerializeSparql extends ActorQuerySerialize {
-  /**
-   * Shared by all runs, as building a generator costs more than generating a typical query.
-   */
   private readonly generator = new Generator();
 
   public constructor(args: IActorQuerySerializeArgs) {
