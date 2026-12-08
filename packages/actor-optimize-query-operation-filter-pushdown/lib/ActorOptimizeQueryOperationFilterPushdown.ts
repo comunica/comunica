@@ -83,8 +83,14 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
     let iterations = 0;
     while (repeat && iterations < this.maxIterations) {
       repeat = false;
+      const filtersOnGraphVariables = ActorOptimizeQueryOperationFilterPushdown.getFiltersOnGraphVariables(operation);
       operation = algebraUtils.mapOperation(operation, {
-        [Algebra.Types.FILTER]: { transform: (filterOp) => {
+        [Algebra.Types.FILTER]: { transform: (filterOp, origFilterOp) => {
+          // A graph variable is unbound within its GRAPH operation, so the filter must stay where it is evaluated.
+          if (filtersOnGraphVariables.has(origFilterOp)) {
+            return filterOp;
+          }
+
           // Check if the filter must be pushed down
           const extensionFunctions = action.context.get(KeysInitQuery.extensionFunctions);
           const extensionFunctionsAlwaysPushdown = action.context.get(KeysInitQuery.extensionFunctionsAlwaysPushdown);
@@ -272,10 +278,34 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
   }
 
   /**
+   * Collect the filters within GRAPH operations that refer to the graph variable of such an operation.
+   * @param operation An operation.
+   * @return The filter operations.
+   */
+  public static getFiltersOnGraphVariables(operation: Algebra.Operation): Set<Algebra.Operation> {
+    const filters = new Set<Algebra.Operation>();
+    algebraUtils.visitOperation(operation, {
+      [Algebra.Types.GRAPH]: { visitor: (graphOp) => {
+        if (graphOp.name.termType === 'Variable') {
+          algebraUtils.visitOperation(graphOp.input, {
+            [Algebra.Types.FILTER]: { visitor: (filterOp) => {
+              if (getExpressionVariables(filterOp.expression).some(variable => variable.equals(graphOp.name))) {
+                filters.add(filterOp);
+              }
+            } },
+          });
+        }
+      } },
+    });
+    return filters;
+  }
+
+  /**
    * Recursively push down the given expression into the given operation if possible.
    * Different operators have different semantics for choosing whether or not to push down,
    * and how this pushdown is done.
-   * A filter on variables that an operation does not bind is kept above it, as it still rejects solutions.
+   * For every passed operator, it is checked whether or not the filter will have any effect on the operation.
+   * If not, the filter is voided.
    * @param expression An expression to push down.
    * @param expressionVariables The variables inside the given expression.
    * @param operation The operation to push down into.
@@ -343,11 +373,6 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
         notOverlapping,
       } = this.getOverlappingOperations(operation, expressionVariables);
 
-      // Don't push down if no entry binds a variable of the expression, as the filter would be lost
-      if (fullyOverlapping.length === 0 && partiallyOverlapping.length === 0) {
-        return [ false, factory.createFilter(operation, expression) ];
-      }
-
       const joins: Algebra.Operation[] = [];
       let isModified = false;
       if (fullyOverlapping.length > 0) {
@@ -373,8 +398,11 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       return [ isModified, joins.length === 1 ? joins[0] : factory.createJoin(joins) ];
     }
     if (isKnownOperation(operation, Algebra.Types.NOP)) {
-      // Keep the expression, as it may still reject the single empty solution
-      return [ false, factory.createFilter(operation, expression) ];
+      // Keep expressions without variables, as these may still reject the single empty solution
+      if (expressionVariables.length === 0) {
+        return [ false, factory.createFilter(operation, expression) ];
+      }
+      return [ true, operation ];
     }
     if (isKnownOperation(operation, Algebra.Types.PROJECT)) {
       // Push down if variables overlap, or if there are no variables
@@ -384,8 +412,8 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
           operation.variables,
         ) ];
       }
-      // Keep the expression otherwise, as its variables are not bound by the projection
-      return [ false, factory.createFilter(operation, expression) ];
+      // Void expression otherwise
+      return [ true, operation ];
     }
     if (isKnownOperation(operation, Algebra.Types.UNION)) {
       // Determine overlapping operations
@@ -407,10 +435,11 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
         unions.push(factory.createUnion(fullyOverlapping
           .map(input => this.filterPushdown(expression, expressionVariables, input, factory, context)[1])));
       }
-      // Entries that do not bind all variables of the expression are still filtered by it
-      const notFullyOverlapping = [ ...partiallyOverlapping, ...notOverlapping ];
-      if (notFullyOverlapping.length > 0) {
-        unions.push(factory.createFilter(factory.createUnion(notFullyOverlapping, false), expression));
+      if (partiallyOverlapping.length > 0) {
+        unions.push(factory.createFilter(factory.createUnion(partiallyOverlapping, false), expression));
+      }
+      if (notOverlapping.length > 0) {
+        unions.push(...notOverlapping);
       }
 
       if (unions.length > 1) {
@@ -424,7 +453,11 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       return [ isModified, unions.length === 1 ? unions[0] : factory.createUnion(unions) ];
     }
     if (isKnownOperation(operation, Algebra.Types.VALUES)) {
-      return [ false, factory.createFilter(operation, expression) ];
+      // Only keep filter if it overlaps with the variables, or if there are no variables
+      if (expressionVariables.length === 0 || this.variablesIntersect(operation.variables, expressionVariables)) {
+        return [ false, factory.createFilter(operation, expression) ];
+      }
+      return [ true, operation ];
     }
     if (isKnownOperation(operation, Algebra.Types.LEFT_JOIN)) {
       if (this.pushIntoLeftJoins) {
