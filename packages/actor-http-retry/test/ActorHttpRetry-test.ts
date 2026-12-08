@@ -485,32 +485,6 @@ describe('ActorHttpRetry', () => {
     });
   });
 
-  describe('isConnectionLostError', () => {
-    it.each([ 'ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_CLOSED' ])('should be true for code %s', (code) => {
-      expect(ActorHttpRetry.isConnectionLostError(Object.assign(new Error('error'), { code }))).toBe(true);
-    });
-
-    it('should be true for errors caused by such errors', () => {
-      expect(ActorHttpRetry.isConnectionLostError(new TypeError('fetch failed', {
-        cause: new Error('wrapper', { cause: Object.assign(new Error('reset'), { code: 'ECONNRESET' }) }),
-      }))).toBe(true);
-    });
-
-    it('should be true for HTTP/2 GOAWAY frames', () => {
-      expect(ActorHttpRetry.isConnectionLostError(new TypeError('fetch failed', {
-        cause: Object.assign(new Error('HTTP/2: "GOAWAY" frame received with code 0'), { code: 'UND_ERR_INFO' }),
-      }))).toBe(true);
-    });
-
-    it('should be false for other errors', () => {
-      expect(ActorHttpRetry.isConnectionLostError(new TypeError('fetch failed', {
-        cause: Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }),
-      }))).toBe(false);
-      expect(ActorHttpRetry.isConnectionLostError(new Error('error'))).toBe(false);
-      expect(ActorHttpRetry.isConnectionLostError(undefined)).toBe(false);
-    });
-  });
-
   describe('isRateLimited', () => {
     it('should be true for status 429 and 503', () => {
       expect(ActorHttpRetry.isRateLimited(<any> { status: 429, headers: new Headers() })).toBe(true);

@@ -101,8 +101,8 @@ export class ActorHttpLimitRate extends ActorHttp {
       registerCompletedRequest(response.ok || !ActorHttpLimitRate.isOverloadStatus(response.status));
       return response;
     } catch (error: unknown) {
-      // Timeouts and aborts are imposed by the client, so they say nothing about the host's request rate.
-      if (!ActorHttpLimitRate.isClientAbort(error)) {
+      // Client-side or server-side aborts should have no impact on our rate limiting.
+      if (!ActorHttpLimitRate.isClientAbort(error) && !ActorHttp.isConnectionLostError(error)) {
         registerCompletedRequest(false);
       }
       throw error;

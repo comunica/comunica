@@ -199,7 +199,7 @@ export class ActorHttpRetry extends ActorHttp {
           context: action.context.set(ActorHttpRetry.keyWrapped, true),
         });
       } catch (error: unknown) {
-        if (!retryOnConnectionLoss || attempt === attemptLimit || !ActorHttpRetry.isConnectionLostError(error) ||
+        if (!retryOnConnectionLoss || attempt === attemptLimit || !ActorHttp.isConnectionLostError(error) ||
           ActorHttpRetry.isAbortedByCaller(action)) {
           throw error;
         }
@@ -238,22 +238,6 @@ export class ActorHttpRetry extends ActorHttp {
       await ActorHttpRetry.sleep(retryDelay);
     }
   }
-
-  /**
-   * Check if the given error was caused by losing the connection to the server.
-   * @param {unknown} error An error, of which the cause may be the actual error.
-   */
-  public static isConnectionLostError(error: unknown): boolean {
-    for (let current: any = error; current; current = current.cause) {
-      if (ActorHttpRetry.connectionLostCodes.has(current.code) || /GOAWAY/u.test(current.message)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  // Error codes of Node.js and undici for connections that were closed while a request was in flight
-  private static readonly connectionLostCodes = new Set([ 'ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_CLOSED' ]);
 
   /**
    * Check if the given response indicates that the server is rate-limiting or temporarily unavailable.
