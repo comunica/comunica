@@ -919,18 +919,18 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
           const partiallyOverlapping = AF.createPattern(DF.variable('s'), DF.variable('p'), DF.namedNode('o1'));
           const notOverlapping = AF.createPattern(DF.variable('a'), DF.variable('b'), DF.namedNode('o1'));
 
-          it('is pushed down into the fully-overlapping entries only', async() => {
+          it('is pushed down into the fully-overlapping and around the partially-overlapping entries', async() => {
             expect(filterPushdown(
               expression,
               AF.createJoin([ partiallyOverlapping, fullyOverlapping, notOverlapping ]),
             )).toEqual([ true, AF.createJoin([
               AF.createFilter(fullyOverlapping, expression),
-              partiallyOverlapping,
+              AF.createFilter(AF.createJoin([ partiallyOverlapping ], false), expression),
               notOverlapping,
             ]) ]);
           });
 
-          it('is pushed down around the partially-overlapping entries without fully-overlapping entries', async() => {
+          it('is pushed down around the partially-overlapping entries', async() => {
             expect(filterPushdown(
               expression,
               AF.createJoin([ partiallyOverlapping, notOverlapping ]),

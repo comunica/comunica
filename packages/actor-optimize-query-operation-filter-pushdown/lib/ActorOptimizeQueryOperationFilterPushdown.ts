@@ -243,13 +243,13 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
   }
 
   /**
-   * Group the entries of a join by whether they bind all, some, or none of the given variables.
-   * @param operation A join operation.
+   * Group the entries of a join or union by whether they bind all, some, or none of the given variables.
+   * @param operation A join or union operation.
    * @param expressionVariables The variables of an expression.
    * @return The entries that bind all, some, and none of the variables.
    */
   protected getOverlappingOperations(
-    operation: Algebra.Join,
+    operation: Algebra.Union | Algebra.Join,
     expressionVariables: RDF.Variable[],
   ): {
       fullyOverlapping: Algebra.Operation[];
@@ -354,13 +354,12 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
         return [ false, factory.createFilter(operation, expression) ];
       }
 
-      // Push down into the entries that bind all its variables, or else around the entries that bind some of them
       const joins: Algebra.Operation[] = [];
       if (fullyOverlapping.length > 0) {
         joins.push(factory.createJoin(fullyOverlapping
           .map(input => this.filterPushdown(expression, expressionVariables, input, factory, context)[1])));
-        joins.push(...partiallyOverlapping);
-      } else {
+      }
+      if (partiallyOverlapping.length > 0) {
         joins.push(factory.createFilter(factory.createJoin(partiallyOverlapping, false), expression));
       }
       joins.push(...notOverlapping);
