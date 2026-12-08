@@ -87,6 +87,7 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       operation = algebraUtils.mapOperation(operation, {
         [Algebra.Types.FILTER]: { transform: (filterOp, origFilterOp) => {
           // A graph variable is unbound within its GRAPH operation, so the filter must stay where it is evaluated.
+          // TODO: remove once filters on variables that their input does not bind are no longer voided.
           if (filtersOnGraphVariables.has(origFilterOp)) {
             return filterOp;
           }
