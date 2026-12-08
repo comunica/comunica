@@ -10,6 +10,7 @@ import { variablesOfFilter } from './FilterVariables';
 import type { VariablesRule } from './VariablesRules';
 import {
   variablesOfExtend,
+  variablesOfGraph,
   variablesOfGroup,
   variablesOfInput,
   variablesOfJoin,
@@ -32,6 +33,7 @@ const VARIABLES_RULES = new Map<string, VariablesRule>([
   [ Algebra.Types.EXTEND, variablesOfExtend ],
   [ Algebra.Types.FILTER, variablesOfFilter ],
   [ Algebra.Types.FROM, variablesOfInput ],
+  [ Algebra.Types.GRAPH, variablesOfGraph ],
   [ Algebra.Types.GROUP, variablesOfGroup ],
   [ Algebra.Types.JOIN, variablesOfJoin ],
   [ Algebra.Types.LEFT_JOIN, variablesOfLeftJoin ],

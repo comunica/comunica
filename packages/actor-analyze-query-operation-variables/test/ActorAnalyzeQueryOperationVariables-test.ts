@@ -51,17 +51,16 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
 
   it('should not test on other operation types', async() => {
     await expect(actor.test({ operation: AF.createNop(), property: PROPERTY_VARIABLES, context })).resolves
-      .toFailTest(`Actor actor only computes the variables of bgp, distinct, extend, filter, from, group, join, ${
+      .toFailTest(`Actor actor only computes the variables of bgp, distinct, extend, filter, from, graph, group, join, ${
         'leftjoin, minus, orderby, path, pattern, project, reduced, service, slice, union, values'} operations, but got nop`);
   });
 
   it('should possibly bind the variables of inputs of other types', async() => {
     const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('o'));
-    const graph = AF.createGraph(pattern, DF.variable('g'));
-    await expect(variablesOf(AF.createDistinct(graph))).resolves.toEqual([
+    const unknown = <Algebra.Operation> <unknown> { type: 'unknown', input: pattern };
+    await expect(variablesOf(AF.createDistinct(unknown))).resolves.toEqual([
       { variable: DF.variable('s'), canBeUndef: true },
       { variable: DF.variable('o'), canBeUndef: true },
-      { variable: DF.variable('g'), canBeUndef: true },
     ]);
   });
 
@@ -131,6 +130,42 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
           { variable: DF.variable('o'), canBeUndef: false },
           { variable: DF.variable('g'), canBeUndef: false },
         ]);
+    });
+  });
+
+  describe('for graphs', () => {
+    const graphInput = AF.createValues([ DF.variable('g'), DF.variable('h') ], [
+      { g: DF.namedNode('ex:g'), h: DF.namedNode('ex:h') },
+      { g: DF.literal('g') },
+    ]);
+
+    it('should bind the variables of its input for a named graph', async() => {
+      await expect(variablesOf(AF.createGraph(graphInput, DF.namedNode('ex:g')))).resolves.toEqual([
+        { variable: DF.variable('g'), canBeUndef: false, termTypes: [ 'NamedNode', 'Literal' ]},
+        { variable: DF.variable('h'), canBeUndef: true, termTypes: [ 'NamedNode' ]},
+      ]);
+    });
+
+    it('should narrow a graph variable its input binds certainly to the term types of graph names', async() => {
+      await expect(variablesOf(AF.createGraph(graphInput, DF.variable('g')))).resolves.toEqual([
+        { variable: DF.variable('g'), canBeUndef: false, termTypes: [ 'NamedNode' ]},
+        { variable: DF.variable('h'), canBeUndef: true, termTypes: [ 'NamedNode' ]},
+      ]);
+    });
+
+    it('should certainly bind a graph variable its input may leave unbound to any graph name', async() => {
+      await expect(variablesOf(AF.createGraph(graphInput, DF.variable('h')))).resolves.toEqual([
+        { variable: DF.variable('g'), canBeUndef: false, termTypes: [ 'NamedNode', 'Literal' ]},
+        { variable: DF.variable('h'), canBeUndef: false, termTypes: RESOURCE },
+      ]);
+    });
+
+    it('should certainly bind a graph variable its input does not bind to any graph name', async() => {
+      await expect(variablesOf(AF.createGraph(graphInput, DF.variable('x')))).resolves.toEqual([
+        { variable: DF.variable('g'), canBeUndef: false, termTypes: [ 'NamedNode', 'Literal' ]},
+        { variable: DF.variable('h'), canBeUndef: true, termTypes: [ 'NamedNode' ]},
+        { variable: DF.variable('x'), canBeUndef: false, termTypes: RESOURCE },
+      ]);
     });
   });
 

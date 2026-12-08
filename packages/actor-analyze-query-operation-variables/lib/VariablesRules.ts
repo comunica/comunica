@@ -87,6 +87,26 @@ Promise<MetadataVariable[]> {
 }
 
 /**
+ * The variables of a GRAPH clause: those of its input, and a variable graph name certainly bound to a graph name.
+ * The input narrows the graph name further only where it binds it certainly, as the graph binds it otherwise.
+ * @param operation The GRAPH clause.
+ * @param args The arguments of the rule.
+ * @return Its variables.
+ */
+export async function variablesOfGraph(operation: Algebra.Graph, args: IVariablesRuleArgs):
+Promise<MetadataVariable[]> {
+  const variables = await args.variablesOf(operation.input);
+  if (operation.name.termType !== 'Variable') {
+    return variables;
+  }
+  const graphTermTypes = termTypesOfPatternPosition('graph', args.context);
+  const inputVariable = indexVariables(variables).get(operation.name.value);
+  return overrideVariable(variables, inputVariable?.canBeUndef === false ?
+    narrowVariable(inputVariable, graphTermTypes) :
+    withTermTypes({ variable: operation.name, canBeUndef: false }, graphTermTypes));
+}
+
+/**
  * The variables of a VALUES clause, each bound to the term types of its values, certainly if every row binds it.
  * @param operation The VALUES clause.
  * @return Its variables.
