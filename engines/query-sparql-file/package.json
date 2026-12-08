@@ -225,7 +225,6 @@
     "@comunica/actor-query-operation-service": "^5.5.1",
     "@comunica/actor-query-operation-slice": "^5.5.1",
     "@comunica/actor-query-operation-source": "^5.5.1",
-    "@comunica/actor-query-operation-tighten-variables": "^5.5.1",
     "@comunica/actor-query-operation-union": "^5.5.1",
     "@comunica/actor-query-operation-union-ordered": "^5.5.1",
     "@comunica/actor-query-operation-update-clear": "^5.5.1",

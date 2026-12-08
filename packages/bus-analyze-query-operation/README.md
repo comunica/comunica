@@ -4,6 +4,7 @@
 
 A comunica bus for computing properties of query operations without evaluating them,
 such as which variables their solutions bind, whether certainly, and to which term types.
+It is a static analysis for consumers such as optimizers; no actor in Comunica consumes it during evaluation yet.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).

@@ -7,6 +7,20 @@ An [Analyze Query Operation](https://github.com/comunica/comunica/tree/master/pa
 It has a rule per SPARQL operation type, deriving the variables of an operation from those of its inputs through the bus,
 so actors for other operation types, or with tighter rules, can be added next to it.
 
+## Soundness
+
+The rules follow the SPARQL specification, which Comunica's evaluation does not match everywhere.
+These questions must be settled before a consumer trusts `canBeUndef: false` at runtime,
+such as to pick a join that cannot handle unbound values:
+
+* **COUNT**: the rules always bind the target of a COUNT, as SPARQL 1.2 does,
+  while Comunica leaves it unbound when its expression errors in some solution.
+* **SERVICE executors**: an operation delegated to a custom SERVICE executor is analyzed like any other,
+  while `QuerySourceServiceExecutor` marks every variable possibly unbound on purpose, as an executor can return any bindings.
+* **RDF variant**: the term types of pattern positions assume the source data follows the configured `rdfVariant`,
+  plain RDF where none is set, which decides whether TRIPLE and triple terms certainly evaluate,
+  while a store can hold other data, such as triple terms in subject position.
+
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).
 
