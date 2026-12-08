@@ -1,6 +1,6 @@
 {
   "name": "@comunica/actor-optimize-query-operation-graph-pushdown",
-  "version": "5.5.0",
+  "version": "5.5.1",
   "description": "A graph-pushdown optimize-query-operation actor",
   "lsd:module": true,
   "license": "MIT",

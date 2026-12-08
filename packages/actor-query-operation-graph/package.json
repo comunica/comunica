@@ -1,6 +1,6 @@
 {
   "name": "@comunica/actor-query-operation-graph",
-  "version": "5.5.0",
+  "version": "5.5.1",
   "description": "A graph query-operation actor",
   "lsd:module": true,
   "license": "MIT",
