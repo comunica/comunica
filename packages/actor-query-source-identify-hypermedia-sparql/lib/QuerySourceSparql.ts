@@ -67,9 +67,6 @@ export class QuerySourceSparql implements IQuerySource {
 
   private readonly endpointFetcher: SparqlEndpointFetcher;
   private readonly cache: LRUCache<string, QueryResultCardinality> | undefined;
-  /**
-   * COUNT requests that are being sent, by query, which are shared like the cache.
-   */
   private readonly pendingCounts = new Map<string, Promise<QueryResultCardinality>>();
 
   /**
