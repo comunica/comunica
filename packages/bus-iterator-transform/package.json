@@ -44,6 +44,6 @@
     "@comunica/types": "^5.5.1",
     "@comunica/utils-algebra": "^5.5.0",
     "@rdfjs/types": "*",
-    "asynciterator": "^3.10.0"
+    "asynciterator": "^3.11.0"
   }
 }

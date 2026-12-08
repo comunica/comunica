@@ -1960,12 +1960,12 @@ IQueryOperationResultBindings
             [ DF.variable('a'), DF.namedNode('ex:a1') ],
           ]),
           BF.bindings([
-            [ DF.variable('bound'), DF.namedNode('ex:bound3') ],
-            [ DF.variable('a'), DF.namedNode('ex:a1') ],
-          ]),
-          BF.bindings([
             [ DF.variable('bound'), DF.namedNode('ex:bound2') ],
             [ DF.variable('a'), DF.namedNode('ex:a2') ],
+          ]),
+          BF.bindings([
+            [ DF.variable('bound'), DF.namedNode('ex:bound3') ],
+            [ DF.variable('a'), DF.namedNode('ex:a1') ],
           ]),
           BF.bindings([
             [ DF.variable('bound'), DF.namedNode('ex:bound3') ],

@@ -4018,10 +4018,10 @@ async@^3.2.3:
   resolved "https://registry.npmjs.org/async/-/async-3.2.5.tgz"
   integrity sha512-baNZyqaaLhyLVKm/DlvdW051MSgO6b8eVfIezl9E5PqWxFgzLm/wQntEW4zOytVburDEr0JlALEpdOFwvErLsg==
 
-asynciterator@^3.10.0, asynciterator@^3.8.0, asynciterator@^3.9.0:
-  version "3.10.0"
-  resolved "https://registry.yarnpkg.com/asynciterator/-/asynciterator-3.10.0.tgz#b9baade3792078235dbb6b35f6d28e88db76c5ce"
-  integrity sha512-eDOBoUf2m+4ht0ETVn2SCfuBIZZ6UWyyQbP++LRPKoK7PmrCQq37pJ6vRvyef4o1Pn+CwWnzMlkXxGdh/krVIw==
+asynciterator@^3.11.0, asynciterator@^3.8.0, asynciterator@^3.9.0:
+  version "3.11.0"
+  resolved "https://registry.yarnpkg.com/asynciterator/-/asynciterator-3.11.0.tgz#eea31d30e9ec8a4b2194478e19f13405cc134de9"
+  integrity sha512-ssmJhfZxYxzZmZXGFrYQXVVPeCQsfPARmw2znDubgsouZsbSuOFz6/BCCDxL1uwl/bPC0Q4fu6ta6GoT47myEA==
   dependencies:
     tiny-set-immediate "^1.0.2"
 
