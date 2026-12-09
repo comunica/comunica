@@ -52,6 +52,7 @@ After installing, this package can be added to your engine's configuration as fo
 * `cardinalityCountQueries`: If count queries should be sent to obtain the cardinality of (sub)queries. If set to false, resulting cardinalities will always be considered infinity. Defaults to `true`
 * `cardinalityEstimateConstruction`: If cardinality estimates for larger queries should be constructed locally from (sub)query cardinalities when possible, which come from earlier count queries and from VoID descriptions of the endpoint. Defaults to `true`. If set to false, count queries will be sent for every operation at all levels, and VoID descriptions are not used.
 * `countAvoidDuration`: If a COUNT query times out for an endpoint, no further COUNT queries are sent to that endpoint for this duration in ms, or until its HTTP cache is invalidated. A value of 0 or less disables this. Defaults to `3600000`.
+* `resultPageMultiple`: For endpoints that silently limit the number of results, this option ensures that when results are a multiple of this value, that we detect this as a "silent limit", and then we send the same query again paged using OFFSET. Defaults to `1000`.
 * `httpInvalidator`: A mediator over the [HTTP invalidate bus](https://github.com/comunica/comunica/tree/master/packages/bus-http-invalidate).
 * `sparqlServerSoftwarePatterns`: An optional list of regular expressions to match against the `Server` HTTP response header. If a match is found, the source is identified as a SPARQL endpoint.
 

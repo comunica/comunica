@@ -243,10 +243,10 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
    */
   countAvoidDuration: number;
   /**
-   * Endpoints may silently cap the number of results of a query, such as at 10,000.
-   * Results of which the number is a multiple of this number are continued with pages using OFFSET,
-   * until a page has fewer results, which costs one request without results if they were not capped.
-   * Set to 0 to not page results.
+   * For endpoints that silently limit the number of results,
+   * this option ensures that when results are a multiple of
+   * this value, that we detect this as a "silent limit", and
+   * then we send the same query again paged using OFFSET.
    * @range {integer}
    * @default {1000}
    */
