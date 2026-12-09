@@ -96,11 +96,9 @@ function isCountQuery(query: string): boolean {
 describe('QuerySourceSparql', () => {
   let logger: any;
   let ctx: IActionContext;
-  let lastQuery: string;
   const mediatorHttp: any = {
     mediate: jest.fn((action: any) => {
       const query: string = action.init.method === 'GET' ? action.input : action.init.body.toString();
-      lastQuery = query;
       return {
         headers: new Headers({ 'Content-Type': 'application/sparql-results+json' }),
         body: isCountQuery(query) ?
@@ -142,6 +140,11 @@ describe('QuerySourceSparql', () => {
     }).run(action)),
   };
   let source: QuerySourceSparql;
+
+  function sentQueries(): (string | null)[] {
+    return mediatorHttp.mediate.mock.calls
+      .map((call: any) => new URLSearchParams(call[0].init.body.toString()).get('query'));
+  }
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -828,6 +831,61 @@ describe('QuerySourceSparql', () => {
       await stream2.toArray();
 
       expect(mediatorHttp.mediate).toHaveBeenCalledTimes(4);
+    });
+
+    describe('with identical COUNT queries', () => {
+      beforeEach(() => {
+        // Without a cache, results of earlier COUNT queries are not reused
+        source = new QuerySourceSparql(
+          url,
+          url,
+          ctx,
+          mediatorHttp,
+          mediatorQuerySerialize,
+          'values',
+          DF,
+          AF,
+          BF,
+          false,
+          0,
+          10,
+          true,
+          true,
+          0,
+          false,
+          {},
+        );
+      });
+
+      function countRequests(): number {
+        return mediatorHttp.mediate.mock.calls.filter((call: any) => isCountQuery(call[0].init.body.toString())).length;
+      }
+
+      it('should send one COUNT query while an identical one is being sent', async() => {
+        const stream1 = source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO, DF.defaultGraph()), ctx);
+        const stream2 = source.queryBindings(AF.createPattern(iriS, DF.variable('q'), iriO, DF.defaultGraph()), ctx);
+        const metadata = await Promise.all([
+          new Promise(resolve => stream1.getProperty('metadata', resolve)),
+          new Promise(resolve => stream2.getProperty('metadata', resolve)),
+        ]);
+        expect(metadata[0]).toMatchObject({ cardinality: { type: 'exact', value: 3, dataset: url }});
+        expect(metadata[1]).toMatchObject({ cardinality: { type: 'exact', value: 3, dataset: url }});
+        expect(countRequests()).toBe(1);
+        stream1.destroy();
+        stream2.destroy();
+      });
+
+      it('should send an identical COUNT query again once the earlier one was answered', async() => {
+        const stream1 = source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO, DF.defaultGraph()), ctx);
+        await expect(new Promise(resolve => stream1.getProperty('metadata', resolve))).resolves
+          .toMatchObject({ cardinality: { type: 'exact', value: 3, dataset: url }});
+        const stream2 = source.queryBindings(AF.createPattern(iriS, DF.variable('p'), iriO, DF.defaultGraph()), ctx);
+        await expect(new Promise(resolve => stream2.getProperty('metadata', resolve))).resolves
+          .toMatchObject({ cardinality: { type: 'exact', value: 3, dataset: url }});
+        expect(countRequests()).toBe(2);
+        stream1.destroy();
+        stream2.destroy();
+      });
     });
 
     it('should not cache if cache is disabled', async() => {
@@ -1889,7 +1947,12 @@ describe('QuerySourceSparql', () => {
             p: DF.namedNode('p3'),
           }),
         ]);
-      expect(lastQuery).toBe(`query=SELECT+%28+COUNT%28+*+%29+AS+%3Fcount+%29+WHERE+%7B+VALUES%28+%29%7B+%7D+%3Chttps%3A%2F%2Fex%2Fs%3E+%3Fp+%3Chttps%3A%2F%2Fex%2Fo%3E+.+%7D`);
+      // The SELECT and COUNT queries are sent independently, so their order is not fixed
+      expect(sentQueries()).toHaveLength(2);
+      expect(sentQueries()).toEqual(expect.arrayContaining([
+        `SELECT ?p WHERE { VALUES( ){ } <${testUrl('s')}> ?p <${testUrl('o')}> . }`,
+        `SELECT ( COUNT( * ) AS ?count ) WHERE { VALUES( ){ } <${testUrl('s')}> ?p <${testUrl('o')}> . }`,
+      ]));
 
       expect(mediatorHttp.mediate).toHaveBeenCalledWith({
         context: countContext(ctx),
@@ -1960,7 +2023,12 @@ describe('QuerySourceSparql', () => {
             p: DF.namedNode('p3'),
           }),
         ]);
-      expect(lastQuery).toBe(`query=SELECT+%28+COUNT%28+*+%29+AS+%3Fcount+%29+WHERE+%7B+VALUES%28+%29%7B+%7D+%3Chttps%3A%2F%2Fex%2Fs%3E+%3Fp+%3Chttps%3A%2F%2Fex%2Fo%3E+.+%7D`);
+      // The SELECT and COUNT queries are sent independently, so their order is not fixed
+      expect(sentQueries()).toHaveLength(2);
+      expect(sentQueries()).toEqual(expect.arrayContaining([
+        `SELECT ?p WHERE { VALUES( ){ } <${testUrl('s')}> ?p <${testUrl('o')}> . }`,
+        `SELECT ( COUNT( * ) AS ?count ) WHERE { VALUES( ){ } <${testUrl('s')}> ?p <${testUrl('o')}> . }`,
+      ]));
 
       expect(mediatorHttp.mediate).toHaveBeenCalledWith({
         context: countContext(ctx.set(KeysInitQuery.queryString, 'abc')),
@@ -2659,7 +2727,6 @@ describe('QuerySourceSparql', () => {
       const thisMediator: any = {
         mediate: jest.fn((action: any) => {
           const query = action.init.body.toString();
-          lastQuery = query;
           return {
             headers: new Headers({ 'Content-Type': isCountQuery(query) ?
               'application/sparql-results+json' :

@@ -59,7 +59,7 @@
     "@comunica/utils-algebra": "^5.5.0",
     "@rdfjs/types": "*",
     "@types/yargs": "^17.0.24",
-    "asynciterator": "^3.10.0",
+    "asynciterator": "^3.12.0",
     "negotiate": "^1.0.1",
     "process": "^0.11.10",
     "rdf-data-factory": "^2.1.0",

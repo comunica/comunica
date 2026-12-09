@@ -29,7 +29,13 @@ import {
   materializeOperation,
 } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import { ArrayIterator, MultiTransformIterator, TransformIterator, UnionIterator } from 'asynciterator';
+import {
+  ArrayIterator,
+  MultiTransformIterator,
+  TransformIterator,
+  UnionIterator,
+} from 'asynciterator';
+import { EndNotifyingMappingIterator } from './EndNotifyingMappingIterator';
 
 /**
  * A comunica Multi-way Bind RDF Join Actor.
@@ -87,6 +93,8 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     // Intermediary results with equal variables produce the same bound operations
     const variables = algebraUtils.getVariableNames(operations);
     const reusableBindings = new Map<string, Bindings[]>();
+    // Keep track of evaluating bound operations, so we can reuse them.
+    const pendingBindings = new Map<string, Promise<Bindings[] | undefined>>();
     let reusableBindingsTotal = 0;
     return async(boundOperations: Algebra.Operation[], operationBindings: Bindings): Promise<BindingsStream> => {
       const key = bindingsToString(operationBindings.filter((_, variable) => variables.has(variable.value)));
@@ -94,9 +102,29 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
       if (reused) {
         return new ArrayIterator(reused, { autoStart: false });
       }
+      const pending = pendingBindings.get(key);
+      if (pending) {
+        const pendingReused = await pending;
+        if (pendingReused) {
+          return new ArrayIterator(pendingReused, { autoStart: false });
+        }
+      }
 
-      // Record bindings
+      // Record bindings, and let identical bound operations await them.
       let recorded: Bindings[] | undefined = [];
+      let resolvePending: ((bindings: Bindings[] | undefined) => void) | undefined;
+      if (!pendingBindings.has(key)) {
+        pendingBindings.set(key, new Promise((resolve) => {
+          resolvePending = resolve;
+        }));
+      }
+      const settlePending = (): void => {
+        if (resolvePending) {
+          pendingBindings.delete(key);
+          resolvePending(recorded);
+          resolvePending = undefined;
+        }
+      };
       const keepRecorded = (): void => {
         if (recorded && !reusableBindings.has(key)) {
           if (reusableBindingsTotal + recorded.length > bindingsTotalMax) {
@@ -106,17 +134,30 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
           reusableBindings.set(key, recorded);
           reusableBindingsTotal += recorded.length;
         }
+        settlePending();
       };
-      const source = await operationBinder(boundOperations, operationBindings);
+      const discardRecorded = (): void => {
+        recorded = undefined;
+        settlePending();
+      };
+
+      let source: BindingsStream;
+      try {
+        source = await operationBinder(boundOperations, operationBindings);
+      } catch (error: unknown) {
+        discardRecorded();
+        throw error;
+      }
       source.on('end', keepRecorded);
-      return source.map((bindings) => {
+      source.on('error', discardRecorded);
+      return new EndNotifyingMappingIterator(source, (bindings) => {
         if (recorded && recorded.length < bindingsMax) {
           recorded.push(bindings);
         } else {
-          recorded = undefined;
+          discardRecorded();
         }
         return bindings;
-      });
+      }, discardRecorded);
     };
   }
 

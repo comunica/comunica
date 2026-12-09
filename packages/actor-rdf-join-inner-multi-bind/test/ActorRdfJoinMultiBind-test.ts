@@ -12,9 +12,9 @@ import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import { assignOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import { ArrayIterator } from 'asynciterator';
+import { ArrayIterator, BufferedIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
-import type { IActorRdfJoinMultiBindTestSideData } from '../lib/ActorRdfJoinMultiBind';
+import type { BindOrder, IActorRdfJoinMultiBindTestSideData } from '../lib/ActorRdfJoinMultiBind';
 import { ActorRdfJoinMultiBind } from '../lib/ActorRdfJoinMultiBind';
 import '@comunica/utils-jest';
 
@@ -1134,16 +1134,75 @@ IQueryOperationResultBindings
         expect(operationBinder).toHaveBeenCalledTimes(2);
       });
 
-      it('evaluates again while the results of the first evaluation are not all produced', async() => {
+      it('awaits an identical bound operation that is being evaluated, and reuses its results', async() => {
         const binder = ActorRdfJoinMultiBind.createReusingOperationBinder(operations, operationBinder, 1_000, 10_000);
-        const first = await binder(operations, row('ex:a1', 'ex:x1'));
-        const stream5 = await binder(operations, row('ex:a1', 'ex:x2'));
-        await expect(stream5).toEqualBindingsStream([
+        const expected = [
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:a1-b1') ]]),
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:a1-b2') ]]),
+        ];
+        const firstPromise = binder(operations, row('ex:a1', 'ex:x1'));
+        const secondPromise = binder(operations, row('ex:a1', 'ex:x2'));
+        await expect(firstPromise).resolves.toEqualBindingsStream(expected);
+        await expect(secondPromise).resolves.toEqualBindingsStream(expected);
+        expect(operationBinder).toHaveBeenCalledTimes(1);
+      });
+
+      it('evaluates again if an awaited bound operation produces more results than the maximum', async() => {
+        const binder = ActorRdfJoinMultiBind.createReusingOperationBinder(operations, operationBinder, 1, 10_000);
+        const expected = [
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:a1-b1') ]]),
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:a1-b2') ]]),
+        ];
+        const firstPromise = binder(operations, row('ex:a1', 'ex:x1'));
+        const secondPromise = binder(operations, row('ex:a1', 'ex:x2'));
+        const thirdPromise = binder(operations, row('ex:a1', 'ex:x3'));
+        await expect(firstPromise).resolves.toEqualBindingsStream(expected);
+        await expect(secondPromise).resolves.toEqualBindingsStream(expected);
+        await expect(thirdPromise).resolves.toEqualBindingsStream(expected);
+        expect(operationBinder).toHaveBeenCalledTimes(3);
+      });
+
+      it('evaluates again if an awaited bound operation is destroyed before all results are produced', async() => {
+        const binder = ActorRdfJoinMultiBind.createReusingOperationBinder(operations, operationBinder, 1_000, 10_000);
+        const firstPromise = binder(operations, row('ex:a1', 'ex:x1'));
+        const secondPromise = binder(operations, row('ex:a1', 'ex:x2'));
+        (await firstPromise).destroy();
+        await expect(secondPromise).resolves.toEqualBindingsStream([
           BF.bindings([[ DF.variable('b'), DF.namedNode('ex:a1-b1') ]]),
           BF.bindings([[ DF.variable('b'), DF.namedNode('ex:a1-b2') ]]),
         ]);
-        first.destroy();
-        await binder(operations, row('ex:a1', 'ex:x3'));
+        expect(operationBinder).toHaveBeenCalledTimes(2);
+      });
+
+      it('evaluates again if an awaited bound operation emits an error', async() => {
+        const error = new Error('bound operation failed');
+        operationBinder.mockImplementationOnce(async() => {
+          const failing = new BufferedIterator<Bindings>({ autoStart: false });
+          setImmediate(() => failing.destroy(error));
+          return failing;
+        });
+        const binder = ActorRdfJoinMultiBind.createReusingOperationBinder(operations, operationBinder, 1_000, 10_000);
+        const firstPromise = binder(operations, row('ex:a1', 'ex:x1'));
+        const secondPromise = binder(operations, row('ex:a1', 'ex:x2'));
+        await expect((await firstPromise).toArray()).rejects.toThrow(error);
+        await expect(secondPromise).resolves.toEqualBindingsStream([
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:a1-b1') ]]),
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:a1-b2') ]]),
+        ]);
+        expect(operationBinder).toHaveBeenCalledTimes(2);
+      });
+
+      it('evaluates again if an awaited bound operation can not be evaluated', async() => {
+        const error = new Error('bound operation failed');
+        operationBinder.mockRejectedValueOnce(error);
+        const binder = ActorRdfJoinMultiBind.createReusingOperationBinder(operations, operationBinder, 1_000, 10_000);
+        const firstPromise = binder(operations, row('ex:a1', 'ex:x1'));
+        const secondPromise = binder(operations, row('ex:a1', 'ex:x2'));
+        await expect(firstPromise).rejects.toThrow(error);
+        await expect(secondPromise).resolves.toEqualBindingsStream([
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:a1-b1') ]]),
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:a1-b2') ]]),
+        ]);
         expect(operationBinder).toHaveBeenCalledTimes(2);
       });
 
@@ -1261,6 +1320,38 @@ IQueryOperationResultBindings
           ]),
         ], true);
       });
+
+      it.each([ 'depth-first', 'breadth-first' ])(
+        'evaluates bindings that agree on the variables of the operations once in %s order',
+        async(bindOrder) => {
+          const operationBinder = jest.fn(async(operations: Algebra.Operation[], bindings: Bindings): Promise<any> => {
+            await new Promise(resolve => setImmediate(resolve));
+            return new ArrayIterator([
+              BF.bindings([[ DF.variable('b'), DF.namedNode(`${bindings.get(DF.variable('a'))!.value}-b`) ]]),
+            ], { autoStart: false });
+          });
+          const stream = ActorRdfJoinMultiBind.createBindStream(
+            <BindOrder> bindOrder,
+            new ArrayIterator<Bindings>([
+              BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ], [ DF.variable('x'), DF.namedNode('ex:x1') ]]),
+              BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ], [ DF.variable('x'), DF.namedNode('ex:x2') ]]),
+              BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ], [ DF.variable('x'), DF.namedNode('ex:x3') ]]),
+              BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ], [ DF.variable('x'), DF.namedNode('ex:x4') ]]),
+            ], { autoStart: false }),
+            [ FACTORY.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b')) ],
+            operationBinder,
+            false,
+            FACTORY,
+            BF,
+          );
+          await expect(stream).toEqualBindingsStream([ 'x1', 'x2', 'x3', 'x4' ].map(x => BF.bindings([
+            [ DF.variable('a'), DF.namedNode(x === 'x3' ? 'ex:a2' : 'ex:a1') ],
+            [ DF.variable('x'), DF.namedNode(`ex:${x}`) ],
+            [ DF.variable('b'), DF.namedNode(x === 'x3' ? 'ex:a2-b' : 'ex:a1-b') ],
+          ])), true);
+          expect(operationBinder).toHaveBeenCalledTimes(2);
+        },
+      );
 
       it('throws when an unknown bind order is passed', async() => {
         await expect(
@@ -1960,12 +2051,12 @@ IQueryOperationResultBindings
             [ DF.variable('a'), DF.namedNode('ex:a1') ],
           ]),
           BF.bindings([
-            [ DF.variable('bound'), DF.namedNode('ex:bound3') ],
-            [ DF.variable('a'), DF.namedNode('ex:a1') ],
-          ]),
-          BF.bindings([
             [ DF.variable('bound'), DF.namedNode('ex:bound2') ],
             [ DF.variable('a'), DF.namedNode('ex:a2') ],
+          ]),
+          BF.bindings([
+            [ DF.variable('bound'), DF.namedNode('ex:bound3') ],
+            [ DF.variable('a'), DF.namedNode('ex:a1') ],
           ]),
           BF.bindings([
             [ DF.variable('bound'), DF.namedNode('ex:bound3') ],
