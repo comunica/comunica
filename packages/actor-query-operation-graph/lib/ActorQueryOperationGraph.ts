@@ -142,13 +142,13 @@ export class ActorQueryOperationGraph extends ActorQueryOperationTypedMediated<A
 
     const graphsPerSource = await Promise.all(sources.map(async(source) => {
       const shape = await getSourceSelectorShape(source, context);
-      // Does the source allow us to ask for all graphs directly?
-      if (doesShapeAcceptOperation(shape, queryToCheckAllGraphs)) {
-        return assignOperationSource(queryToCheckAllGraphs, source);
-      }
       // Can the source list its graphs?
       if (doesShapeAcceptOperation(shape, distinctGraphs)) {
         return graphsOf(assignOperationSource(distinctGraphs, source));
+      }
+      // Does the source allow us to ask for all graphs directly?
+      if (doesShapeAcceptOperation(shape, queryToCheckAllGraphs)) {
+        return assignOperationSource(queryToCheckAllGraphs, source);
       }
       return graphsOf(assignOperationSource(quadsInGraph, source));
     }));
