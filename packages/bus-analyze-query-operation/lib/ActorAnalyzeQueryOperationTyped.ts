@@ -38,8 +38,7 @@ export abstract class ActorAnalyzeQueryOperationTyped<T, O extends Algebra.Opera
     this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
     this.property = property;
     this.propertyName = property.name;
-    this.failMessage =
-      `Actor ${this.name} only computes the ${property.name} of ${operationTypes.join(', ')} operations, but got `;
+    this.failMessage = `Actor ${this.name} only computes the ${property.name} of ${operationTypes.join(', ')} operations, but got `;
   }
 
   public async test(action: IActionAnalyzeQueryOperation): Promise<TestResult<IActorTest>> {

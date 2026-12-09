@@ -20,7 +20,7 @@ export interface IQueryOperationProperty<T> {
   /**
    * The value of an operation nothing is known about, which must hold whatever its type.
    * @param operation The operation.
-   * @return Its value.
+   * @return Its default value.
    */
   unknown: (operation: Algebra.Operation) => T;
   /**

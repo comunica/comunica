@@ -12,6 +12,9 @@ import type { IQueryOperationProperty } from './QueryOperationProperty';
  * that of a source or of an EXISTS, comes with a cache of its own.
  * It holds an entry only as long as its operation is in use, as it holds operations weakly.
  * A failed computation stays cached as a rejected promise.
+ * @example ```ts
+ * { variables: WeakMap, otherProperty: WeakMap }
+ * ```
  */
 export const KEY_CONTEXT_ANALYSIS_CACHE = new ActionContextKey<
   Map<string, WeakMap<Algebra.Operation, Promise<unknown>>>
