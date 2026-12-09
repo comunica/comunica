@@ -31,6 +31,18 @@ That cache is keyed on the operation object alone, so the operations within one 
 are analyzed with a cache of their own where the source has a context, as are those within an EXISTS by
 `withExistenceScope`; a failed computation stays cached as well.
 
+## Why a bus
+
+The analysis depends on what only Comunica knows,
+so it lives in Comunica rather than as methods on the operators of traqula's algebra:
+* the context of the query and of the source an operation is delegated to, such as `rdfVariant`, `unionDefaultGraph` and SERVICE SILENT;
+* the operation types Comunica adds to the algebra, such as `nodes` and `distinctterms`;
+* plugins, such as a query source that knows which variables it binds and their term types.
+
+On a bus, a plugin contributes what it knows as an extra actor, added by config.
+Such actors can only tighten a value, as their values are intersected;
+loosening one, such as when a source may leave a variable unbound, must go through the context, as SERVICE SILENT does.
+
 ## Bus usage
 
 * **Context**: `"https://linkedsoftwaredependencies.org/bundles/npm/@comunica/bus-analyze-query-operation/^5.0.0/components/context.jsonld"`
