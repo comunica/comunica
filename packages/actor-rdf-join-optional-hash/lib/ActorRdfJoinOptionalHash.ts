@@ -148,7 +148,6 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
         },
       });
     }
-    // Forward errors of the buffer stream as soon as the output exists, as it may fail before the output is read
     buffer.bindingsStream.on('error', error => bindingsStream.emit('error', error));
 
     return {
