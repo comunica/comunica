@@ -178,7 +178,13 @@ jobs:
           COMUNICA_BROWSER_BUNDLE: ${{ matrix.bundle-path }}
 
   bintest:
-    name: Binary tests
+    name: Binary tests (${{ matrix.runtime }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime:
+          - node
+          - bun
     runs-on: ubuntu-latest
     steps:
       - name: Ensure line endings are consistent
@@ -190,10 +196,17 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION_LOWEST }}
           cache: yarn
+      - name: Use Bun
+        if: matrix.runtime == 'bun'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
       - name: Install dependencies and build monorepo
         run: yarn install --frozen-lockfile
       - name: Test binaries
         run: yarn run test:bins
+        env:
+          COMUNICA_TEST_BIN_RUNNER: ${{ matrix.runtime == 'bun' && 'bun' || '' }}
 
   configtest:
     name: Config backwards-compat tests
