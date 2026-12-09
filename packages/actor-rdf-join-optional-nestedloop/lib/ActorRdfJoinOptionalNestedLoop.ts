@@ -124,7 +124,10 @@ export class ActorRdfJoinOptionalNestedLoop extends ActorRdfJoin {
     const requestInitialTimes = ActorRdfJoin.getRequestInitialTimes(metadatas);
     const requestItemTimes = ActorRdfJoin.getRequestItemTimes(metadatas);
     return passTestWithSideData({
-      iterations: metadatas[0].cardinality.value * metadatas[1].cardinality.value,
+      // Each entry is read at least once if the other is not empty, also when estimated to have below one binding
+      iterations: metadatas
+        .map(({ cardinality }) => cardinality.value === 0 ? 0 : Math.max(1, cardinality.value))
+        .reduce((acc, value) => acc * value, 1),
       persistedItems: 0,
       blockingItems: 0,
       requestTime: requestInitialTimes[0] + metadatas[0].cardinality.value * requestItemTimes[0] +

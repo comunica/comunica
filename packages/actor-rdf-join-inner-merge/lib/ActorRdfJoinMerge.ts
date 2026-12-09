@@ -118,7 +118,8 @@ export class ActorRdfJoinMerge extends ActorRdfJoin<IActorRdfJoinMergeTestSideDa
     const cardinalityBig = metadatas[0].cardinality.value;
     const cardinalitySmall = metadatas[1].cardinality.value;
 
-    const joined = ActorRdfJoin.getSharedVariableJoinCardinality(metadatas) ?? cardinalitySmall;
+    // The entries share the variable they are sorted on, so the estimate always exists.
+    const joined = ActorRdfJoin.getSharedVariableJoinCardinality(metadatas)!;
     const readBig = metadatas[0].canSeek ? Math.min(cardinalityBig, joined) : cardinalityBig;
 
     const perBinding = metadatas[0].canSeek && metadatas[1].canSeek ?

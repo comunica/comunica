@@ -452,10 +452,14 @@ export class QuerySourceRdfJs implements IQuerySource {
       return cardinality;
     }
 
-    // Only objects are counted, and only by sources that index them per predicate,
+    // Only subjects and objects are counted, and only by sources that index them per predicate,
     // as counting them otherwise iterates over all quads of the predicate
-    if (position !== 'object' || !('features' in this.source) || !this.source.features?.indexDistinctObjectCounts ||
-      !this.source.countDistinctTerms) {
+    if (position !== 'subject' && position !== 'object') {
+      return undefined;
+    }
+    if (!('features' in this.source) || !this.source.countDistinctTerms || !(position === 'subject' ?
+      this.source.features?.indexDistinctSubjectCounts :
+      this.source.features?.indexDistinctObjectCounts)) {
       return undefined;
     }
     const predicate = QuerySourceRdfJs.nullifyVariables(operation.predicate, quotedTripleFiltering);
@@ -465,7 +469,7 @@ export class QuerySourceRdfJs implements IQuerySource {
     }
 
     return this.source.countDistinctTerms(
-      [ 'graph', 'predicate', 'object' ],
+      [ 'graph', 'predicate', position ],
       [ undefined, predicate, undefined, graph ],
     );
   }

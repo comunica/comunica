@@ -61,6 +61,33 @@ export class ActorQueryOperationUnion extends ActorQueryOperationTypedMediated<A
   }
 
   /**
+   * Bound the number of distinct values of the given variables by the sum of those in the given metadata,
+   * and by the number of bindings.
+   * Variables for which none of the metadata reports distinct values are left without them.
+   * @param variables The variables to bound.
+   * @param metadatas Metadata of the union's inputs.
+   * @param cardinality The number of bindings of the union.
+   */
+  public static unionDistinctValues(
+    variables: MetadataVariable[],
+    metadatas: MetadataBindings[],
+    cardinality: number,
+  ): MetadataVariable[] {
+    return variables.map((variable) => {
+      let known = false;
+      let distinctValues = 0;
+      for (const metadata of metadatas) {
+        const variableEntry = metadata.variables.find(entry => entry.variable.equals(variable.variable));
+        if (variableEntry) {
+          known ||= variableEntry.distinctValues !== undefined;
+          distinctValues += variableEntry.distinctValues ?? metadata.cardinality.value;
+        }
+      }
+      return known ? { ...variable, distinctValues: Math.min(distinctValues, cardinality) } : variable;
+    });
+  }
+
+  /**
    * Takes the union of the given metadata array.
    * It will ensure that the cardinality metadata value is properly calculated.
    * @param {{[p: string]: any}[]} metadatas Array of metadata.
@@ -112,7 +139,11 @@ export class ActorQueryOperationUnion extends ActorQueryOperationTypedMediated<A
     // Union variables
     if (bindings) {
       const variables: MetadataVariable[][] = metadatas.map(metadata => metadata.variables);
-      accumulatedMetadata.variables = ActorQueryOperationUnion.unionVariables(variables);
+      accumulatedMetadata.variables = ActorQueryOperationUnion.unionDistinctValues(
+        ActorQueryOperationUnion.unionVariables(variables),
+        <MetadataBindings[]> metadatas,
+        accumulatedMetadata.cardinality.value,
+      );
     }
 
     return accumulatedMetadata;

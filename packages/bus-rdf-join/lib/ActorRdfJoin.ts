@@ -168,6 +168,33 @@ TS
   }
 
   /**
+   * Bound the number of distinct values of the given variables by those of the given metadata,
+   * as a variable takes at most as many values as in any of them, and as there are bindings.
+   * Variables for which none of the metadata reports distinct values are left without them.
+   * @param variables The variables to bound.
+   * @param metadatas Metadata of operations whose bindings the variables take their values from.
+   * @param cardinality The number of bindings.
+   */
+  public static boundDistinctValues(
+    variables: MetadataVariable[],
+    metadatas: MetadataBindings[],
+    cardinality: number,
+  ): MetadataVariable[] {
+    return variables.map((variable) => {
+      let known = false;
+      let distinctValues = cardinality;
+      for (const metadata of metadatas) {
+        const variableEntry = metadata.variables.find(entry => entry.variable.equals(variable.variable));
+        if (variableEntry) {
+          known ||= variableEntry.distinctValues !== undefined;
+          distinctValues = Math.min(distinctValues, variableEntry.distinctValues ?? metadata.cardinality.value);
+        }
+      }
+      return known ? { ...variable, distinctValues } : variable;
+    });
+  }
+
+  /**
    * Returns the result of joining bindings, or `null` if no join is possible.
    * @param {Bindings[]} bindings
    * @returns {Bindings}
@@ -252,39 +279,59 @@ TS
   /**
    * Estimate the cardinality of an equi-join from the cardinalities of its entries.
    *
-   * Under the usual uniformity assumption, joining two entries on a shared variable divides their cross product by
-   * the number of distinct values that variable takes. That number is unknown here, so it is approximated by the
-   * cardinality of the largest entry binding the variable, which is its upper bound. For two entries sharing a
-   * variable this yields the cardinality of the smaller entry.
+   * Under the usual uniformity and containment assumptions, each value of a shared variable in the entry with the
+   * fewest values matches in all other entries binding it, so the variable divides their cross product by the
+   * number of distinct values in each of those other entries.
+   * Entries that do not report that number are approximated by their cardinality, which is its upper bound.
+   * For two entries sharing a variable, this yields the cardinality of the smaller entry.
    *
-   * Only the most selective shared variable is taken into account. Entries sharing several variables are more
-   * selective still, but applying the approximation once per variable compounds its error, which would collapse
-   * the estimate far below the smallest entry.
+   * Variables are applied from most to least selective. Entries that are already joined by the previous ones count
+   * as one, with the fewest values of any of them, as entries sharing several variables tend to be correlated on them.
+   * At most one variable relying on the approximation is applied, as applying it more often compounds its error,
+   * which would collapse the estimate far below the actual cardinality.
    *
    * @param metadatas Metadata of the join entries.
    * @return The estimated cardinality, or undefined if the entries share no variables.
    */
   public static getSharedVariableJoinCardinality(metadatas: MetadataBindings[]): number | undefined {
-    // Collect, per variable, the cardinalities of the entries binding it and their distinct value counts
-    const valuesByVariable: Record<string, { cardinalities: number[]; distinctValues: (number | undefined)[] }> = {};
-    for (const metadata of metadatas) {
+    // Collect, per variable, the entries binding it and their distinct value counts
+    const variables: Record<string, { entries: number[]; values: number[]; approximated: boolean }> = {};
+    for (const [ i, metadata ] of metadatas.entries()) {
       for (const { variable, distinctValues } of metadata.variables) {
-        const values = valuesByVariable[variable.value] ??= { cardinalities: [], distinctValues: []};
-        values.cardinalities.push(metadata.cardinality.value);
-        values.distinctValues.push(distinctValues);
+        const entry = variables[variable.value] ??= { entries: [], values: [], approximated: false };
+        entry.entries.push(i);
+        entry.values.push(Math.max(1, distinctValues ?? metadata.cardinality.value));
+        entry.approximated ||= distinctValues === undefined;
       }
+    }
+    const getDivisor = (values: number[]): number =>
+      values.reduce((acc, value) => acc * value, 1) / Math.min(...values);
+    const shared = Object.values(variables)
+      .filter(({ entries }) => entries.length > 1)
+      .sort((left, right) => getDivisor(right.values) - getDivisor(left.values));
+    if (shared.length === 0) {
+      return undefined;
     }
 
-    let divisor = 0;
-    for (const { cardinalities, distinctValues } of Object.values(valuesByVariable)) {
-      if (cardinalities.length > 1) {
-        // Only usable when every entry reports them; the cardinality assumes one value per binding
-        const values = distinctValues.every(value => value !== undefined) ? distinctValues : cardinalities;
-        divisor = Math.max(divisor, Math.max(...values) ** (values.length - 1));
+    // Track which entries are joined so far, by the representative of their group
+    const groups = metadatas.map((_, i) => i);
+    const find = (i: number): number => groups[i] === i ? i : find(groups[i]);
+    let divisor = 1;
+    let approximated = false;
+    for (const variable of shared) {
+      const groupValues = new Map<number, number>();
+      for (const [ j, entry ] of variable.entries.entries()) {
+        const group = find(entry);
+        groupValues.set(group, Math.min(groupValues.get(group) ?? Number.POSITIVE_INFINITY, variable.values[j]));
       }
-    }
-    if (divisor === 0) {
-      return undefined;
+      if (groupValues.size > 1 && !(variable.approximated && approximated)) {
+        divisor *= getDivisor([ ...groupValues.values() ]);
+        approximated ||= variable.approximated;
+        const [ group, ...others ] = groupValues.keys();
+        for (const other of others) {
+          groups[other] = group;
+        }
+      }
     }
     return metadatas.reduce((acc, metadata) => acc * metadata.cardinality.value, 1) / divisor;
   }
@@ -349,7 +396,12 @@ TS
         type: cardinalityJoined.type,
         value: cardinalityJoined.value,
       },
-      variables: ActorRdfJoin.joinVariables(context.getSafe(KeysInitQuery.dataFactory), metadatas, optional),
+      // Optional joins keep the values of their first entry only
+      variables: ActorRdfJoin.boundDistinctValues(
+        ActorRdfJoin.joinVariables(context.getSafe(KeysInitQuery.dataFactory), metadatas, optional),
+        optional ? metadatas.slice(0, 1) : metadatas,
+        cardinalityJoined.value,
+      ),
     };
   }
 
