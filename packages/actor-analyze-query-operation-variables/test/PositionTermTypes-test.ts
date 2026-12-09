@@ -1,7 +1,9 @@
 import { ANY_TERM_TYPES } from '@comunica/bus-analyze-query-operation';
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
-import { RESOURCE_TERM_TYPES, termTypesOfPatternPosition, termTypesOfPosition } from '../lib/PositionTermTypes';
+import { termTypesOfPatternPosition, termTypesOfPosition } from '../lib/PositionTermTypes';
+
+const RESOURCE_TERM_TYPES = [ 'NamedNode', 'BlankNode' ];
 
 describe('PositionTermTypes', () => {
   describe('termTypesOfPosition', () => {

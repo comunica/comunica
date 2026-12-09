@@ -3,7 +3,6 @@ import type { BoundTermType, IActionContext, MetadataVariable } from '@comunica/
 import { Algebra, algebraUtils, transformer } from '@comunica/utils-algebra';
 import { isDelegatedToSilentSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import { uniqTerms } from 'rdf-terms';
 import { KEY_CONTEXT_ANALYSIS_CACHE } from './AnalyzeQueryOperation';
 import type { IQueryOperationProperty } from './QueryOperationProperty';
 import { admitsAnyTermType, intersectTermTypes, termTypesOfVariable, uniteTermTypes } from './TermTypes';
@@ -22,7 +21,7 @@ export const PROPERTY_VARIABLES: IQueryOperationProperty<MetadataVariable[]> = {
 /**
  * The variables of the solution the pattern of an EXISTS is evaluated for, which SPARQL 1.2 joins into its groups.
  */
-export const KEY_CONTEXT_EXISTENCE_SCOPE = new ActionContextKey<MetadataVariable[]>(
+const KEY_CONTEXT_EXISTENCE_SCOPE = new ActionContextKey<MetadataVariable[]>(
   '@comunica/bus-analyze-query-operation:existenceScope',
 );
 
@@ -114,36 +113,23 @@ export function unitedVariables(inputs: MetadataVariable[][]): MetadataVariable[
 }
 
 /**
- * Tightens variables with other variables of the same operation, which hold for them as well.
- * @param variables The variables to tighten, such as those in the metadata of a query operation output.
- * @param staticVariables Other variables of that operation, such as those computed without evaluating it.
- * @return The variables, certainly bound or restricted in term types wherever either says so.
- */
-export function tightenVariables(
-  variables: MetadataVariable[],
-  staticVariables: MetadataVariable[],
-): MetadataVariable[] {
-  const staticByName = indexVariables(staticVariables);
-  return variables.map((variable) => {
-    const staticVariable = staticByName.get(variable.variable.value);
-    if (!staticVariable) {
-      return variable;
-    }
-    const canBeUndef = variable.canBeUndef && staticVariable.canBeUndef;
-    return { ...narrowVariable(variable, termTypesOfVariable(staticVariable)), canBeUndef };
-  });
-}
-
-/**
  * Combines two computations of the variables of the same operation into one as tight as both.
  * A variable out of scope in either is never bound, so it is left out.
  * @param variablesA Variables of the operation.
  * @param variablesB Other variables of the operation.
  * @return The variables in scope in both, certainly bound or restricted in term types wherever either says so.
  */
-export function meetVariables(variablesA: MetadataVariable[], variablesB: MetadataVariable[]): MetadataVariable[] {
-  const namesB = new Set(variablesB.map(variable => variable.variable.value));
-  return tightenVariables(variablesA.filter(variable => namesB.has(variable.variable.value)), variablesB);
+function meetVariables(variablesA: MetadataVariable[], variablesB: MetadataVariable[]): MetadataVariable[] {
+  const variablesByNameB = indexVariables(variablesB);
+  return variablesA.flatMap((variable) => {
+    const variableB = variablesByNameB.get(variable.variable.value);
+    return variableB ?
+        [{
+          ...narrowVariable(variable, termTypesOfVariable(variableB)),
+          canBeUndef: variable.canBeUndef && variableB.canBeUndef,
+        }] :
+        [];
+  });
 }
 
 /**
@@ -161,15 +147,14 @@ export function silencedVariables(variables: MetadataVariable[]): MetadataVariab
  * @param operation The operation.
  * @return Its variables, those in scope first.
  */
-export function unknownVariables(operation: Algebra.Operation): MetadataVariable[] {
-  const mentionedVariables: RDF.Variable[] = [];
+function unknownVariables(operation: Algebra.Operation): MetadataVariable[] {
+  const variables = new Map(algebraUtils.inScopeVariables(operation).map(variable => [ variable.value, variable ]));
   transformer.visitObject(operation, (object: Partial<RDF.Term>) => {
-    if (object.termType === 'Variable') {
-      mentionedVariables.push(<RDF.Variable> object);
+    if (object.termType === 'Variable' && !variables.has(object.value!)) {
+      variables.set(object.value!, <RDF.Variable> object);
     }
   });
-  return uniqTerms([ ...algebraUtils.inScopeVariables(operation), ...mentionedVariables ])
-    .map(variable => ({ variable, canBeUndef: true }));
+  return [ ...variables.values() ].map(variable => ({ variable, canBeUndef: true }));
 }
 
 /**
@@ -190,7 +175,7 @@ export function withExistenceScope(context: IActionContext, scopeVariables: Meta
  * @param context The action context, of which the existence scope is used if it has one.
  * @return Its variables there.
  */
-export function variablesInContext(
+function variablesInContext(
   variables: MetadataVariable[],
   operation: Algebra.Operation,
   context: IActionContext,

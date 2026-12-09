@@ -9,15 +9,10 @@ import { KEY_CONTEXT_ANALYSIS_CACHE } from '../lib/AnalyzeQueryOperation';
 import {
   indexVariables,
   joinedVariables,
-  KEY_CONTEXT_EXISTENCE_SCOPE,
-  meetVariables,
   narrowVariable,
   PROPERTY_VARIABLES,
   silencedVariables,
-  tightenVariables,
   unitedVariables,
-  unknownVariables,
-  variablesInContext,
   withExistenceScope,
   withTermTypes,
 } from '../lib/OperationVariables';
@@ -97,22 +92,9 @@ describe('OperationVariables', () => {
     });
   });
 
-  describe('tightenVariables', () => {
-    it('should tighten variables with the static variables of the same name', () => {
-      expect(tightenVariables(
-        [ variable('x', true), variable('y', true, [ 'Literal' ]), variable('z', true) ],
-        [ variable('x', false, [ 'NamedNode' ]), variable('y', true, [ 'Literal', 'Quad' ]) ],
-      )).toStrictEqual([
-        variable('x', false, [ 'NamedNode' ]),
-        variable('y', true, [ 'Literal' ]),
-        variable('z', true),
-      ]);
-    });
-  });
-
-  describe('meetVariables', () => {
+  describe('PROPERTY_VARIABLES.combine', () => {
     it('should tighten the variables in scope in both, and leave out the others', () => {
-      expect(meetVariables(
+      expect(PROPERTY_VARIABLES.combine(
         [ variable('x', true, [ 'NamedNode', 'Literal' ]), variable('y', true) ],
         [ variable('z', true), variable('x', false, [ 'Literal', 'Quad' ]) ],
       )).toStrictEqual([ variable('x', false, [ 'Literal' ]) ]);
@@ -126,11 +108,12 @@ describe('OperationVariables', () => {
     });
   });
 
-  describe('unknownVariables', () => {
+  describe('PROPERTY_VARIABLES.unknown', () => {
     it('should possibly bind the variables in scope', () => {
       const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('o'));
       const operation = AF.createGraph(pattern, DF.variable('g'));
-      expect(unknownVariables(operation)).toEqual([ variable('s', true), variable('o', true), variable('g', true) ]);
+      expect(PROPERTY_VARIABLES.unknown(operation))
+        .toEqual([ variable('s', true), variable('o', true), variable('g', true) ]);
     });
 
     it('should possibly bind any variable an operation of an unknown type mentions', () => {
@@ -142,7 +125,8 @@ describe('OperationVariables', () => {
         ]),
         metadata: { variable: DF.variable('m') },
       };
-      expect(unknownVariables(operation)).toEqual([ variable('s', true), variable('o', true), variable('v', true) ]);
+      expect(PROPERTY_VARIABLES.unknown(operation))
+        .toEqual([ variable('s', true), variable('o', true), variable('v', true) ]);
     });
   });
 
@@ -152,10 +136,6 @@ describe('OperationVariables', () => {
         .toStrictEqual([ variable('x', false, [ 'NamedNode', 'Literal' ]) ]);
     });
 
-    it('should give the variables of an operation where it is evaluated', () => {
-      expect(PROPERTY_VARIABLES.inContext).toBe(variablesInContext);
-    });
-
     it('should possibly bind any variable of an unknown operation', () => {
       const operation = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('o'));
       expect(PROPERTY_VARIABLES.unknown(operation)).toEqual([ variable('s', true), variable('o', true) ]);
@@ -163,24 +143,23 @@ describe('OperationVariables', () => {
   });
 
   describe('withExistenceScope', () => {
-    it('should set the existence scope with a cache of its own', () => {
+    it('should enter the existence scope with a cache of its own', () => {
       const cache = new Map();
       const scope = [ variable('x', false) ];
       const context = withExistenceScope(new ActionContext({ [KEY_CONTEXT_ANALYSIS_CACHE.name]: cache }), scope);
-      expect(context.get(KEY_CONTEXT_EXISTENCE_SCOPE)).toBe(scope);
       expect(context.get(KEY_CONTEXT_ANALYSIS_CACHE)).toBeInstanceOf(Map);
       expect(context.get(KEY_CONTEXT_ANALYSIS_CACHE)).not.toBe(cache);
     });
   });
 
-  describe('variablesInContext', () => {
+  describe('PROPERTY_VARIABLES.inContext', () => {
     const pattern = AF.createPattern(DF.variable('x'), DF.namedNode('ex:p'), DF.variable('y'));
     const variables = [ variable('x', false, [ 'NamedNode' ]), variable('y', true) ];
     const scope = [ variable('y', false, [ 'Literal' ]), variable('z', true) ];
     const scoped = withExistenceScope(new ActionContext(), scope);
 
     it('should keep the variables of an operation outside an EXISTS', () => {
-      expect(variablesInContext(variables, pattern, new ActionContext())).toBe(variables);
+      expect(PROPERTY_VARIABLES.inContext(variables, pattern, new ActionContext())).toBe(variables);
     });
 
     it('should make every variable of an operation delegated to a silent source possibly undefined', () => {
@@ -188,12 +167,12 @@ describe('OperationVariables', () => {
         source: { referenceValue: 'ex:source' },
         context: new ActionContext({ [KeysQueryOperation.silent.name]: true }),
       });
-      expect(variablesInContext(variables, silentPattern, new ActionContext()))
+      expect(PROPERTY_VARIABLES.inContext(variables, silentPattern, new ActionContext()))
         .toStrictEqual([ variable('x', true, [ 'NamedNode' ]), variable('y', true) ]);
     });
 
     it('should join the solution an EXISTS is evaluated for into an operation within it', () => {
-      expect(variablesInContext(variables, pattern, scoped)).toStrictEqual([
+      expect(PROPERTY_VARIABLES.inContext(variables, pattern, scoped)).toStrictEqual([
         variable('x', false, [ 'NamedNode' ]),
         variable('y', false, [ 'Literal' ]),
         variable('z', true),
@@ -207,7 +186,7 @@ describe('OperationVariables', () => {
       AF.createFilter(group, AF.createTermExpression(DF.variable('x'))),
       AF.createOrderBy(AF.createExtend(group, DF.variable('z'), AF.createTermExpression(DF.variable('x'))), []),
     ])('should not join that solution into an aggregation within it', (operation) => {
-      expect(variablesInContext(variables, operation, scoped)).toBe(variables);
+      expect(PROPERTY_VARIABLES.inContext(variables, operation, scoped)).toBe(variables);
     });
   });
 });

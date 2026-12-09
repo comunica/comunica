@@ -6,7 +6,7 @@ import type { QuadTermName } from 'rdf-terms';
 /**
  * The term types a resource, such as a graph name, can be.
  */
-export const RESOURCE_TERM_TYPES: readonly BoundTermType[] = [ 'NamedNode', 'BlankNode' ];
+const RESOURCE_TERM_TYPES: readonly BoundTermType[] = [ 'NamedNode', 'BlankNode' ];
 
 /**
  * The positions of a triple, in the order a triple term holds its components.
