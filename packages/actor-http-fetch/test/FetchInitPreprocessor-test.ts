@@ -146,4 +146,44 @@ describe('FetchInitPreprocessor', () => {
       expect((<any> preprocessor).cache.size).toBe(0);
     });
   });
+
+  describe('without undici cache stores', () => {
+    beforeEach(() => {
+      jest.isolateModules(() => {
+        jest.doMock<typeof import('undici')>('undici', () => ({
+          ...jest.requireActual('undici'),
+          cacheStores: <any> undefined,
+        }));
+        const { FetchInitPreprocessor: Preprocessor } = require('../lib/FetchInitPreprocessor');
+        preprocessor = new Preprocessor({
+          name: 'abc',
+          bus: <any> undefined,
+          cacheMaxSize: 104857600,
+          cacheMaxCount: 1000,
+          cacheMaxEntrySize: 5242880,
+          agentOptions: {},
+          httpInvalidator,
+        });
+      });
+    });
+
+    afterEach(() => {
+      jest.dontMock('undici');
+    });
+
+    it('should not include a dispatcher when caching is enabled', async() => {
+      expect((<any> preprocessor).cache).toBeUndefined();
+      await expect(preprocessor.handle({}, context.set(KeysHttp.httpCache, true))).resolves.toEqual({
+        agent: expect.any(Function),
+        dispatcher: undefined,
+        headers: defaultHeaders,
+        keepalive: true,
+      });
+    });
+
+    it('should ignore cache invalidation', () => {
+      expect(() => httpInvalidatorListener({ url: 'http://localhost:8080/a.html', context })).not.toThrow();
+      expect(() => httpInvalidatorListener({ context })).not.toThrow();
+    });
+  });
 });
