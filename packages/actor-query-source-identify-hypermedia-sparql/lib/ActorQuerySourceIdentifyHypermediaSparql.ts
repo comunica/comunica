@@ -38,6 +38,7 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
   public readonly forceGetIfUrlLengthBelow: number;
   public readonly sparqlServerSoftwarePatterns: RegExp[];
   public readonly countAvoidDuration: number;
+  public readonly resultPageMultiple: number;
   public readonly httpInvalidator: ActorHttpInvalidateListenable;
   /**
    * For each endpoint of which a COUNT query failed or took too long,
@@ -62,6 +63,7 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
     this.cardinalityCountQueries = args.cardinalityCountQueries;
     this.cardinalityEstimateConstruction = args.cardinalityEstimateConstruction;
     this.forceGetIfUrlLengthBelow = args.forceGetIfUrlLengthBelow;
+    this.resultPageMultiple = args.resultPageMultiple;
     this.sparqlServerSoftwarePatterns = (
       args.sparqlServerSoftwarePatterns ?? []
     ).map(pattern => new RegExp(pattern, 'u'));
@@ -127,6 +129,7 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
       Boolean(action.context.get(KeysInitQuery.parseUnsupportedVersions)),
       action.metadata,
       this.createCountAvoidance(action.url, action.context),
+      this.resultPageMultiple,
     );
     return { source };
   }
@@ -239,6 +242,15 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
    * @default {3600000}
    */
   countAvoidDuration: number;
+  /**
+   * For endpoints that silently limit the number of results,
+   * this option ensures that when results are a multiple of
+   * this value, that we detect this as a "silent limit", and
+   * then we send the same query again paged using OFFSET.
+   * @range {integer}
+   * @default {1000}
+   */
+  resultPageMultiple: number;
   /* eslint-disable max-len */
   /**
    * An actor that listens to HTTP invalidation events, which reset the COUNT avoidance of endpoints.
