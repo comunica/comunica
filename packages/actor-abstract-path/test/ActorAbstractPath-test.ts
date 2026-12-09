@@ -1,7 +1,9 @@
-import { Actor, Bus } from '@comunica/core';
+import { ActionContext, Actor, Bus } from '@comunica/core';
 import type { IQuerySourceWrapper } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { assignOperationSource } from '@comunica/utils-query-operation';
+import type * as RDF from '@rdfjs/types';
+import { BufferedIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { termToString } from 'rdf-string';
 import { ActorAbstractPath } from '../lib/ActorAbstractPath';
@@ -153,6 +155,103 @@ describe('ActorAbstractPath', () => {
           ),
         ]));
       });
+    });
+  });
+
+  describe('An ActorAbstractPath instance whose output is closed during a search', () => {
+    const context = new ActionContext();
+    const predicate = AF.createLink(DF.namedNode('p'));
+    const bindingsFactory: any = { bindings: () => ({}) };
+    let steps: BufferedIterator<any>[];
+    let actor: ActorAbstractPath;
+
+    beforeEach(() => {
+      steps = [];
+      actor = new (<any> ActorAbstractPath)({
+        bus,
+        name: 'actor',
+        mediatorQueryOperation: {
+          async mediate() {
+            const bindingsStream = new BufferedIterator<any>({ autoStart: false });
+            steps.push(bindingsStream);
+            return { type: 'bindings', bindingsStream, metadata: async() => ({}) };
+          },
+        },
+      });
+    });
+
+    it('does not search the objects of a closed output', async() => {
+      const it = new BufferedIterator<RDF.Term>();
+      it.destroy();
+      await actor.getObjectsPredicateStar(AF, DF.namedNode('s'), predicate, DF.defaultGraph(), context, {}, it, {
+        count: 0,
+      });
+      expect(steps).toHaveLength(0);
+    });
+
+    it('stops searching the objects once the output is closed', async() => {
+      const it = new BufferedIterator<RDF.Term>();
+      await actor.getObjectsPredicateStar(AF, DF.namedNode('s'), predicate, DF.defaultGraph(), context, {}, it, {
+        count: 0,
+      });
+      expect(steps).toHaveLength(1);
+
+      it.destroy();
+      steps[0].emit('data', { get: () => DF.namedNode('o') });
+
+      expect(steps[0].destroyed).toBe(true);
+      await new Promise(resolve => setImmediate(resolve));
+      expect(steps).toHaveLength(1);
+    });
+
+    it('does not search the subject and object bindings of a closed output', async() => {
+      const it = new BufferedIterator<any>();
+      it.destroy();
+      await actor.getSubjectAndObjectBindingsPredicateStar(
+        DF.variable('s'),
+        DF.variable('o'),
+        DF.namedNode('s'),
+        DF.namedNode('s'),
+        predicate,
+        DF.defaultGraph(),
+        context,
+        {},
+        {},
+        it,
+        { count: 0 },
+        AF,
+        bindingsFactory,
+      );
+      await new Promise(resolve => setImmediate(resolve));
+      expect(steps).toHaveLength(0);
+    });
+
+    it('stops searching the subject and object bindings once the output is closed', async() => {
+      const it = new BufferedIterator<any>();
+      await actor.getSubjectAndObjectBindingsPredicateStar(
+        DF.variable('s'),
+        DF.variable('o'),
+        DF.namedNode('s'),
+        DF.namedNode('s'),
+        predicate,
+        DF.defaultGraph(),
+        context,
+        {},
+        {},
+        it,
+        { count: 0 },
+        AF,
+        bindingsFactory,
+      );
+      await new Promise(resolve => setImmediate(resolve));
+      expect(steps).toHaveLength(1);
+
+      it.destroy();
+      steps[0].emit('data', { get: () => DF.namedNode('o') });
+
+      expect(steps[0].destroyed).toBe(true);
+      await new Promise(resolve => setImmediate(resolve));
+      expect(steps).toHaveLength(1);
     });
   });
 });

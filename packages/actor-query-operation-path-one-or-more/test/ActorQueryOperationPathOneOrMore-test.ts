@@ -69,7 +69,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
         return Promise.resolve({
           bindingsStream: new ArrayIterator(distinct ? [ bindings[0] ] : bindings, { autoStart: false }),
           metadata: () => Promise.resolve({
-            cardinality: { value: distinct ? 1 : 3 },
+            cardinality: { type: 'estimate', value: distinct ? 1 : 3 },
             variables: vars.map(variable => ({ variable, canBeUndef: false })),
           }),
           operated: arg,
@@ -132,7 +132,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       ), context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 1 },
+        cardinality: { type: 'estimate', value: 1 },
         variables: [
           { variable: DF.variable('x'), canBeUndef: false },
         ],
@@ -153,7 +153,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 1 },
+        cardinality: { type: 'estimate', value: 1 },
         variables: [
           { variable: DF.variable('x'), canBeUndef: false },
         ],
@@ -174,7 +174,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 4 },
+        cardinality: { type: 'estimate', value: 4 },
         variables: [
           { variable: DF.variable('x'), canBeUndef: false },
         ],
@@ -197,7 +197,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 3 },
+        cardinality: { type: 'estimate', value: 3 },
         variables: [
           { variable: DF.variable('x'), canBeUndef: false },
         ],
@@ -220,7 +220,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 3 },
+        cardinality: { type: 'estimate', value: 3 },
         variables: [],
       });
       await expect(output.bindingsStream).toEqualBindingsStream([
@@ -240,7 +240,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 3 },
+        cardinality: { type: 'estimate', value: 3 },
         variables: [
           { variable: DF.variable('g'), canBeUndef: false },
         ],
@@ -264,7 +264,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 3 },
+        cardinality: { type: 'estimate', value: 3 },
         variables: [
           { variable: DF.variable('o'), canBeUndef: false },
           { variable: DF.variable('g'), canBeUndef: false },
@@ -439,7 +439,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 1 },
+        cardinality: { type: 'estimate', value: 1 },
         variables: [
           { variable: DF.variable('x'), canBeUndef: false },
           { variable: DF.variable('y'), canBeUndef: false },
@@ -476,7 +476,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 1 },
+        cardinality: { type: 'estimate', value: 1 },
         variables: [
           { variable: DF.variable('x'), canBeUndef: false },
           { variable: DF.variable('y'), canBeUndef: false },

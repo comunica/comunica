@@ -13,9 +13,11 @@ import type {
   IQueryOperationResultQuads,
 } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
+import { setCardinalityType } from '@comunica/utils-metadata';
 import { getSafeBindings, getSafeQuads } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
+import { BigSet } from 'big-collections';
 import * as RdfString from 'rdf-string';
 
 /**
@@ -43,7 +45,7 @@ export class ActorQueryOperationDistinctIdentity extends ActorQueryOperationType
       return {
         type: 'quads',
         quadStream,
-        metadata: outputQuads.metadata,
+        metadata: async() => setCardinalityType(await outputQuads.metadata(), 'estimate'),
       };
     }
 
@@ -57,7 +59,7 @@ export class ActorQueryOperationDistinctIdentity extends ActorQueryOperationType
     return {
       type: 'bindings',
       bindingsStream,
-      metadata: outputBindings.metadata,
+      metadata: async() => setCardinalityType(await outputBindings.metadata(), 'estimate'),
     };
   }
 
@@ -70,10 +72,10 @@ export class ActorQueryOperationDistinctIdentity extends ActorQueryOperationType
   public async newIdentityFilter(
     variables: RDF.Variable[],
   ): Promise<(bindings: Bindings) => boolean> {
-    const identities: Record<string, boolean> = {};
+    const identities = new BigSet<string>();
     return (bindings: Bindings) => {
       const identity: string = variables.map(v => RdfString.termToString(bindings.get(v))).join('-');
-      return !(identity in identities) && (identities[identity] = true);
+      return !identities.has(identity) && Boolean(identities.add(identity));
     };
   }
 
@@ -83,10 +85,10 @@ export class ActorQueryOperationDistinctIdentity extends ActorQueryOperationType
    * @return {(quad: RDF.Quad) => boolean} A distinct filter for quads.
    */
   public async newIdentityFilterQuads(): Promise<(quad: RDF.Quad) => boolean> {
-    const identities: Record<string, boolean> = {};
+    const identities = new BigSet<string>();
     return (quad: RDF.Quad) => {
       const identity = Object.values(RdfString.quadToStringQuad(quad)).join(' ');
-      return !(identity in identities) && (identities[identity] = true);
+      return !identities.has(identity) && Boolean(identities.add(identity));
     };
   }
 }

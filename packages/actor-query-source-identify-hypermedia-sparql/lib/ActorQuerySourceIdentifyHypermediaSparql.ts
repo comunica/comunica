@@ -1,4 +1,5 @@
 import type { MediatorHttp } from '@comunica/bus-http';
+import type { ActorHttpInvalidateListenable, IActionHttpInvalidate } from '@comunica/bus-http-invalidate';
 import type { MediatorMergeBindingsContext } from '@comunica/bus-merge-bindings-context';
 import type { MediatorQuerySerialize } from '@comunica/bus-query-serialize';
 import type {
@@ -10,12 +11,13 @@ import type {
 import {
   ActorQuerySourceIdentifyHypermedia,
 } from '@comunica/bus-query-source-identify-hypermedia';
-import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
+import { KeysInitQuery } from '@comunica/context-entries';
 import type { TestResult } from '@comunica/core';
 import { failTest, passTest } from '@comunica/core';
-import type { ComunicaDataFactory } from '@comunica/types';
+import type { ComunicaDataFactory, IActionContext } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import type { ICountAvoidance } from './QuerySourceSparql';
 import { QuerySourceSparql } from './QuerySourceSparql';
 
 /**
@@ -35,6 +37,17 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
   public readonly cardinalityEstimateConstruction: boolean;
   public readonly forceGetIfUrlLengthBelow: number;
   public readonly sparqlServerSoftwarePatterns: RegExp[];
+  public readonly countAvoidDuration: number;
+  public readonly resultPageMultiple: number;
+  public readonly httpInvalidator: ActorHttpInvalidateListenable;
+  /**
+   * For each endpoint of which a COUNT query failed or took too long,
+   * the times until which no COUNT queries are sent to each endpoint.
+   * Times for patterns and more complex operations are stored separately,
+   * since they usually have different costs for endpoints.
+   * These are reset when the HTTP cache of the endpoint is invalidated.
+   */
+  protected readonly countAvoidUntil = new Map<string, { patterns: number; operations: number }>();
 
   public constructor(args: IActorQuerySourceIdentifyHypermediaSparqlArgs) {
     super(args, 'sparql');
@@ -50,9 +63,19 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
     this.cardinalityCountQueries = args.cardinalityCountQueries;
     this.cardinalityEstimateConstruction = args.cardinalityEstimateConstruction;
     this.forceGetIfUrlLengthBelow = args.forceGetIfUrlLengthBelow;
+    this.resultPageMultiple = args.resultPageMultiple;
     this.sparqlServerSoftwarePatterns = (
       args.sparqlServerSoftwarePatterns ?? []
     ).map(pattern => new RegExp(pattern, 'u'));
+    this.countAvoidDuration = args.countAvoidDuration;
+    this.httpInvalidator = args.httpInvalidator;
+    this.httpInvalidator.addInvalidateListener(({ url }: IActionHttpInvalidate) => {
+      if (url) {
+        this.countAvoidUntil.delete(url);
+      } else {
+        this.countAvoidUntil.clear();
+      }
+    });
   }
 
   public checkServerSoftware(serverSoftware?: string): boolean {
@@ -79,13 +102,15 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
   }
 
   public async run(action: IActionQuerySourceIdentifyHypermedia): Promise<IActorQuerySourceIdentifyHypermediaOutput> {
-    this.logInfo(action.context, `Identified ${action.url} as sparql source with service URL: ${action.metadata.sparqlService || action.url}`);
+    const serviceUrl = (action.forceSourceType ?? this.forceSourceType) ?
+      action.originalUrl ?? action.url :
+      action.metadata.sparqlService || action.url;
+    this.logInfo(action.context, `Identified ${action.url} as sparql source with service URL: ${serviceUrl}`);
 
     const dataFactory: ComunicaDataFactory = action.context.getSafe(KeysInitQuery.dataFactory);
     const algebraFactory = new AlgebraFactory(dataFactory);
-    const isSingularSource = action.context.get(KeysQueryOperation.querySources)?.length === 1;
     const source = new QuerySourceSparql(
-      (action.forceSourceType ?? this.forceSourceType) ? action.url : action.metadata.sparqlService || action.url,
+      serviceUrl,
       // Pass the original URL as backup, as some endpoints misconfigure their endpoint URL in the service description.
       action.url,
       action.context,
@@ -98,14 +123,45 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
       this.forceHttpGet,
       this.cacheSize,
       this.countTimeout,
-      // Cardinalities can be infinity when we're querying just a single source.
-      this.cardinalityCountQueries && !isSingularSource,
+      this.cardinalityCountQueries,
       this.cardinalityEstimateConstruction,
       this.forceGetIfUrlLengthBelow,
       Boolean(action.context.get(KeysInitQuery.parseUnsupportedVersions)),
       action.metadata,
+      this.createCountAvoidance(action.url, action.context),
+      this.resultPageMultiple,
     );
     return { source };
+  }
+
+  /**
+   * Create the COUNT avoidance of an endpoint.
+   * @param url The URL of the endpoint.
+   * @param context The context in which the endpoint is identified.
+   * @return The COUNT avoidance, or undefined if disabled.
+   */
+  public createCountAvoidance(url: string, context: IActionContext): ICountAvoidance | undefined {
+    if (this.countAvoidDuration <= 0) {
+      return undefined;
+    }
+    // A pattern that can not be counted in time means that other operations can not be either, but not vice versa.
+    const isActive = (pattern: boolean): boolean => {
+      const until = this.countAvoidUntil.get(url);
+      return Boolean(until) && Math.max(until!.patterns, pattern ? 0 : until!.operations) > Date.now();
+    };
+    return {
+      isActive,
+      activate: (pattern: boolean) => {
+        if (!isActive(pattern)) {
+          this.logWarn(context, `Not sending COUNT queries over ${pattern ? 'patterns' : 'operations other than patterns'} to ${url} for ${this.countAvoidDuration} ms, as one failed or took longer than ${this.countTimeout} ms`);
+        }
+        const until = this.countAvoidUntil.get(url) ?? { patterns: 0, operations: 0 };
+        this.countAvoidUntil.set(url, {
+          ...until,
+          [pattern ? 'patterns' : 'operations']: Date.now() + this.countAvoidDuration,
+        });
+      },
+    };
   }
 }
 
@@ -161,9 +217,11 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
    */
   cardinalityCountQueries: boolean;
   /**
-   * If estimates for queries should be constructed locally from sub-query cardinalities.
-   * If set to false, count queries will used for cardinality estimation at all levels.
-   * @default {false}
+   * If estimates for queries should be constructed locally from sub-query cardinalities,
+   * which come from earlier count queries and from VoID descriptions of the endpoint.
+   * If set to false, count queries will used for cardinality estimation at all levels,
+   * and VoID descriptions are not used.
+   * @default {true}
    */
   cardinalityEstimateConstruction: boolean;
   /**
@@ -176,6 +234,30 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
    * Regexes to match against the server header to identify SPARQL endpoints.
    */
   sparqlServerSoftwarePatterns?: string[];
+  /**
+   * If a COUNT query times out for an endpoint, no further COUNT queries will be sent anymore to
+   * that specific endpoint for this duration (in ms), or until its HTTP cache is invalidated.
+   * A value of 0 or less disables this.
+   * @range {integer}
+   * @default {3600000}
+   */
+  countAvoidDuration: number;
+  /**
+   * For endpoints that silently limit the number of results,
+   * this option ensures that when results are a multiple of
+   * this value, that we detect this as a "silent limit", and
+   * then we send the same query again paged using OFFSET.
+   * @range {integer}
+   * @default {1000}
+   */
+  resultPageMultiple: number;
+  /* eslint-disable max-len */
+  /**
+   * An actor that listens to HTTP invalidation events, which reset the COUNT avoidance of endpoints.
+   * @default {<default_invalidator> a <npmd:@comunica/bus-http-invalidate/^5.0.0/components/ActorHttpInvalidateListenable.jsonld#ActorHttpInvalidateListenable>}
+   */
+  httpInvalidator: ActorHttpInvalidateListenable;
+  /* eslint-enable max-len */
 }
 
 export type BindMethod = 'values' | 'union' | 'filter';

@@ -15,7 +15,7 @@ import type {
   QueryResultCardinality,
 } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, isKnownSubType } from '@comunica/utils-algebra';
-import { doesShapeAcceptOperationInContext, getOperationSource } from '@comunica/utils-query-operation';
+import { AskBatch, doesShapeAcceptOperationInContext, getOperationSource } from '@comunica/utils-query-operation';
 
 /**
  * A comunica Prune Empty Source Operations Optimize Query Operation Actor.
@@ -23,11 +23,13 @@ import { doesShapeAcceptOperationInContext, getOperationSource } from '@comunica
 export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends ActorOptimizeQueryOperation {
   private readonly useAskIfSupported: boolean;
   private readonly askTimeout: number;
+  private readonly batchAskQueries: boolean;
 
   public constructor(args: IActorOptimizeQueryOperationPruneEmptySourceOperationsArgs) {
     super(args);
     this.useAskIfSupported = args.useAskIfSupported;
     this.askTimeout = args.askTimeout ?? 3000;
+    this.batchAskQueries = args.batchAskQueries ?? true;
   }
 
   public async test(action: IActionOptimizeQueryOperation): Promise<TestResult<IActorTest>> {
@@ -66,19 +68,35 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
       [Algebra.Types.FROM]: { preVisitor: () => ({ continue: false }) },
     });
 
+    // Prepare an ASK batch per source with an entry for each operation, so their ASK queries can be sent in bulk.
+    const batches = new Map<IQuerySourceWrapper, AskBatch>();
+    const batchEntries = this.batchAskQueries ?
+      collectedOperations.map((collectedOperation) => {
+        const source = getOperationSource(collectedOperation)!;
+        if (!batches.has(source)) {
+          batches.set(source, new AskBatch());
+        }
+        return batches.get(source)!.createEntry();
+      }) :
+      undefined;
+
     // Determine in an async manner whether or not these sources return non-empty results
     const emptyOperations: Set<Algebra.Operation> = new Set();
-    await Promise.all(collectedOperations.map(async(collectedOperation) => {
+    await Promise.all(collectedOperations.map(async(collectedOperation, index) => {
       const checkOperation = collectedOperation.type === Algebra.Types.LINK ?
         algebraFactory.createPattern(dataFactory.variable('s'), collectedOperation.iri, dataFactory.variable('o')) :
         collectedOperation;
-      if (!await this.hasSourceResults(
-        algebraFactory,
-        getOperationSource(collectedOperation)!,
-        checkOperation,
-        action.context,
-      )) {
-        emptyOperations.add(collectedOperation);
+      try {
+        if (!await this.hasSourceResults(
+          algebraFactory,
+          getOperationSource(collectedOperation)!,
+          checkOperation,
+          batchEntries ? action.context.set(KeysQueryOperation.askBatchEntry, batchEntries[index]) : action.context,
+        )) {
+          emptyOperations.add(collectedOperation);
+        }
+      } finally {
+        batchEntries?.[index].release();
       }
     }));
 
@@ -348,4 +366,9 @@ export interface IActorOptimizeQueryOperationPruneEmptySourceOperationsArgs exte
    * @default {3000}
    */
   askTimeout?: number;
+  /**
+   * If the ASK queries to a source should be batched in a single request.
+   * @default {true}
+   */
+  batchAskQueries?: boolean;
 }
