@@ -31,6 +31,7 @@ import {
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { UnionIterator } from 'asynciterator';
+import { BigSet } from 'big-collections';
 
 /**
  * A comunica Inner Multi Smallest Filter Bindings RDF Join Actor.
@@ -131,13 +132,13 @@ export class ActorRdfJoinMultiSmallestFilterBindings extends ActorRdfJoin {
     const commonVariables = first.metadata.variables
       .filter(variableFirst => secondIn.metadata.variables
         .some(variableSecond => variableFirst.variable.equals(variableSecond.variable)));
-    const hashes: Record<string, boolean> = {};
+    const hashes = new BigSet<string>();
     const smallestStream1Projected: BindingsStream = smallestStream1.clone()
       .map(binding => binding.filter((value, key) =>
         commonVariables.some(commonVariable => commonVariable.variable.equals(key))))
       .filter((binding) => {
         const hash: string = bindingsToString(binding);
-        return !(hash in hashes) && (hashes[hash] = true);
+        return !hashes.has(hash) && Boolean(hashes.add(hash));
       });
 
     // Slice the first stream into chunks according to the block size, so we avoid blocking too long.
