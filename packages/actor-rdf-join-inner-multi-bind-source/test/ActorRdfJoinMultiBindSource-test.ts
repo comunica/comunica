@@ -133,7 +133,70 @@ describe('ActorRdfJoinMultiBindSource', () => {
       return (await actor.test(action)).getSideData();
     }
 
+    it('should read at most 64 blocks in parallel by default', () => {
+      expect(actor.maxActiveBlocks).toBe(64);
+    });
+
     describe('getOutput', () => {
+      it('should only query the blocks that are being read', async() => {
+        actor = new ActorRdfJoinMultiBindSource({
+          name: 'actor',
+          bus,
+          selectivityModifier: 0.000_1,
+          blockSize: 1,
+          maxActiveBlocks: 1,
+          mediatorJoinSelectivity,
+          mediatorJoinEntriesSort,
+        });
+        jest.spyOn((<any> actor), 'logDebug').mockImplementation();
+        const action: IActionRdfJoin = {
+          context,
+          type: 'inner',
+          entries: [
+            {
+              output: <any> {
+                bindingsStream: new ArrayIterator([], { autoStart: false }),
+                metadata: () => Promise.resolve({
+                  state: new MetadataValidationState(),
+                  cardinality: { type: 'estimate', value: 4 },
+                  variables: [
+                    { variable: DF.variable('a'), canBeUndef: false },
+                    { variable: DF.variable('b'), canBeUndef: false },
+                  ],
+                }),
+                type: 'bindings',
+              },
+              operation: assignOperationSource(
+                AF.createPattern(DF.variable('a'), DF.namedNode('ex:p1'), DF.variable('b')),
+                source1,
+              ),
+            },
+            {
+              output: <any> {
+                bindingsStream: new ArrayIterator([
+                  BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]),
+                  BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ]]),
+                  BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a3') ]]),
+                ], { autoStart: false }),
+                metadata: () => Promise.resolve({
+                  state: new MetadataValidationState(),
+                  cardinality: { type: 'estimate', value: 3 },
+                  variables: [
+                    { variable: DF.variable('a'), canBeUndef: false },
+                  ],
+                }),
+                type: 'bindings',
+              },
+              operation: AF.createPattern(DF.variable('a'), DF.namedNode('ex:p2'), DF.namedNode('ex:o')),
+            },
+          ],
+        };
+        const { result } = await actor.getOutput(action, await getSideData(action));
+
+        await expect(result.bindingsStream.take(1).toArray()).resolves.toHaveLength(1);
+        expect(source1.source.queryBindings).toHaveBeenCalledTimes(1);
+      });
+
       it('should handle two entries', async() => {
         const action: IActionRdfJoin = {
           context,
