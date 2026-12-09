@@ -96,11 +96,9 @@ function isCountQuery(query: string): boolean {
 describe('QuerySourceSparql', () => {
   let logger: any;
   let ctx: IActionContext;
-  let lastQuery: string;
   const mediatorHttp: any = {
     mediate: jest.fn((action: any) => {
       const query: string = action.init.method === 'GET' ? action.input : action.init.body.toString();
-      lastQuery = query;
       return {
         headers: new Headers({ 'Content-Type': 'application/sparql-results+json' }),
         body: isCountQuery(query) ?
@@ -142,6 +140,11 @@ describe('QuerySourceSparql', () => {
     }).run(action)),
   };
   let source: QuerySourceSparql;
+
+  function sentQueries(): (string | null)[] {
+    return mediatorHttp.mediate.mock.calls
+      .map((call: any) => new URLSearchParams(call[0].init.body.toString()).get('query'));
+  }
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -1889,7 +1892,12 @@ describe('QuerySourceSparql', () => {
             p: DF.namedNode('p3'),
           }),
         ]);
-      expect(lastQuery).toBe(`query=SELECT+%28+COUNT%28+*+%29+AS+%3Fcount+%29+WHERE+%7B+VALUES%28+%29%7B+%7D+%3Chttps%3A%2F%2Fex%2Fs%3E+%3Fp+%3Chttps%3A%2F%2Fex%2Fo%3E+.+%7D`);
+      // The SELECT and COUNT queries are sent independently, so their order is not fixed
+      expect(sentQueries()).toHaveLength(2);
+      expect(sentQueries()).toEqual(expect.arrayContaining([
+        `SELECT ?p WHERE { VALUES( ){ } <${testUrl('s')}> ?p <${testUrl('o')}> . }`,
+        `SELECT ( COUNT( * ) AS ?count ) WHERE { VALUES( ){ } <${testUrl('s')}> ?p <${testUrl('o')}> . }`,
+      ]));
 
       expect(mediatorHttp.mediate).toHaveBeenCalledWith({
         context: countContext(ctx),
@@ -1960,7 +1968,12 @@ describe('QuerySourceSparql', () => {
             p: DF.namedNode('p3'),
           }),
         ]);
-      expect(lastQuery).toBe(`query=SELECT+%28+COUNT%28+*+%29+AS+%3Fcount+%29+WHERE+%7B+VALUES%28+%29%7B+%7D+%3Chttps%3A%2F%2Fex%2Fs%3E+%3Fp+%3Chttps%3A%2F%2Fex%2Fo%3E+.+%7D`);
+      // The SELECT and COUNT queries are sent independently, so their order is not fixed
+      expect(sentQueries()).toHaveLength(2);
+      expect(sentQueries()).toEqual(expect.arrayContaining([
+        `SELECT ?p WHERE { VALUES( ){ } <${testUrl('s')}> ?p <${testUrl('o')}> . }`,
+        `SELECT ( COUNT( * ) AS ?count ) WHERE { VALUES( ){ } <${testUrl('s')}> ?p <${testUrl('o')}> . }`,
+      ]));
 
       expect(mediatorHttp.mediate).toHaveBeenCalledWith({
         context: countContext(ctx.set(KeysInitQuery.queryString, 'abc')),
@@ -2659,7 +2672,6 @@ describe('QuerySourceSparql', () => {
       const thisMediator: any = {
         mediate: jest.fn((action: any) => {
           const query = action.init.body.toString();
-          lastQuery = query;
           return {
             headers: new Headers({ 'Content-Type': isCountQuery(query) ?
               'application/sparql-results+json' :
