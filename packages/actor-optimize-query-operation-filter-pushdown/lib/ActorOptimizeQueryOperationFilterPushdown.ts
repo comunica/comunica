@@ -300,9 +300,11 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       return [ true, factory.createUnion([]) ];
     }
 
+    const notChanged: [false, Algebra.Filter] = [ false, factory.createFilter(operation, expression) ];
+
     // Don't push down (NOT) EXISTS
     if (isKnownOperation(expression, Algebra.Types.EXPRESSION, Algebra.ExpressionTypes.EXISTENCE)) {
-      return [ false, factory.createFilter(operation, expression) ];
+      return notChanged;
     }
 
     if (isKnownOperation(operation, Algebra.Types.EXTEND)) {
@@ -314,7 +316,7 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
           operation.expression,
         ) ];
       }
-      return [ false, factory.createFilter(operation, expression) ];
+      return notChanged;
     }
     if (isKnownOperation(operation, Algebra.Types.FILTER)) {
       // Always pass
@@ -325,20 +327,20 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
     if (isKnownOperation(operation, Algebra.Types.JOIN)) {
       // Don't push down for empty join
       if (operation.input.length === 0) {
-        return [ false, factory.createFilter(operation, expression) ];
+        return notChanged;
       }
 
       // Don't push down expressions without variables, as these would be copied into every entry,
       // and evaluated multiple times per result, which is incorrect for non-deterministic expressions such as RAND.
       if (expressionVariables.length === 0) {
-        return [ false, factory.createFilter(operation, expression) ];
+        return notChanged;
       }
 
       // Don't push down into an entry that must be bound by this join, such as a SERVICE clause with a variable
       // target. Wrapping such an entry in a filter would leave no join actor able to bind it.
       if (operation.input
         .some(input => ActorOptimizeQueryOperationFilterPushdown.hasVariableServiceTarget(input))) {
-        return [ false, factory.createFilter(operation, expression) ];
+        return notChanged;
       }
 
       // Determine overlapping operations
@@ -351,7 +353,7 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       // Keep the filter in place if no entry binds all its variables, and no entry can be moved out of it.
       // Entries that bind none of its variables can only be moved out if another entry binds some of them.
       if (fullyOverlapping.length === 0 && (partiallyOverlapping.length === 0 || notOverlapping.length === 0)) {
-        return [ false, factory.createFilter(operation, expression) ];
+        return notChanged;
       }
 
       const joins: Algebra.Operation[] = [];
@@ -375,12 +377,12 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
           operation.variables,
         ) ];
       }
-      return [ false, factory.createFilter(operation, expression) ];
+      return notChanged;
     }
     if (isKnownOperation(operation, Algebra.Types.UNION)) {
       if (operation.input
         .some(input => ActorOptimizeQueryOperationFilterPushdown.hasVariableServiceTarget(input))) {
-        return [ false, factory.createFilter(operation, expression) ];
+        return notChanged;
       }
 
       // Push down into every entry, as the filter applies to the solutions of each entry separately
@@ -403,7 +405,7 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       }
 
       // Don't push down in all other cases
-      return [ false, factory.createFilter(operation, expression) ];
+      return notChanged;
     }
     if (isKnownOperation(operation, Algebra.Types.PATTERN)) {
       if (this.pushEqualityIntoPatterns) {
@@ -435,7 +437,7 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       }
 
       // Don't push down in all other cases
-      return [ false, factory.createFilter(operation, expression) ];
+      return notChanged;
     }
     if (isKnownOperation(operation, Algebra.Types.PATH)) {
       if (this.pushEqualityIntoPatterns) {
@@ -462,12 +464,12 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       }
 
       // Don't push down in all other cases
-      return [ false, factory.createFilter(operation, expression) ];
+      return notChanged;
     }
 
     // Operations that do not support pushing down
     // Left-join and minus might be possible to support in the future.
-    return [ false, factory.createFilter(operation, expression) ];
+    return notChanged;
   }
 
   /**
