@@ -11955,7 +11955,39 @@ rdf-test-suite-ldf@^2.1.0:
     tcp-port-used "^1.0.1"
     winston "^3.2.1"
 
-rdf-test-suite@^2.0.0, rdf-test-suite@^2.10.0:
+rdf-test-suite@^2.1.4:
+  version "2.1.5"
+  resolved "https://registry.yarnpkg.com/rdf-test-suite/-/rdf-test-suite-2.1.5.tgz#0abc23477fb23bb5cd29cab4f7c78b430bef4580"
+  integrity sha512-88jzb4xgsQPNMWcMINWkrfkkWQ50miP381O9L00A32oes+Y21zRtDhiL3NlbYz2i4y/rgmwr04DNwg8xIuAliQ==
+  dependencies:
+    "@types/json-stable-stringify" "^1.0.32"
+    "@types/minimist" "^1.2.0"
+    "@types/n3" "^1.10.3"
+    "@types/sax" "^1.0.1"
+    arrayify-stream "^3.0.0"
+    cross-fetch "^4.0.0"
+    is-stream "^2.0.0"
+    json-stable-stringify "^1.0.1"
+    jsonld-streaming-parser "^5.0.0"
+    log-symbols "^4.0.0"
+    minimist "^1.2.0"
+    n3 "^2.0.0"
+    rdf-data-factory "^2.0.0"
+    rdf-isomorphic "^2.0.0"
+    rdf-literal "^2.0.0"
+    rdf-object "^3.0.0"
+    rdf-quad "^2.0.0"
+    rdf-string "^2.0.0"
+    rdf-terms "^2.0.0"
+    rdfxml-streaming-parser "^3.0.0"
+    readable-web-to-node-stream "^3.0.2"
+    relative-to-absolute-iri "^1.0.7"
+    sparqljson-parse "^3.0.0"
+    sparqlxml-parse "^3.0.0"
+    stream-to-string "^1.1.0"
+    streamify-string "^1.0.1"
+
+rdf-test-suite@^2.10.0:
   version "2.10.0"
   resolved "https://registry.yarnpkg.com/rdf-test-suite/-/rdf-test-suite-2.10.0.tgz#bcf5f2c2162f58c3cf4923477ca0abeb09bc24a5"
   integrity sha512-9/7B+6p5vq1/ab2YmpbWjZL3nvpTC3xB3PoC6KW/aR92LxVJEJRR7LFwLj7kWykZlZfyZxkOEJnB6hhS8qhMNQ==
@@ -11991,38 +12023,6 @@ rdf-test-suite@^2.0.0, rdf-test-suite@^2.10.0:
     sparqlxml-parse "^3.0.0"
     stream-to-string "^1.1.0"
     streamify-array "^2.0.0"
-    streamify-string "^1.0.1"
-
-rdf-test-suite@^2.1.4:
-  version "2.1.5"
-  resolved "https://registry.yarnpkg.com/rdf-test-suite/-/rdf-test-suite-2.1.5.tgz#0abc23477fb23bb5cd29cab4f7c78b430bef4580"
-  integrity sha512-88jzb4xgsQPNMWcMINWkrfkkWQ50miP381O9L00A32oes+Y21zRtDhiL3NlbYz2i4y/rgmwr04DNwg8xIuAliQ==
-  dependencies:
-    "@types/json-stable-stringify" "^1.0.32"
-    "@types/minimist" "^1.2.0"
-    "@types/n3" "^1.10.3"
-    "@types/sax" "^1.0.1"
-    arrayify-stream "^3.0.0"
-    cross-fetch "^4.0.0"
-    is-stream "^2.0.0"
-    json-stable-stringify "^1.0.1"
-    jsonld-streaming-parser "^5.0.0"
-    log-symbols "^4.0.0"
-    minimist "^1.2.0"
-    n3 "^2.0.0"
-    rdf-data-factory "^2.0.0"
-    rdf-isomorphic "^2.0.0"
-    rdf-literal "^2.0.0"
-    rdf-object "^3.0.0"
-    rdf-quad "^2.0.0"
-    rdf-string "^2.0.0"
-    rdf-terms "^2.0.0"
-    rdfxml-streaming-parser "^3.0.0"
-    readable-web-to-node-stream "^3.0.2"
-    relative-to-absolute-iri "^1.0.7"
-    sparqljson-parse "^3.0.0"
-    sparqlxml-parse "^3.0.0"
-    stream-to-string "^1.1.0"
     streamify-string "^1.0.1"
 
 rdfa-streaming-parser@^3.1.0:
