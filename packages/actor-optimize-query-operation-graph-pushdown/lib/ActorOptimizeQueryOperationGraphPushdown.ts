@@ -6,7 +6,7 @@ import { ActorOptimizeQueryOperation } from '@comunica/bus-optimize-query-operat
 import { KeysInitQuery } from '@comunica/context-entries';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
-import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
+import { Algebra, AlgebraFactory, algebraTransformer, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import { scopeOperationToGraph } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { someTermsNested } from 'rdf-terms';
@@ -75,18 +75,21 @@ export class ActorOptimizeQueryOperationGraphPushdown extends ActorOptimizeQuery
       return isGraphVariable && ActorOptimizeQueryOperationGraphPushdown.containsVariable(value, graphName);
     }
 
-    // The dependence of solutions that an expression is evaluated for.
-    // EXISTS is evaluated over the selected graph, which only solutions that bind a pushed graph variable identify.
-    function dependenceWithinExpression(expression: Algebra.Expression | undefined, dependence: ActiveGraphDependence):
-    ActiveGraphDependence {
+    // The dependence of an operation that evaluates an expression for the solutions of its input,
+    // such as FILTER, BIND or OPTIONAL, given the dependence of that input.
+    function dependenceWithinExpression(
+      expression: Algebra.Expression | undefined,
+      inputDependence: ActiveGraphDependence,
+    ): ActiveGraphDependence {
       if (containsOurGraphVariable(expression)) {
         return 'unknown';
       }
-      if (isGraphVariable && dependence !== 'matching' &&
+      // EXISTS is evaluated over the selected graph, which only solutions that bind a pushed graph variable identify.
+      if (isGraphVariable && inputDependence !== 'matching' &&
         ActorOptimizeQueryOperationGraphPushdown.containsExistence(expression)) {
         return 'unknown';
       }
-      return dependence;
+      return inputDependence;
     }
 
     if (isKnownOperation(operation, Algebra.Types.PATTERN)) {
@@ -164,10 +167,14 @@ export class ActorOptimizeQueryOperationGraphPushdown extends ActorOptimizeQuery
     }
 
     // The remaining operations are scoped to solutions as a whole, which differ between one and all graphs.
+    // E.g. `GRAPH ?g { SELECT ?s { ?s ?p ?o } LIMIT 1 }` has one solution per graph, but one in total once pushed,
+    // and `GRAPH ?g { ?s ?p ?o MINUS { ?a ?b ?c } }` would share the pushed graph variable between both sides of MINUS.
     if (isGraphVariable) {
       return 'unknown';
     }
 
+    // For a graph IRI, only one graph is selected, so these follow their input.
+    // E.g. `GRAPH <g> { SELECT ?s { ?s ?p ?o } LIMIT 1 }` equals `SELECT ?s { ?s ?p ?o <g> } LIMIT 1`.
     if (isKnownOperation(operation, Algebra.Types.PROJECT) ||
       isKnownOperation(operation, Algebra.Types.DISTINCT) ||
       isKnownOperation(operation, Algebra.Types.REDUCED) ||
@@ -176,12 +183,16 @@ export class ActorOptimizeQueryOperationGraphPushdown extends ActorOptimizeQuery
       return dependenceOf(operation.input);
     }
 
+    // MINUS only removes solutions from its left input, so it matches if that input does.
+    // E.g. `GRAPH <g> { ?s ?p ?o MINUS { ?s a :X } }` matches, but `GRAPH <g> { VALUES ?s { :a } MINUS { … } }`
+    // would have a solution even if <g> does not exist.
     if (isKnownOperation(operation, Algebra.Types.MINUS)) {
       return dependenceOf(operation.input[0]) === 'matching' ? 'matching' : 'unknown';
     }
 
+    // Every group stems from solutions of the input, unless there are no grouping variables:
+    // `GRAPH <missing> { SELECT (COUNT(*) AS ?c) { ?s ?p ?o } }` has no solutions, while its pushdown has `?c = 0`.
     if (isKnownOperation(operation, Algebra.Types.GROUP)) {
-      // Without grouping variables, a group has a solution even if its input has none.
       return operation.variables.length > 0 ? dependenceOf(operation.input) : 'unknown';
     }
 
@@ -223,7 +234,11 @@ export class ActorOptimizeQueryOperationGraphPushdown extends ActorOptimizeQuery
     if (value === null || typeof value !== 'object') {
       return false;
     }
-    return test(value) || (!('termType' in value) && Object.entries(value).some(([ key, child ]) =>
-      key !== 'metadata' && ActorOptimizeQueryOperationGraphPushdown.someNestedValue(child, test)));
+    let found = false;
+    algebraTransformer().visitObject(value, () => {}, (nested) => {
+      found ||= test(nested);
+      return found ? { shortcut: true } : { continue: !('termType' in nested) };
+    });
+    return found;
   }
 }

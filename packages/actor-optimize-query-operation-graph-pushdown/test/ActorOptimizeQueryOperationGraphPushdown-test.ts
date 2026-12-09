@@ -63,8 +63,7 @@ describe('ActorOptimizeQueryOperationGraphPushdown', () => {
     });
 
     it('should keep a GRAPH operation with an input that does not match the graph', async() => {
-      // GRAPH can only be pushed down into something that tests 'existence',
-      // in the case of values, existence is not tested. You expect the union of graphs
+      // VALUES matches no quad of the graph, so once pushed down, it would have solutions even if the graph is missing.
       const operation = AF.createProject(AF.createGraph(values, graphIri), [ x ]);
       await expect(optimize(operation)).resolves.toEqual(operation);
     });
