@@ -476,7 +476,7 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    */
   maxBlockBindings?: number;
   /**
-   * The maximum number of blocks whose results are read in parallel.
+   * The maximum number of blocks that are read in parallel.
    * @range {integer}
    * @default {64}
    */
