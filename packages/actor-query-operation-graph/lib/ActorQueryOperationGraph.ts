@@ -129,17 +129,29 @@ export class ActorQueryOperationGraph extends ActorQueryOperationTypedMediated<A
       graphName,
     );
     const queryToCheckAllGraphs = graphsOf(quadsInGraph);
+    // The distinct terms in the graph position of the quads, which indexed sources produce without a scan.
+    const graphVariable = graphName.termType === 'Variable' ? graphName : dataFactory.variable('__g');
+    const distinctGraphs = algebraFactory.createDistinctTerms(
+      [ graphVariable ],
+      { [graphVariable.value]: 'graph' },
+      graphName.termType === 'Variable' ? undefined : { graph: graphName },
+    );
 
     // Sources that accept the full operation only have to produce their graphs, instead of all quads within them.
     const sources = getOperationDatasetSources(operation) ?? context.get(KeysQueryOperation.querySources) ?? [];
 
-    const graphsPerSource = await Promise.all(
-      sources.map(async source =>
-        // Does the source allow us to ask for all graphs directly?
-        doesShapeAcceptOperation(await getSourceSelectorShape(source, context), queryToCheckAllGraphs) ?
-          assignOperationSource(queryToCheckAllGraphs, source) :
-          graphsOf(assignOperationSource(quadsInGraph, source))),
-    );
+    const graphsPerSource = await Promise.all(sources.map(async(source) => {
+      const shape = await getSourceSelectorShape(source, context);
+      // Does the source allow us to ask for all graphs directly?
+      if (doesShapeAcceptOperation(shape, queryToCheckAllGraphs)) {
+        return assignOperationSource(queryToCheckAllGraphs, source);
+      }
+      // Can the source list its graphs?
+      if (doesShapeAcceptOperation(shape, distinctGraphs)) {
+        return graphsOf(assignOperationSource(distinctGraphs, source));
+      }
+      return graphsOf(assignOperationSource(quadsInGraph, source));
+    }));
     return graphsPerSource.length === 1 ?
       graphsPerSource[0] :
       algebraFactory.createDistinct(algebraFactory.createUnion(graphsPerSource));

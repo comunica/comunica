@@ -213,7 +213,7 @@ describe('ActorQueryOperationGraph', () => {
         assignOperationDatasetSources(operation, [ source, sourceAcceptingAll ]),
         context,
         AF,
-      )).resolves.toEqual(graphsOf(AF.createUnion([
+      )).resolves.toEqual(AF.createDistinct(AF.createUnion([
         graphsOf(assignOperationSource(quadsIn(g), source)),
         assignOperationSource(graphsOf(quadsIn(g)), sourceAcceptingAll),
       ])));
@@ -222,7 +222,21 @@ describe('ActorQueryOperationGraph', () => {
     it('should have no named graphs without sources', async() => {
       await expect(ActorQueryOperationGraph
         .createMatchingGraphsOperation(operation, context.delete(KeysQueryOperation.querySources), AF)).resolves
-        .toEqual(graphsOf(AF.createUnion([])));
+        .toEqual(AF.createDistinct(AF.createUnion([])));
+    });
+
+    it('should let sources that index distinct terms list their graphs', async() => {
+      const sourceListingGraphs = sourceAccepting({ operationType: 'type', type: 'distinctterms' });
+      context = context.set(KeysQueryOperation.querySources, [ sourceListingGraphs ]);
+      await expect(ActorQueryOperationGraph.createMatchingGraphsOperation(operation, context, AF)).resolves
+        .toEqual(graphsOf(assignOperationSource(AF.createDistinctTerms([ g ], { g: 'graph' }), sourceListingGraphs)));
+      const estimationVariable = DF.variable('__g');
+      await expect(ActorQueryOperationGraph
+        .createMatchingGraphsOperation(AF.createGraph(input, graph1), context, AF)).resolves
+        .toEqual(AF.createSlice(AF.createProject(assignOperationSource(
+          AF.createDistinctTerms([ estimationVariable ], { __g: 'graph' }, { graph: graph1 }),
+          sourceListingGraphs,
+        ), []), 0, 1));
     });
   });
 });

@@ -3502,6 +3502,15 @@ SELECT * FROM NAMED ex:g2 {
         }`)).resolves.toEqual([]);
       });
 
+      it('should list the named graphs of indexed sources without scanning their quads', async() => {
+        const matchDistinctTerms = jest.spyOn(store, 'matchDistinctTerms');
+        const match = jest.spyOn(store, 'match');
+        await expect(query(`SELECT * { GRAPH ?g { SELECT (COUNT(*) AS ?c) { ?s ?p ?o } } }`)).resolves
+          .toEqual([{ c: '1', g: 'ex:g2' }, { c: '2', g: 'ex:g1' }]);
+        expect(matchDistinctTerms).toHaveBeenCalledWith([ 'graph' ], undefined);
+        expect(match).not.toHaveBeenCalledWith(undefined, undefined, undefined, undefined);
+      });
+
       it('should merge the named graphs of multiple sources', async() => {
         const otherStore = RdfStore.createDefault();
         otherStore.addQuad(quadIn(DF.namedNode('ex:g2'), 'ex:s4', 'ex:o4'));
