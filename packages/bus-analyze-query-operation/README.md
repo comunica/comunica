@@ -27,8 +27,9 @@ where it is analyzed apart from that solution, such as by an optimizer;
 Comunica itself evaluates an EXISTS by substituting the solution into its pattern, which needs no such scope.
 Compute it via `analyzeQueryOperation`, which falls back to that unknown value where no actor computes the property.
 Values are cached per operation if the context holds a cache, as `withAnalysisCache` adds.
-That cache is keyed on the operation object alone, so it assumes each operation is analyzed in a single context,
-which is why `withExistenceScope` starts a cache of its own; a failed computation stays cached as well.
+That cache is keyed on the operation object alone, so the operations within one delegated to a source
+are analyzed with a cache of their own where the source has a context, as are those within an EXISTS by
+`withExistenceScope`; a failed computation stays cached as well.
 
 ## Bus usage
 

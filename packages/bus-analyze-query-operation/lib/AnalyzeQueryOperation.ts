@@ -8,8 +8,9 @@ import type { IQueryOperationProperty } from './QueryOperationProperty';
 /**
  * Caches the values of the properties of each operation of a query, by property name,
  * so ancestors reuse what was computed for their inputs.
- * It is keyed on the operation object alone, so it assumes each operation is analyzed in a single context,
- * and it holds an entry only as long as its operation is in use, as it holds operations weakly.
+ * It is keyed on the operation object alone, so a context that changes what an operation is analyzed as,
+ * that of a source or of an EXISTS, comes with a cache of its own.
+ * It holds an entry only as long as its operation is in use, as it holds operations weakly.
  * A failed computation stays cached as a rejected promise.
  */
 export const KEY_CONTEXT_ANALYSIS_CACHE = new ActionContextKey<
@@ -70,12 +71,26 @@ async function computeProperty<T>(
   operation: Algebra.Operation,
   context: IActionContext,
 ): Promise<T> {
-  // A source evaluates the operation delegated to it in the query context merged with its own one.
   const sourceContext = getOperationSource(operation)?.context;
   const { value } = await mediator.mediate({
     operation,
     property,
-    context: sourceContext ? context.merge(sourceContext) : context,
+    context: sourceContext ? inSourceContext(context, sourceContext) : context,
   });
   return property.inContext(value === undefined ? property.unknown(operation) : <T> value, operation, context);
+}
+
+/**
+ * The context an operation delegated to a source is analyzed in: the query context merged with that of the source,
+ * as the source evaluates it there. Where that changes the context, it gets a cache of its own,
+ * as the cache is keyed on the operation alone, and the operations within it may be analyzed apart from it as well.
+ * @param context The action context.
+ * @param sourceContext The context of the source.
+ * @return The context to analyze the operation in.
+ */
+function inSourceContext(context: IActionContext, sourceContext: IActionContext): IActionContext {
+  const merged = context.merge(sourceContext);
+  return merged !== context && merged.has(KEY_CONTEXT_ANALYSIS_CACHE) ?
+    merged.set(KEY_CONTEXT_ANALYSIS_CACHE, new Map()) :
+    merged;
 }

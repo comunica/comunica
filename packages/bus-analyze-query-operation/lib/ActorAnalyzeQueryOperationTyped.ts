@@ -43,6 +43,9 @@ export abstract class ActorAnalyzeQueryOperationTyped<T, O extends Algebra.Opera
   }
 
   public async test(action: IActionAnalyzeQueryOperation): Promise<TestResult<IActorTest>> {
+    if (action.property.name !== this.propertyName) {
+      return failTest(`Actor ${this.name} only computes the ${this.propertyName}, but got ${action.property.name}`);
+    }
     if (!this.operationTypes.includes(action.operation.type)) {
       return failTest(this.failMessage + action.operation.type);
     }

@@ -57,8 +57,8 @@ export function narrowVariable(variable: MetadataVariable, termTypes: readonly B
 
 /**
  * Collects the variables of the given inputs, combining the entries of each variable name.
- * @param inputs The variables of each input, each having a variable at most once.
- * @param combine Combines the entries of one variable, of the inputs having it in scope,
+ * @param inputs The variables of each input, of which only the first entry of a variable counts.
+ * @param combine Combines the entries of one variable, one of each input having it in scope,
  * and whether every input has it in scope.
  * @return The combined variables, in order of first occurrence.
  */
@@ -69,12 +69,17 @@ function combineVariables(
 ): MetadataVariable[] {
   const entriesByName = new Map<string, MetadataVariable[]>();
   for (const input of inputs) {
+    const namesOfInput = new Set<string>();
     for (const entry of input) {
-      const entries = entriesByName.get(entry.variable.value);
-      if (entries) {
-        entries.push(entry);
-      } else {
-        entriesByName.set(entry.variable.value, [ entry ]);
+      const name = entry.variable.value;
+      if (!namesOfInput.has(name)) {
+        namesOfInput.add(name);
+        const entries = entriesByName.get(name);
+        if (entries) {
+          entries.push(entry);
+        } else {
+          entriesByName.set(name, [ entry ]);
+        }
       }
     }
   }

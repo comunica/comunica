@@ -90,6 +90,11 @@ describe('OperationVariables', () => {
       expect(unitedVariables([[ variable('x', true, [ 'NamedNode' ]) ], [ variable('x', false, [ 'NamedNode' ]) ]]))
         .toStrictEqual([ variable('x', true, [ 'NamedNode' ]) ]);
     });
+
+    it('should count a variable an input lists more than once for that input only', () => {
+      expect(unitedVariables([[ variable('x', false), variable('x', false) ], [ variable('y', false) ]]))
+        .toStrictEqual([ variable('x', true), variable('y', true) ]);
+    });
   });
 
   describe('PROPERTY_VARIABLES.combine', () => {

@@ -43,6 +43,11 @@ describe('ExpressionAnalysis', () => {
       [ 'an existence', AF.createExistenceExpression(false, AF.createNop()), [ 'Literal' ]],
       [ 'a cast', AF.createNamedExpression(DF.namedNode('http://www.w3.org/2001/XMLSchema#integer'), []), [ 'Literal' ]],
       [ 'an extension function', AF.createNamedExpression(DF.namedNode('ex:f'), []), ANY_TERM_TYPES ],
+      [
+        'an extension function of the XSD namespace',
+        AF.createNamedExpression(DF.namedNode('http://www.w3.org/2001/XMLSchema#anyURI'), []),
+        ANY_TERM_TYPES,
+      ],
       [ 'an extension aggregate', {
         ...AF.createNamedExpression(DF.namedNode('http://www.w3.org/2001/XMLSchema#f'), []),
         aggregate: true,

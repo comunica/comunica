@@ -17,6 +17,11 @@ describe('VariableCombinations', () => {
         [ DF.variable('y'), DF.variable('z') ],
       )).toStrictEqual([ variable('y', false, [ 'Literal' ]), neverBoundVariable(DF.variable('z')) ]);
     });
+
+    it('should select a variable listed more than once only once', () => {
+      expect(projectVariables([ variable('x', false) ], [ DF.variable('x'), DF.variable('x') ]))
+        .toStrictEqual([ variable('x', false) ]);
+    });
   });
 
   describe('overrideVariable', () => {

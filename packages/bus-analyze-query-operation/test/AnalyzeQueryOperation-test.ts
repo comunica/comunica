@@ -59,6 +59,28 @@ describe('AnalyzeQueryOperation', () => {
       expect(mediator.mediate.mock.calls[0][0].context.get(KeysQueryOperation.unionDefaultGraph)).toBe(true);
     });
 
+    it('should analyze an operation delegated to a source with a context in a cache of its own', async() => {
+      const cached = withAnalysisCache(context);
+      const delegated = assignOperationSource(operation, <IQuerySourceWrapper> <unknown> {
+        source: { referenceValue: 'ex:source' },
+        context: new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true }),
+      });
+      await analyzeQueryOperation(mediator, property, delegated, cached);
+      const sourceCache = mediator.mediate.mock.calls[0][0].context.get(KEY_CONTEXT_ANALYSIS_CACHE);
+      expect(sourceCache).toBeInstanceOf(Map);
+      expect(sourceCache).not.toBe(cached.get(KEY_CONTEXT_ANALYSIS_CACHE));
+    });
+
+    it('should analyze an operation delegated to a source without a context in the cache of the query', async() => {
+      const cached = withAnalysisCache(context);
+      const delegated = assignOperationSource(operation, <IQuerySourceWrapper> <unknown> {
+        source: { referenceValue: 'ex:source' },
+        context: new ActionContext(),
+      });
+      await analyzeQueryOperation(mediator, property, delegated, cached);
+      expect(mediator.mediate.mock.calls[0][0].context).toBe(cached);
+    });
+
     it('should compute the value of each operation and property once with a cache', async() => {
       const cached = withAnalysisCache(context);
       const otherProperty = { ...property, name: 'other' };

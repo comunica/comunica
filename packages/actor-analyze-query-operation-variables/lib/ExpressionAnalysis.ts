@@ -13,6 +13,25 @@ import { termTypesOfPosition, TRIPLE_POSITIONS } from './PositionTermTypes';
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
 
 /**
+ * The functions of the XSD namespace that Comunica implements as casts to a literal of their datatype.
+ * Any other function, even of that namespace, can be an extension function evaluating to any term.
+ */
+const XSD_CASTS = new Set([
+  'boolean',
+  'date',
+  'dateTime',
+  'dayTimeDuration',
+  'decimal',
+  'double',
+  'duration',
+  'float',
+  'integer',
+  'string',
+  'time',
+  'yearMonthDuration',
+].map(name => `${XSD}${name}`));
+
+/**
  * The operators that evaluate to a literal, whatever their arguments.
  */
 const LITERAL_OPERATORS = [
@@ -140,8 +159,8 @@ export class ExpressionAnalysis {
       return [ 'Literal' ];
     }
     if (isKnownSubType(expression, Algebra.ExpressionTypes.NAMED)) {
-      // A function of the XSD namespace is a cast to one of its datatypes, unlike an extension aggregate.
-      return !expression.aggregate && expression.name.value.startsWith(XSD) ? [ 'Literal' ] : ANY_TERM_TYPES;
+      // A cast evaluates to a literal, unlike an extension function or aggregate.
+      return !expression.aggregate && XSD_CASTS.has(expression.name.value) ? [ 'Literal' ] : ANY_TERM_TYPES;
     }
     return ANY_TERM_TYPES;
   }

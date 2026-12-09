@@ -70,6 +70,11 @@ describe('ActorAnalyzeQueryOperationTyped', () => {
       .resolves.toPassTestVoid();
   });
 
+  it('should not test on other properties', async() => {
+    await expect(actorPattern.test({ operation: pattern, property: PROPERTY_OTHER, context })).resolves
+      .toFailTest('Actor pattern only computes the maxSolutions, but got other');
+  });
+
   it('should not test on operations of other types', async() => {
     const operation = AF.createDistinct(pattern);
     await expect(actorPattern.test({ operation, property: PROPERTY_MAX_SOLUTIONS, context })).resolves

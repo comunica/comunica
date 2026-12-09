@@ -1,6 +1,7 @@
 import { indexVariables } from '@comunica/bus-analyze-query-operation';
 import type { MetadataVariable } from '@comunica/types';
 import type * as RDF from '@rdfjs/types';
+import { uniqTerms } from 'rdf-terms';
 
 /**
  * A variable that is in scope but never bound, such as a projected variable its input does not bind.
@@ -14,15 +15,16 @@ export function neverBoundVariable(variable: RDF.Variable): MetadataVariable {
 /**
  * Selects variables from those of an input, of which those the input does not bind are never bound.
  * @param inputVariables The variables of the input.
- * @param selectedVariables The variables to select, such as those of a projection.
- * @return The selected variables.
+ * @param selectedVariables The variables to select, such as those of a projection, possibly repeated, as in
+ * `GROUP BY ?x ?x`.
+ * @return The selected variables, each once.
  */
 export function projectVariables(
   inputVariables: MetadataVariable[],
   selectedVariables: RDF.Variable[],
 ): MetadataVariable[] {
   const inputByName = indexVariables(inputVariables);
-  return selectedVariables.map(variable => inputByName.get(variable.value) ?? neverBoundVariable(variable));
+  return uniqTerms(selectedVariables).map(variable => inputByName.get(variable.value) ?? neverBoundVariable(variable));
 }
 
 /**

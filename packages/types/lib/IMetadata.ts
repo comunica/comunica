@@ -103,6 +103,7 @@ export type MetadataVariable = {
   /**
    * The term types this variable can be bound to, where undefined means any term type.
    * An empty array means that the variable is never bound.
+   * With `canBeUndef` false as well, both hold because there are no solutions, as for VALUES without rows.
    */
   termTypes?: BoundTermType[];
   /**
