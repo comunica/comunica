@@ -326,8 +326,25 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
           pushIntoLeftJoins: true,
           pushEqualityIntoPatterns: true,
         });
-        const op = AF.createFilter(null!, null!);
+        const op = AF.createFilter(AF.createNop(), AF.createTermExpression(DF.variable('s')));
         expect(actor.shouldAttemptPushDown(op, [], new Map())).toBeTruthy();
+      });
+
+      it('returns false for non-deterministic expressions that comunica can evaluate', () => {
+        actor = new ActorOptimizeQueryOperationFilterPushdown({
+          name: 'actor',
+          bus,
+          aggressivePushdown: true,
+          maxIterations: 10,
+          splitConjunctive: true,
+          mergeConjunctive: true,
+          pushIntoLeftJoins: true,
+          pushEqualityIntoPatterns: true,
+        });
+        const op = AF.createFilter(AF.createNop(), AF.createOperatorExpression('rand', []));
+        const src = <any> {};
+        const shapes = new Map([[ src, { type: 'operation', operation: { operationType: 'wildcard' }}]]);
+        expect(actor.shouldAttemptPushDown(op, [ src ], <any> shapes)).toBeFalsy();
       });
 
       it('returns true if the filter is extremely selective (1)', () => {
@@ -373,7 +390,7 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
         expect(actor.shouldAttemptPushDown(op, [ src ], shapes, extensionFunctions)).toBeFalsy();
       });
 
-      it('returns true if both comunica and all sources support the extensionFunction', async() => {
+      it('returns false if comunica supports the extensionFunction, even if a source does', async() => {
         const op = AF.createFilter(
           AF.createNop(),
           AF.createNamedExpression(DF.namedNode('https://example.com/functions#mock'), [
@@ -408,10 +425,10 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
         const context = new ActionContext().set(KeysInitQuery.extensionFunctions, extensionFunctions);
         const shapes = new Map();
         shapes.set(src, await src.source.getSelectorShape(context));
-        expect(actor.shouldAttemptPushDown(op, [ src ], shapes, extensionFunctions)).toBeTruthy();
+        expect(actor.shouldAttemptPushDown(op, [ src ], shapes, extensionFunctions)).toBeFalsy();
       });
 
-      it('returns true if comunica and some sources support the extensionFunction, but not all sources', async() => {
+      it('returns true if comunica does not support the extensionFunction, but a source does', async() => {
         const op = AF.createFilter(
           AF.createNop(),
           AF.createNamedExpression(DF.namedNode('https://example.com/functions#mock'), [
@@ -441,18 +458,26 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
           ),
         };
         const src2 = <any> {};
-        const extensionFunctions = {
-          'https://example.com/functions#mock': async(args: any) => args[0],
-        };
-        const context = new ActionContext().set(KeysInitQuery.extensionFunctions, extensionFunctions);
         const shapes = new Map();
-        shapes.set(src1, await src1.source.getSelectorShape(context));
+        shapes.set(src1, await src1.source.getSelectorShape(new ActionContext()));
         shapes.set(src2, {
           type: 'operation',
           operation: { operationType: 'wildcard' },
           joinBindings: true,
         });
-        expect(actor.shouldAttemptPushDown(op, [ src1, src2 ], shapes, extensionFunctions)).toBeTruthy();
+        expect(actor.shouldAttemptPushDown(op, [ src1, src2 ], shapes)).toBeTruthy();
+      });
+
+      it('returns false if neither comunica nor a source supports the extensionFunction', () => {
+        const op = AF.createFilter(
+          AF.createNop(),
+          AF.createNamedExpression(DF.namedNode('https://example.com/functions#mock'), [
+            AF.createTermExpression(DF.variable('a')),
+          ]),
+        );
+        const src = <any> {};
+        const shapes = new Map([[ src, { type: 'operation', operation: { operationType: 'wildcard' }}]]);
+        expect(actor.shouldAttemptPushDown(op, [ src ], <any> shapes)).toBeFalsy();
       });
 
       it('returns true if federated with filter support for one', () => {
@@ -719,20 +744,6 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
           const join = AF.createJoin([ service ]);
           const expression = AF.createTermExpression(DF.variable('v'));
           expect(filterPushdown(expression, join)[0]).toBe(true);
-        });
-      });
-
-      describe('for a non-deterministic expression', () => {
-        it('is not pushed down', async() => {
-          const expression = AF.createOperatorExpression('<', [
-            AF.createOperatorExpression('rand', []),
-            AF.createTermExpression(DF.literal('0.5', DF.namedNode('http://www.w3.org/2001/XMLSchema#decimal'))),
-          ]);
-          const union = AF.createUnion([
-            AF.createPattern(DF.variable('s'), DF.variable('p'), DF.namedNode('o1')),
-            AF.createPattern(DF.variable('s'), DF.namedNode('p2'), DF.namedNode('o2')),
-          ]);
-          expect(filterPushdown(expression, union)).toEqual([ false, AF.createFilter(union, expression) ]);
         });
       });
 
@@ -1620,6 +1631,31 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
           [ DF.variable('a'), DF.variable('b'), DF.variable('c') ],
           [ DF.variable('d'), DF.variable('a'), DF.variable('f') ],
         )).toBeTruthy();
+      });
+    });
+
+    describe('canEvaluateExpression', () => {
+      const variable = AF.createTermExpression(DF.variable('a'));
+      const extensionFunction = (args: Algebra.Expression[]) =>
+        AF.createNamedExpression(DF.namedNode('https://example.com/functions#mock'), args);
+
+      it('returns true for built-in operators and cast functions', () => {
+        expect(actor.canEvaluateExpression(AF.createOperatorExpression('rand', []))).toBe(true);
+        expect(actor.canEvaluateExpression(AF.createNamedExpression(
+          DF.namedNode('http://www.w3.org/2001/XMLSchema#integer'),
+          [ variable ],
+        ))).toBe(true);
+      });
+
+      it('returns true for given extension functions', () => {
+        expect(actor.canEvaluateExpression(extensionFunction([ variable ]), {
+          'https://example.com/functions#mock': async(args: any) => args[0],
+        })).toBe(true);
+      });
+
+      it('returns false for unknown extension functions', () => {
+        expect(actor.canEvaluateExpression(extensionFunction([ variable ]))).toBe(false);
+        expect(actor.canEvaluateExpression(AF.createOperatorExpression('!', [ extensionFunction([]) ]))).toBe(false);
       });
     });
 

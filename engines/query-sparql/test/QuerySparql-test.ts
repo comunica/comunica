@@ -592,19 +592,13 @@ describe('System test: QuerySparql', () => {
             };
           });
 
-          it('do filter pushdown if both endpoints supports the extension function', async() => {
+          it('don\'t filter pushdown if comunica supports the extension function, even if endpoints do', async() => {
             await engine.query(baseQuery(funcAllow), createContext(true, true));
 
-            expect(containsFilter).toBeTruthy();
+            expect(containsFilter).toBeFalsy();
           });
 
-          it('do filter pushdown if one endpoint doesn\'t support the extension function', async() => {
-            await engine.query(baseQuery(funcAllow), createContext(true, false));
-
-            expect(containsFilter).toBeTruthy();
-          });
-
-          it('should evaluate extension functions client side for the endpoint that doesn\'t support it', async() => {
+          it('should evaluate extension functions that comunica supports client side', async() => {
             const context: QueryStringContext = <QueryStringContext> {
               sources: [ endpoint1, endpoint2 ],
               extensionFunctions: {
@@ -627,8 +621,8 @@ SELECT * WHERE {
 }
             `, context);
 
-            // Make sure that the filter was actually pushed down
-            expect(containsFilter).toBeTruthy();
+            // Extension functions may be non-deterministic, so comunica evaluates them itself
+            expect(containsFilter).toBeFalsy();
 
             // Client-side, the ex:s2 result should be filtered out
             await expect(bindingsStream).toEqualBindingsStream([ BF.bindings([

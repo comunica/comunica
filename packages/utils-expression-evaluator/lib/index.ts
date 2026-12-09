@@ -40,6 +40,7 @@ export {
   TypeURL,
   TypeAlias,
   SparqlOperator,
+  namedOperators,
   type NamedOperator,
   type GeneralOperator,
   type KnownOperator,

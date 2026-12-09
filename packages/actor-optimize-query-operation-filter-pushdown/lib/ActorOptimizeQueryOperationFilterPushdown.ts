@@ -15,10 +15,12 @@ import {
   isKnownOperation,
   isKnownSubType,
 } from '@comunica/utils-algebra';
-import { isExpressionDeterministic, TypeURL } from '@comunica/utils-expression-evaluator';
+import { isExpressionDeterministic, namedOperators, TypeURL } from '@comunica/utils-expression-evaluator';
 import { doesShapeAcceptOperation, getExpressionVariables, getOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { mapTermsNested } from 'rdf-terms';
+
+const castFunctions: ReadonlySet<string> = new Set(namedOperators);
 
 /**
  * A comunica Filter Pushdown Optimize Query Operation Actor.
@@ -140,9 +142,10 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
 
   /**
    * Check if the given filter operation must be attempted to push down, based on the following criteria:
+   * - Only push down non-deterministic expressions, such as extension functions, if comunica cannot evaluate them,
+   *   but a source can, as these must be evaluated exactly once per solution
    * - Always push down if aggressive mode is enabled
    * - Push down if the filter is extremely selective
-   * - Don't push down extension functions comunica support, but a source does not
    * - Push down if federated and at least one accepts the filter
    * @param operation The filter operation
    * @param sources The query sources in the operation
@@ -159,13 +162,23 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
     extensionFunctions?: Record<string, any>,
     extensionFunctionsAlwaysPushdown?: boolean,
   ): boolean {
+    const expression = operation.expression;
+    const isAcceptedBySource = (): boolean => sources.some(source =>
+      doesShapeAcceptOperation(sourceShapes.get(source)!, operation, {
+        wildcardAcceptAllExtensionFunctions: extensionFunctionsAlwaysPushdown,
+      }));
+
+    // Only push down non-deterministic expressions if comunica cannot evaluate them, but a source can
+    if (!isExpressionDeterministic(expression)) {
+      return !this.canEvaluateExpression(expression, extensionFunctions) && isAcceptedBySource();
+    }
+
     // Always push down if aggressive mode is enabled
     if (this.aggressivePushdown) {
       return true;
     }
 
     // Push down if the filter is extremely selective
-    const expression = operation.expression;
     if (isKnownSubType(expression, Algebra.ExpressionTypes.OPERATOR) && expression.operator === '=' &&
       ((isKnownSubType(expression.args[0], Algebra.ExpressionTypes.TERM) &&
           expression.args[0].term.termType !== 'Variable' &&
@@ -178,25 +191,26 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       return true;
     }
 
-    // Don't push down extension functions comunica support, but no source does
-    if (extensionFunctions && isKnownSubType(expression, Algebra.ExpressionTypes.NAMED) &&
-        expression.name.value in extensionFunctions &&
-        // Checks if there's not a single source that supports the extension function
-        !sources.some(source =>
-          doesShapeAcceptOperation(sourceShapes.get(source)!, expression))
-    ) {
+    // Push down if federated and at least one accepts the filter
+    return isAcceptedBySource();
+  }
+
+  /**
+   * Check if comunica can evaluate the given expression, which it cannot if it calls an unknown extension function.
+   * @param expression An expression.
+   * @param extensionFunctions The extension functions comunica supports.
+   * @return If the expression only calls built-in operators, cast functions, and the given extension functions.
+   */
+  public canEvaluateExpression(expression: Algebra.Expression, extensionFunctions?: Record<string, any>): boolean {
+    if (isKnownSubType(expression, Algebra.ExpressionTypes.NAMED) && !castFunctions.has(expression.name.value) &&
+      !(extensionFunctions && expression.name.value in extensionFunctions)) {
       return false;
     }
-
-    // Push down if federated and at least one accepts the filter
-    if (sources.some(source => doesShapeAcceptOperation(sourceShapes.get(source)!, operation, {
-      wildcardAcceptAllExtensionFunctions: extensionFunctionsAlwaysPushdown,
-    }))) {
-      return true;
+    if (isKnownSubType(expression, Algebra.ExpressionTypes.NAMED) ||
+      isKnownSubType(expression, Algebra.ExpressionTypes.OPERATOR)) {
+      return expression.args.every(arg => this.canEvaluateExpression(arg, extensionFunctions));
     }
-
-    // Don't push down in all other cases
-    return false;
+    return true;
   }
 
   /**
@@ -308,11 +322,6 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
 
     // Don't push down (NOT) EXISTS
     if (isKnownOperation(expression, Algebra.Types.EXPRESSION, Algebra.ExpressionTypes.EXISTENCE)) {
-      return notChanged;
-    }
-
-    // Don't push down non-deterministic expressions, as these must be evaluated exactly once per solution
-    if (!isExpressionDeterministic(expression)) {
       return notChanged;
     }
 

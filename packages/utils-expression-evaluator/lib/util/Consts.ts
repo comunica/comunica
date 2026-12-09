@@ -204,18 +204,23 @@ export enum SparqlOperator {
   COALESCE = 'coalesce',
 }
 
-export type NamedOperator =
-  // XPath Constructor functions
-  // https://www.w3.org/TR/sparql11-query/#FunctionMapping
-  TypeURL.XSD_STRING
-  | TypeURL.XSD_FLOAT
-  | TypeURL.XSD_DOUBLE
-  | TypeURL.XSD_DECIMAL
-  | TypeURL.XSD_INTEGER
-  | TypeURL.XSD_DATE_TIME
-  | TypeURL.XSD_DATE
-  | TypeURL.XSD_BOOLEAN
-  | TypeURL.XSD_TIME
-  | TypeURL.XSD_DURATION
-  | TypeURL.XSD_DAY_TIME_DURATION
-  | TypeURL.XSD_YEAR_MONTH_DURATION;
+/**
+ * The XPath constructor functions, which cast their argument to their type.
+ * https://www.w3.org/TR/sparql11-query/#FunctionMapping
+ */
+export const namedOperators = <const>[
+  TypeURL.XSD_STRING,
+  TypeURL.XSD_FLOAT,
+  TypeURL.XSD_DOUBLE,
+  TypeURL.XSD_DECIMAL,
+  TypeURL.XSD_INTEGER,
+  TypeURL.XSD_DATE_TIME,
+  TypeURL.XSD_DATE,
+  TypeURL.XSD_BOOLEAN,
+  TypeURL.XSD_TIME,
+  TypeURL.XSD_DURATION,
+  TypeURL.XSD_DAY_TIME_DURATION,
+  TypeURL.XSD_YEAR_MONTH_DURATION,
+];
+
+export type NamedOperator = typeof namedOperators[number];
