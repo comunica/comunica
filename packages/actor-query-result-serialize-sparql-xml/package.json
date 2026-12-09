@@ -45,7 +45,7 @@
     "@comunica/core": "^5.5.1",
     "@comunica/types": "^5.5.1",
     "@rdfjs/types": "*",
-    "asynciterator": "^3.11.0",
+    "asynciterator": "^3.12.0",
     "readable-stream": "^4.8.0"
   }
 }

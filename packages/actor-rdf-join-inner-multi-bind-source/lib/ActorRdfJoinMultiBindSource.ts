@@ -40,6 +40,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
   public readonly selectivityModifier: number;
   public readonly blockSize: number;
   public readonly maxBlockBindings: number;
+  public readonly maxActiveBlocks: number;
   public readonly minMaxCardinalityRatio: number;
   public readonly mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
   public readonly mediatorJoin?: MediatorRdfJoin;
@@ -54,6 +55,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     this.selectivityModifier = args.selectivityModifier;
     this.blockSize = args.blockSize;
     this.maxBlockBindings = args.maxBlockBindings ?? 1024;
+    this.maxActiveBlocks = args.maxActiveBlocks ?? 64;
     this.minMaxCardinalityRatio = args.minMaxCardinalityRatio ?? 60;
     this.mediatorJoinEntriesSort = args.mediatorJoinEntriesSort;
     this.mediatorJoin = args.mediatorJoin;
@@ -230,7 +232,8 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       blockSize,
       maxBlockBindings,
       binding => ActorRdfJoinMultiBindSource.getKey(binding, keyVariables),
-      { autoStart: false },
+      // Blocks are created as they are needed, so the bindings are not read far ahead
+      { autoStart: false, maxBufferSize: 1 },
     );
   }
 
@@ -277,10 +280,11 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       this.maxBlockBindings,
     );
 
-    // For each chunk, pass the query and the bindings to the sources for execution
+    // For each chunk, pass the query and the bindings to the sources for execution.
+    // Bounding the blocks that are read in parallel avoids sending all blocks before any results are needed.
     const bindingsStream = new UnionIterator(
       chunkedStreams.map(chunk => this.queryTargets(targets, chunk, smallestMetadata, action.context, dataFactory)),
-      { autoStart: false },
+      { autoStart: false, maxActiveSources: this.maxActiveBlocks },
     );
 
     // Join the result with the entries that were not bound
@@ -471,6 +475,12 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    * @default {1024}
    */
   maxBlockBindings?: number;
+  /**
+   * The maximum number of blocks whose results are read in parallel.
+   * @range {integer}
+   * @default {64}
+   */
+  maxActiveBlocks?: number;
   /**
    * The minimum ratio between the largest and smallest stream to bind on operations of different sources.
    * @range {double}

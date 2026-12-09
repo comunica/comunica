@@ -59,7 +59,7 @@
     "@types/readable-stream": "^4.0.18",
     "@types/setup-polly-jest": "^0.5.2",
     "arrayify-stream": "^2.0.1",
-    "asynciterator": "^3.11.0",
+    "asynciterator": "^3.12.0",
     "benchmark": "^2.1.4",
     "componentsjs-generator": "^4.2.0",
     "eslint": "^8.57.0",

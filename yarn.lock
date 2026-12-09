@@ -2536,7 +2536,7 @@
     "@traqula/core" "^1.5.0"
     "@traqula/rules-sparql-1-1" "^1.5.0"
 
-"@traqula/parser-sparql-1-2@^1.0.0", "@traqula/parser-sparql-1-2@^1.5.0":
+"@traqula/parser-sparql-1-2@^1.0.0", "@traqula/parser-sparql-1-2@^1.4.0", "@traqula/parser-sparql-1-2@^1.5.0":
   version "1.5.0"
   resolved "https://registry.yarnpkg.com/@traqula/parser-sparql-1-2/-/parser-sparql-1-2-1.5.0.tgz#556e503f89c2e3a2f48854892779000b8da9dcab"
   integrity sha512-HHz8K06Po+AzcqIuyXTSFdSdID9PtYrCCUcDk8S/SSZisDnDXYha7FzY5BsBJu0XkPKFJIw3S6+GCedQMfm4+A==
@@ -4018,17 +4018,17 @@ async@^3.2.3:
   resolved "https://registry.npmjs.org/async/-/async-3.2.5.tgz"
   integrity sha512-baNZyqaaLhyLVKm/DlvdW051MSgO6b8eVfIezl9E5PqWxFgzLm/wQntEW4zOytVburDEr0JlALEpdOFwvErLsg==
 
-asynciterator@^3.11.0, asynciterator@^3.8.0, asynciterator@^3.9.0:
-  version "3.11.0"
-  resolved "https://registry.yarnpkg.com/asynciterator/-/asynciterator-3.11.0.tgz#eea31d30e9ec8a4b2194478e19f13405cc134de9"
-  integrity sha512-ssmJhfZxYxzZmZXGFrYQXVVPeCQsfPARmw2znDubgsouZsbSuOFz6/BCCDxL1uwl/bPC0Q4fu6ta6GoT47myEA==
+asynciterator@^3.12.0, asynciterator@^3.8.0, asynciterator@^3.9.0:
+  version "3.12.0"
+  resolved "https://registry.yarnpkg.com/asynciterator/-/asynciterator-3.12.0.tgz#8af80f29af7cda2098fa0e0324832fa06df6d50a"
+  integrity sha512-QfKPwpHbE97I1J8SOhnESg2BDyDcXxZTRpSV6SBUEOKhGhD80zAGjbur4TO4j+oe7vKINKruz/5621cpWAjraw==
   dependencies:
     tiny-set-immediate "^1.0.2"
 
-asyncjoin@^2.0.1:
-  version "2.0.1"
-  resolved "https://registry.yarnpkg.com/asyncjoin/-/asyncjoin-2.0.1.tgz#d75a8094b318acaa7528452e18f622c718436f6c"
-  integrity sha512-rMOdsIf9IlUQkY2VhFyUyFMFt8uLteB64OHx/RCJ+zrM5ZJXUItJu3v5LhMJ/OG4gzAqTGpStywqjuVERVXj1w==
+asyncjoin@^2.1.0:
+  version "2.1.0"
+  resolved "https://registry.yarnpkg.com/asyncjoin/-/asyncjoin-2.1.0.tgz#8028dcd05ac407f43504a950cae589bc17d06a8c"
+  integrity sha512-TwkB8k5pEGfTZNnmgglEj8zN1zIEhb4u3D1N5EPcI9khm6CMJ3SXAjl7OnEDPPFNjSKDvjToU0/UgRcIkHS9wA==
   dependencies:
     asynciterator "^3.9.0"
 

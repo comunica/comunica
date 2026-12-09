@@ -56,7 +56,7 @@
     "@comunica/utils-metadata": "^5.5.1",
     "@comunica/utils-query-operation": "^5.5.1",
     "@rdfjs/types": "*",
-    "asynciterator": "^3.11.0",
+    "asynciterator": "^3.12.0",
     "lru-cache": "^11.2.2"
   }
 }

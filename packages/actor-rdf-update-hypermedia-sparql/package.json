@@ -49,7 +49,7 @@
     "@comunica/types": "^5.5.1",
     "@jeswr/stream-to-string": "^2.0.0",
     "@rdfjs/types": "*",
-    "asynciterator": "^3.11.0",
+    "asynciterator": "^3.12.0",
     "fetch-sparql-endpoint": "^7.4.1",
     "rdf-string-ttl": "^2.0.1"
   }
