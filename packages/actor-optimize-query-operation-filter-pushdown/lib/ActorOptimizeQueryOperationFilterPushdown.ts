@@ -15,7 +15,7 @@ import {
   isKnownOperation,
   isKnownSubType,
 } from '@comunica/utils-algebra';
-import { isExpressionDeterministic } from '@comunica/utils-expression-evaluator';
+import { isExpressionDeterministic, TypeURL } from '@comunica/utils-expression-evaluator';
 import { doesShapeAcceptOperation, getExpressionVariables, getOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { mapTermsNested } from 'rdf-terms';
@@ -556,12 +556,13 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
   }
 
   /**
-   * Check if an expression is simply 'false'.
+   * Check if an expression is the boolean literal false.
    * @param expression An expression.
+   * @return If the expression is false, but not for other literals with value 'false', such as the string "false".
    */
   public isExpressionFalse(expression: Algebra.Expression): boolean {
-    const casted = <Extract<Algebra.KnownExpression, { term?: unknown }>> expression;
-    return (casted.term && casted.term.termType === 'Literal' && casted.term.value === 'false');
+    return isKnownSubType(expression, Algebra.ExpressionTypes.TERM) && expression.term.termType === 'Literal' &&
+      expression.term.value === 'false' && expression.term.datatype.value === TypeURL.XSD_BOOLEAN;
   }
 
   /**

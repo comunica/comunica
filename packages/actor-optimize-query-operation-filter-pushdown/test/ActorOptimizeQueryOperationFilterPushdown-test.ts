@@ -10,6 +10,7 @@ import '@comunica/utils-jest';
 
 const AF = new AlgebraFactory();
 const DF = new DataFactory();
+const booleanFalse = DF.literal('false', DF.namedNode('http://www.w3.org/2001/XMLSchema#boolean'));
 
 describe('ActorOptimizeQueryOperationFilterPushdown', () => {
   let bus: any;
@@ -763,7 +764,7 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
 
         it('is replaced with a no-op for FILTER(false)', async() => {
           expect(filterPushdown(
-            AF.createTermExpression(DF.literal('false')),
+            AF.createTermExpression(booleanFalse),
             AF.createExtend(AF.createBgp([]), DF.variable('v'), AF.createTermExpression(DF.namedNode('o'))),
           )).toEqual([ true, AF.createUnion([]) ]);
         });
@@ -817,7 +818,7 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
 
         it('is replaced with a no-op  for FILTER(false)', async() => {
           expect(filterPushdown(
-            AF.createTermExpression(DF.literal('false')),
+            AF.createTermExpression(booleanFalse),
             AF.createFilter(AF.createBgp([]), AF.createTermExpression(DF.variable('b'))),
           )).toEqual([ true, AF.createUnion([]) ]);
         });
@@ -897,7 +898,7 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
 
         it('is replaced with a no-op for FILTER(false)', async() => {
           expect(filterPushdown(
-            AF.createTermExpression(DF.literal('false')),
+            AF.createTermExpression(booleanFalse),
             AF.createJoin([
               AF.createPattern(DF.variable('s'), DF.variable('p'), DF.namedNode('o1')),
               AF.createPattern(DF.variable('s'), DF.namedNode('p2'), DF.namedNode('o2')),
@@ -995,7 +996,7 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
 
         it('is replaced with a no-op for FILTER(false)', async() => {
           expect(filterPushdown(
-            AF.createTermExpression(DF.literal('false')),
+            AF.createTermExpression(booleanFalse),
             AF.createProject(
               AF.createBgp([]),
               [ DF.variable('s'), DF.variable('p') ],
@@ -1069,7 +1070,7 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
 
         it('is replaced with a no-op for FILTER(false)', async() => {
           expect(filterPushdown(
-            AF.createTermExpression(DF.literal('false')),
+            AF.createTermExpression(booleanFalse),
             AF.createUnion([
               AF.createPattern(DF.variable('s'), DF.variable('p'), DF.namedNode('o1')),
               AF.createPattern(DF.variable('s'), DF.namedNode('p2'), DF.namedNode('o2')),
@@ -1099,7 +1100,7 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
       describe('for a values operation', () => {
         it('is replaced with a no-op for FILTER(false)', async() => {
           expect(filterPushdown(
-            AF.createTermExpression(DF.literal('false')),
+            AF.createTermExpression(booleanFalse),
             AF.createValues(
               [ DF.variable('s'), DF.variable('p') ],
               [],
@@ -1619,6 +1620,23 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
           [ DF.variable('a'), DF.variable('b'), DF.variable('c') ],
           [ DF.variable('d'), DF.variable('a'), DF.variable('f') ],
         )).toBeTruthy();
+      });
+    });
+
+    describe('isExpressionFalse', () => {
+      it('returns true for the boolean false', async() => {
+        expect(actor.isExpressionFalse(AF.createTermExpression(booleanFalse))).toBe(true);
+      });
+
+      it('returns false for the string "false"', async() => {
+        expect(actor.isExpressionFalse(AF.createTermExpression(DF.literal('false')))).toBe(false);
+      });
+
+      it('returns false for non-literals', async() => {
+        expect(actor.isExpressionFalse(AF.createTermExpression(DF.namedNode('false')))).toBe(false);
+        expect(actor.isExpressionFalse(AF.createOperatorExpression('!', [
+          AF.createTermExpression(booleanFalse),
+        ]))).toBe(false);
       });
     });
 
