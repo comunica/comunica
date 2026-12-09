@@ -143,8 +143,10 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
 
   /**
    * Check if the given filter operation must be attempted to push down, based on the following criteria:
-   * - Only push down non-deterministic expressions, such as extension functions, if comunica cannot evaluate them,
-   *   but a source can, as these must be evaluated exactly once per solution
+   * - Only push down expressions that are not known to be deterministic, such as extension functions,
+   *   if comunica cannot evaluate them, but a source can. These are then assumed to be deterministic,
+   *   as a pushed-down filter can be evaluated more than once per solution,
+   *   but answering the query under that assumption is better than failing it.
    * - Always push down if aggressive mode is enabled
    * - Push down if the filter is extremely selective
    * - Push down if federated and at least one accepts the filter
@@ -169,7 +171,8 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
         wildcardAcceptAllExtensionFunctions: extensionFunctionsAlwaysPushdown,
       }));
 
-    // Only push down non-deterministic expressions if comunica cannot evaluate them, but a source can
+    // Only push down expressions that are not known to be deterministic if comunica cannot evaluate them,
+    // but a source can, assuming they are deterministic
     if (!isExpressionDeterministic(expression)) {
       return !this.canEvaluateExpression(expression, extensionFunctions) && isAcceptedBySource();
     }
