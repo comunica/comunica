@@ -1,3 +1,4 @@
+import type * as RDF from '@rdfjs/types';
 import { DataFactory } from 'rdf-data-factory';
 import type { Operation } from '../lib/Algebra';
 import { Types } from '../lib/Algebra';
@@ -5,9 +6,15 @@ import { AlgebraFactory } from '../lib/AlgebraFactory';
 import type { AlgebraTransformer } from '../lib/utils';
 import {
   algebraTransformer,
+  areOperationsEqual,
+  copyMetadata,
+  getBoundVariableNames,
   getSubOperations,
+  getVariableNames,
   hasOperationType,
   inScopeVariables,
+  renameVariables,
+  serializeOperationWithoutMetadata,
   transformer,
   visitOperationMembers,
 } from '../lib/utils';
@@ -233,6 +240,190 @@ describe('getSubOperations', () => {
   });
 });
 
+describe('getVariableNames', () => {
+  it('returns the variables of operations, expressions and EXISTS, but not of metadata', () => {
+    const pattern = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b'));
+    (<any> pattern).metadata = { variable: DF.variable('m') };
+    const filter = AF.createFilter(pattern, AF.createOperatorExpression('&&', [
+      AF.createOperatorExpression('=', [
+        AF.createTermExpression(DF.variable('b')),
+        AF.createTermExpression(DF.variable('c')),
+      ]),
+      AF.createExistenceExpression(false, AF.createPattern(DF.variable('d'), DF.namedNode('ex:p'), DF.variable('a'))),
+    ]));
+    const minus = AF.createMinus(pattern, AF.createPattern(DF.variable('e'), DF.namedNode('ex:q'), DF.variable('f')));
+    expect([ ...getVariableNames([ filter, minus, pattern ]) ].sort()).toEqual([ 'a', 'b', 'c', 'd', 'e', 'f' ]);
+  });
+
+  it('returns no variables for a value without them', () => {
+    expect(getVariableNames(AF.createPattern(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o'))))
+      .toEqual(new Set());
+  });
+});
+
+describe('renameVariables', () => {
+  const v = (name: string) => DF.variable(name);
+  const iriS = DF.namedNode('ex:s');
+  const iriP = DF.namedNode('ex:p');
+  const iriO = DF.namedNode('ex:o');
+  const rename = (variable: RDF.Variable) => v(`${variable.value}_x`);
+
+  it('should rename variables in patterns, including quoted triples', () => {
+    expect(renameVariables(
+      AF.createPattern(v('s'), iriP, DF.quad(v('a'), iriP, iriO), v('g')),
+      rename,
+    )).toEqual(AF.createPattern(v('s_x'), iriP, DF.quad(v('a_x'), iriP, iriO), v('g_x')));
+  });
+
+  it('should rename variables in paths', () => {
+    expect(renameVariables(
+      AF.createPath(v('s'), AF.createLink(iriP), v('o'), v('g')),
+      rename,
+    )).toEqual(AF.createPath(v('s_x'), AF.createLink(iriP), v('o_x'), v('g_x')));
+  });
+
+  it('should rename variables in extend, project, and term expressions', () => {
+    expect(renameVariables(
+      AF.createProject(
+        AF.createExtend(
+          AF.createPattern(v('s'), iriP, iriO),
+          v('e'),
+          AF.createOperatorExpression('str', [ AF.createTermExpression(v('s')) ]),
+        ),
+        [ v('s'), v('e') ],
+      ),
+      rename,
+    )).toEqual(AF.createProject(
+      AF.createExtend(
+        AF.createPattern(v('s_x'), iriP, iriO),
+        v('e_x'),
+        AF.createOperatorExpression('str', [ AF.createTermExpression(v('s_x')) ]),
+      ),
+      [ v('s_x'), v('e_x') ],
+    ));
+  });
+
+  it('should rename variables in groups and their aggregates', () => {
+    expect(renameVariables(
+      AF.createGroup(
+        AF.createPattern(v('s'), iriP, v('o')),
+        [ v('s') ],
+        [ AF.createBoundAggregate(v('c'), 'count', AF.createTermExpression(v('o')), false) ],
+      ),
+      rename,
+    )).toEqual(AF.createGroup(
+      AF.createPattern(v('s_x'), iriP, v('o_x')),
+      [ v('s_x') ],
+      [ AF.createBoundAggregate(v('c_x'), 'count', AF.createTermExpression(v('o_x')), false) ],
+    ));
+  });
+
+  it('should rename variables in graphs and services', () => {
+    expect(renameVariables(
+      AF.createJoin([
+        AF.createGraph(AF.createPattern(v('s'), iriP, iriO), v('g')),
+        AF.createService(AF.createPattern(v('s'), iriP, iriO), v('service')),
+      ]),
+      rename,
+    )).toEqual(AF.createJoin([
+      AF.createGraph(AF.createPattern(v('s_x'), iriP, iriO), v('g_x')),
+      AF.createService(AF.createPattern(v('s_x'), iriP, iriO), v('service_x')),
+    ]));
+  });
+
+  it('should rename variables in values', () => {
+    expect(renameVariables(
+      AF.createValues([ v('s') ], [{ s: iriS }]),
+      rename,
+    )).toEqual(AF.createValues([ v('s_x') ], [{ s_x: iriS }]));
+  });
+
+  it('should rename variables in values with several variables and partial bindings', () => {
+    expect(renameVariables(
+      AF.createValues([ v('s'), v('o') ], [{ s: iriS, o: iriO }, { o: iriO }]),
+      rename,
+    )).toEqual(AF.createValues([ v('s_x'), v('o_x') ], [{ s_x: iriS, o_x: iriO }, { o_x: iriO }]));
+  });
+
+  it('should rename variables in nodes', () => {
+    expect(renameVariables(AF.createNodes(v('g'), v('n')), rename))
+      .toEqual(AF.createNodes(v('g_x'), v('n_x')));
+  });
+
+  it('should rename variables in existence expressions', () => {
+    expect(renameVariables(
+      AF.createFilter(
+        AF.createPattern(v('s'), iriP, iriO),
+        AF.createExistenceExpression(false, AF.createPattern(v('s'), iriP, v('o'))),
+      ),
+      rename,
+    )).toEqual(AF.createFilter(
+      AF.createPattern(v('s_x'), iriP, iriO),
+      AF.createExistenceExpression(false, AF.createPattern(v('s_x'), iriP, v('o_x'))),
+    ));
+  });
+
+  it('should rename variables in expressions', () => {
+    expect(renameVariables(
+      AF.createOperatorExpression('=', [ AF.createTermExpression(v('s')), AF.createTermExpression(iriO) ]),
+      rename,
+    )).toEqual(AF.createOperatorExpression('=', [ AF.createTermExpression(v('s_x')), AF.createTermExpression(iriO) ]));
+  });
+
+  it('should not rename variables in metadata, nor change the given operation', () => {
+    const pattern = AF.createPattern(v('s'), iriP, iriO);
+    (<any> pattern).metadata = { variable: v('m') };
+    const renamed = renameVariables(pattern, rename);
+    expect(renamed).toEqual(Object.assign(AF.createPattern(v('s_x'), iriP, iriO), { metadata: { variable: v('m') }}));
+    expect(pattern.subject).toEqual(v('s'));
+  });
+});
+
+describe('getBoundVariableNames', () => {
+  const patternA = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b'));
+  const patternB = AF.createPattern(DF.variable('b'), DF.namedNode('ex:q'), DF.variable('c'));
+  const expression = AF.createTermExpression(DF.variable('x'));
+
+  it('should handle a BGP', () => {
+    expect(getBoundVariableNames(AF.createBgp([ patternA, patternB ])))
+      .toEqual(new Set([ 'a', 'b', 'c' ]));
+  });
+
+  it('should handle a path', () => {
+    expect(getBoundVariableNames(AF.createPath(
+      DF.variable('a'),
+      AF.createLink(DF.namedNode('ex:p')),
+      DF.variable('b'),
+      DF.variable('g'),
+    ))).toEqual(new Set([ 'a', 'b', 'g' ]));
+  });
+
+  it('should handle a join', () => {
+    expect(getBoundVariableNames(AF.createJoin([ patternA, patternB ])))
+      .toEqual(new Set([ 'a', 'b', 'c' ]));
+  });
+
+  it('should handle a filter', () => {
+    expect(getBoundVariableNames(AF.createFilter(patternA, expression)))
+      .toEqual(new Set([ 'a', 'b' ]));
+  });
+
+  it('should handle a BIND without its variable', () => {
+    expect(getBoundVariableNames(AF.createExtend(patternA, DF.variable('y'), expression)))
+      .toEqual(new Set([ 'a', 'b' ]));
+  });
+
+  it('should handle an OPTIONAL with only its left side', () => {
+    expect(getBoundVariableNames(AF.createLeftJoin(patternA, patternB)))
+      .toEqual(new Set([ 'a', 'b' ]));
+  });
+
+  it('should be empty for other operations', () => {
+    expect(getBoundVariableNames(AF.createUnion([ patternA, patternB ])))
+      .toEqual(new Set());
+  });
+});
+
 describe('inScopeVariables', () => {
   const pattern = AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'));
   const template = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('template'));
@@ -274,6 +465,34 @@ describe('inScopeVariables', () => {
     // The templates of the delete-insert are still not traversed
     expect(inScopeVariables(deleteInsert)).toEqual([ DF.variable('s'), DF.variable('p'), DF.variable('o') ]);
   });
+
+  it('returns the variables of nodes', () => {
+    expect(inScopeVariables(AF.createNodes(DF.variable('g'), DF.variable('n'))))
+      .toEqual([ DF.variable('g'), DF.variable('n') ]);
+    expect(inScopeVariables(AF.createNodes(DF.namedNode('ex:g'), DF.variable('n')))).toEqual([ DF.variable('n') ]);
+  });
+
+  it('returns the variables of distinct terms', () => {
+    const distinctTerms = AF.createDistinctTerms([ DF.variable('s'), DF.variable('g') ], { s: 'subject', g: 'graph' });
+
+    expect(inScopeVariables(distinctTerms)).toEqual([ DF.variable('s'), DF.variable('g') ]);
+  });
+
+  it('returns the variables of nested nodes once, and not those of the right-hand side of a minus', () => {
+    const operation = AF.createMinus(
+      AF.createJoin([ pattern, AF.createNodes(DF.variable('g'), DF.variable('s')) ]),
+      AF.createNodes(DF.variable('g'), DF.variable('hidden')),
+    );
+
+    expect(inScopeVariables(operation))
+      .toEqual([ DF.variable('s'), DF.variable('p'), DF.variable('o'), DF.variable('g') ]);
+  });
+
+  it('does not return the variables of nodes within a projection', () => {
+    const project = AF.createProject(AF.createNodes(DF.variable('g'), DF.variable('n')), [ DF.variable('n') ]);
+
+    expect(inScopeVariables(project)).toEqual([ DF.variable('n') ]);
+  });
 });
 
 describe('hasOperationType', () => {
@@ -313,5 +532,107 @@ describe('hasOperationType', () => {
       DF.variable('o'),
     );
     expect(hasOperationType(operation, [ Types.UNION ])).toBe(false);
+  });
+});
+
+describe('copyMetadata', () => {
+  it('copies the metadata of the original operation', () => {
+    const original = Object.assign(AF.createNop(), { metadata: { a: 'b' }});
+    const op: Operation = AF.createNop();
+    expect(copyMetadata(op, original)).toBe(op);
+    expect(op.metadata).toBe(original.metadata);
+  });
+
+  it('keeps the metadata of the operation if the original has none', () => {
+    const op = Object.assign(AF.createNop(), { metadata: { a: 'b' }});
+    expect(copyMetadata(op, AF.createNop()).metadata).toEqual({ a: 'b' });
+  });
+});
+
+describe('serializeOperationWithoutMetadata', () => {
+  const pattern = (object: string) =>
+    AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.literal(object), DF.defaultGraph());
+
+  it('serializes operations that only differ in metadata equally', () => {
+    expect(serializeOperationWithoutMetadata(
+      Object.assign(AF.createJoin([ Object.assign(pattern('a'), { metadata: { s: 'x' }}) ]), { metadata: { a: 1 }}),
+    )).toBe(serializeOperationWithoutMetadata(AF.createJoin([ pattern('a') ])));
+  });
+
+  it('serializes different operations differently', () => {
+    expect(serializeOperationWithoutMetadata(pattern('a'))).not.toBe(serializeOperationWithoutMetadata(pattern('b')));
+  });
+});
+
+describe('areOperationsEqual', () => {
+  const pattern = (object: string) =>
+    AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.literal(object), DF.defaultGraph());
+
+  it('is true for the same operation', () => {
+    const op = AF.createJoin([ pattern('a'), pattern('b') ]);
+    expect(areOperationsEqual(op, op)).toBe(true);
+  });
+
+  it('is true for equal operations that are different objects', () => {
+    expect(areOperationsEqual(
+      AF.createProject(AF.createJoin([ pattern('a'), pattern('b') ]), [ DF.variable('s') ]),
+      AF.createProject(AF.createJoin([ pattern('a'), pattern('b') ]), [ DF.variable('s') ]),
+    )).toBe(true);
+  });
+
+  it('is false for operations with different terms', () => {
+    expect(areOperationsEqual(AF.createJoin([ pattern('a') ]), AF.createJoin([ pattern('b') ]))).toBe(false);
+    expect(areOperationsEqual(
+      AF.createValues([ DF.variable('s') ], [{ s: DF.literal('1') }]),
+      AF.createValues([ DF.variable('s') ], [{ s: DF.literal('1', DF.namedNode('ex:d')) }]),
+    )).toBe(false);
+  });
+
+  it('is false for operations of different types', () => {
+    expect(areOperationsEqual(AF.createJoin([ pattern('a') ]), AF.createUnion([ pattern('a') ]))).toBe(false);
+  });
+
+  it('is false for operations with different numbers of inputs', () => {
+    expect(areOperationsEqual(AF.createJoin([ pattern('a') ]), AF.createJoin([ pattern('a'), pattern('a') ])))
+      .toBe(false);
+  });
+
+  it('is false for operations with different values', () => {
+    expect(areOperationsEqual(AF.createSlice(pattern('a'), 0, 10), AF.createSlice(pattern('a'), 0, 20))).toBe(false);
+    expect(areOperationsEqual(AF.createSlice(pattern('a'), 0, 10), AF.createSlice(pattern('a'), 0))).toBe(false);
+  });
+
+  it('ignores keys with undefined values', () => {
+    expect(areOperationsEqual(<any> { type: 'a', input: undefined }, <any> { type: 'a' })).toBe(true);
+  });
+
+  it('compares expressions', () => {
+    const filter = (value: string) => AF.createFilter(
+      pattern('a'),
+      AF.createOperatorExpression('=', [
+        AF.createTermExpression(DF.variable('s')),
+        AF.createTermExpression(DF.literal(value)),
+      ]),
+    );
+    expect(areOperationsEqual(filter('a'), filter('a'))).toBe(true);
+    expect(areOperationsEqual(filter('a'), filter('b'))).toBe(false);
+  });
+
+  it('ignores metadata with cycles, such as source annotations', () => {
+    const source: Record<string, unknown> = {};
+    source.self = source;
+    expect(areOperationsEqual(Object.assign(pattern('a'), { metadata: { scopedSource: source }}), pattern('a')))
+      .toBe(true);
+  });
+
+  it('ignores the metadata of operations and nested operations', () => {
+    expect(areOperationsEqual(
+      Object.assign(AF.createJoin([ Object.assign(pattern('a'), { metadata: { s: 'x' }}) ]), { metadata: { a: 1 }}),
+      Object.assign(AF.createJoin([ Object.assign(pattern('a'), { metadata: { s: 'y' }}) ]), { metadata: { b: 2 }}),
+    )).toBe(true);
+    expect(areOperationsEqual(
+      Object.assign(AF.createJoin([ <Operation> { ...pattern('a'), metadata: { s: 'x' }} ]), { metadata: { a: 1 }}),
+      AF.createJoin([{ ...pattern('a') }]),
+    )).toBe(true);
   });
 });

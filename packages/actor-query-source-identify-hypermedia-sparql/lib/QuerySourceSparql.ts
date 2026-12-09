@@ -1,6 +1,6 @@
 import type { MediatorHttp } from '@comunica/bus-http';
 import type { MediatorQuerySerialize } from '@comunica/bus-query-serialize';
-import { KeysHttp, KeysInitQuery } from '@comunica/context-entries';
+import { KeysHttp, KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { Actor } from '@comunica/core';
 import type {
   Bindings,
@@ -8,6 +8,7 @@ import type {
   ComunicaDataFactory,
   FragmentSelectorShape,
   IActionContext,
+  IAskBatchQuery,
   IDataset,
   IPhysicalQueryPlanNode,
   IQueryBindingsOptions,
@@ -19,15 +20,18 @@ import type {
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { MetadataValidationState } from '@comunica/utils-metadata';
+import { MetadataValidationState, onFirstMetadataRequest } from '@comunica/utils-metadata';
 import {
+  canExpressionBeUndef,
   estimateCardinality,
+  getExpressionBoundVariables,
   getOperationEquivalentQueryString,
   getOriginalSparqlQueryString,
 } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
+import { Parser as SparqlParser } from '@traqula/parser-sparql-1-2';
 import type { AsyncIterator } from 'asynciterator';
-import { TransformIterator, wrap } from 'asynciterator';
+import { ArrayIterator, TransformIterator, wrap } from 'asynciterator';
 import type { ISparqlEndpointFetcherRequestOptions } from 'fetch-sparql-endpoint';
 import { SparqlEndpointFetcher } from 'fetch-sparql-endpoint';
 import { LRUCache } from 'lru-cache';
@@ -39,10 +43,12 @@ export class QuerySourceSparql implements IQuerySource {
    * The query format that endpoints advertise via the `Accept-Query` header when they support HTTP QUERY (RFC 10008).
    */
   public static readonly MEDIATYPE_SPARQL_QUERY = 'application/sparql-query';
+  private static sparqlQueryParser: SparqlParser | undefined;
 
   public readonly referenceValue: string;
   private url: string;
   private readonly urlBackup: string;
+  private readonly urlInitial: string;
   private readonly context: IActionContext;
   private readonly mediatorHttp: MediatorHttp;
   private readonly mediatorQuerySerialize: MediatorQuerySerialize;
@@ -53,6 +59,7 @@ export class QuerySourceSparql implements IQuerySource {
   private readonly defaultGraph?: string;
   private readonly unionDefaultGraph: boolean;
   private readonly propertyFeatures?: Set<string>;
+  private readonly resultPageMultiple: number;
   private readonly datasets?: IDataset[];
   public readonly extensionFunctions?: string[];
   private readonly dataFactory: ComunicaDataFactory;
@@ -61,12 +68,14 @@ export class QuerySourceSparql implements IQuerySource {
 
   private readonly endpointFetcher: SparqlEndpointFetcher;
   private readonly cache: LRUCache<string, QueryResultCardinality> | undefined;
+  private readonly pendingCounts = new Map<string, Promise<QueryResultCardinality>>();
 
   /**
    * The number of HTTP requests made for each physical query plan node.
    */
   private readonly httpRequestsByPlanNode = new WeakMap<IPhysicalQueryPlanNode, number>();
   private httpQueryMethodRejected = false;
+  private readonly countAvoidance?: ICountAvoidance;
 
   public constructor(
     url: string,
@@ -86,9 +95,12 @@ export class QuerySourceSparql implements IQuerySource {
     forceGetIfUrlLengthBelow: number,
     parseUnsupportedVersions: boolean,
     metadata: Record<string, any>,
+    countAvoidance?: ICountAvoidance,
+    resultPageMultiple = 0,
   ) {
     this.referenceValue = urlBackup;
     this.url = url;
+    this.urlInitial = url;
     this.urlBackup = urlBackup;
     this.context = context;
     this.mediatorHttp = mediatorHttp;
@@ -114,6 +126,7 @@ export class QuerySourceSparql implements IQuerySource {
       forceGetIfUrlLengthBelow,
       directPost: metadata.postAccepted && !metadata.postAccepted.includes('application/x-www-form-urlencoded'),
       parseUnsupportedVersions,
+      sparqlQueryParser: QuerySourceSparql.getSparqlQueryParser(),
     });
     this.cache = cacheSize > 0 ?
       new LRUCache<string, QueryResultCardinality>({ max: cacheSize }) :
@@ -126,6 +139,8 @@ export class QuerySourceSparql implements IQuerySource {
     this.datasets = metadata.datasets;
     this.extensionFunctions = metadata.extensionFunctions;
     this.propertyFeatures = metadata.propertyFeatures ? new Set(metadata.propertyFeatures) : undefined;
+    this.countAvoidance = countAvoidance;
+    this.resultPageMultiple = resultPageMultiple;
   }
 
   /**
@@ -155,9 +170,10 @@ export class QuerySourceSparql implements IQuerySource {
     let response = await this.mediatorHttp.mediate({ input, init, context });
     // If we encounter a 404, try our backup URL.
     // After retrying the request with the new URL, we replace the URL for future requests.
-    if (response.status === 404 && this.url !== this.urlBackup) {
-      Actor.getContextLogger(this.context)?.warn(`Encountered a 404 when requesting ${this.url} according to the service description of ${this.urlBackup}. This is a server configuration issue. Retrying the current and modifying future requests to ${this.urlBackup} instead.`);
-      input = (<string> input).replace(this.url, this.urlBackup);
+    if (response.status === 404 && this.urlInitial !== this.urlBackup &&
+      typeof input === 'string' && input.startsWith(this.urlInitial)) {
+      Actor.getContextLogger(this.context)?.warn(`Encountered a 404 when requesting ${this.urlInitial} according to the service description of ${this.urlBackup}. This is a server configuration issue. Retrying the current and modifying future requests to ${this.urlBackup} instead.`);
+      input = `${this.urlBackup}${input.slice(this.urlInitial.length)}`;
       this.url = this.urlBackup;
       this.countHttpRequest(context);
       response = await this.mediatorHttp.mediate({ input, init, context });
@@ -175,6 +191,14 @@ export class QuerySourceSparql implements IQuerySource {
 
   public async getFilterFactor(): Promise<number> {
     return 1;
+  }
+
+  /**
+   * Get the SPARQL query parser that is shared by all endpoint fetchers.
+   */
+  public static getSparqlQueryParser(): SparqlParser {
+    QuerySourceSparql.sparqlQueryParser ??= new SparqlParser({ lexerConfig: { positionTracking: 'onlyOffset' }});
+    return QuerySourceSparql.sparqlQueryParser;
   }
 
   public async getSelectorShape(): Promise<FragmentSelectorShape> {
@@ -255,6 +279,17 @@ export class QuerySourceSparql implements IQuerySource {
     context: IActionContext,
     options?: IQueryBindingsOptions,
   ): BindingsStream {
+    // A blank node in a SPARQL query is a variable, so a bound blank node from an earlier result can not match
+    if (QuerySourceSparql.hasBlankNodeTerms(operationIn)) {
+      const empty = new ArrayIterator<RDF.Bindings>([], { autoStart: false });
+      empty.setProperty('metadata', {
+        state: new MetadataValidationState(),
+        cardinality: { type: 'exact', value: 0, dataset: this.url },
+        variables: algebraUtils.inScopeVariables(operationIn).map(variable => ({ variable, canBeUndef: false })),
+      });
+      return empty;
+    }
+
     // If bindings are passed, modify the operations
     let operationPromise: Promise<Algebra.Operation>;
     if (options?.joinBindings) {
@@ -268,32 +303,93 @@ export class QuerySourceSparql implements IQuerySource {
       operationPromise = Promise.resolve(operationIn);
     }
 
-    const bindings: BindingsStream = new TransformIterator(async() => {
+    const bindings: BindingsStream = new EndedErrorIgnoringIterator(async() => {
       // Prepare queries
       const operation = await operationPromise;
       const variables: RDF.Variable[] = algebraUtils.inScopeVariables(operation);
       // Join bindings modify the operation, so it is no longer equivalent to the original query string.
-      const queryString = options?.joinBindings ? undefined : QuerySourceSparql.getQueryStringAsIs(operation, context);
+      const queryString = options?.joinBindings ?
+        undefined :
+        QuerySourceSparql.getQueryStringAsIs(operation, context);
       const selectQuery: string = queryString ??
         await this.operationToSelectQuery(this.algebraFactory, operation, variables);
       const undefVariables = QuerySourceSparql.getOperationUndefs(operation);
 
       this.reportSourceQuery(context, selectQuery);
-      return this.queryBindingsRemote(this.url, selectQuery, variables, context, undefVariables);
+      const results = await this.queryBindingsRemote(this.url, selectQuery, variables, context, undefVariables);
+      if (queryString !== undefined || this.resultPageMultiple <= 0 ||
+        isKnownOperation(operation, Algebra.Types.SLICE)) {
+        return results;
+      }
+      return this.continuePages(results, operation, variables, context, undefVariables, 0);
     }, { autoStart: false });
     this.attachMetadata(bindings, context, operationPromise);
 
     return bindings;
   }
 
+  /**
+   * Continue the given results of an operation with further pages, if they may have been capped by the endpoint.
+   *
+   * @param page The results of the operation from the given offset.
+   * @param operation The operation.
+   * @param variables The variables of the operation.
+   * @param context The action context.
+   * @param undefVariables Variables that may have undefs.
+   * @param offset The offset of the given results.
+   * @param pageSize The number of results per page, or undefined if the given results are the first ones.
+   */
+  protected continuePages(
+    page: BindingsStream,
+    operation: Algebra.Operation,
+    variables: RDF.Variable[],
+    context: IActionContext,
+    undefVariables: RDF.Variable[],
+    offset: number,
+    pageSize?: number,
+  ): BindingsStream {
+    let count = 0;
+    const counted = page.map((bindings) => {
+      // Only the first further page has an offset equal to its page size.
+      if (count++ === 0 && offset === pageSize) {
+        Actor.getContextLogger(this.context)?.warn(`The endpoint ${this.url} may have capped its results at ${offset}. Requesting further results in pages using OFFSET.`);
+      }
+      return bindings;
+    });
+    const next = new TransformIterator<RDF.Bindings>(async() => {
+      const capped = pageSize === undefined ? count > 0 && count % this.resultPageMultiple === 0 : count === pageSize;
+      if (!capped) {
+        return new ArrayIterator<RDF.Bindings>([], { autoStart: false });
+      }
+      const nextOffset = offset + count;
+      const query = await this.operationToQuery(this.algebraFactory.createSlice(
+        this.algebraFactory.createProject(operation, variables),
+        nextOffset,
+        count,
+      ));
+      this.reportSourceQuery(context, query);
+      const results = await this.queryBindingsRemote(this.url, query, variables, context, undefVariables);
+      return this.continuePages(results, operation, variables, context, undefVariables, nextOffset, count);
+    }, { autoStart: false });
+    const pages = counted.append(next);
+    next.on('error', (error: Error) => pages.destroy(error));
+    return pages;
+  }
+
   public queryQuads(operation: Algebra.Operation, context: IActionContext): AsyncIterator<RDF.Quad> {
-    const quads = wrap<any>((async() => {
+    const request = (async() => {
       const query: string = QuerySourceSparql.getQueryStringAsIs(operation, context) ??
         await this.operationToQuery(operation);
       this.reportSourceQuery(context, query);
-      const rawStream = await this.endpointFetcher.fetchTriples(this.url, query, this.getRequestOptions(context));
-      return rawStream;
-    })(), { autoStart: false, maxBufferSize: Number.POSITIVE_INFINITY });
+      return wrap<RDF.Quad>(await this.endpointFetcher.fetchTriples(this.url, query, this.getRequestOptions(context)));
+    })();
+    request.catch(() => {
+      // Errors are emitted by the stream
+    });
+    const quads: AsyncIterator<RDF.Quad> = new EndedErrorIgnoringIterator<RDF.Quad>(() => request, {
+      autoStart: false,
+      maxBufferSize: Number.POSITIVE_INFINITY,
+    });
     this.attachMetadata(quads, context, Promise.resolve((<Algebra.Operation & { input: any }>operation).input));
     return quads;
   }
@@ -303,12 +399,101 @@ export class QuerySourceSparql implements IQuerySource {
     if (this.operationUsesPropertyFeatures(operation)) {
       return true;
     }
+    if (QuerySourceSparql.hasBlankNodeTerms(operation)) {
+      return false;
+    }
     // Without propertyFeature overlap, perform the actual ASK query.
-    const query: string = QuerySourceSparql.getQueryStringAsIs(operation, context) ??
-      await this.operationToQuery(operation);
+    const queryAsIs = QuerySourceSparql.getQueryStringAsIs(operation, context);
+    const batchEntry = context.get(KeysQueryOperation.askBatchEntry);
+    if (batchEntry && !queryAsIs) {
+      return batchEntry.fill({ operation, context }, queries => this.sendAskQueries(queries));
+    }
+    return this.sendAsk(operation, context, queryAsIs);
+  }
+
+  protected async sendAsk(operation: Algebra.Ask, context: IActionContext, queryAsIs?: string): Promise<boolean> {
+    const query = queryAsIs ?? await this.operationToQuery(operation);
     this.reportSourceQuery(context, query);
-    const promise = this.endpointFetcher.fetchAsk(this.url, query, this.getRequestOptions(context));
-    return promise;
+    return this.endpointFetcher.fetchAsk(this.url, query, this.getRequestOptions(context));
+  }
+
+  /**
+   * Send the given ASK queries of a batch, in a single SELECT query if there are multiple.
+   * @param queries The ASK queries.
+   * @return The answer to each ASK query.
+   */
+  protected async sendAskQueries(queries: IAskBatchQuery[]): Promise<boolean[]> {
+    if (queries.length === 1) {
+      return [ await this.sendAsk(queries[0].operation, queries[0].context) ];
+    }
+    return this.sendAskQueriesAsSelect(queries);
+  }
+
+  /**
+   * Send the given ASK queries in a single SELECT query,
+   * which binds one variable per ASK query to whether its operation has results.
+   * @param batch The ASK queries.
+   * @return The answer to each ASK query.
+   */
+  protected async sendAskQueriesAsSelect(batch: IAskBatchQuery[]): Promise<boolean[]> {
+    const variables = batch.map((_, index) => this.dataFactory.variable(`ask${index}`));
+    let operation: Algebra.Operation = this.algebraFactory.createBgp([]);
+    for (const [ index, entry ] of batch.entries()) {
+      // Some endpoints correlate equally named variables of different EXISTS expressions,
+      // so we make the variables of each ASK query unique.
+      const input = algebraUtils.renameVariables(
+        entry.operation.input,
+        variable => this.dataFactory.variable(`${variable.value}_b${index}`),
+      );
+      operation = this.algebraFactory.createExtend(
+        operation,
+        variables[index],
+        this.algebraFactory.createExistenceExpression(false, input),
+      );
+    }
+    const query = await this.operationToQuery(this.algebraFactory.createProject(operation, variables));
+    for (const entry of batch) {
+      this.reportSourceQuery(entry.context, query);
+    }
+
+    // Each ASK query may be aborted, e.g., on a timeout, so only abort the request once all of them are aborted.
+    const abortSignal = QuerySourceSparql
+      .abortSignalOfAll(batch.map(entry => entry.context.get(KeysHttp.httpAbortSignal)));
+    const context = abortSignal ?
+      batch[0].context.set(KeysHttp.httpAbortSignal, abortSignal) :
+      batch[0].context.delete(KeysHttp.httpAbortSignal);
+    const bindings = await (await this.queryBindingsRemote(this.url, query, variables, context, [])).toArray();
+    return variables.map((variable) => {
+      // Without a valid answer, assume that the operation has results, so that it is not pruned.
+      const value = bindings[0]?.get(variable)?.value;
+      return value !== 'false' && value !== '0';
+    });
+  }
+
+  /**
+   * Create an abort signal that aborts once all given signals have aborted.
+   * @param signals Abort signals, of which some may be undefined.
+   * @return An abort signal, or undefined if a signal is undefined, as that one is never aborted.
+   */
+  public static abortSignalOfAll(signals: (AbortSignal | undefined)[]): AbortSignal | undefined {
+    if (signals.some(signal => !signal)) {
+      return undefined;
+    }
+    const abortController = new AbortController();
+    let pending = signals.length;
+    const onAbort = (): void => {
+      if (--pending === 0) {
+        abortController.abort();
+      }
+    };
+    for (const signal of <AbortSignal[]> signals) {
+      if (signal.aborted) {
+        onAbort();
+      } else {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+    }
+    return abortController.signal;
   }
 
   public async queryVoid(operation: Algebra.Operation, context: IActionContext): Promise<void> {
@@ -324,20 +509,24 @@ export class QuerySourceSparql implements IQuerySource {
     context: IActionContext,
     operationPromise: Promise<Algebra.Operation>,
   ): void {
+    // This may require an expensive COUNT, so it is determined lazily once metadata is requested.
+    onFirstMetadataRequest(target, () => this.determineMetadata(target, context, operationPromise));
+  }
+
+  protected determineMetadata(
+    target: AsyncIterator<any>,
+    context: IActionContext,
+    operationPromise: Promise<Algebra.Operation>,
+  ): void {
     // Emit metadata containing the estimated count
     let variablesCount: MetadataVariable[] = [];
     // eslint-disable-next-line no-async-promise-executor,ts/no-misused-promises
     new Promise<QueryResultCardinality>(async(resolve, reject) => {
       try {
         const operation = await operationPromise;
-        const variablesScoped = algebraUtils.inScopeVariables(operation);
         const countQuery = await this.operationToNormalizedCountQuery(operation);
 
-        const undefVariables = QuerySourceSparql.getOperationUndefs(operation);
-        variablesCount = variablesScoped.map(variable => ({
-          variable,
-          canBeUndef: undefVariables.some(undefVariable => undefVariable.equals(variable)),
-        }));
+        variablesCount = QuerySourceSparql.getOperationMetadataVariables(operation);
 
         const cachedCardinality = this.cache?.get(countQuery);
         if (cachedCardinality) {
@@ -354,58 +543,27 @@ export class QuerySourceSparql implements IQuerySource {
           }
         }
 
-        // Don't send count queries if disabled.
-        if (!this.cardinalityCountQueries) {
+        // Don't send count queries if disabled, if this is the only source of the query,
+        // for patterns that match all triples (unless an exact count is needed),
+        // or if the endpoint did not answer one in time recently.
+        if (!this.cardinalityCountQueries || context.get(KeysQueryOperation.querySources)?.length === 1 ||
+          (QuerySourceSparql.isUnboundPattern(operation) &&
+            !context.get(KeysQueryOperation.exactCardinalityIndicator)) ||
+          this.countAvoidance?.isActive(isKnownOperation(operation, Algebra.Types.PATTERN))) {
           return resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         }
 
-        // Abort the count request on timeout, so that it does not keep occupying the endpoint.
-        const abortController = new AbortController();
-        const existingAbortSignal = context.get(KeysHttp.httpAbortSignal);
-        const countContext = context.set(
-          KeysHttp.httpAbortSignal,
-          existingAbortSignal ?
-            AbortSignal.any([ existingAbortSignal, abortController.signal ]) :
-            abortController.signal,
-        );
-        const timeoutHandler = setTimeout(() => {
-          resolve({
-            type: 'estimate',
-            value: Number.POSITIVE_INFINITY,
-            dataset: this.url,
-          });
-          abortController.abort();
-        }, this.countTimeout);
-        const varCount = this.dataFactory.variable('count');
-        const bindingsStream: BindingsStream = await this
-          .queryBindingsRemote(this.url, countQuery, [ varCount ], countContext, []);
-        bindingsStream
-          .on('data', (bindings: Bindings) => {
-            clearTimeout(timeoutHandler);
-            const count = bindings.get(varCount);
-            const cardinality: QueryResultCardinality = {
-              type: 'estimate',
-              value: Number.POSITIVE_INFINITY,
-              dataset: this.url,
-            };
-            if (count) {
-              const cardinalityValue: number = Number.parseInt(count.value, 10);
-              if (!Number.isNaN(cardinalityValue)) {
-                cardinality.type = 'exact';
-                cardinality.value = cardinalityValue;
-                this.cache?.set(countQuery, cardinality);
-              }
-            }
-            return resolve(cardinality);
-          })
-          .on('error', () => {
-            clearTimeout(timeoutHandler);
-            resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
-          })
-          .on('end', () => {
-            clearTimeout(timeoutHandler);
-            resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
-          });
+        // Identical COUNT queries that are still being sent share one request.
+        let pendingCount = this.pendingCounts.get(countQuery);
+        if (!pendingCount) {
+          pendingCount = this.sendCountQuery(context, operation, countQuery);
+          this.pendingCounts.set(countQuery, pendingCount);
+          const removePendingCount = (): void => {
+            this.pendingCounts.delete(countQuery);
+          };
+          pendingCount.then(removePendingCount, removePendingCount);
+        }
+        return resolve(await pendingCount);
       } catch (error: unknown) {
         reject(error);
       }
@@ -423,6 +581,72 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   /**
+   * Send a COUNT query, and determine the cardinality from its result.
+   * If the request fails or the result is invalid, the cardinality is infinite.
+   * @param context The context of the query that needs the COUNT.
+   * @param operation The operation of the COUNT query.
+   * @param countQuery The COUNT query.
+   */
+  protected async sendCountQuery(
+    context: IActionContext,
+    operation: Algebra.Operation,
+    countQuery: string,
+  ): Promise<QueryResultCardinality> {
+    // On timeout, the request is aborted, so that it does not keep occupying the endpoint.
+    const httpTimeout = context.get(KeysHttp.httpTimeout);
+    const countContext = context
+      .set(KeysHttp.httpTimeout, httpTimeout ? Math.min(httpTimeout, this.countTimeout) : this.countTimeout)
+      .set(KeysHttp.httpBodyTimeout, true);
+    const varCount = this.dataFactory.variable('count');
+    let bindingsStream: BindingsStream;
+    try {
+      bindingsStream = await this.queryBindingsRemote(this.url, countQuery, [ varCount ], countContext, []);
+    } catch {
+      this.activateCountAvoidance(context, operation);
+      return { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url };
+    }
+    return new Promise<QueryResultCardinality>((resolve) => {
+      bindingsStream
+        .on('data', (bindings: Bindings) => {
+          const count = bindings.get(varCount);
+          const cardinality: QueryResultCardinality = {
+            type: 'estimate',
+            value: Number.POSITIVE_INFINITY,
+            dataset: this.url,
+          };
+          if (count) {
+            const cardinalityValue: number = Number.parseInt(count.value, 10);
+            if (!Number.isNaN(cardinalityValue)) {
+              cardinality.type = 'exact';
+              cardinality.value = cardinalityValue;
+              this.cache?.set(countQuery, cardinality);
+            }
+          }
+          resolve(cardinality);
+        })
+        .on('error', () => {
+          resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
+          this.activateCountAvoidance(context, operation);
+        })
+        .on('end', () => {
+          resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
+        });
+    });
+  }
+
+  /**
+   * Stop sending COUNT queries to the endpoint for a while, after one failed or took too long,
+   * unless the query that sent it was aborted.
+   * @param context The context of the query that sent the COUNT query.
+   * @param operation The operation of the COUNT query.
+   */
+  protected activateCountAvoidance(context: IActionContext, operation: Algebra.Operation): void {
+    if (!context.get(KeysHttp.httpAbortSignal)?.aborted) {
+      this.countAvoidance?.activate(isKnownOperation(operation, Algebra.Types.PATTERN));
+    }
+  }
+
+  /**
    * Convert an algebra operation into a query string, and if the operation is a simple triple pattern,
    * then also replace any variables with s, p, and o to increase the chance of cache hits.
    * @param {Algebra.Operation} operation The operation to convert into a query string.
@@ -434,6 +658,7 @@ export class QuerySourceSparql implements IQuerySource {
         operation.subject.termType === 'Variable' ? this.dataFactory.variable('s') : operation.subject,
         operation.predicate.termType === 'Variable' ? this.dataFactory.variable('p') : operation.predicate,
         operation.object.termType === 'Variable' ? this.dataFactory.variable('o') : operation.object,
+        operation.graph.termType === 'Variable' ? this.dataFactory.variable('g') : operation.graph,
       ) :
       operation;
     return await this.operationToCountQuery(
@@ -537,21 +762,114 @@ export class QuerySourceSparql implements IQuerySource {
     operation: Algebra.Operation,
     addBindings: { bindings: BindingsStream; metadata: MetadataBindings },
   ): Promise<Algebra.Operation> {
-    const bindings = await addBindings.bindings.toArray();
+    // A blank node from an earlier result can not match, and can not be passed in VALUES
+    const bindings = (await addBindings.bindings.toArray())
+      .filter(binding => ![ ...binding ].some(([ , value ]) => value.termType === 'BlankNode'));
 
     switch (bindMethod) {
       case 'values':
-        return algebraFactory.createJoin([
-          algebraFactory.createValues(
-            addBindings.metadata.variables.map(v => v.variable),
-            bindings.map(binding => Object.fromEntries([ ...binding ]
-              .map(([ key, value ]) => [ key.value, <RDF.Literal | RDF.NamedNode> value ]))),
-          ),
-          operation,
-        ], false);
+        return QuerySourceSparql.joinValues(algebraFactory, algebraFactory.createValues(
+          addBindings.metadata.variables.map(v => v.variable),
+          bindings.map(binding => Object.fromEntries([ ...binding ]
+            .map(([ key, value ]) => [ key.value, <RDF.Literal | RDF.NamedNode> value ]))),
+        ), operation);
       case 'union': { throw new Error('Not implemented yet: "union" case'); }
       case 'filter': { throw new Error('Not implemented yet: "filter" case'); }
     }
+  }
+
+  /**
+   * Join values with an operation.
+   * @param algebraFactory The algebra factory.
+   * @param values The values.
+   * @param operation The operation to join with.
+   */
+  public static joinValues(
+    algebraFactory: AlgebraFactory,
+    values: Algebra.Values,
+    operation: Algebra.Operation,
+  ): Algebra.Operation {
+    switch (operation.type) {
+      case Algebra.Types.FILTER: {
+        const filter = <Algebra.Filter> operation;
+        if (!QuerySourceSparql.usesVariables(filter.expression, values.variables)) {
+          return algebraFactory.createFilter(
+            QuerySourceSparql.joinValues(algebraFactory, values, filter.input),
+            filter.expression,
+          );
+        }
+        break;
+      }
+      case Algebra.Types.EXTEND: {
+        const extend = <Algebra.Extend> operation;
+        if (!QuerySourceSparql.usesVariables([ extend.variable, extend.expression ], values.variables)) {
+          return algebraFactory.createExtend(
+            QuerySourceSparql.joinValues(algebraFactory, values, extend.input),
+            extend.variable,
+            extend.expression,
+          );
+        }
+        break;
+      }
+      case Algebra.Types.JOIN: {
+        const hoisted = QuerySourceSparql.hoistJoinFilters(algebraFactory, <Algebra.Join> operation, values.variables);
+        if (hoisted) {
+          return QuerySourceSparql.joinValues(algebraFactory, values, hoisted);
+        }
+        break;
+      }
+    }
+    return algebraFactory.createJoin([ values, operation ], false);
+  }
+
+  /**
+   * Check if any of the given variables occurs in the given value.
+   * @param value A value, such as an operation, an expression, or an array of these.
+   * @param variables The variables to look for.
+   */
+  public static usesVariables(value: object, variables: RDF.Variable[]): boolean {
+    const names = algebraUtils.getVariableNames(value);
+    return variables.some(variable => names.has(variable.value));
+  }
+
+  /**
+   * Move filters out of the entries of a join, so that they apply to the whole join.
+   * @param algebraFactory The algebra factory.
+   * @param join The join.
+   * @param variables Variables that the moved filters may not use.
+   * @return The join wrapped in the moved filters, or undefined if no filters were moved.
+   */
+  public static hoistJoinFilters(
+    algebraFactory: AlgebraFactory,
+    join: Algebra.Join,
+    variables: RDF.Variable[],
+  ): Algebra.Operation | undefined {
+    const expressions: Algebra.Expression[] = [];
+    const inputs = join.input.map((entry, index) => {
+      const otherVariables = new Set(join.input
+        .filter((_, otherIndex) => otherIndex !== index)
+        .flatMap(other => algebraUtils.inScopeVariables(other).map(variable => variable.value)));
+      const boundVariables = algebraUtils.getBoundVariableNames(entry);
+      let input = entry;
+      while (input.type === Algebra.Types.FILTER) {
+        const expression = (<Algebra.Filter> input).expression;
+        if (QuerySourceSparql.usesVariables(expression, variables) || [ ...algebraUtils.getVariableNames(expression) ]
+          .some(name => otherVariables.has(name) && !boundVariables.has(name))) {
+          break;
+        }
+        expressions.push(expression);
+        input = (<Algebra.Filter> input).input;
+      }
+      return input;
+    });
+    if (expressions.length === 0) {
+      return undefined;
+    }
+    // Keep nested filters of an entry in their original order
+    return expressions.reduceRight<Algebra.Operation>(
+      (operation, expression) => algebraFactory.createFilter(operation, expression),
+      algebraFactory.createJoin(inputs, false),
+    );
   }
 
   /**
@@ -627,20 +945,86 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   /**
+   * Check if the given operation contains blank nodes as terms.
+   * @param operation An operation.
+   */
+  public static hasBlankNodeTerms(operation: Algebra.Operation): boolean {
+    let found = false;
+    const check = (terms: RDF.Term[]): void => {
+      found ||= terms.some(term => term.termType === 'BlankNode');
+    };
+    algebraUtils.visitOperation(operation, {
+      [Algebra.Types.PATTERN]: { preVisitor: (pattern) => {
+        check([ pattern.subject, pattern.predicate, pattern.object, pattern.graph ]);
+        return { continue: false };
+      } },
+      [Algebra.Types.PATH]: { preVisitor: (path) => {
+        check([ path.subject, path.object, path.graph ]);
+        return { continue: false };
+      } },
+      [Algebra.Types.EXPRESSION]: { preVisitor: (expression) => {
+        if (expression.subType === Algebra.ExpressionTypes.TERM) {
+          check([ expression.term ]);
+        }
+        return { continue: !found };
+      } },
+    });
+    return found;
+  }
+
+  /**
+   * Check if the given operation is a pattern of only variables, in the default graph or a variable graph.
+   * @param operation An operation.
+   */
+  public static isUnboundPattern(operation: Algebra.Operation): boolean {
+    return isKnownOperation(operation, Algebra.Types.PATTERN) &&
+      operation.subject.termType === 'Variable' &&
+      operation.predicate.termType === 'Variable' &&
+      operation.object.termType === 'Variable' &&
+      (operation.graph.termType === 'Variable' || operation.graph.termType === 'DefaultGraph');
+  }
+
+  /**
+   * Obtain the in-scope variables of the given operation, annotated with whether they may be undefined.
+   * @param operation A query operation.
+   * @return The metadata variables of the operation.
+   */
+  public static getOperationMetadataVariables(operation: Algebra.Operation): MetadataVariable[] {
+    const undefVariables = QuerySourceSparql.getOperationUndefs(operation);
+    return algebraUtils.inScopeVariables(operation).map(variable => ({
+      variable,
+      canBeUndef: undefVariables.some(undefVariable => undefVariable.equals(variable)),
+    }));
+  }
+
+  /**
    * Check if the given operation may produce undefined values.
    * @param operation
    */
   public static getOperationUndefs(operation: Algebra.Operation): RDF.Variable[] {
     const variables: RDF.Variable[] = [];
     algebraUtils.visitOperation(operation, {
-      [Algebra.Types.LEFT_JOIN]: { preVisitor: (subOperation) => {
-        const left = algebraUtils.inScopeVariables(subOperation.input[0]);
-        const right = algebraUtils.inScopeVariables(subOperation.input[1]);
-        for (const varRight of right) {
-          if (!left.some(varLeft => varLeft.equals(varRight))) {
-            variables.push(varRight);
-          }
+      [Algebra.Types.EXTEND]: { preVisitor: (extend) => {
+        if (canExpressionBeUndef(
+          extend.expression,
+          () => QuerySourceSparql.getOperationMetadataVariables(extend.input),
+        )) {
+          variables.push(extend.variable);
         }
+        return {};
+      } },
+      [Algebra.Types.FILTER]: { preVisitor: (filter) => {
+        const boundVariables = getExpressionBoundVariables(filter.expression);
+        variables.push(...QuerySourceSparql.getOperationUndefs(filter.input)
+          .filter(variable => !boundVariables.some(boundVariable => boundVariable.equals(variable))));
+        return { continue: false };
+      } },
+      [Algebra.Types.LEFT_JOIN]: { preVisitor: (subOperation) => {
+        variables.push(...QuerySourceSparql.getOperationUndefs(subOperation.input[0]));
+        variables.push(...QuerySourceSparql.getVariablesOutOfScope(
+          algebraUtils.inScopeVariables(subOperation.input[1]),
+          subOperation.input[0],
+        ));
         return { continue: false };
       } },
       [Algebra.Types.VALUES]: { preVisitor: (values) => {
@@ -661,8 +1045,24 @@ export class QuerySourceSparql implements IQuerySource {
         }
         return {};
       } },
+      [Algebra.Types.PROJECT]: { preVisitor: (project) => {
+        // Projected variables that the input does not bind are always undefined.
+        variables.push(...QuerySourceSparql.getVariablesOutOfScope(project.variables, project.input));
+        return {};
+      } },
     });
     return uniqTerms(variables);
+  }
+
+  /**
+   * Obtain the given variables that are not in scope of the given operation.
+   * @param variables The variables to filter.
+   * @param operation The operation whose in-scope variables are excluded.
+   * @return The variables that are not in scope of the operation.
+   */
+  private static getVariablesOutOfScope(variables: RDF.Variable[], operation: Algebra.Operation): RDF.Variable[] {
+    const scopedVariables = algebraUtils.inScopeVariables(operation);
+    return variables.filter(variable => !scopedVariables.some(scopedVariable => scopedVariable.equals(variable)));
   }
 
   /**
@@ -684,7 +1084,25 @@ export class QuerySourceSparql implements IQuerySource {
     // Index undef variables
     const undefVariablesSet = new Set(undefVariables.map(v => v.value));
 
-    const rawStream = await this.endpointFetcher.fetchBindings(endpoint, query, this.getRequestOptions(context));
+    // Abort request if its results are not fully consumed (e.g., with a LIMIT)
+    const abortController = new AbortController();
+    const rawStream = await this.endpointFetcher.fetchBindings(
+      endpoint,
+      query,
+      this.getRequestOptions(QuerySourceSparql.withAbortSignal(context, abortController.signal)),
+    );
+    let ended = false;
+    rawStream.on('end', () => {
+      ended = true;
+    });
+    rawStream.on('close', () => {
+      if (!ended) {
+        rawStream.on('error', () => {
+          // Do nothing
+        });
+        abortController.abort();
+      }
+    });
 
     const wrapped = wrap<any>(rawStream, { autoStart: false, maxBufferSize: Number.POSITIVE_INFINITY });
     return wrapped.map<RDF.Bindings>((rawData: Record<string, RDF.Term>) => {
@@ -699,7 +1117,48 @@ export class QuerySourceSparql implements IQuerySource {
     });
   }
 
+  /**
+   * Add an abort signal to a context, in addition to its existing abort signal, if any.
+   * @param context A context.
+   * @param signal An abort signal.
+   */
+  public static withAbortSignal(context: IActionContext, signal: AbortSignal): IActionContext {
+    const existingAbortSignal = context.get(KeysHttp.httpAbortSignal);
+    return context.set(
+      KeysHttp.httpAbortSignal,
+      existingAbortSignal ? AbortSignal.any([ existingAbortSignal, signal ]) : signal,
+    );
+  }
+
   public toString(): string {
     return `QuerySourceSparql(${this.url})`;
+  }
+}
+
+/**
+ * Determines if COUNT queries should not be sent to an endpoint.
+ */
+export interface ICountAvoidance {
+  /**
+   * If no COUNT queries should be sent to an endpoint.
+   * @param pattern If the COUNT query is over a single pattern.
+   */
+  isActive: (pattern: boolean) => boolean;
+  /**
+   * Stop sending COUNT queries to the endpoint for a while.
+   * @param pattern If the COUNT query was over a single pattern.
+   */
+  activate: (pattern: boolean) => void;
+}
+
+/**
+ * A transform iterator that emits no errors once it has ended or was destroyed.
+ */
+class EndedErrorIgnoringIterator<S, D = S> extends TransformIterator<S, D> {
+  public override emit(event: string | symbol, ...args: any[]): boolean {
+    if (event === 'error' && this.done) {
+      return false;
+    }
+    return super.emit(event, ...args);
   }
 }

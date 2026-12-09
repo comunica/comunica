@@ -61,9 +61,6 @@ export class ActorRdfJoinHash extends ActorRdfJoin<IActorRdfJoinHashTestSideData
             iterator.push(bindings);
           });
           buffer.bindingsStream.on('end', resolve);
-          buffer.bindingsStream.on('error', (error) => {
-            bindingsStream.emit('error', error);
-          });
         });
 
         // Start our left-hand iterator and try to join with the index
@@ -86,6 +83,7 @@ export class ActorRdfJoinHash extends ActorRdfJoin<IActorRdfJoinHashTestSideData
           output.bindingsStream.destroy();
         },
       });
+      buffer.bindingsStream.on('error', error => bindingsStream.emit('error', error));
     } else {
       /* Don't handle undefined values in bindings */
       const { hashFunction } = await this.mediatorHashBindings.mediate({ context: action.context });
@@ -129,8 +127,9 @@ export class ActorRdfJoinHash extends ActorRdfJoin<IActorRdfJoinHashTestSideData
       iterations,
       persistedItems: metadatas[0].cardinality.value,
       blockingItems: metadatas[0].cardinality.value,
-      requestTime: requestInitialTimes[0] + metadatas[0].cardinality.value * requestItemTimes[0] +
-        requestInitialTimes[1] + metadatas[1].cardinality.value * requestItemTimes[1],
+      requestTime: requestInitialTimes[0] +
+        ActorRdfJoin.getRequestItemsTime(metadatas[0].cardinality.value, requestItemTimes[0]) +
+        requestInitialTimes[1] + ActorRdfJoin.getRequestItemsTime(metadatas[1].cardinality.value, requestItemTimes[1]),
     }, { ...sideData, entriesSorted });
   }
 }

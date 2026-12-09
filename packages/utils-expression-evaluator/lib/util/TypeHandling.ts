@@ -56,6 +56,7 @@ export const extensionTableInput: Record<KnownLiteralTypes, OverrideType> = {
   [TypeURL.XSD_DECIMAL]: TypeAlias.SPARQL_NUMERIC,
 
   // Decimal types
+  // Types derived from xsd:integer also need a value range in INTEGER_RANGES (Parsing.ts)
   [TypeURL.XSD_INTEGER]: TypeURL.XSD_DECIMAL,
 
   [TypeURL.XSD_NON_POSITIVE_INTEGER]: TypeURL.XSD_INTEGER,

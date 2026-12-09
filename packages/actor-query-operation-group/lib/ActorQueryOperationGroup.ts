@@ -14,8 +14,10 @@ import type {
 } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { ClosableTransformIterator } from '@comunica/utils-iterator';
 import { getGroupOutputCardinality, getSafeBindings } from '@comunica/utils-query-operation';
-import { ArrayIterator, TransformIterator } from 'asynciterator';
+import type * as RDF from '@rdfjs/types';
+import { ArrayIterator } from 'asynciterator';
 import { GroupsState } from './GroupsState';
 
 /**
@@ -35,6 +37,18 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
     return passTestVoid();
   }
 
+  /**
+   * Check if the given group operation only counts all bindings of its input, without grouping.
+   * @param operation A group operation.
+   */
+  public static isCountAll(operation: Algebra.Group): boolean {
+    return operation.variables.length === 0 &&
+      operation.aggregates.length === 1 &&
+      operation.aggregates[0].aggregator === 'count' &&
+      !operation.aggregates[0].distinct &&
+      operation.aggregates[0].expression.subType === 'wildcard';
+  }
+
   public async runOperation(operation: Algebra.Group, context: IActionContext):
   Promise<IQueryOperationResult> {
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
@@ -42,22 +56,51 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
 
     // Get result stream for the input query
     const { input, aggregates } = operation;
-    const outputRaw = await this.mediatorQueryOperation
-      .mediate({ operation: input, context: context.delete(KeysQueryOperation.limitIndicator) });
+    const countAll = ActorQueryOperationGroup.isCountAll(operation);
+    const outputRaw = await this.mediatorQueryOperation.mediate({
+      operation: input,
+      context: context.delete(KeysQueryOperation.limitIndicator)
+        .set(KeysQueryOperation.exactCardinalityIndicator, countAll),
+    });
     const output = getSafeBindings(outputRaw);
 
     // The variables in scope are the variables on which we group, i.e. pattern.variables.
     // For 'GROUP BY ?x, ?z', this is [?x, ?z], for 'GROUP by expr(?x) as ?e' this is [?e].
     // But also in scope are the variables defined by the aggregations, since GROUP has to handle this.
-    const variables: MetadataVariable[] = [
-      ...operation.variables,
-      ...aggregates.map(agg => agg.variable),
-    ].map(variable => ({ variable, canBeUndef: false }));
+    const aggregateVariables: MetadataVariable[] = aggregates.map(aggregate => ({
+      variable: aggregate.variable,
+      canBeUndef: ActorQueryOperationGroup.canAggregateBeUndef(aggregate),
+    }));
 
-    const variablesInner = (await output.metadata()).variables.map(v => v.variable);
+    const metadataInner = await output.metadata();
+    const variablesInner = metadataInner.variables.map(v => v.variable);
+
+    // If a count-star without grouping was requested,
+    // we use the metadata's cardinality if it is exact, which is much cheaper.
+    if (countAll && metadataInner.cardinality.type === 'exact') {
+      output.bindingsStream.destroy();
+      const count = dataFactory.literal(
+        String(metadataInner.cardinality.value),
+        dataFactory.namedNode('http://www.w3.org/2001/XMLSchema#integer'),
+      );
+      return {
+        type: 'bindings',
+        bindingsStream: new ArrayIterator<RDF.Bindings>(
+          [ bindingsFactory.bindings([[ aggregates[0].variable, count ]]) ],
+          { autoStart: false },
+        ),
+        metadata: async() => ({
+          ...metadataInner,
+          cardinality: { type: 'exact', value: 1 },
+          variables: aggregateVariables,
+          termOrder: undefined,
+          canSeek: undefined,
+        }),
+      };
+    }
 
     // Wrap a new promise inside an iterator that completes when the stream has ended or when an error occurs
-    const bindingsStream = new TransformIterator(() => new Promise<BindingsStream>((resolve, reject) => {
+    const bindingsStream = new ClosableTransformIterator(() => new Promise<BindingsStream>((resolve, reject) => {
       const groups = new GroupsState(
         operation,
         this.mediatorBindingsAggregatorFactory,
@@ -89,7 +132,10 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
       output.bindingsStream.on('data', (bindings) => {
         groups.consumeBindings(bindings).catch(reject);
       });
-    }), { autoStart: false });
+    }), {
+      autoStart: false,
+      onClose: () => output.bindingsStream.destroy(),
+    });
 
     return {
       type: 'bindings',
@@ -97,6 +143,15 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
       // Groups are not emitted in the term order of the input, and aggregates may reuse its variable names
       metadata: async() => {
         const inputMetadata = await output.metadata();
+        // Grouping variables keep the undef-ness of the input.
+        const variables: MetadataVariable[] = [
+          ...operation.variables.map(variable => ({
+            variable,
+            canBeUndef: inputMetadata.variables
+              .find(inputVariable => inputVariable.variable.equals(variable))?.canBeUndef ?? true,
+          })),
+          ...aggregateVariables,
+        ];
         return {
           ...inputMetadata,
           cardinality: getGroupOutputCardinality(operation, inputMetadata.cardinality),
@@ -106,6 +161,21 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
         };
       },
     };
+  }
+
+  /**
+   * Determine if an aggregate may leave its variable unbound, which happens when it errors or has no value for an
+   * empty group.
+   * @param aggregate An aggregate of the group operation.
+   * @return False for COUNT over a wildcard or a term, which can not error and count to 0 on empty groups,
+   * true otherwise.
+   */
+  public static canAggregateBeUndef(aggregate: Algebra.BoundAggregate): boolean {
+    if (aggregate.aggregator !== 'count') {
+      return true;
+    }
+    const { subType } = aggregate.expression;
+    return subType !== Algebra.ExpressionTypes.WILDCARD && subType !== Algebra.ExpressionTypes.TERM;
   }
 }
 

@@ -244,8 +244,9 @@ export class ActorRdfJoinMultiSmallestFilterBindings extends ActorRdfJoin {
         second.metadata.cardinality.value * cardinalityRemaining,
       persistedItems: first.metadata.cardinality.value,
       blockingItems: first.metadata.cardinality.value,
-      requestTime: requestInitialTimes[0] + metadatas[0].cardinality.value * requestItemTimes[0] +
-        requestInitialTimes[1] + cardinalityRemaining * requestItemTimes[1],
+      requestTime: requestInitialTimes[0] +
+        ActorRdfJoin.getRequestItemsTime(metadatas[0].cardinality.value, requestItemTimes[0]) +
+        requestInitialTimes[1] + ActorRdfJoin.getRequestItemsTime(cardinalityRemaining, requestItemTimes[1]),
     }, sideData);
   }
 }

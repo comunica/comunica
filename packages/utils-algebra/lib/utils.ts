@@ -12,7 +12,18 @@ import type {
   VisitContext,
 } from '@traqula/core';
 import { forEveryNodeType, TransformerSubTyped, visitOnlyKnownKeys } from '@traqula/core';
-import type { Construct, DeleteInsert, DistinctTerms, KnownOperation, Nodes, Operation, Path } from './Algebra';
+import { uniqTerms } from 'rdf-terms';
+import type {
+  Construct,
+  DeleteInsert,
+  DistinctTerms,
+  Expression,
+  KnownOperation,
+  Nodes,
+  Operation,
+  Path,
+  Values,
+} from './Algebra';
 import { TypesComunica } from './TypesComunica';
 
 export const resolveIRI = algebraUtils.resolveIRI;
@@ -459,17 +470,102 @@ export function getSubOperations(operation: Operation): Operation[] {
 
 /**
  * Detects all in-scope variables.
- * In practice this means iterating through the entire algebra tree, finding all variables,
- * and stopping when a project function is found.
- * @param {Operation} op Input algebra tree.
- * @param visitor the visitor to be used to traverse the various nodes.
- *        Allows you to provide a visitor with different default preVisitor cotexts.
- * @returns {RDF.Variable[]} List of unique in-scope variables.
+ * Those bound by the operation types Comunica adds to the algebra come last.
+ * @param op Input algebra tree.
+ * @param visitor The visitor traversing the operations, allowing different default pre-visitor contexts.
+ * @return List of unique in-scope variables.
  */
 export const inScopeVariables: typeof algebraUtils.inScopeVariables =
-  (op: Operation, visitor = <typeof algebraUtils.visitOperation>visitOperation): RDF.Variable[] =>
-    algebraUtils.inScopeVariables(op, (startObject, nodeCallBacks) =>
-      visitor(startObject, ignoreDefaultKeys(nodeCallBacks)));
+  (op: Operation, visitor = <typeof algebraUtils.visitOperation>visitOperation): RDF.Variable[] => {
+    const comunicaTypesVariables: RDF.Variable[] = [];
+
+    // TS enforcement that all registered Comunica owned operators are registered here
+    const comunicaTypesCallBacks: Required<Pick<Parameters<typeof visitOperation>[1], TypesComunica>> = {
+      [TypesComunica.NODES]: { visitor(nodes) {
+        algebraUtils.forEachTermVariable(nodes.graph, variable => comunicaTypesVariables.push(variable));
+        comunicaTypesVariables.push(nodes.variable);
+      } },
+      [TypesComunica.DISTINCT_TERMS]: { visitor(distinctTerms) {
+        comunicaTypesVariables.push(...distinctTerms.variables);
+      } },
+    };
+
+    const variables = algebraUtils
+      .inScopeVariables(op, (startObject, nodeCallBacks) =>
+        visitor(startObject, Object.assign(ignoreDefaultKeys(nodeCallBacks), comunicaTypesCallBacks)));
+
+    return uniqTerms([ ...variables, ...comunicaTypesVariables ]);
+  };
+
+/**
+ * Determine the names of all variables that occur in the given value, such as operations or expressions,
+ * including the variables of expressions and of the operations of EXISTS expressions.
+ * Unlike {@link inScopeVariables}, this includes variables that are not in scope,
+ * such as variables that only occur in the expression of a filter.
+ * @param value A value, such as an operation, an expression, or an array of these.
+ * @return The names of the variables.
+ */
+export function getVariableNames(value: object): Set<string> {
+  const names = new Set<string>();
+  transformer.visitObject(value, (child: any) => {
+    if (child.termType === 'Variable') {
+      names.add(child.value);
+    }
+  });
+  return names;
+}
+
+/**
+ * Rename all variables that occur in the given operation or expression.
+ * @param value An operation or an expression.
+ * @param rename A function that maps each variable to a new variable.
+ * @return A copy of the operation or expression with renamed variables.
+ */
+export function renameVariables<T extends Operation | Expression>(
+  value: T,
+  rename: (variable: RDF.Variable) => RDF.Variable,
+): T {
+  return <T> transformer.transformObject(value, (copy: any, original: any) => {
+    if (copy.termType === 'Variable') {
+      return rename(original);
+    }
+    // The bindings of VALUES are keyed by the names of its variables.
+    if (copy.type === Types.VALUES) {
+      const names = new Map((<Values> original).variables
+        .map((variable, index) => [ variable.value, copy.variables[index].value ]));
+      copy.bindings = (<Values> copy).bindings.map(binding => Object.fromEntries(Object.entries(binding)
+        .map(([ name, term ]) => [ names.get(name), term ])));
+    }
+    return copy;
+  });
+}
+
+/**
+ * Determine the names of the variables that are bound in every solution of the given operation.
+ * Unlike {@link inScopeVariables}, this leaves out variables that may be unbound, such as those of OPTIONALs.
+ * This only looks into patterns, paths, BGPs, joins, filters, BINDs, and the left side of OPTIONALs,
+ * so it can leave out variables of other operations that are always bound.
+ * @param operation An operation.
+ * @return The names of the variables.
+ */
+export function getBoundVariableNames(operation: Operation): Set<string> {
+  if (isKnownOperation(operation, Types.PATTERN) || isKnownOperation(operation, Types.BGP)) {
+    return getVariableNames(operation);
+  }
+  if (isKnownOperation(operation, Types.PATH)) {
+    return getVariableNames([ operation.subject, operation.object, operation.graph ]);
+  }
+  if (isKnownOperation(operation, Types.JOIN)) {
+    return new Set(operation.input.flatMap(input => [ ...getBoundVariableNames(input) ]));
+  }
+  if (isKnownOperation(operation, Types.FILTER) || isKnownOperation(operation, Types.EXTEND)) {
+    return getBoundVariableNames(operation.input);
+  }
+  if (isKnownOperation(operation, Types.LEFT_JOIN)) {
+    return getBoundVariableNames(operation.input[0]);
+  }
+  return new Set();
+}
 
 type VisitCallBacks = Parameters<typeof algebraUtils.visitOperation>[1];
 
@@ -498,6 +594,38 @@ function ignoreDefaultKeys(nodeCallBacks: VisitCallBacks): VisitCallBacks {
 export function withMetadata<T extends Operation>(op: T): T & { metadata: Record<string, unknown> } {
   op.metadata ??= {};
   return <T & { metadata: Record<string, unknown> }> op;
+}
+
+/**
+ * Copy the metadata of an operation to an operation that replaces it, if it has metadata.
+ * @param op The operation to copy the metadata to, which is mutated.
+ * @param original The operation to copy the metadata from.
+ * @return The given operation.
+ */
+export function copyMetadata<T extends Operation>(op: T, original: Operation): T {
+  if (original.metadata) {
+    op.metadata = original.metadata;
+  }
+  return op;
+}
+
+/**
+ * Check if two operations are equal, ignoring the metadata of them and of their nested operations,
+ * such as source annotations.
+ * TODO: should we have a proper `equals` utility in Traqula?
+ * @param operationA An operation.
+ * @param operationB An operation.
+ */
+export function areOperationsEqual(operationA: Operation, operationB: Operation): boolean {
+  return serializeOperationWithoutMetadata(operationA) === serializeOperationWithoutMetadata(operationB);
+}
+
+/**
+ * Canonically serialize an operation, excluding metadata.
+ * @param operation An operation.
+ */
+export function serializeOperationWithoutMetadata(operation: Operation): string {
+  return JSON.stringify(operation, (key, value) => key === 'metadata' ? undefined : value);
 }
 
 /**

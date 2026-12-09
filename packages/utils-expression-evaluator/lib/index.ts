@@ -98,6 +98,7 @@ export {
   parseYearMonthDuration,
   parseXSDDecimal,
   parseXSDFloat,
+  parseXSDInteger,
   parseDate,
 } from './util/Parsing';
 export {
