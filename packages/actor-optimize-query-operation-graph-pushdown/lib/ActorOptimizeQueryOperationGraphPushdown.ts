@@ -32,19 +32,20 @@ export class ActorOptimizeQueryOperationGraphPushdown extends ActorOptimizeQuery
 
   public async run(action: IActionOptimizeQueryOperation): Promise<IActorOptimizeQueryOperationOutput> {
     if (!algebraUtils.hasOperationType(action.operation, [ Algebra.Types.GRAPH ])) {
+      // Only optimizes if operation contains a GRAPH operation in subtree
       return { operation: action.operation, context: action.context };
     }
-    const algebraFactory = new AlgebraFactory(action.context.getSafe(KeysInitQuery.dataFactory));
 
+    const algebraFactory = new AlgebraFactory(action.context.getSafe(KeysInitQuery.dataFactory));
     // Nested GRAPH operations are handled first, so each GRAPH operation only sees the ones that could not be pushed.
     const operation = algebraUtils.mapOperation(action.operation, {
-      [Algebra.Types.GRAPH]: {
-        transform: graph =>
-          ActorOptimizeQueryOperationGraphPushdown.getActiveGraphDependence(graph.input, graph.name) === 'matching' ?
-            scopeOperationToGraph(graph.input, graph.name, algebraFactory) :
-            graph,
+      [Algebra.Types.GRAPH]: { transform: graphOp =>
+        ActorOptimizeQueryOperationGraphPushdown.getActiveGraphDependence(graphOp.input, graphOp.name) === 'matching' ?
+          scopeOperationToGraph(graphOp.input, graphOp.name, algebraFactory) :
+          graphOp,
       },
     });
+
     return { operation, context: action.context };
   }
 
@@ -60,81 +61,113 @@ export class ActorOptimizeQueryOperationGraphPushdown extends ActorOptimizeQuery
     operation: Algebra.Operation,
     graphName: RDF.Variable | RDF.NamedNode,
   ): ActiveGraphDependence {
-    const dependenceOf = (subOperation: Algebra.Operation): ActiveGraphDependence =>
-      ActorOptimizeQueryOperationGraphPushdown.getActiveGraphDependence(subOperation, graphName);
-    const isDefaultGraph = (graph: RDF.Term): boolean => graph.termType === 'DefaultGraph';
+    function dependenceOf(subOperation: Algebra.Operation): ActiveGraphDependence {
+      return ActorOptimizeQueryOperationGraphPushdown.getActiveGraphDependence(subOperation, graphName);
+    }
+    function isDefaultGraph(graph: RDF.Term): graph is RDF.DefaultGraph {
+      return graph.termType === 'DefaultGraph';
+    }
+
     // A graph variable is only bound after evaluating the GRAPH operation,
     // which expressions and optional solutions that use this variable could observe.
     const isGraphVariable = graphName.termType === 'Variable';
-    const usesGraphVariable = (value: unknown): boolean => isGraphVariable &&
-      ActorOptimizeQueryOperationGraphPushdown.containsVariable(value, graphName);
+    function containsOurGraphVariable(value: unknown): boolean {
+      return isGraphVariable && ActorOptimizeQueryOperationGraphPushdown.containsVariable(value, graphName);
+    }
+
     // The dependence of solutions that an expression is evaluated for.
     // EXISTS is evaluated over the selected graph, which only solutions that bind a pushed graph variable identify.
-    const dependenceWithExpression = (
-      expression: Algebra.Expression | undefined,
-      dependence: ActiveGraphDependence,
-    ): ActiveGraphDependence => usesGraphVariable(expression) || (isGraphVariable && dependence !== 'matching' &&
-      ActorOptimizeQueryOperationGraphPushdown.containsExistence(expression)) ?
-      'unknown' :
-      dependence;
+    function dependenceWithinExpression(expression: Algebra.Expression | undefined, dependence: ActiveGraphDependence):
+    ActiveGraphDependence {
+      if (containsOurGraphVariable(expression)) {
+        return 'unknown';
+      }
+      if (isGraphVariable && dependence !== 'matching' &&
+        ActorOptimizeQueryOperationGraphPushdown.containsExistence(expression)) {
+        return 'unknown';
+      }
+      return dependence;
+    }
 
     if (isKnownOperation(operation, Algebra.Types.PATTERN)) {
       return isDefaultGraph(operation.graph) ? 'matching' : 'independent';
     }
+
     if (isKnownOperation(operation, Algebra.Types.PATH)) {
-      if (!isDefaultGraph(operation.graph)) {
-        return 'independent';
+      if (isDefaultGraph(operation.graph)) {
+        // Zero-length paths can have solutions that match no quad at all.
+        return algebraUtils.hasOperationType(
+          operation.predicate,
+          [ Algebra.Types.ZERO_OR_MORE_PATH, Algebra.Types.ZERO_OR_ONE_PATH ],
+        ) ?
+          'unknown' :
+          'matching';
       }
-      // Zero-length paths can have solutions that match no quad at all.
-      return algebraUtils.hasOperationType(
-        operation.predicate,
-        [ Algebra.Types.ZERO_OR_MORE_PATH, Algebra.Types.ZERO_OR_ONE_PATH ],
-      ) ?
-        'unknown' :
-        'matching';
+      return 'independent';
     }
+
     if (isKnownOperation(operation, Algebra.Types.BGP)) {
       return operation.patterns.some(pattern => isDefaultGraph(pattern.graph)) ? 'matching' : 'independent';
     }
+
     if (isKnownOperation(operation, Algebra.Types.VALUES) ||
       isKnownOperation(operation, Algebra.Types.GRAPH) ||
       isKnownOperation(operation, Algebra.Types.SERVICE)) {
       return 'independent';
     }
+
     if (isKnownOperation(operation, Algebra.Types.JOIN)) {
       // Matching entries join on the graph, while independent entries are joined with every graph.
-      const dependences = new Set(operation.input.map(dependenceOf));
-      if (dependences.has('unknown')) {
-        return 'unknown';
+      let hasMatching = false;
+      for (const input of operation.input) {
+        const dep = dependenceOf(input);
+        if (dep === 'unknown') {
+          return dep;
+        }
+        hasMatching ||= dep === 'matching';
       }
-      return dependences.has('matching') ? 'matching' : 'independent';
+      return hasMatching ? 'matching' : 'independent';
     }
+
     if (isKnownOperation(operation, Algebra.Types.UNION)) {
-      const dependences = new Set(operation.input.map(dependenceOf));
-      return dependences.size === 1 ? [ ...dependences ][0] : 'unknown';
+      const firstDep = operation.input.length > 0 ? dependenceOf(operation.input[0]) : 'unknown';
+      if (firstDep === 'unknown') {
+        return firstDep;
+      }
+      for (const input of operation.input.slice(1)) {
+        const dep = dependenceOf(input);
+        if (dep !== firstDep) {
+          return 'unknown';
+        }
+      }
+      return firstDep;
     }
+
     if (isKnownOperation(operation, Algebra.Types.LEFT_JOIN)) {
       const [ left, right ] = operation.input.map(dependenceOf);
       // An optional side that matches the graph would bind the graph variable of only some solutions.
       if (right === 'unknown' || (left === 'independent' && right === 'matching') ||
-        usesGraphVariable(operation.input[1])) {
+        containsOurGraphVariable(operation.input[1])) {
         return 'unknown';
       }
-      return dependenceWithExpression(operation.expression, left);
+      return dependenceWithinExpression(operation.expression, left);
     }
+
     if (isKnownOperation(operation, Algebra.Types.FILTER)) {
-      return dependenceWithExpression(operation.expression, dependenceOf(operation.input));
+      return dependenceWithinExpression(operation.expression, dependenceOf(operation.input));
     }
+
     if (isKnownOperation(operation, Algebra.Types.EXTEND)) {
-      return usesGraphVariable(operation.variable) ?
+      return containsOurGraphVariable(operation.variable) ?
         'unknown' :
-        dependenceWithExpression(operation.expression, dependenceOf(operation.input));
+        dependenceWithinExpression(operation.expression, dependenceOf(operation.input));
     }
 
     // The remaining operations are scoped to solutions as a whole, which differ between one and all graphs.
     if (isGraphVariable) {
       return 'unknown';
     }
+
     if (isKnownOperation(operation, Algebra.Types.PROJECT) ||
       isKnownOperation(operation, Algebra.Types.DISTINCT) ||
       isKnownOperation(operation, Algebra.Types.REDUCED) ||
@@ -142,13 +175,16 @@ export class ActorOptimizeQueryOperationGraphPushdown extends ActorOptimizeQuery
       isKnownOperation(operation, Algebra.Types.SLICE)) {
       return dependenceOf(operation.input);
     }
+
     if (isKnownOperation(operation, Algebra.Types.MINUS)) {
       return dependenceOf(operation.input[0]) === 'matching' ? 'matching' : 'unknown';
     }
+
     if (isKnownOperation(operation, Algebra.Types.GROUP)) {
       // Without grouping variables, a group has a solution even if its input has none.
       return operation.variables.length > 0 ? dependenceOf(operation.input) : 'unknown';
     }
+
     return 'unknown';
   }
 

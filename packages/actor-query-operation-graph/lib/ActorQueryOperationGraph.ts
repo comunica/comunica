@@ -112,6 +112,15 @@ export class ActorQueryOperationGraph extends ActorQueryOperationTypedMediated<A
     algebraFactory: AlgebraFactory,
   ): Promise<Algebra.Operation> {
     const graphName = operation.name;
+
+    function graphsOf(quads: Algebra.Operation): Algebra.Operation {
+      return graphName.termType === 'Variable' ?
+        // Get all graphs
+        algebraFactory.createDistinct(algebraFactory.createProject(quads, [ graphName ])) :
+        // Test if the graph exists
+        algebraFactory.createSlice(algebraFactory.createProject(quads, []), 0, 1);
+    }
+
     const dataFactory = <ComunicaDataFactory> algebraFactory.dataFactory;
     const quadsInGraph = algebraFactory.createPattern(
       dataFactory.variable('__s'),
@@ -119,16 +128,20 @@ export class ActorQueryOperationGraph extends ActorQueryOperationTypedMediated<A
       dataFactory.variable('__o'),
       graphName,
     );
-    const graphsOf = (quads: Algebra.Operation): Algebra.Operation => graphName.termType === 'Variable' ?
-      algebraFactory.createDistinct(algebraFactory.createProject(quads, [ graphName ])) :
-      algebraFactory.createSlice(algebraFactory.createProject(quads, []), 0, 1);
+    const queryToCheckAllGraphs = graphsOf(quadsInGraph);
 
     // Sources that accept the full operation only have to produce their graphs, instead of all quads within them.
     const sources = getOperationDatasetSources(operation) ?? context.get(KeysQueryOperation.querySources) ?? [];
-    const graphsPerSource = await Promise.all(sources.map(async source =>
-      doesShapeAcceptOperation(await getSourceSelectorShape(source, context), graphsOf(quadsInGraph)) ?
-        assignOperationSource(graphsOf(quadsInGraph), source) :
-        graphsOf(assignOperationSource(quadsInGraph, source))));
-    return graphsPerSource.length === 1 ? graphsPerSource[0] : graphsOf(algebraFactory.createUnion(graphsPerSource));
+
+    const graphsPerSource = await Promise.all(
+      sources.map(async source =>
+        // Does the source allow us to ask for all graphs directly?
+        doesShapeAcceptOperation(await getSourceSelectorShape(source, context), queryToCheckAllGraphs) ?
+          assignOperationSource(queryToCheckAllGraphs, source) :
+          graphsOf(assignOperationSource(quadsInGraph, source))),
+    );
+    return graphsPerSource.length === 1 ?
+      graphsPerSource[0] :
+      algebraFactory.createDistinct(algebraFactory.createUnion(graphsPerSource));
   }
 }
