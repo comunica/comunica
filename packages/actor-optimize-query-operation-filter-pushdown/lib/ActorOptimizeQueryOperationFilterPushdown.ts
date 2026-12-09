@@ -376,13 +376,13 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       const projectedVariables = operation.variables;
       const hiddenVariables = algebraUtils.inScopeVariables(operation.input)
         .filter(variable => !this.variablesIntersect([ variable ], projectedVariables));
-      if (!this.variablesIntersect(expressionVariables, hiddenVariables)) {
-        return [ true, factory.createProject(
-          this.filterPushdown(expression, expressionVariables, operation.input, factory, context)[1],
-          operation.variables,
-        ) ];
+      if (this.variablesIntersect(expressionVariables, hiddenVariables)) {
+        return notChanged;
       }
-      return notChanged;
+      return [ true, factory.createProject(
+        this.filterPushdown(expression, expressionVariables, operation.input, factory, context)[1],
+        operation.variables,
+      ) ];
     }
     if (isKnownOperation(operation, Algebra.Types.UNION)) {
       if (operation.input
@@ -558,7 +558,6 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
   /**
    * Check if an expression is the boolean literal false.
    * @param expression An expression.
-   * @return If the expression is false, but not for other literals with value 'false', such as the string "false".
    */
   public isExpressionFalse(expression: Algebra.Expression): boolean {
     return isKnownSubType(expression, Algebra.ExpressionTypes.TERM) && expression.term.termType === 'Literal' &&
