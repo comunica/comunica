@@ -74,11 +74,6 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
   /**
    * Evaluate paths that have a triple term containing variables as subject or object.
    *
-   * Arbitrary-length path evaluation distinguishes between variables and concrete terms as path endpoints.
-   * A triple term that contains variables is neither of those,
-   * so such endpoints are replaced by fresh variables,
-   * after which the terms bound to those variables are matched against the original triple term patterns.
-   *
    * @param operation A path operation.
    * @param context The context to pass to sub-operations.
    * @param algebraFactory The algebra factory.
@@ -93,7 +88,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
   ): Promise<IQueryOperationResultBindings | undefined> {
     const dataFactory = <ComunicaDataFactory> algebraFactory.dataFactory;
 
-    // Replace all triple terms with variables by fresh variables, whose distinct name prefixes prevent clashes
+    // Replace all triple terms with variables by unique variables
     const replacements: { variable: RDF.Variable; pattern: RDF.BaseQuad }[] = [];
     const replace = (term: RDF.Term, name: string): RDF.Term => {
       if (term.termType !== 'Quad' || !someTermsNested(term, value => value.termType === 'Variable')) {
