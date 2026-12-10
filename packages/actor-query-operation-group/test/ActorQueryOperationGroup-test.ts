@@ -31,7 +31,7 @@ import {
   getMockEEFactory,
 } from '@comunica/utils-jest';
 import arrayifyStream from 'arrayify-stream';
-import { ArrayIterator } from 'asynciterator';
+import { ArrayIterator, BufferedIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorQueryOperationGroup } from '../lib';
 import { GroupsState } from '../lib/GroupsState';
@@ -322,6 +322,118 @@ describe('ActorQueryOperationGroup', () => {
       await expect(actor.test(op)).resolves.toPassTestVoid();
     });
 
+    describe('for a count of all bindings without grouping', () => {
+      const countAll: any = {
+        type: 'expression',
+        subType: 'aggregate',
+        aggregator: 'count',
+        distinct: false,
+        variable: DF.variable('c'),
+        expression: { type: 'expression', subType: 'wildcard', wildcard: { type: 'wildcard' }},
+      };
+      const inputBindings = [
+        BF.bindings([[ DF.variable('x'), DF.literal('1') ]]),
+        BF.bindings([[ DF.variable('x'), DF.literal('2') ]]),
+        BF.bindings([[ DF.variable('x'), DF.literal('2') ]]),
+      ];
+      const inputOp: any = { type: Algebra.Types.PATTERN };
+
+      it('should use an exact cardinality of a pattern without consuming it', async() => {
+        const { actor, op, mediatorQueryOperation } = constructCase({
+          inputBindings,
+          inputVariables: [ 'x' ],
+          aggregates: [ countAll ],
+          inputOp,
+        });
+        const mediate = mediatorQueryOperation.mediate;
+        let inputStream: any;
+        mediatorQueryOperation.mediate = async(arg: any) => {
+          const output = await mediate(arg);
+          inputStream = output.bindingsStream;
+          jest.spyOn(inputStream, 'destroy');
+          return output;
+        };
+        const output = <any> await actor.run(op, undefined);
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([[ DF.variable('c'), termInt('3') ]]),
+        ]);
+        expect(inputStream.destroy).toHaveBeenCalledTimes(1);
+        await expect(output.metadata()).resolves.toEqual({
+          cardinality: { type: 'exact', value: 1 },
+          variables: [{ variable: DF.variable('c'), canBeUndef: false }],
+          termOrder: undefined,
+          canSeek: undefined,
+        });
+      });
+
+      it('should count the bindings of a pattern for an estimated cardinality', async() => {
+        const { actor, op, mediatorQueryOperation } = constructCase({
+          inputBindings,
+          inputVariables: [ 'x' ],
+          aggregates: [ countAll ],
+          inputOp,
+        });
+        const mediate = mediatorQueryOperation.mediate;
+        mediatorQueryOperation.mediate = async(arg: any) => {
+          const output = await mediate(arg);
+          const metadata = await output.metadata();
+          return { ...output, metadata: async() => ({ ...metadata, cardinality: { type: 'estimate', value: 10 }}) };
+        };
+        const output = <any> await actor.run(op, undefined);
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([[ DF.variable('c'), termInt('3') ]]),
+        ]);
+      });
+
+      it('should use an exact cardinality of other operations than patterns', async() => {
+        const { actor, op, mediatorQueryOperation } = constructCase({
+          inputBindings,
+          inputVariables: [ 'x' ],
+          aggregates: [ countAll ],
+          inputOp: { type: Algebra.Types.JOIN },
+        });
+        const mediate = mediatorQueryOperation.mediate;
+        mediatorQueryOperation.mediate = async(arg: any) => {
+          const output = await mediate(arg);
+          const metadata = await output.metadata();
+          return { ...output, metadata: async() => ({ ...metadata, cardinality: { type: 'exact', value: 10 }}) };
+        };
+        const output = <any> await actor.run(op, undefined);
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([[ DF.variable('c'), termInt('10') ]]),
+        ]);
+      });
+
+      it('should only apply to a single count of all bindings without grouping', () => {
+        const group = (variables: string[], aggregates: any[]): any =>
+          ({ variables: variables.map(v => DF.variable(v)), aggregates });
+        expect(ActorQueryOperationGroup.isCountAll(group([], [ countAll ]))).toBe(true);
+        expect(ActorQueryOperationGroup.isCountAll(group([ 'x' ], [ countAll ]))).toBe(false);
+        expect(ActorQueryOperationGroup.isCountAll(group([], [ countAll, countAll ]))).toBe(false);
+        expect(ActorQueryOperationGroup.isCountAll(group([], [{ ...countAll, distinct: true }]))).toBe(false);
+        expect(ActorQueryOperationGroup.isCountAll(group([], [{ ...countAll, aggregator: 'sum' }]))).toBe(false);
+        expect(ActorQueryOperationGroup.isCountAll(group([], [{
+          ...countAll,
+          expression: { type: 'expression', subType: 'term', term: DF.variable('x') },
+        }]))).toBe(false);
+      });
+
+      it.each([
+        [ 'a count-star', [ countAll ], true ],
+        [ 'other aggregates', [ countY ], false ],
+      ])('should indicate if an exact cardinality of its input is needed for %s', async(_, aggregates, needed) => {
+        const { op, actor, mediatorQueryOperation } = constructCase({
+          inputBindings,
+          inputVariables: [ 'x' ],
+          aggregates,
+          inputOp,
+        });
+        const spy = jest.spyOn(mediatorQueryOperation, 'mediate');
+        await actor.run(op, undefined);
+        expect((<any> spy.mock.calls[0][0]).context.get(KeysQueryOperation.exactCardinalityIndicator)).toBe(needed);
+      });
+    });
+
     it('should not test on non-group', async() => {
       const op: any = { operation: { type: 'some-other-type' }};
       const { actor } = constructCase({});
@@ -344,7 +456,7 @@ describe('ActorQueryOperationGroup', () => {
       };
       const { actor } = constructCase({});
       await expect(actor.test(op)).resolves.toPassTestVoid();
-      await expect(actor.run(op, undefined)).rejects.toThrow(`Cannot read properties of undefined (reading 'map')`);
+      await expect(actor.run(op, undefined)).rejects.toThrow(`Cannot read properties of undefined (reading 'length')`);
     });
 
     it('should test on distinct aggregate', async() => {
@@ -831,6 +943,55 @@ describe('ActorQueryOperationGroup', () => {
       await expect(async() => arrayifyStream((<any> await actor.run(op, undefined)).bindingsStream))
         .rejects
         .toBeTruthy();
+    });
+
+    describe('with an input stream that does not end', () => {
+      let input: BufferedIterator<Bindings>;
+      let actor: ActorQueryOperationGroup;
+      let op: IActionQueryOperation;
+
+      beforeEach(() => {
+        input = new BufferedIterator<Bindings>({ autoStart: false });
+        actor = new ActorQueryOperationGroup({
+          name: 'actor',
+          bus,
+          mediatorQueryOperation: <any> {
+            mediate: (arg: any) => Promise.resolve({
+              bindingsStream: input,
+              metadata: () => Promise.resolve({ cardinality: { type: 'estimate', value: 1 }, variables: []}),
+              operated: arg,
+              type: 'bindings',
+            }),
+          },
+          mediatorMergeBindingsContext,
+          mediatorBindingsAggregatorFactory,
+        });
+        op = constructCase({
+          inputBindings: [],
+          groupVariables: [ 'x' ],
+          inputVariables: [ 'x', 'y', 'z' ],
+          inputOp: simpleXYZinput,
+          aggregates: [ countY ],
+        }).op;
+      });
+
+      it('should destroy its input when its output is destroyed while consuming it', async() => {
+        const output = <any> await actor.run(op, undefined);
+        output.bindingsStream.on('data', () => {
+          // Do nothing
+        });
+        await new Promise(setImmediate);
+        expect(input.destroyed).toBe(false);
+
+        output.bindingsStream.destroy();
+        expect(input.destroyed).toBe(true);
+      });
+
+      it('should destroy its input when its output is destroyed before it is read', async() => {
+        const output = <any> await actor.run(op, undefined);
+        output.bindingsStream.destroy();
+        expect(input.destroyed).toBe(true);
+      });
     });
 
     it('should reject in case something unexpected happens when collecting results', async() => {

@@ -136,38 +136,40 @@ describe('ActorQueryOperationConstruct', () => {
     });
 
     it('should run on a template with the empty binding and produce one result', async() => {
+      const freshDataFactory = new DataFactory({ blankNodePrefix: 'fresh_' });
       const op: any = { operation: { template: [
         DF.quad(DF.blankNode('s1'), DF.namedNode('p1'), DF.literal('o1')),
         DF.quad(DF.blankNode('s2'), DF.namedNode('p2'), DF.literal('o2')),
-      ], type: 'construct' }, context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }) };
+      ], type: 'construct' }, context: new ActionContext({ [KeysInitQuery.dataFactory.name]: freshDataFactory }) };
       const output = getSafeQuads(await actor.run(op, undefined));
       await expect((<any> output).metadata()).resolves
         .toEqual({ cardinality: { type: 'estimate', value: 2 }});
       expect(output.type).toBe('quads');
       await expect(arrayifyStream(output.quadStream)).resolves.toEqual([
-        DF.quad(DF.blankNode('s10'), DF.namedNode('p1'), DF.literal('o1')),
-        DF.quad(DF.blankNode('s20'), DF.namedNode('p2'), DF.literal('o2')),
+        DF.quad(DF.blankNode('fresh_0'), DF.namedNode('p1'), DF.literal('o1')),
+        DF.quad(DF.blankNode('fresh_1'), DF.namedNode('p2'), DF.literal('o2')),
       ]);
     });
 
     it('should run on a template with input', async() => {
+      const freshDataFactory = new DataFactory({ blankNodePrefix: 'fresh_' });
       const op: any = { operation: { input: true, template: [
         DF.quad(DF.blankNode('s1'), DF.variable('a'), DF.literal('o1')),
         DF.quad(DF.blankNode('s2'), DF.namedNode('p2'), DF.variable('a'), DF.variable('a')),
-      ], type: 'construct' }, context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }) };
+      ], type: 'construct' }, context: new ActionContext({ [KeysInitQuery.dataFactory.name]: freshDataFactory }) };
       const output = getSafeQuads(await actor.run(op, undefined));
       await expect((<any> output).metadata()).resolves
         .toEqual({ cardinality: { type: 'estimate', value: 6 }});
       expect(output.type).toBe('quads');
       await expect(arrayifyStream(output.quadStream)).resolves.toEqual([
-        DF.quad(DF.blankNode('s10'), <any>DF.literal('1'), DF.literal('o1')),
-        DF.quad(DF.blankNode('s20'), DF.namedNode('p2'), DF.literal('1'), <any>DF.literal('1')),
+        DF.quad(DF.blankNode('fresh_0'), <any>DF.literal('1'), DF.literal('o1')),
+        DF.quad(DF.blankNode('fresh_1'), DF.namedNode('p2'), DF.literal('1'), <any>DF.literal('1')),
 
-        DF.quad(DF.blankNode('s11'), <any>DF.literal('2'), DF.literal('o1')),
-        DF.quad(DF.blankNode('s21'), DF.namedNode('p2'), DF.literal('2'), <any>DF.literal('2')),
+        DF.quad(DF.blankNode('fresh_2'), <any>DF.literal('2'), DF.literal('o1')),
+        DF.quad(DF.blankNode('fresh_3'), DF.namedNode('p2'), DF.literal('2'), <any>DF.literal('2')),
 
-        DF.quad(DF.blankNode('s12'), <any>DF.literal('3'), DF.literal('o1')),
-        DF.quad(DF.blankNode('s22'), DF.namedNode('p2'), DF.literal('3'), <any>DF.literal('3')),
+        DF.quad(DF.blankNode('fresh_4'), <any>DF.literal('3'), DF.literal('o1')),
+        DF.quad(DF.blankNode('fresh_5'), DF.namedNode('p2'), DF.literal('3'), <any>DF.literal('3')),
       ]);
     });
   });

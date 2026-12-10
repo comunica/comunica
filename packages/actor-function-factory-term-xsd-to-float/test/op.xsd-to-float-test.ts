@@ -44,6 +44,8 @@ describe('to float', () => {
         "INF" = "INF"^^xsd:float'
         "+INF" = "INF"^^xsd:float'
         "-INF" = "-INF"^^xsd:float'
+        '" INF "' = "INF"^^xsd:float
+        "\\tNaN\\n" = "NaN"^^xsd:float
       `,
     errorTable: `
         "http://example.org/z"^^xsd:string = 'Invalid cast'
@@ -52,6 +54,9 @@ describe('to float', () => {
         "true"^^xsd:string = 'Invalid cast'
         "false"^^xsd:string = 'Invalid cast'
         "foo"^^xsd:float = 'Invalid lexical form'
+        ""^^xsd:string = 'Invalid cast'
+        "0x10"^^xsd:string = 'Invalid cast'
+        "Infinity"^^xsd:string = 'Invalid cast'
       `,
   });
 });

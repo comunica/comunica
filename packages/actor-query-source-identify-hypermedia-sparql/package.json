@@ -42,6 +42,7 @@
   },
   "dependencies": {
     "@comunica/bus-http": "^5.5.1",
+    "@comunica/bus-http-invalidate": "^5.5.1",
     "@comunica/bus-merge-bindings-context": "^5.5.1",
     "@comunica/bus-query-serialize": "^5.5.1",
     "@comunica/bus-query-source-identify-hypermedia": "^5.5.1",
@@ -53,8 +54,9 @@
     "@comunica/utils-metadata": "^5.5.1",
     "@comunica/utils-query-operation": "^5.5.1",
     "@rdfjs/types": "*",
-    "asynciterator": "^3.10.0",
-    "fetch-sparql-endpoint": "^7.3.0",
+    "@traqula/parser-sparql-1-2": "^1.4.0",
+    "asynciterator": "^3.12.0",
+    "fetch-sparql-endpoint": "^7.4.1",
     "lru-cache": "^11.2.2",
     "rdf-terms": "^2.0.0"
   }

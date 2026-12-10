@@ -9,6 +9,7 @@ import type {
 import { Algebra, AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
 import { BlankNodeScoped } from '@comunica/utils-data-factory';
 import { SeekableMappingIterator, seekBindingsStream } from '@comunica/utils-iterator';
+import { onFirstMetadataRequest } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { mapTermsNested, someTermsNested } from 'rdf-terms';
@@ -116,7 +117,7 @@ export function skolemizeQuadStream(
       metadata.state.addInvalidateListener(inheritMetadata);
     });
   }
-  inheritMetadata();
+  onFirstMetadataRequest(ret, inheritMetadata);
   return ret;
 }
 
@@ -157,7 +158,7 @@ export function skolemizeBindingsStream(
       metadata.state.addInvalidateListener(inheritMetadata);
     });
   }
-  inheritMetadata();
+  onFirstMetadataRequest(ret, inheritMetadata);
   return ret;
 }
 
@@ -269,7 +270,7 @@ export function deskolemizePattern(
   const object = predicate && deskolemizeTermNested(dataFactory, pattern.object, sourceId);
   const graph = object && deskolemizeTermNested(dataFactory, pattern.graph, sourceId);
   if (graph) {
-    return Object.assign(AF.createPattern(subject, predicate, object, graph), { metadata: pattern.metadata });
+    return algebraUtils.copyMetadata(AF.createPattern(subject, predicate, object, graph), pattern);
   }
 }
 
@@ -294,21 +295,21 @@ export function deskolemizeOperation<O extends Algebra.Operation>(
   const mapped = <O> algebraUtils.mapOperation(operation, {
     [Algebra.Types.PATTERN]: {
       preVisitor: () => ({ continue: false }),
-      transform: op => Object.assign(AF.createPattern(
+      transform: op => algebraUtils.copyMetadata(AF.createPattern(
         deskolemize(op.subject),
         deskolemize(op.predicate),
         deskolemize(op.object),
         deskolemize(op.graph),
-      ), { metadata: op.metadata }),
+      ), op),
     },
     [Algebra.Types.PATH]: {
       preVisitor: () => ({ continue: false }),
-      transform: op => Object.assign(AF.createPath(
+      transform: op => algebraUtils.copyMetadata(AF.createPath(
         deskolemize(op.subject),
         op.predicate,
         deskolemize(op.object),
         deskolemize(op.graph),
-      ), { metadata: op.metadata }),
+      ), op),
     },
   });
   return outOfScope ? undefined : mapped;

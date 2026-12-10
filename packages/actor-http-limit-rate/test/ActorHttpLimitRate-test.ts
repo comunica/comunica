@@ -224,12 +224,54 @@ describe('ActorHttpLimitRate', () => {
       });
     });
 
-    it('should mark hosts as rate-limited on network errors', async() => {
-      jest.spyOn(mediatorHttp, 'mediate').mockRejectedValue(new Error('fetch failed'));
+    it.each([
+      [ 'without cause', new Error('fetch failed') ],
+      [ 'that can not connect', new TypeError('fetch failed', {
+        cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+      }) ],
+    ])('should mark hosts as rate-limited on network errors %s', async(_, error) => {
+      jest.spyOn(mediatorHttp, 'mediate').mockRejectedValue(error);
       jest.spyOn(globalThis, 'setTimeout').mockImplementation(<any> ((callback: any) => callback()));
       const action = { context: new ActionContext({}), input: url };
       await expect(actor.run(action)).rejects.toThrow('fetch failed');
       expect(actorHostData.get(host)?.rateLimited).toBeTruthy();
+    });
+
+    it.each([
+      [ 'a reset connection', Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }) ],
+      [ 'a closed socket', Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) ],
+      [ 'an HTTP/2 GOAWAY frame', Object.assign(
+        new Error('HTTP/2: "GOAWAY" frame received with code 0'),
+        { code: 'UND_ERR_INFO' },
+      ) ],
+    ])('should not mark hosts as rate-limited on %s', async(_, cause) => {
+      const error = new TypeError('fetch failed', { cause });
+      jest.spyOn(mediatorHttp, 'mediate').mockRejectedValue(error);
+      jest.spyOn(globalThis, 'setTimeout').mockImplementation(<any> ((callback: any) => callback()));
+      const action = { context: new ActionContext({}), input: url };
+      await expect(actor.run(action)).rejects.toThrow(error);
+      expect(actorHostData.get(host)).toEqual({
+        requestInterval: Number.NEGATIVE_INFINITY,
+        latestRequestTimestamp: expect.any(Number),
+        rateLimited: false,
+      });
+    });
+
+    it('should not delay requests after a lost connection', async() => {
+      // The interval as learned from earlier requests, which took long as many were sent at once
+      actorHostData.set(host, { requestInterval: 5_000, latestRequestTimestamp: 0, rateLimited: false });
+      const response = { ok: true, status: 200 };
+      jest.spyOn(mediatorHttp, 'mediate')
+        .mockRejectedValueOnce(new TypeError('fetch failed', {
+          cause: Object.assign(new Error('HTTP/2: "GOAWAY" frame received with code 0'), { code: 'UND_ERR_INFO' }),
+        }))
+        .mockResolvedValueOnce(<any>response);
+      jest.spyOn(globalThis, 'setTimeout').mockImplementation(<any> ((callback: any) => callback()));
+      const action = { context: new ActionContext({}), input: url };
+      await expect(actor.run(action)).rejects.toThrow('fetch failed');
+      await expect(actor.run(action)).resolves.toEqual(response);
+      expect(globalThis.setTimeout).not.toHaveBeenCalled();
+      expect(actorHostData.get(host)?.rateLimited).toBe(false);
     });
   });
 
