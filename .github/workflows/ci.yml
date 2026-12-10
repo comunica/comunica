@@ -154,7 +154,7 @@ jobs:
       - name: Use Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.4.5
       - name: Install dependencies and build
         run: bun install --ignore-scripts && bun --bun run postinstall
       - name: Build TypeScript with esModuleInterop flag
@@ -182,7 +182,7 @@ jobs:
       - name: Use Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.4.5
       - name: Install dependencies and build
         run: bun install --ignore-scripts && bun --bun run postinstall
       - name: Run tests
@@ -200,7 +200,7 @@ jobs:
       - name: Use Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.4.5
       - name: Install dependencies and build
         run: bun install --ignore-scripts && bun --bun run postinstall
       - name: Load RDF test suite cache
@@ -285,7 +285,7 @@ jobs:
         if: matrix.runtime == 'bun'
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.4.5
       - name: Install dependencies and build monorepo
         run: yarn install --frozen-lockfile
       - name: Test binaries
