@@ -13,7 +13,6 @@ import { admitsAnyTermType, intersectTermTypes, termTypesOfVariable, uniteTermTy
  */
 export const PROPERTY_VARIABLES: IQueryOperationProperty<MetadataVariable[]> = {
   name: 'variables',
-  combine: meetVariables,
   unknown: unknownVariables,
   inContext: variablesInContext,
 };
@@ -115,26 +114,6 @@ export function unitedVariables(inputs: MetadataVariable[][]): MetadataVariable[
     canBeUndef: !inEveryInput || entries.some(entry => entry.canBeUndef),
     termTypes: uniteTermTypes(entries.map(termTypesOfVariable)),
   }));
-}
-
-/**
- * Combines two computations of the variables of the same operation into one as tight as both.
- * A variable out of scope in either is never bound, so it is left out.
- * @param variablesA Variables of the operation.
- * @param variablesB Other variables of the operation.
- * @return The variables in scope in both, certainly bound or restricted in term types wherever either says so.
- */
-function meetVariables(variablesA: MetadataVariable[], variablesB: MetadataVariable[]): MetadataVariable[] {
-  const variablesByNameB = indexVariables(variablesB);
-  return variablesA.flatMap((variable) => {
-    const variableB = variablesByNameB.get(variable.variable.value);
-    return variableB ?
-        [{
-          ...narrowVariable(variable, termTypesOfVariable(variableB)),
-          canBeUndef: variable.canBeUndef && variableB.canBeUndef,
-        }] :
-        [];
-  });
 }
 
 /**

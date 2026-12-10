@@ -97,15 +97,6 @@ describe('OperationVariables', () => {
     });
   });
 
-  describe('PROPERTY_VARIABLES.combine', () => {
-    it('should tighten the variables in scope in both, and leave out the others', () => {
-      expect(PROPERTY_VARIABLES.combine(
-        [ variable('x', true, [ 'NamedNode', 'Literal' ]), variable('y', true) ],
-        [ variable('z', true), variable('x', false, [ 'Literal', 'Quad' ]) ],
-      )).toStrictEqual([ variable('x', false, [ 'Literal' ]) ]);
-    });
-  });
-
   describe('silencedVariables', () => {
     it('should make every variable possibly undefined', () => {
       expect(silencedVariables([ variable('x', false, [ 'Literal' ]), variable('y', true) ]))
@@ -136,11 +127,6 @@ describe('OperationVariables', () => {
   });
 
   describe('PROPERTY_VARIABLES', () => {
-    it('should combine variables by meeting them', () => {
-      expect(PROPERTY_VARIABLES.combine([ variable('x', true, [ 'Literal', 'NamedNode' ]) ], [ variable('x', false) ]))
-        .toStrictEqual([ variable('x', false, [ 'NamedNode', 'Literal' ]) ]);
-    });
-
     it('should possibly bind any variable of an unknown operation', () => {
       const operation = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('o'));
       expect(PROPERTY_VARIABLES.unknown(operation)).toEqual([ variable('s', true), variable('o', true) ]);
