@@ -4,7 +4,8 @@
 
 A mediator that runs the actor its bus ranks highest for an action, without testing any actor.
 Its bus has to rank actors, by implementing `IBusRanked`.
-Where no actor is ranked for an action, it returns the action itself.
+Like `MediatorCombinePipeline`, actors output the type of their action,
+and where its bus ranks no actor for an action, it outputs the action unchanged.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).

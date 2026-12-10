@@ -15,7 +15,8 @@ export interface IBusRanked<A, I> {
 
 /**
  * A mediator that runs the actor its bus ranks highest for an action, without testing any actor.
- * Where no actor is ranked for an action, it returns the action itself, so actors output the type of their action.
+ * Like `MediatorCombinePipeline`, actors output the type of their action,
+ * and where its bus ranks no actor for an action, it outputs the action unchanged.
  */
 export class MediatorRanked<
   A extends Actor<H, T, H, TS>,
@@ -33,14 +34,9 @@ export class MediatorRanked<
     this.rankedBus = <IBusRanked<A, H>> <unknown> args.bus;
   }
 
-  // Not async, which would add microtask ticks to every mediation.
-  public override mediate(action: H): Promise<H> {
-    try {
-      const actor = this.rankedBus.getHighestRanked(action);
-      return actor ? actor.runObservable(action, <TS> undefined) : Promise.resolve(action);
-    } catch (error: unknown) {
-      return Promise.reject(error);
-    }
+  public override async mediate(action: H): Promise<H> {
+    const actor = this.rankedBus.getHighestRanked(action);
+    return actor ? actor.runObservable(action, <TS> undefined) : action;
   }
 
   public override async mediateActor(action: H): Promise<TestResult<A, TS>> {
