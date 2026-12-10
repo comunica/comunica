@@ -7,7 +7,6 @@ import { assignOperationSource } from '@comunica/utils-query-operation';
 import { DataFactory } from 'rdf-data-factory';
 import { KEY_CONTEXT_ANALYSIS_CACHE } from '../lib/AnalyzeQueryOperation';
 import {
-  indexVariables,
   joinedVariables,
   narrowVariable,
   PROPERTY_VARIABLES,
@@ -26,13 +25,6 @@ function variable(name: string, canBeUndef: boolean, termTypes?: MetadataVariabl
 }
 
 describe('OperationVariables', () => {
-  describe('indexVariables', () => {
-    it('should index variables on their name', () => {
-      const x = variable('x', false);
-      expect(indexVariables([ x ])).toEqual(new Map([[ 'x', x ]]));
-    });
-  });
-
   describe('withTermTypes', () => {
     it('should set term types', () => {
       expect(withTermTypes(variable('x', false, [ 'Literal' ]), [ 'NamedNode' ]))

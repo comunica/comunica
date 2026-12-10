@@ -15,20 +15,21 @@ import type { IQueryOperationProperty } from './QueryOperationProperty';
 export abstract class ActorAnalyzeQueryOperationTyped<T, O extends Algebra.Operation = Algebra.Operation>
   extends ActorAnalyzeQueryOperation {
   public readonly mediatorAnalyzeQueryOperation: MediatorAnalyzeQueryOperation;
-  public readonly property: IQueryOperationProperty<T>;
+  public override readonly property: IQueryOperationProperty<T>;
 
   protected constructor(
     args: IActorAnalyzeQueryOperationTypedArgs,
     property: IQueryOperationProperty<T>,
     operationTypes: string[],
   ) {
-    super(args, property.name, operationTypes);
+    super(args, property, operationTypes);
     this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
     this.property = property;
   }
 
-  public async run(action: IActionAnalyzeQueryOperation): Promise<IActionAnalyzeQueryOperation> {
-    return { ...action, value: await this.analyze(<O> action.operation, action.context) };
+  // Not async, which would add microtask ticks to every mediation.
+  public run(action: IActionAnalyzeQueryOperation): Promise<IActionAnalyzeQueryOperation> {
+    return this.analyze(<O> action.operation, action.context).then(value => ({ ...action, value }));
   }
 
   /**

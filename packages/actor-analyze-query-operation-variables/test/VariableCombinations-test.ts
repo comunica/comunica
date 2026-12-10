@@ -1,6 +1,6 @@
 import type { MetadataVariable } from '@comunica/types';
 import { DataFactory } from 'rdf-data-factory';
-import { neverBoundVariable, overrideVariable, projectVariables } from '../lib/VariableCombinations';
+import { indexVariables, neverBoundVariable, overrideVariable, projectVariables } from '../lib/VariableCombinations';
 
 const DF = new DataFactory();
 
@@ -10,6 +10,13 @@ function variable(name: string, canBeUndef: boolean, termTypes?: MetadataVariabl
 }
 
 describe('VariableCombinations', () => {
+  describe('indexVariables', () => {
+    it('should index variables on their name', () => {
+      const x = variable('x', false);
+      expect(indexVariables([ x ])).toEqual(new Map([[ 'x', x ]]));
+    });
+  });
+
   describe('projectVariables', () => {
     it('should select the variables of the input, and never bind the others', () => {
       expect(projectVariables(

@@ -5,7 +5,7 @@
 An [Analyze Query Operation](https://github.com/comunica/comunica/tree/master/packages/bus-analyze-query-operation) actor that computes which variables the solutions of SPARQL operations bind, whether certainly, and to which term types.
 
 It has a rule per SPARQL operation type, deriving the variables of an operation from those of its inputs through the bus,
-so actors for other operation types, or with tighter rules, can be added next to it.
+so actors for other operation types can be added next to it, and actors with a higher priority can override it.
 
 ## Soundness
 

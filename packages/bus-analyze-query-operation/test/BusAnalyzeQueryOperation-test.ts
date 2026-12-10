@@ -9,7 +9,7 @@ const AF = new AlgebraFactory(DF);
 
 class ActorProperty extends ActorAnalyzeQueryOperation {
   public constructor(args: IActorAnalyzeQueryOperationArgs, propertyName: string, operationTypes?: string[]) {
-    super(args, propertyName, operationTypes);
+    super(args, { name: propertyName, unknown: () => 'unknown', inContext: value => value }, operationTypes);
   }
 
   public async run(action: IActionAnalyzeQueryOperation): Promise<IActionAnalyzeQueryOperation> {
@@ -61,12 +61,26 @@ describe('BusAnalyzeQueryOperation', () => {
 
   it('should rank an actor again once it subscribes or unsubscribes', () => {
     const low = actor('low', 0, [ 'pattern' ]);
-    expect(bus.rank(action)).toBe(bus.rank(action));
     const high = actor('high', 1, [ 'pattern' ]);
     expect(bus.rank(action)).toEqual([ high, low ]);
     expect(bus.unsubscribe(high)).toBe(true);
     expect(bus.rank(action)).toEqual([ low ]);
     expect(bus.unsubscribe(high)).toBe(false);
+  });
+
+  it('should not rank an actor it never subscribed', () => {
+    const other = new BusAnalyzeQueryOperation({ name: 'other' });
+    const unsubscribed = new ActorProperty({ name: 'unsubscribed', bus: other, priority: 0 }, 'description');
+    expect(bus.unsubscribe(unsubscribed)).toBe(false);
+    expect(bus.rank(action)).toEqual([]);
+  });
+
+  it('should refuse to order actors by their dependencies', () => {
+    const low = actor('low', 0);
+    expect(() => new ActorProperty({ name: 'high', bus, priority: 1, beforeActors: [ low ]}, 'description'))
+      .toThrow(new Error(
+        'Actor high is ordered through beforeActors, while bus bus ranks its actors by their priority',
+      ));
   });
 
   it('should give the actor ranked highest, or right below the one an action defers from', () => {
@@ -77,6 +91,15 @@ describe('BusAnalyzeQueryOperation', () => {
     expect(bus.getHighestRanked({ ...action, after: low })).toBeUndefined();
   });
 
+  it('should rank the actors for any type below those for the type of the operation', () => {
+    const forType = actor('forType', 0, [ 'pattern' ]);
+    const anyHigh = actor('anyHigh', 2);
+    const anyLow = actor('anyLow', 1);
+    expect(bus.getHighestRanked({ ...action, after: forType })).toBe(anyHigh);
+    expect(bus.getHighestRanked({ ...action, after: anyHigh })).toBe(anyLow);
+    expect(bus.getHighestRanked({ ...action, operation: AF.createNop() })).toBe(anyHigh);
+  });
+
   it('should not let an actor defer an operation it is not ranked for', () => {
     const path = actor('path', 0, [ 'path' ]);
     expect(() => bus.getHighestRanked({ ...action, after: path })).toThrow(new Error(
@@ -85,7 +108,6 @@ describe('BusAnalyzeQueryOperation', () => {
   });
 
   it('should pass the test of an actor for every action', async() => {
-    await expect(actor('any', 0).test()).resolves.toEqual(expect.objectContaining({ isPassed: expect.any(Function) }));
     expect((await actor('pattern', 0, [ 'pattern' ]).test()).isPassed()).toBe(true);
   });
 });

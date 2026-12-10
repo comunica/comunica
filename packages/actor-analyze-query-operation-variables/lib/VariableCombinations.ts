@@ -1,7 +1,15 @@
-import { indexVariables } from '@comunica/bus-analyze-query-operation';
 import type { MetadataVariable } from '@comunica/types';
 import type * as RDF from '@rdfjs/types';
 import { uniqTerms } from 'rdf-terms';
+
+/**
+ * Indexes variables on their name.
+ * @param variables The variables.
+ * @return The variables by name.
+ */
+export function indexVariables(variables: MetadataVariable[]): Map<string, MetadataVariable> {
+  return new Map(variables.map(variable => [ variable.variable.value, variable ]));
+}
 
 /**
  * A variable that is in scope but never bound, such as a projected variable its input does not bind.

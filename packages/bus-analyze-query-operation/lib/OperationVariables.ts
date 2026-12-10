@@ -25,15 +25,6 @@ const KEY_CONTEXT_EXISTENCE_SCOPE = new ActionContextKey<MetadataVariable[]>(
 );
 
 /**
- * Indexes variables on their name.
- * @param variables The variables.
- * @return The variables by name.
- */
-export function indexVariables(variables: MetadataVariable[]): Map<string, MetadataVariable> {
-  return new Map(variables.map(variable => [ variable.variable.value, variable ]));
-}
-
-/**
  * Sets the term types of a variable, leaving them out where they admit any term type.
  * @param variable The variable.
  * @param termTypes The term types it can be bound to.

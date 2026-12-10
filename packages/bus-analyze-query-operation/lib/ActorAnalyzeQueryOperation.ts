@@ -20,9 +20,9 @@ import type { IQueryOperationProperty } from './QueryOperationProperty';
 export abstract class ActorAnalyzeQueryOperation
   extends Actor<IActionAnalyzeQueryOperation, IActorTest, IActionAnalyzeQueryOperation, undefined> {
   /**
-   * The name of the property this actor computes.
+   * The property this actor computes.
    */
-  public readonly propertyName: string;
+  public readonly property: IQueryOperationProperty<any>;
   /**
    * The types of the operations this actor computes the property of, undefined for any type.
    */
@@ -37,18 +37,18 @@ export abstract class ActorAnalyzeQueryOperation
    * @param args -
    *   \ @defaultNested {<default_bus> a <cbaqo:components/BusAnalyzeQueryOperation.jsonld#BusAnalyzeQueryOperation>} bus
    *   \ @defaultNested {Analyzing a query operation failed: none of the configured actors were able to compute the ${action.property.name} of the operation type ${action.operation.type}} busFailMessage
-   * @param propertyName The name of the property it computes.
+   * @param property The property it computes.
    * @param operationTypes The types of the operations it computes the property of, undefined for any type.
    */
   /* eslint-enable max-len */
   protected constructor(
     args: IActorAnalyzeQueryOperationArgs,
-    propertyName: string,
+    property: IQueryOperationProperty<any>,
     operationTypes?: string[],
   ) {
     // Pass via args so the bus can rank it during subscription in Actor's constructor.
-    super(<IActorAnalyzeQueryOperationArgs>{ ...args, propertyName, operationTypes });
-    this.propertyName = propertyName;
+    super(<IActorAnalyzeQueryOperationArgs>{ ...args, property, operationTypes });
+    this.property = property;
     this.operationTypes = operationTypes;
     this.priority = args.priority;
   }

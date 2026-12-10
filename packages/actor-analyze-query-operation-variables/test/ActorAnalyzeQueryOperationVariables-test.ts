@@ -52,7 +52,7 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
   }
 
   it('should be ranked for the SPARQL operation types', () => {
-    expect(actor.propertyName).toBe('variables');
+    expect(actor.property).toBe(PROPERTY_VARIABLES);
     expect([ ...actor.operationTypes! ].sort()).toEqual([
       'bgp',
       'distinct',

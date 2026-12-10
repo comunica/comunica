@@ -23,38 +23,53 @@ export class BusAnalyzeQueryOperation extends Bus<
    * The actors computing each property, by operation type or for any type, each by descending priority.
    */
   protected readonly actorsByProperty = new Map<string, Map<string, ActorAnalyzeQueryOperation[]>>();
-  /**
-   * The ranking of the actors computing each property of operations of each type, built when first needed.
-   */
-  protected readonly rankings = new Map<string, Map<string, ActorAnalyzeQueryOperation[]>>();
 
   public constructor(args: IBusArgs) {
     super(args);
   }
 
   public override subscribe(actor: ActorAnalyzeQueryOperation): void {
-    for (const actors of this.getActorLists(actor)) {
+    let actorsByType = this.actorsByProperty.get(actor.property.name);
+    if (!actorsByType) {
+      actorsByType = new Map();
+      this.actorsByProperty.set(actor.property.name, actorsByType);
+    }
+    for (const type of actor.operationTypes ?? [ ANY_TYPE ]) {
+      let actors = actorsByType.get(type);
+      if (!actors) {
+        actors = [];
+        actorsByType.set(type, actors);
+      }
       const tie = actors.find(other => other.priority === actor.priority);
       if (tie) {
-        throw new Error(`Actors ${tie.name} and ${actor.name} compute the ${actor.propertyName
+        throw new Error(`Actors ${tie.name} and ${actor.name} compute the ${actor.property.name
         } of the same operations at the same priority ${actor.priority}`);
       }
       const lower = actors.findIndex(other => other.priority < actor.priority);
       actors.splice(lower < 0 ? actors.length : lower, 0, actor);
     }
-    this.rankings.clear();
     super.subscribe(actor);
   }
 
   public override unsubscribe(actor: ActorAnalyzeQueryOperation): boolean {
-    for (const actors of this.getActorLists(actor)) {
-      const index = actors.indexOf(actor);
+    const actorsByType = this.actorsByProperty.get(actor.property.name);
+    for (const type of actor.operationTypes ?? [ ANY_TYPE ]) {
+      const actors = actorsByType?.get(type);
+      const index = actors?.indexOf(actor) ?? -1;
       if (index >= 0) {
-        actors.splice(index, 1);
+        actors!.splice(index, 1);
       }
     }
-    this.rankings.clear();
     return super.unsubscribe(actor);
+  }
+
+  /**
+   * Refuses to order actors by their dependencies, as this bus ranks them by their priority.
+   * @param dependent The actor to place before others.
+   */
+  public override addDependencies(dependent: ActorAnalyzeQueryOperation): void {
+    throw new Error(`Actor ${dependent.name} is ordered through beforeActors, while bus ${this.name
+    } ranks its actors by their priority`);
   }
 
   /**
@@ -63,20 +78,8 @@ export class BusAnalyzeQueryOperation extends Bus<
    * @return The actors for the type of its operation by descending priority, then those for any type.
    */
   public rank(action: IActionAnalyzeQueryOperation): ActorAnalyzeQueryOperation[] {
-    const { name } = action.property;
-    const { type } = action.operation;
-    let rankingsOfProperty = this.rankings.get(name);
-    if (!rankingsOfProperty) {
-      rankingsOfProperty = new Map();
-      this.rankings.set(name, rankingsOfProperty);
-    }
-    let ranking = rankingsOfProperty.get(type);
-    if (!ranking) {
-      const actorsByType = this.actorsByProperty.get(name);
-      ranking = [ ...actorsByType?.get(type) ?? [], ...actorsByType?.get(ANY_TYPE) ?? [] ];
-      rankingsOfProperty.set(type, ranking);
-    }
-    return ranking;
+    const actorsByType = this.actorsByProperty.get(action.property.name);
+    return [ ...actorsByType?.get(action.operation.type) ?? [], ...actorsByType?.get(ANY_TYPE) ?? [] ];
   }
 
   /**
@@ -85,36 +88,22 @@ export class BusAnalyzeQueryOperation extends Bus<
    * @return The actor, undefined if none is ranked there.
    */
   public getHighestRanked(action: IActionAnalyzeQueryOperation): ActorAnalyzeQueryOperation | undefined {
-    const ranking = this.rank(action);
-    if (!action.after) {
-      return ranking[0];
+    const actorsByType = this.actorsByProperty.get(action.property.name);
+    const forType = actorsByType?.get(action.operation.type);
+    const { after } = action;
+    if (!after) {
+      return forType?.[0] ?? actorsByType?.get(ANY_TYPE)?.[0];
     }
-    const index = ranking.indexOf(action.after);
-    if (index < 0) {
-      throw new Error(`Actor ${action.after.name} defers the ${action.property.name} of a ${action.operation.type
+    const indexForType = forType?.indexOf(after) ?? -1;
+    if (indexForType >= 0) {
+      return forType![indexForType + 1] ?? actorsByType!.get(ANY_TYPE)?.[0];
+    }
+    const forAnyType = actorsByType?.get(ANY_TYPE);
+    const indexForAnyType = forAnyType?.indexOf(after) ?? -1;
+    if (indexForAnyType < 0) {
+      throw new Error(`Actor ${after.name} defers the ${action.property.name} of a ${action.operation.type
       } operation, for which it is not ranked`);
     }
-    return ranking[index + 1];
-  }
-
-  /**
-   * The lists an actor is ranked in, one per operation type it computes its property for.
-   * @param actor The actor.
-   * @return The lists of the actors ranked for the same property and operation type, by descending priority.
-   */
-  protected getActorLists(actor: ActorAnalyzeQueryOperation): ActorAnalyzeQueryOperation[][] {
-    let actorsByType = this.actorsByProperty.get(actor.propertyName);
-    if (!actorsByType) {
-      actorsByType = new Map();
-      this.actorsByProperty.set(actor.propertyName, actorsByType);
-    }
-    return (actor.operationTypes ?? [ ANY_TYPE ]).map((type) => {
-      let actors = actorsByType.get(type);
-      if (!actors) {
-        actors = [];
-        actorsByType.set(type, actors);
-      }
-      return actors;
-    });
+    return forAnyType![indexForAnyType + 1];
   }
 }
