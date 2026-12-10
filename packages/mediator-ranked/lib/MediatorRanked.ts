@@ -47,7 +47,7 @@ export class MediatorRanked<
     const actor = this.rankedBus.getHighestRanked(action);
     return actor ?
       passTestWithSideData(actor, <TS> undefined) :
-      failTest(this.constructFailureMessage(action, []));
+      failTest(this.constructFailureMessage(action, [ 'No actor is ranked for the action' ]));
   }
 
   protected mediateWith(): Promise<TestResult<A, TS>> {

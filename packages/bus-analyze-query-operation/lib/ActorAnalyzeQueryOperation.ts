@@ -54,7 +54,8 @@ export abstract class ActorAnalyzeQueryOperation
   }
 
   /**
-   * Passes for every action, as the bus ranks the actors instead.
+   * Passes for every action, as the bus ranks the actors instead, and `MediatorRanked` does not test them.
+   * An actor declines an operation by deferring to the actors ranked below it, not by failing its test.
    * @return A passed test.
    */
   public async test(): Promise<TestResult<IActorTest>> {
@@ -73,6 +74,7 @@ export interface IActionAnalyzeQueryOperation extends IAction {
   property: IQueryOperationProperty<any>;
   /**
    * An actor deferring to the actors ranked below it, which then compute the value instead.
+   * It only concerns this operation, so leave it out when mediating another one, such as an input.
    */
   after?: ActorAnalyzeQueryOperation;
   /**

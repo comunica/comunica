@@ -49,8 +49,10 @@ it can widen or tighten what the actors ranked below it compute, deferring to th
 * **Bus name**: `ActorAnalyzeQueryOperation:_default_bus`
 
 Mediate over it with a `MediatorRanked`, which runs the actor the bus ranks highest for an operation:
-the actors computing the property for its type by descending priority come first, then those for any type.
+the actors computing the property for its type by descending priority come first, then those for any type,
+so an actor for any type only runs where no actor for the type does, or where those defer to it.
 Actors computing a property for the same operation type, or both for any type, need different priorities.
+Actors are not tested: an actor declines an operation by deferring to the actors ranked below it.
 
 ## Creating actors on this bus
 

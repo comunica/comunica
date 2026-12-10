@@ -71,6 +71,7 @@ describe('MediatorRanked', () => {
     const result = await mediator.mediateActor({ context, rank: 2 });
     expect(result.isFailed()).toBe(true);
     expect(result.getFailMessage()).toContain('no actor ranked for the action');
+    expect(result.getFailMessage()).toContain('No actor is ranked for the action');
   });
 
   it('should not mediate with test results', () => {

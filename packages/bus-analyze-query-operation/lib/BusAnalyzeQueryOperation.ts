@@ -3,13 +3,9 @@ import { Bus } from '@comunica/core';
 import type { ActorAnalyzeQueryOperation, IActionAnalyzeQueryOperation } from './ActorAnalyzeQueryOperation';
 
 /**
- * The key under which actors computing a property for operations of any type are ranked.
- */
-const ANY_TYPE = '*';
-
-/**
  * Bus for computing properties of query operations, ranking the actors computing a property of an operation:
  * those for its type by descending priority, followed by those for any type by descending priority.
+ * So an actor for any type only computes the property where no actor for the type does, or where those defer to it.
  * A ranked mediator, such as `MediatorRanked`, runs the one ranked highest,
  * or the one ranked right below the actor an action defers from.
  */
@@ -20,31 +16,36 @@ export class BusAnalyzeQueryOperation extends Bus<
   IActionAnalyzeQueryOperation
 > {
   /**
-   * The actors computing each property, by operation type or for any type, each by descending priority.
+   * The actors computing each property for operations of each of their types, each by descending priority.
    */
-  protected readonly actorsByProperty = new Map<string, Map<string, ActorAnalyzeQueryOperation[]>>();
+  protected readonly actorsByTypeByProperty = new Map<string, Map<string, ActorAnalyzeQueryOperation[]>>();
+  /**
+   * The actors computing each property for operations of any type, by descending priority.
+   */
+  protected readonly actorsForAnyTypeByProperty = new Map<string, ActorAnalyzeQueryOperation[]>();
 
   public constructor(args: IBusArgs) {
     super(args);
   }
 
   public override subscribe(actor: ActorAnalyzeQueryOperation): void {
-    let actorsByType = this.actorsByProperty.get(actor.property.name);
-    if (!actorsByType) {
-      actorsByType = new Map();
-      this.actorsByProperty.set(actor.property.name, actorsByType);
+    // Check everything before ranking the actor anywhere, so an actor that is refused is ranked nowhere.
+    if (actor.beforeActors.length > 0) {
+      this.addDependencies(actor);
     }
-    for (const type of actor.operationTypes ?? [ ANY_TYPE ]) {
-      let actors = actorsByType.get(type);
-      if (!actors) {
-        actors = [];
-        actorsByType.set(type, actors);
-      }
+    const { operationTypes } = actor;
+    if (operationTypes && (operationTypes.length === 0 || new Set(operationTypes).size < operationTypes.length)) {
+      throw new Error(`Actor ${actor.name} needs distinct operation types, or none for any type`);
+    }
+    const lists = this.getActorLists(actor, true);
+    for (const actors of lists) {
       const tie = actors.find(other => other.priority === actor.priority);
       if (tie) {
         throw new Error(`Actors ${tie.name} and ${actor.name} compute the ${actor.property.name
         } of the same operations at the same priority ${actor.priority}`);
       }
+    }
+    for (const actors of lists) {
       const lower = actors.findIndex(other => other.priority < actor.priority);
       actors.splice(lower < 0 ? actors.length : lower, 0, actor);
     }
@@ -52,12 +53,10 @@ export class BusAnalyzeQueryOperation extends Bus<
   }
 
   public override unsubscribe(actor: ActorAnalyzeQueryOperation): boolean {
-    const actorsByType = this.actorsByProperty.get(actor.property.name);
-    for (const type of actor.operationTypes ?? [ ANY_TYPE ]) {
-      const actors = actorsByType?.get(type);
-      const index = actors?.indexOf(actor) ?? -1;
+    for (const actors of this.getActorLists(actor, false)) {
+      const index = actors.indexOf(actor);
       if (index >= 0) {
-        actors!.splice(index, 1);
+        actors.splice(index, 1);
       }
     }
     return super.unsubscribe(actor);
@@ -78,8 +77,11 @@ export class BusAnalyzeQueryOperation extends Bus<
    * @return The actors for the type of its operation by descending priority, then those for any type.
    */
   public rank(action: IActionAnalyzeQueryOperation): ActorAnalyzeQueryOperation[] {
-    const actorsByType = this.actorsByProperty.get(action.property.name);
-    return [ ...actorsByType?.get(action.operation.type) ?? [], ...actorsByType?.get(ANY_TYPE) ?? [] ];
+    const { name } = action.property;
+    return [
+      ...this.actorsByTypeByProperty.get(name)?.get(action.operation.type) ?? [],
+      ...this.actorsForAnyTypeByProperty.get(name) ?? [],
+    ];
   }
 
   /**
@@ -88,22 +90,53 @@ export class BusAnalyzeQueryOperation extends Bus<
    * @return The actor, undefined if none is ranked there.
    */
   public getHighestRanked(action: IActionAnalyzeQueryOperation): ActorAnalyzeQueryOperation | undefined {
-    const actorsByType = this.actorsByProperty.get(action.property.name);
-    const forType = actorsByType?.get(action.operation.type);
+    const { name } = action.property;
+    const forType = this.actorsByTypeByProperty.get(name)?.get(action.operation.type);
     const { after } = action;
     if (!after) {
-      return forType?.[0] ?? actorsByType?.get(ANY_TYPE)?.[0];
+      return forType?.[0] ?? this.actorsForAnyTypeByProperty.get(name)?.[0];
     }
     const indexForType = forType?.indexOf(after) ?? -1;
     if (indexForType >= 0) {
-      return forType![indexForType + 1] ?? actorsByType!.get(ANY_TYPE)?.[0];
+      return forType![indexForType + 1] ?? this.actorsForAnyTypeByProperty.get(name)?.[0];
     }
-    const forAnyType = actorsByType?.get(ANY_TYPE);
+    const forAnyType = this.actorsForAnyTypeByProperty.get(name);
     const indexForAnyType = forAnyType?.indexOf(after) ?? -1;
     if (indexForAnyType < 0) {
-      throw new Error(`Actor ${after.name} defers the ${action.property.name} of a ${action.operation.type
+      throw new Error(`Actor ${after.name} defers the ${name} of a ${action.operation.type
       } operation, for which it is not ranked`);
     }
     return forAnyType![indexForAnyType + 1];
+  }
+
+  /**
+   * The lists an actor is ranked in: one per operation type it computes its property for, or that for any type.
+   * @param actor The actor.
+   * @param create Whether to create the lists that do not exist yet.
+   * @return The lists of the actors ranked for the same property and operation type, by descending priority.
+   */
+  protected getActorLists(actor: ActorAnalyzeQueryOperation, create: boolean): ActorAnalyzeQueryOperation[][] {
+    const { name } = actor.property;
+    if (!actor.operationTypes) {
+      let actors = this.actorsForAnyTypeByProperty.get(name);
+      if (!actors && create) {
+        actors = [];
+        this.actorsForAnyTypeByProperty.set(name, actors);
+      }
+      return actors ? [ actors ] : [];
+    }
+    let actorsByType = this.actorsByTypeByProperty.get(name);
+    if (!actorsByType && create) {
+      actorsByType = new Map();
+      this.actorsByTypeByProperty.set(name, actorsByType);
+    }
+    return actor.operationTypes.flatMap((type) => {
+      let actors = actorsByType?.get(type);
+      if (!actors && create) {
+        actors = [];
+        actorsByType!.set(type, actors);
+      }
+      return actors ? [ actors ] : [];
+    });
   }
 }

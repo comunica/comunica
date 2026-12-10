@@ -63,6 +63,19 @@ class ActorDistinct extends ActorAnalyzeQueryOperationTyped<number, Algebra.Dist
   }
 }
 
+/**
+ * Fails while computing its value rather than in the promise it returns.
+ */
+class ActorFailing extends ActorAnalyzeQueryOperationTyped<number, Algebra.Pattern> {
+  public constructor(args: IActorAnalyzeQueryOperationTypedArgs) {
+    super(args, PROPERTY_MAX_SOLUTIONS, [ Algebra.Types.PATTERN ]);
+  }
+
+  protected analyze(): Promise<number> {
+    throw new Error('analysis failed');
+  }
+}
+
 describe('ActorAnalyzeQueryOperationTyped', () => {
   const context = new ActionContext();
   const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('o'));
@@ -85,6 +98,12 @@ describe('ActorAnalyzeQueryOperationTyped', () => {
   it('should compute the value of the operation', async() => {
     const action = { operation: pattern, property: PROPERTY_MAX_SOLUTIONS, context };
     await expect(actorPattern.run(action)).resolves.toEqual({ ...action, value: 2 });
+  });
+
+  it('should reject where computing the value fails', async() => {
+    const failing = new ActorFailing({ name: 'failing', bus, mediatorAnalyzeQueryOperation: mediator, priority: 1 });
+    await expect(failing.run({ operation: pattern, property: PROPERTY_MAX_SOLUTIONS, context }))
+      .rejects.toThrow('analysis failed');
   });
 
   it('should compute the property of inputs through the bus', async() => {

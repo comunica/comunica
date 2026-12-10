@@ -51,12 +51,28 @@ describe('BusAnalyzeQueryOperation', () => {
     expect(bus.getHighestRanked(action)).toBeUndefined();
   });
 
-  it('should not rank two actors for the same operations at the same priority', () => {
-    actor('first', 1, [ 'pattern' ]);
+  it('should not rank two actors for the same operations at the same priority, nor rank the second anywhere', () => {
+    const first = actor('first', 1, [ 'pattern' ]);
     actor('any', 1);
     expect(() => actor('second', 1, [ 'path', 'pattern' ])).toThrow(new Error(
       'Actors first and second compute the description of the same operations at the same priority 1',
     ));
+    expect(bus.getHighestRanked({ ...action, operation: <any> { type: 'path' }})?.name).toBe('any');
+    expect(bus.getHighestRanked(action)).toBe(first);
+  });
+
+  it('should refuse an actor with duplicate or no operation types', () => {
+    expect(() => actor('duplicate', 0, [ 'join', 'join' ]))
+      .toThrow(new Error('Actor duplicate needs distinct operation types, or none for any type'));
+    expect(() => actor('empty', 0, []))
+      .toThrow(new Error('Actor empty needs distinct operation types, or none for any type'));
+    expect(bus.rank({ ...action, operation: <any> { type: 'join' }})).toEqual([]);
+  });
+
+  it('should keep the actors for any type apart from an operation type named after a wildcard', () => {
+    actor('anyHigh', 1);
+    const anyLow = actor('anyLow', 0);
+    expect(bus.getHighestRanked({ ...action, operation: <any> { type: '*' }, after: anyLow })).toBeUndefined();
   });
 
   it('should rank an actor again once it subscribes or unsubscribes', () => {
@@ -70,17 +86,20 @@ describe('BusAnalyzeQueryOperation', () => {
 
   it('should not rank an actor it never subscribed', () => {
     const other = new BusAnalyzeQueryOperation({ name: 'other' });
-    const unsubscribed = new ActorProperty({ name: 'unsubscribed', bus: other, priority: 0 }, 'description');
-    expect(bus.unsubscribe(unsubscribed)).toBe(false);
+    const forAnyType = new ActorProperty({ name: 'forAnyType', bus: other, priority: 0 }, 'description');
+    const forType = new ActorProperty({ name: 'forType', bus: other, priority: 0 }, 'description', [ 'pattern' ]);
+    expect(bus.unsubscribe(forAnyType)).toBe(false);
+    expect(bus.unsubscribe(forType)).toBe(false);
     expect(bus.rank(action)).toEqual([]);
   });
 
-  it('should refuse to order actors by their dependencies', () => {
+  it('should refuse to order actors by their dependencies, and not rank such an actor', () => {
     const low = actor('low', 0);
     expect(() => new ActorProperty({ name: 'high', bus, priority: 1, beforeActors: [ low ]}, 'description'))
       .toThrow(new Error(
         'Actor high is ordered through beforeActors, while bus bus ranks its actors by their priority',
       ));
+    expect(bus.rank(action)).toEqual([ low ]);
   });
 
   it('should give the actor ranked highest, or right below the one an action defers from', () => {

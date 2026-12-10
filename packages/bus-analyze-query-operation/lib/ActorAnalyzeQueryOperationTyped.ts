@@ -29,7 +29,11 @@ export abstract class ActorAnalyzeQueryOperationTyped<T, O extends Algebra.Opera
 
   // Not async, which would add microtask ticks to every mediation.
   public run(action: IActionAnalyzeQueryOperation): Promise<IActionAnalyzeQueryOperation> {
-    return this.analyze(<O> action.operation, action.context).then(value => ({ ...action, value }));
+    try {
+      return this.analyze(<O> action.operation, action.context).then(value => ({ ...action, value }));
+    } catch (error: unknown) {
+      return Promise.reject(error);
+    }
   }
 
   /**
