@@ -4,4 +4,3 @@ export * from './AnalyzeQueryOperation';
 export * from './BusAnalyzeQueryOperation';
 export * from './OperationVariables';
 export * from './QueryOperationProperty';
-export * from './TermTypes';

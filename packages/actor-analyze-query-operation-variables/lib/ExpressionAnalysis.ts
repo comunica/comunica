@@ -1,13 +1,9 @@
-import {
-  ANY_TERM_TYPES,
-  termTypesOfVariable,
-  uniteTermTypes,
-} from '@comunica/bus-analyze-query-operation';
 import { KeysInitQuery } from '@comunica/context-entries';
 import type { BoundTermType, IActionContext, MetadataVariable, RdfVariant } from '@comunica/types';
 import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
 import { termTypesOfPosition, TRIPLE_POSITIONS } from './PositionTermTypes';
+import { ANY_TERM_TYPES, termTypesOfVariable, uniteTermTypes } from './TermTypes';
 import { indexVariables } from './VariableCombinations';
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#';

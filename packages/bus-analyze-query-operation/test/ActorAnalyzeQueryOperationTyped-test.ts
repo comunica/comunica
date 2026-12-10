@@ -92,7 +92,7 @@ describe('ActorAnalyzeQueryOperationTyped', () => {
 
   it('should be ranked for operations of its types', () => {
     expect(actorPattern.operationTypes).toEqual([ Algebra.Types.PATTERN ]);
-    expect(bus.rank({ operation: pattern, property: PROPERTY_MAX_SOLUTIONS, context })).toEqual([ actorPattern ]);
+    expect(bus.getHighestRanked({ operation: pattern, property: PROPERTY_MAX_SOLUTIONS, context })).toBe(actorPattern);
   });
 
   it('should compute the value of the operation', async() => {

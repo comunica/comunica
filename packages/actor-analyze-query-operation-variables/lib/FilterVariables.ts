@@ -1,13 +1,8 @@
-import {
-  ANY_TERM_TYPES,
-  intersectTermTypes,
-  narrowVariable,
-  uniteTermTypes,
-} from '@comunica/bus-analyze-query-operation';
 import type { BoundTermType, MetadataVariable } from '@comunica/types';
 import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
 import { ExpressionAnalysis } from './ExpressionAnalysis';
-import { neverBoundVariable } from './VariableCombinations';
+import { ANY_TERM_TYPES, intersectTermTypes, uniteTermTypes } from './TermTypes';
+import { narrowVariable, neverBoundVariable } from './VariableCombinations';
 import type { IVariablesRuleArgs } from './VariablesRules';
 
 /**

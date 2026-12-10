@@ -1,6 +1,7 @@
-import type { MetadataVariable } from '@comunica/types';
+import type { BoundTermType, MetadataVariable } from '@comunica/types';
 import type * as RDF from '@rdfjs/types';
 import { uniqTerms } from 'rdf-terms';
+import { admitsAnyTermType, intersectTermTypes, termTypesOfVariable, uniteTermTypes } from './TermTypes';
 
 /**
  * Indexes variables on their name.
@@ -44,4 +45,96 @@ export function projectVariables(
 export function overrideVariable(variables: MetadataVariable[], variable: MetadataVariable): MetadataVariable[] {
   const index = variables.findIndex(entry => entry.variable.equals(variable.variable));
   return index < 0 ? [ ...variables, variable ] : variables.with(index, variable);
+}
+
+/**
+ * Sets the term types of a variable, leaving them out where they admit any term type.
+ * @param variable The variable.
+ * @param termTypes The term types it can be bound to.
+ * @return The variable with those term types.
+ */
+export function withTermTypes(variable: MetadataVariable, termTypes: readonly BoundTermType[]): MetadataVariable {
+  const { termTypes: _, ...untypedVariable } = variable;
+  return admitsAnyTermType(termTypes) ? untypedVariable : { ...untypedVariable, termTypes: [ ...termTypes ]};
+}
+
+/**
+ * Restricts the term types of a variable to those it also has to satisfy.
+ * @param variable The variable.
+ * @param termTypes The term types it also has to satisfy.
+ * @return The variable with only the term types both admit.
+ */
+export function narrowVariable(variable: MetadataVariable, termTypes: readonly BoundTermType[]): MetadataVariable {
+  return withTermTypes(variable, intersectTermTypes([ termTypesOfVariable(variable), termTypes ]));
+}
+
+/**
+ * Collects the variables of the given inputs, combining the entries of each variable name.
+ * @param inputs The variables of each input, of which only the first entry of a variable counts.
+ * @param combine Combines the entries of one variable, one of each input having it in scope,
+ * and whether every input has it in scope.
+ * @return The combined variables, in order of first occurrence.
+ */
+function combineVariables(
+  inputs: MetadataVariable[][],
+  combine: (entries: MetadataVariable[], inEveryInput: boolean) =>
+  { canBeUndef: boolean; termTypes: readonly BoundTermType[] },
+): MetadataVariable[] {
+  const entriesByName = new Map<string, MetadataVariable[]>();
+  for (const input of inputs) {
+    const namesOfInput = new Set<string>();
+    for (const entry of input) {
+      const name = entry.variable.value;
+      if (!namesOfInput.has(name)) {
+        namesOfInput.add(name);
+        const entries = entriesByName.get(name);
+        if (entries) {
+          entries.push(entry);
+        } else {
+          entriesByName.set(name, [ entry ]);
+        }
+      }
+    }
+  }
+  return [ ...entriesByName.values() ].map((entries) => {
+    const { canBeUndef, termTypes } = combine(entries, entries.length === inputs.length);
+    return withTermTypes({ variable: entries[0].variable, canBeUndef }, termTypes);
+  });
+}
+
+/**
+ * The variables of the join of the given inputs, which merges a solution of each.
+ * A variable is certainly bound where an input binds it certainly, which then decides its term types.
+ * @param inputs The variables of each input.
+ * @return The variables of their join.
+ */
+export function joinedVariables(inputs: MetadataVariable[][]): MetadataVariable[] {
+  return combineVariables(inputs, (entries) => {
+    const certainEntries = entries.filter(entry => !entry.canBeUndef);
+    return certainEntries.length > 0 ?
+        { canBeUndef: false, termTypes: intersectTermTypes(certainEntries.map(termTypesOfVariable)) } :
+        { canBeUndef: true, termTypes: uniteTermTypes(entries.map(termTypesOfVariable)) };
+  });
+}
+
+/**
+ * The variables of the union of the given inputs, which takes each solution from one of them.
+ * A variable is certainly bound only where every input binds it certainly, and takes the term types of any.
+ * @param inputs The variables of each input.
+ * @return The variables of their union.
+ */
+export function unitedVariables(inputs: MetadataVariable[][]): MetadataVariable[] {
+  return combineVariables(inputs, (entries, inEveryInput) => ({
+    canBeUndef: !inEveryInput || entries.some(entry => entry.canBeUndef),
+    termTypes: uniteTermTypes(entries.map(termTypesOfVariable)),
+  }));
+}
+
+/**
+ * The variables of an operation that yields a single empty solution instead of its solutions when it fails.
+ * @param variables The variables of the operation when it does not fail.
+ * @return The same variables, none certainly bound.
+ */
+export function silencedVariables(variables: MetadataVariable[]): MetadataVariable[] {
+  return variables.map(variable => ({ ...variable, canBeUndef: true }));
 }

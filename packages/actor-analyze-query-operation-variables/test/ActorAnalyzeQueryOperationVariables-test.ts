@@ -3,7 +3,6 @@ import {
   analyzeQueryOperation,
   BusAnalyzeQueryOperation,
   PROPERTY_VARIABLES,
-  withExistenceScope,
 } from '@comunica/bus-analyze-query-operation';
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
@@ -80,20 +79,9 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
     const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('o'));
     const unknown = <Algebra.Operation> <unknown> { type: 'unknown', input: pattern };
     await expect(variablesOf(AF.createDistinct(unknown))).resolves.toEqual([
-      { variable: DF.variable('s'), canBeUndef: true },
       { variable: DF.variable('o'), canBeUndef: true },
+      { variable: DF.variable('s'), canBeUndef: true },
     ]);
-  });
-
-  it('should join the solution an EXISTS is evaluated for into its pattern, but not into an aggregation', async() => {
-    const scoped = withExistenceScope(context, [{ variable: DF.variable('z'), canBeUndef: false }]);
-    const extend = AF.createExtend(input, DF.variable('v'), variable('x'));
-    const z = { variable: DF.variable('z'), canBeUndef: false };
-    await expect(variablesOf(AF.createProject(extend, [ DF.variable('v') ]), scoped)).resolves.toEqual([
-      { ...x, variable: DF.variable('v') },
-      z,
-    ]);
-    await expect(variablesOf(AF.createGroup(extend, [], []), scoped)).resolves.toEqual([]);
   });
 
   describe('for patterns', () => {

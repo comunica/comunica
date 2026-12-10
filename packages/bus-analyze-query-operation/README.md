@@ -21,15 +21,14 @@ $ yarn add @comunica/bus-analyze-query-operation
 
 A property, such as `PROPERTY_VARIABLES`, is an `IQueryOperationProperty`:
 a name, the value of an operation nothing is known about,
-and the value of an operation where it is evaluated, such as within an EXISTS or by a SERVICE SILENT target.
-Analyze the pattern of an EXISTS in the context `withExistenceScope` gives, with the solution it is evaluated for,
-where it is analyzed apart from that solution, such as by an optimizer;
-Comunica itself evaluates an EXISTS by substituting the solution into its pattern, which needs no such scope.
+and the value of an operation where it is evaluated, such as by the target of a SERVICE SILENT clause,
+whichever actor computes its value on its own.
 Compute it via `analyzeQueryOperation`, which falls back to that unknown value where no actor computes the property.
 Values are cached per operation if the context holds a cache, as `withAnalysisCache` adds.
 That cache is keyed on the operation object alone, so the operations within one delegated to a source
-are analyzed with a cache of their own where the source has a context, as are those within an EXISTS by
-`withExistenceScope`; a failed computation stays cached as well.
+are analyzed with a cache of their own where the source has a context; a failed computation stays cached as well.
+An actor analyzing an input in another context, such as the pattern of an EXISTS apart from its solution,
+sets that context, with a cache of its own, before mediating.
 
 ## Why a bus
 
@@ -42,6 +41,15 @@ so it lives in Comunica rather than as methods on the operators of traqula's alg
 On a bus, a plugin contributes what it knows as an actor, added by config with a priority.
 The actor ranked highest for an operation computes its value;
 it can widen or tighten what the actors ranked below it compute, deferring to them through `next`.
+
+Actors are ranked by a `priority` rather than ordered through `beforeActors`:
+an override needs no reference to the actors it overrides,
+and actors for the same operations are never left in the order in which they happen to be instantiated.
+As the bus ranks its actors when they subscribe, `MediatorRanked` runs the actor ranked highest without testing any.
+That matters where operations are analyzed per binding, such as those a bind join creates for each binding,
+rather than once per query: the ranked dispatch costs about 1.15 times calling the rules directly,
+against 1.6 times for a `MediatorCombinePipeline` and 1.85 times for a `BusIndexed` with a `MediatorRace`,
+which test actors on every call.
 
 ## Bus usage
 

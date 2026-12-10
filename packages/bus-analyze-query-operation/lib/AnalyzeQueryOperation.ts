@@ -9,7 +9,7 @@ import type { IQueryOperationProperty } from './QueryOperationProperty';
  * Caches the values of the properties of each operation of a query, by property name,
  * so ancestors reuse what was computed for their inputs.
  * It is keyed on the operation object alone, so a context that changes what an operation is analyzed as,
- * that of a source or of an EXISTS, comes with a cache of its own.
+ * such as that of a source, comes with a cache of its own.
  * It holds an entry only as long as its operation is in use, as it holds operations weakly.
  * A failed computation stays cached as a rejected promise.
  * @example ```ts

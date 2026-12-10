@@ -1,11 +1,9 @@
-import { ActionContextKey } from '@comunica/core';
-import type { BoundTermType, IActionContext, MetadataVariable } from '@comunica/types';
-import { Algebra, algebraUtils, transformer } from '@comunica/utils-algebra';
+import type { MetadataVariable } from '@comunica/types';
+import type { Algebra } from '@comunica/utils-algebra';
+import { transformer } from '@comunica/utils-algebra';
 import { isDelegatedToSilentSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import { KEY_CONTEXT_ANALYSIS_CACHE } from './AnalyzeQueryOperation';
 import type { IQueryOperationProperty } from './QueryOperationProperty';
-import { admitsAnyTermType, intersectTermTypes, termTypesOfVariable, uniteTermTypes } from './TermTypes';
 
 /**
  * The variables in scope of the solutions of an operation.
@@ -18,112 +16,13 @@ export const PROPERTY_VARIABLES: IQueryOperationProperty<MetadataVariable[]> = {
 };
 
 /**
- * The variables of the solution the pattern of an EXISTS is evaluated for, which SPARQL 1.2 joins into its groups.
- */
-const KEY_CONTEXT_EXISTENCE_SCOPE = new ActionContextKey<MetadataVariable[]>(
-  '@comunica/bus-analyze-query-operation:existenceScope',
-);
-
-/**
- * Sets the term types of a variable, leaving them out where they admit any term type.
- * @param variable The variable.
- * @param termTypes The term types it can be bound to.
- * @return The variable with those term types.
- */
-export function withTermTypes(variable: MetadataVariable, termTypes: readonly BoundTermType[]): MetadataVariable {
-  const { termTypes: _, ...untypedVariable } = variable;
-  return admitsAnyTermType(termTypes) ? untypedVariable : { ...untypedVariable, termTypes: [ ...termTypes ]};
-}
-
-/**
- * Restricts the term types of a variable to those it also has to satisfy.
- * @param variable The variable.
- * @param termTypes The term types it also has to satisfy.
- * @return The variable with only the term types both admit.
- */
-export function narrowVariable(variable: MetadataVariable, termTypes: readonly BoundTermType[]): MetadataVariable {
-  return withTermTypes(variable, intersectTermTypes([ termTypesOfVariable(variable), termTypes ]));
-}
-
-/**
- * Collects the variables of the given inputs, combining the entries of each variable name.
- * @param inputs The variables of each input, of which only the first entry of a variable counts.
- * @param combine Combines the entries of one variable, one of each input having it in scope,
- * and whether every input has it in scope.
- * @return The combined variables, in order of first occurrence.
- */
-function combineVariables(
-  inputs: MetadataVariable[][],
-  combine: (entries: MetadataVariable[], inEveryInput: boolean) =>
-  { canBeUndef: boolean; termTypes: readonly BoundTermType[] },
-): MetadataVariable[] {
-  const entriesByName = new Map<string, MetadataVariable[]>();
-  for (const input of inputs) {
-    const namesOfInput = new Set<string>();
-    for (const entry of input) {
-      const name = entry.variable.value;
-      if (!namesOfInput.has(name)) {
-        namesOfInput.add(name);
-        const entries = entriesByName.get(name);
-        if (entries) {
-          entries.push(entry);
-        } else {
-          entriesByName.set(name, [ entry ]);
-        }
-      }
-    }
-  }
-  return [ ...entriesByName.values() ].map((entries) => {
-    const { canBeUndef, termTypes } = combine(entries, entries.length === inputs.length);
-    return withTermTypes({ variable: entries[0].variable, canBeUndef }, termTypes);
-  });
-}
-
-/**
- * The variables of the join of the given inputs, which merges a solution of each.
- * A variable is certainly bound where an input binds it certainly, which then decides its term types.
- * @param inputs The variables of each input.
- * @return The variables of their join.
- */
-export function joinedVariables(inputs: MetadataVariable[][]): MetadataVariable[] {
-  return combineVariables(inputs, (entries) => {
-    const certainEntries = entries.filter(entry => !entry.canBeUndef);
-    return certainEntries.length > 0 ?
-        { canBeUndef: false, termTypes: intersectTermTypes(certainEntries.map(termTypesOfVariable)) } :
-        { canBeUndef: true, termTypes: uniteTermTypes(entries.map(termTypesOfVariable)) };
-  });
-}
-
-/**
- * The variables of the union of the given inputs, which takes each solution from one of them.
- * A variable is certainly bound only where every input binds it certainly, and takes the term types of any.
- * @param inputs The variables of each input.
- * @return The variables of their union.
- */
-export function unitedVariables(inputs: MetadataVariable[][]): MetadataVariable[] {
-  return combineVariables(inputs, (entries, inEveryInput) => ({
-    canBeUndef: !inEveryInput || entries.some(entry => entry.canBeUndef),
-    termTypes: uniteTermTypes(entries.map(termTypesOfVariable)),
-  }));
-}
-
-/**
- * The variables of an operation that yields a single empty solution instead of its solutions when it fails.
- * @param variables The variables of the operation when it does not fail.
- * @return The same variables, none certainly bound.
- */
-export function silencedVariables(variables: MetadataVariable[]): MetadataVariable[] {
-  return variables.map(variable => ({ ...variable, canBeUndef: true }));
-}
-
-/**
  * The variables of an operation nothing is known about: every variable it mentions, each possibly undefined.
  * Those out of scope are included, so that no variable it binds is missing, even for an operation of an unknown type.
  * @param operation The operation.
- * @return Its variables, those in scope first.
+ * @return Its variables.
  */
 function unknownVariables(operation: Algebra.Operation): MetadataVariable[] {
-  const variables = new Map(algebraUtils.inScopeVariables(operation).map(variable => [ variable.value, variable ]));
+  const variables = new Map<string, RDF.Variable>();
   transformer.visitObject(operation, (object: Partial<RDF.Term>) => {
     if (object.termType === 'Variable' && !variables.has(object.value!)) {
       variables.set(object.value!, <RDF.Variable> object);
@@ -133,43 +32,15 @@ function unknownVariables(operation: Algebra.Operation): MetadataVariable[] {
 }
 
 /**
- * Enters the pattern of an EXISTS, with a cache of its own, as its variables depend on the solution of the EXISTS.
- * @param context The action context.
- * @param scopeVariables The variables of that solution, such as the joined variables of the inputs of the EXISTS.
- * @return The context to analyze the pattern in.
- */
-export function withExistenceScope(context: IActionContext, scopeVariables: MetadataVariable[]): IActionContext {
-  return context.set(KEY_CONTEXT_EXISTENCE_SCOPE, scopeVariables).set(KEY_CONTEXT_ANALYSIS_CACHE, new Map());
-}
-
-/**
- * The variables of an operation where it is evaluated: for the target of a SERVICE SILENT clause, none certainly
- * bound, and within the pattern of an EXISTS, joined with the solution it is evaluated for unless it aggregates.
+ * The variables of an operation where it is evaluated: none certainly bound where it is delegated to the target of a
+ * SERVICE SILENT clause, which yields a single empty solution instead of failing.
+ * This applies to an operation of any type, whichever actor computes its variables.
  * @param variables The variables of the operation on its own.
  * @param operation The operation.
- * @param context The action context, of which the existence scope is used if it has one.
  * @return Its variables there.
  */
-function variablesInContext(
-  variables: MetadataVariable[],
-  operation: Algebra.Operation,
-  context: IActionContext,
-): MetadataVariable[] {
-  const evaluated = isDelegatedToSilentSource(operation) ? silencedVariables(variables) : variables;
-  const scope = context.get(KEY_CONTEXT_EXISTENCE_SCOPE);
-  return scope && !aggregatesOver(operation) ? joinedVariables([ evaluated, scope ]) : evaluated;
-}
-
-/**
- * Whether an operation aggregates solutions, as a grouping does, into whose groups an EXISTS joins no solution.
- * @param operation The operation.
- * @return Whether it is a grouping, or filters, extends or orders one.
- */
-function aggregatesOver(operation: Algebra.Operation): boolean {
-  if (operation.type === Algebra.Types.GROUP) {
-    return true;
-  }
-  const passesOnGroups = [ Algebra.Types.FILTER, Algebra.Types.EXTEND, Algebra.Types.ORDER_BY ]
-    .includes(<Algebra.Types> operation.type);
-  return passesOnGroups && aggregatesOver((<Algebra.Single> operation).input);
+function variablesInContext(variables: MetadataVariable[], operation: Algebra.Operation): MetadataVariable[] {
+  return isDelegatedToSilentSource(operation) ?
+    variables.map(variable => ({ ...variable, canBeUndef: true })) :
+    variables;
 }

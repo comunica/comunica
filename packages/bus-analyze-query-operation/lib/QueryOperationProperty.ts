@@ -16,7 +16,8 @@ export interface IQueryOperationProperty<T> {
    */
   unknown: (operation: Algebra.Operation) => T;
   /**
-   * The value of an operation where it is evaluated, such as within an EXISTS or by the target of a SERVICE SILENT.
+   * The value of an operation where it is evaluated, such as by the target of a SERVICE SILENT clause,
+   * whichever actor computes its value on its own.
    * @param value The value of the operation on its own.
    * @param operation The operation.
    * @param context The action context it is analyzed in.

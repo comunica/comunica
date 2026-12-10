@@ -33,9 +33,8 @@ export class BusAnalyzeQueryOperation extends Bus<
     if (actor.beforeActors.length > 0) {
       this.addDependencies(actor);
     }
-    const { operationTypes } = actor;
-    if (operationTypes && (operationTypes.length === 0 || new Set(operationTypes).size < operationTypes.length)) {
-      throw new Error(`Actor ${actor.name} needs distinct operation types, or none for any type`);
+    if (actor.operationTypes?.length === 0) {
+      throw new Error(`Actor ${actor.name} has no operation types; leave them out for any type`);
     }
     const lists = this.getActorLists(actor, true);
     for (const actors of lists) {
@@ -72,19 +71,6 @@ export class BusAnalyzeQueryOperation extends Bus<
   }
 
   /**
-   * The actors computing the property of an action for its operation, ranked highest first.
-   * @param action The action.
-   * @return The actors for the type of its operation by descending priority, then those for any type.
-   */
-  public rank(action: IActionAnalyzeQueryOperation): ActorAnalyzeQueryOperation[] {
-    const { name } = action.property;
-    return [
-      ...this.actorsByTypeByProperty.get(name)?.get(action.operation.type) ?? [],
-      ...this.actorsForAnyTypeByProperty.get(name) ?? [],
-    ];
-  }
-
-  /**
    * The actor ranked highest for an action, or right below the actor it defers from.
    * @param action The action.
    * @return The actor, undefined if none is ranked there.
@@ -110,7 +96,8 @@ export class BusAnalyzeQueryOperation extends Bus<
   }
 
   /**
-   * The lists an actor is ranked in: one per operation type it computes its property for, or that for any type.
+   * The lists an actor is ranked in: one per distinct operation type it computes its property for, or that for
+   * any type.
    * @param actor The actor.
    * @param create Whether to create the lists that do not exist yet.
    * @return The lists of the actors ranked for the same property and operation type, by descending priority.
@@ -130,7 +117,7 @@ export class BusAnalyzeQueryOperation extends Bus<
       actorsByType = new Map();
       this.actorsByTypeByProperty.set(name, actorsByType);
     }
-    return actor.operationTypes.flatMap((type) => {
+    return [ ...new Set(actor.operationTypes) ].flatMap((type) => {
       let actors = actorsByType?.get(type);
       if (!actors && create) {
         actors = [];

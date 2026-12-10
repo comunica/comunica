@@ -1,18 +1,19 @@
-import {
-  ANY_TERM_TYPES,
-  joinedVariables,
-  narrowVariable,
-  silencedVariables,
-  unitedVariables,
-  withTermTypes,
-} from '@comunica/bus-analyze-query-operation';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { algebraUtils } from '@comunica/utils-algebra';
 import { forEachTermsNested } from 'rdf-terms';
 import { ExpressionAnalysis } from './ExpressionAnalysis';
 import { termTypesOfPatternPosition } from './PositionTermTypes';
-import { overrideVariable, projectVariables } from './VariableCombinations';
+import { ANY_TERM_TYPES } from './TermTypes';
+import {
+  joinedVariables,
+  narrowVariable,
+  overrideVariable,
+  projectVariables,
+  silencedVariables,
+  unitedVariables,
+  withTermTypes,
+} from './VariableCombinations';
 
 /**
  * What a rule can use to compute the variables of an operation.

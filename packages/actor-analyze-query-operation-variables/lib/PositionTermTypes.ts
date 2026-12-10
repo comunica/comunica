@@ -1,7 +1,7 @@
-import { ANY_TERM_TYPES } from '@comunica/bus-analyze-query-operation';
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import type { BoundTermType, IActionContext, RdfVariant } from '@comunica/types';
 import type { QuadTermName } from 'rdf-terms';
+import { ANY_TERM_TYPES } from './TermTypes';
 
 /**
  * The term types a resource, such as a graph name, can be.

@@ -17,6 +17,20 @@ class ActorProperty extends ActorAnalyzeQueryOperation {
   }
 }
 
+/**
+ * The actors a bus ranks for an action, highest first, as deferring through them gives them.
+ * @param bus The bus.
+ * @param action The action.
+ * @return The actors.
+ */
+function ranking(bus: BusAnalyzeQueryOperation, action: IActionAnalyzeQueryOperation): ActorAnalyzeQueryOperation[] {
+  const actors: ActorAnalyzeQueryOperation[] = [];
+  for (let actor = bus.getHighestRanked(action); actor; actor = bus.getHighestRanked({ ...action, after: actor })) {
+    actors.push(actor);
+  }
+  return actors;
+}
+
 describe('BusAnalyzeQueryOperation', () => {
   const property: IQueryOperationProperty<string> = {
     name: 'description',
@@ -41,13 +55,13 @@ describe('BusAnalyzeQueryOperation', () => {
     const patternHigh = actor('patternHigh', 2, [ 'pattern', 'path' ]);
     actor('distinct', 3, [ 'distinct' ]);
     actor('other', 4, [ 'pattern' ], 'other');
-    expect(bus.rank(action)).toEqual([ patternHigh, patternLow, anyHigh, anyLow ]);
-    expect(bus.rank({ ...action, operation: AF.createNop() })).toEqual([ anyHigh, anyLow ]);
+    expect(ranking(bus, action)).toEqual([ patternHigh, patternLow, anyHigh, anyLow ]);
+    expect(ranking(bus, { ...action, operation: AF.createNop() })).toEqual([ anyHigh, anyLow ]);
   });
 
   it('should rank no actor for a property no actor computes', () => {
     actor('pattern', 0, [ 'pattern' ], 'other');
-    expect(bus.rank(action)).toEqual([]);
+    expect(ranking(bus, action)).toEqual([]);
     expect(bus.getHighestRanked(action)).toBeUndefined();
   });
 
@@ -61,12 +75,15 @@ describe('BusAnalyzeQueryOperation', () => {
     expect(bus.getHighestRanked(action)).toBe(first);
   });
 
-  it('should refuse an actor with duplicate or no operation types', () => {
-    expect(() => actor('duplicate', 0, [ 'join', 'join' ]))
-      .toThrow(new Error('Actor duplicate needs distinct operation types, or none for any type'));
+  it('should rank an actor once for an operation type it lists more than once', () => {
+    const duplicate = actor('duplicate', 0, [ 'join', 'join' ]);
+    expect(ranking(bus, { ...action, operation: <any> { type: 'join' }})).toEqual([ duplicate ]);
+  });
+
+  it('should refuse an actor with no operation types', () => {
     expect(() => actor('empty', 0, []))
-      .toThrow(new Error('Actor empty needs distinct operation types, or none for any type'));
-    expect(bus.rank({ ...action, operation: <any> { type: 'join' }})).toEqual([]);
+      .toThrow(new Error('Actor empty has no operation types; leave them out for any type'));
+    expect(ranking(bus, { ...action, operation: <any> { type: 'join' }})).toEqual([]);
   });
 
   it('should keep the actors for any type apart from an operation type named after a wildcard', () => {
@@ -78,9 +95,9 @@ describe('BusAnalyzeQueryOperation', () => {
   it('should rank an actor again once it subscribes or unsubscribes', () => {
     const low = actor('low', 0, [ 'pattern' ]);
     const high = actor('high', 1, [ 'pattern' ]);
-    expect(bus.rank(action)).toEqual([ high, low ]);
+    expect(ranking(bus, action)).toEqual([ high, low ]);
     expect(bus.unsubscribe(high)).toBe(true);
-    expect(bus.rank(action)).toEqual([ low ]);
+    expect(ranking(bus, action)).toEqual([ low ]);
     expect(bus.unsubscribe(high)).toBe(false);
   });
 
@@ -90,7 +107,7 @@ describe('BusAnalyzeQueryOperation', () => {
     const forType = new ActorProperty({ name: 'forType', bus: other, priority: 0 }, 'description', [ 'pattern' ]);
     expect(bus.unsubscribe(forAnyType)).toBe(false);
     expect(bus.unsubscribe(forType)).toBe(false);
-    expect(bus.rank(action)).toEqual([]);
+    expect(ranking(bus, action)).toEqual([]);
   });
 
   it('should refuse to order actors by their dependencies, and not rank such an actor', () => {
@@ -99,7 +116,7 @@ describe('BusAnalyzeQueryOperation', () => {
       .toThrow(new Error(
         'Actor high is ordered through beforeActors, while bus bus ranks its actors by their priority',
       ));
-    expect(bus.rank(action)).toEqual([ low ]);
+    expect(ranking(bus, action)).toEqual([ low ]);
   });
 
   it('should give the actor ranked highest, or right below the one an action defers from', () => {
