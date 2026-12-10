@@ -93,7 +93,8 @@ async function computeProperty<T>(
  */
 function inSourceContext(context: IActionContext, sourceContext: IActionContext): IActionContext {
   const merged = context.merge(sourceContext);
-  return merged !== context && merged.has(KEY_CONTEXT_ANALYSIS_CACHE) ?
-    merged.set(KEY_CONTEXT_ANALYSIS_CACHE, new Map()) :
-    merged;
+  if (merged !== context && merged.has(KEY_CONTEXT_ANALYSIS_CACHE)) {
+    return merged.set(KEY_CONTEXT_ANALYSIS_CACHE, new Map());
+  }
+  return merged;
 }
