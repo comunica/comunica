@@ -10,6 +10,7 @@
     {
       "@id": "urn:comunica:default:analyze-query-operation/actors#variables",
       "@type": "ActorAnalyzeQueryOperationVariables",
+      "priority": 0,
       "mediatorAnalyzeQueryOperation": { "@id": "urn:comunica:default:analyze-query-operation/mediators#main" }
     }
   ]

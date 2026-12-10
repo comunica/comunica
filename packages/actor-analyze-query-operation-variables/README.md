@@ -46,6 +46,7 @@ After installing, this package can be added to your engine's configuration as fo
     {
       "@id": "urn:comunica:default:analyze-query-operation/actors#variables",
       "@type": "ActorAnalyzeQueryOperationVariables",
+      "priority": 0,
       "mediatorAnalyzeQueryOperation": { "@id": "urn:comunica:default:analyze-query-operation/mediators#main" }
     }
   ]
@@ -55,3 +56,4 @@ After installing, this package can be added to your engine's configuration as fo
 ### Config Parameters
 
 * `mediatorAnalyzeQueryOperation`: A mediator over the [Analyze Query Operation bus](https://github.com/comunica/comunica/tree/master/packages/bus-analyze-query-operation).
+* `priority`: Its rank among the actors computing the variables of the same operations, the highest first.

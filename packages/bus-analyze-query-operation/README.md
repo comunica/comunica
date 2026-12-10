@@ -20,7 +20,7 @@ $ yarn add @comunica/bus-analyze-query-operation
 ## Usage
 
 A property, such as `PROPERTY_VARIABLES`, is an `IQueryOperationProperty`:
-a name, a way to combine two values of the same operation, the value of an operation nothing is known about,
+a name, the value of an operation nothing is known about,
 and the value of an operation where it is evaluated, such as within an EXISTS or by a SERVICE SILENT target.
 Analyze the pattern of an EXISTS in the context `withExistenceScope` gives, with the solution it is evaluated for,
 where it is analyzed apart from that solution, such as by an optimizer;
@@ -39,20 +39,22 @@ so it lives in Comunica rather than as methods on the operators of traqula's alg
 * the operation types Comunica adds to the algebra, such as `nodes` and `distinctterms`;
 * plugins, such as a query source that knows which variables it binds and their term types.
 
-On a bus, a plugin contributes what it knows as an extra actor, added by config.
-Such actors can only tighten a value, as their values are intersected;
-loosening one, such as when a source may leave a variable unbound, must go through the context, as SERVICE SILENT does.
+On a bus, a plugin contributes what it knows as an actor, added by config with a priority.
+The actor ranked highest for an operation computes its value;
+it can widen or tighten what the actors ranked below it compute, deferring to them through `next`.
 
 ## Bus usage
 
 * **Context**: `"https://linkedsoftwaredependencies.org/bundles/npm/@comunica/bus-analyze-query-operation/^5.0.0/components/context.jsonld"`
 * **Bus name**: `ActorAnalyzeQueryOperation:_default_bus`
 
-Mediate over it with a `MediatorCombinePipeline` with `filterFailures`,
-so every actor computing the property of an operation tightens the value of the ones before it.
+Mediate over it with a `MediatorRanked`, which runs the actor the bus ranks highest for an operation:
+the actors computing the property for its type by descending priority come first, then those for any type.
+Actors computing a property for the same operation type, or both for any type, need different priorities.
 
 ## Creating actors on this bus
 
 Actors extending [`ActorAnalyzeQueryOperation`](https://comunica.github.io/comunica/classes/_comunica_bus_analyze_query_operation.ActorAnalyzeQueryOperation.html) are automatically subscribed to this bus.
-Extend `ActorAnalyzeQueryOperationTyped` to compute a property for operations of specific types.
+Extend `ActorAnalyzeQueryOperationTyped` to compute a property for operations of specific types;
+an actor with a higher priority for the same types overrides it, and can call `next` to defer to it.
 A new property only needs a new `IQueryOperationProperty` and an actor computing it.

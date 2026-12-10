@@ -280,6 +280,7 @@
     "@comunica/mediator-join-coefficients-fixed": "^5.5.1",
     "@comunica/mediator-number": "^5.5.1",
     "@comunica/mediator-race": "^5.5.1",
+    "@comunica/mediator-ranked": "^5.5.1",
     "@comunica/runner": "^5.5.1",
     "@comunica/types": "^5.5.1"
   },

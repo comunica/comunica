@@ -1,31 +1,64 @@
-import type { IAction, IActorArgs, IActorTest, Mediate } from '@comunica/core';
-import { Actor } from '@comunica/core';
+import type { IAction, IActorArgs, IActorTest, Mediate, TestResult } from '@comunica/core';
+import { Actor, passTestVoid } from '@comunica/core';
 import type { Algebra } from '@comunica/utils-algebra';
 import type { IQueryOperationProperty } from './QueryOperationProperty';
 
 /**
  * A comunica actor for analyze-query-operation events,
- * computing a property of a query operation without evaluating it.
- * The actors computing a property each tighten the value the ones before them computed.
+ * computing a property of query operations of some types, or of any type, without evaluating them.
+ * For an operation, the bus ranks the actors computing the property for its type by descending priority,
+ * followed by those computing it for any type, and the actor ranked highest computes its value.
+ * That actor can defer to those ranked below it, so a plugin can override what another actor computes.
  *
  * Actor types:
- * * Input:  IActionAnalyzeQueryOperation: An operation, a property, and the value computed so far.
+ * * Input:  IActionAnalyzeQueryOperation: An operation and a property.
  * * Test:   <none>
- * * Output: IActionAnalyzeQueryOperation: The same, with the value tightened.
+ * * Output: IActionAnalyzeQueryOperation: The same, with the value of the property.
  *
  * @see IActionAnalyzeQueryOperation
  */
-export abstract class ActorAnalyzeQueryOperation<TS = undefined>
-  extends Actor<IActionAnalyzeQueryOperation, IActorTest, IActionAnalyzeQueryOperation, TS> {
+export abstract class ActorAnalyzeQueryOperation
+  extends Actor<IActionAnalyzeQueryOperation, IActorTest, IActionAnalyzeQueryOperation, undefined> {
+  /**
+   * The name of the property this actor computes.
+   */
+  public readonly propertyName: string;
+  /**
+   * The types of the operations this actor computes the property of, undefined for any type.
+   */
+  public readonly operationTypes: string[] | undefined;
+  /**
+   * The rank of this actor among the actors computing the property of the same operations, the highest first.
+   */
+  public readonly priority: number;
+
   /* eslint-disable max-len */
   /**
    * @param args -
    *   \ @defaultNested {<default_bus> a <cbaqo:components/BusAnalyzeQueryOperation.jsonld#BusAnalyzeQueryOperation>} bus
    *   \ @defaultNested {Analyzing a query operation failed: none of the configured actors were able to compute the ${action.property.name} of the operation type ${action.operation.type}} busFailMessage
+   * @param propertyName The name of the property it computes.
+   * @param operationTypes The types of the operations it computes the property of, undefined for any type.
    */
   /* eslint-enable max-len */
-  protected constructor(args: IActorAnalyzeQueryOperationArgs<TS>) {
-    super(args);
+  protected constructor(
+    args: IActorAnalyzeQueryOperationArgs,
+    propertyName: string,
+    operationTypes?: string[],
+  ) {
+    // Pass via args so the bus can rank it during subscription in Actor's constructor.
+    super(<IActorAnalyzeQueryOperationArgs>{ ...args, propertyName, operationTypes });
+    this.propertyName = propertyName;
+    this.operationTypes = operationTypes;
+    this.priority = args.priority;
+  }
+
+  /**
+   * Passes for every action, as the bus ranks the actors instead.
+   * @return A passed test.
+   */
+  public async test(): Promise<TestResult<IActorTest>> {
+    return passTestVoid();
   }
 }
 
@@ -39,16 +72,22 @@ export interface IActionAnalyzeQueryOperation extends IAction {
    */
   property: IQueryOperationProperty<any>;
   /**
-   * The value of the property computed so far, undefined if no actor computed one yet.
+   * An actor deferring to the actors ranked below it, which then compute the value instead.
+   */
+  after?: ActorAnalyzeQueryOperation;
+  /**
+   * The value of the property, set by the actor that computes it.
    */
   value?: unknown;
 }
 
-export type IActorAnalyzeQueryOperationArgs<TS = undefined> = IActorArgs<
-IActionAnalyzeQueryOperation,
-IActorTest,
-IActionAnalyzeQueryOperation,
-TS
->;
+export interface IActorAnalyzeQueryOperationArgs
+  extends IActorArgs<IActionAnalyzeQueryOperation, IActorTest, IActionAnalyzeQueryOperation, undefined> {
+  /**
+   * The rank of this actor among the actors computing the property of the same operations, the highest first.
+   * Actors computing the same property for the same operation type, or both for any type, need different priorities.
+   */
+  priority: number;
+}
 
 export type MediatorAnalyzeQueryOperation = Mediate<IActionAnalyzeQueryOperation, IActionAnalyzeQueryOperation>;

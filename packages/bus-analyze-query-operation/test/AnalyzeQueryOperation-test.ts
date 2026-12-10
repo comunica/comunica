@@ -16,7 +16,6 @@ describe('AnalyzeQueryOperation', () => {
   const operation = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('o'));
   const property: IQueryOperationProperty<string> = {
     name: 'description',
-    combine: valueA => valueA,
     unknown: unknownOperation => `unknown ${unknownOperation.type}`,
     inContext: (value, _operation, valueContext) => `${value}@${valueContext.get(KEY_CONTEXT_PLACE) ?? 'query'}`,
   };

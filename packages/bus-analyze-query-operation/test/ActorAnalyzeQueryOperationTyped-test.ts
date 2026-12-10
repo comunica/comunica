@@ -1,5 +1,5 @@
 import { ActionContext } from '@comunica/core';
-import { MediatorCombinePipeline } from '@comunica/mediator-combine-pipeline';
+import { MediatorRanked } from '@comunica/mediator-ranked';
 import type { IActionContext } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
@@ -19,14 +19,12 @@ const AF = new AlgebraFactory(DF);
  */
 const PROPERTY_MAX_SOLUTIONS: IQueryOperationProperty<number> = {
   name: 'maxSolutions',
-  combine: Math.min,
   unknown: () => Number.POSITIVE_INFINITY,
   inContext: maxSolutions => maxSolutions,
 };
 
 const PROPERTY_OTHER: IQueryOperationProperty<string> = {
   name: 'other',
-  combine: valueA => valueA,
   unknown: () => 'unknown',
   inContext: value => value,
 };
@@ -38,6 +36,20 @@ class ActorPattern extends ActorAnalyzeQueryOperationTyped<number, Algebra.Patte
 
   protected async analyze(): Promise<number> {
     return this.maxSolutions;
+  }
+}
+
+/**
+ * Overrides the actors below it for patterns with a constant subject, deferring to them for the others.
+ */
+class ActorPatternConstantSubject extends ActorAnalyzeQueryOperationTyped<number, Algebra.Pattern> {
+  public constructor(args: IActorAnalyzeQueryOperationTypedArgs) {
+    super(args, PROPERTY_MAX_SOLUTIONS, [ Algebra.Types.PATTERN ]);
+  }
+
+  protected async analyze(operation: Algebra.Pattern, context: IActionContext): Promise<number> {
+    const below = await this.next(operation, context);
+    return operation.subject.termType === 'Variable' ? below : Math.min(below, 1);
   }
 }
 
@@ -60,25 +72,14 @@ describe('ActorAnalyzeQueryOperationTyped', () => {
 
   beforeEach(() => {
     bus = new BusAnalyzeQueryOperation({ name: 'bus' });
-    mediator = new MediatorCombinePipeline({ name: 'mediator', bus, filterFailures: true });
-    actorPattern = new ActorPattern({ name: 'pattern', bus, mediatorAnalyzeQueryOperation: mediator }, 2);
-    new ActorDistinct({ name: 'distinct', bus, mediatorAnalyzeQueryOperation: mediator });
+    mediator = new MediatorRanked({ name: 'mediator', bus });
+    actorPattern = new ActorPattern({ name: 'pattern', bus, mediatorAnalyzeQueryOperation: mediator, priority: 0 }, 2);
+    new ActorDistinct({ name: 'distinct', bus, mediatorAnalyzeQueryOperation: mediator, priority: 0 });
   });
 
-  it('should test on operations of its types', async() => {
-    await expect(actorPattern.test({ operation: pattern, property: PROPERTY_MAX_SOLUTIONS, context }))
-      .resolves.toPassTestVoid();
-  });
-
-  it('should not test on other properties', async() => {
-    await expect(actorPattern.test({ operation: pattern, property: PROPERTY_OTHER, context })).resolves
-      .toFailTest('Actor pattern only computes the maxSolutions, but got other');
-  });
-
-  it('should not test on operations of other types', async() => {
-    const operation = AF.createDistinct(pattern);
-    await expect(actorPattern.test({ operation, property: PROPERTY_MAX_SOLUTIONS, context })).resolves
-      .toFailTest('Actor pattern only computes the maxSolutions of pattern operations, but got distinct');
+  it('should be ranked for operations of its types', () => {
+    expect(actorPattern.operationTypes).toEqual([ Algebra.Types.PATTERN ]);
+    expect(bus.rank({ operation: pattern, property: PROPERTY_MAX_SOLUTIONS, context })).toEqual([ actorPattern ]);
   });
 
   it('should compute the value of the operation', async() => {
@@ -86,21 +87,28 @@ describe('ActorAnalyzeQueryOperationTyped', () => {
     await expect(actorPattern.run(action)).resolves.toEqual({ ...action, value: 2 });
   });
 
-  it('should tighten the value computed so far', async() => {
-    const action = { operation: pattern, property: PROPERTY_MAX_SOLUTIONS, context };
-    await expect(actorPattern.run({ ...action, value: 1 })).resolves.toEqual({ ...action, value: 1 });
-    await expect(actorPattern.run({ ...action, value: 3 })).resolves.toEqual({ ...action, value: 2 });
-  });
-
   it('should compute the property of inputs through the bus', async() => {
     await expect(analyzeQueryOperation(mediator, PROPERTY_MAX_SOLUTIONS, AF.createDistinct(pattern), context))
       .resolves.toBe(2);
   });
 
-  it('should combine the values of all actors computing the property of an operation', async() => {
-    new ActorPattern({ name: 'tighter', bus, mediatorAnalyzeQueryOperation: mediator }, 1);
-    new ActorPattern({ name: 'looser', bus, mediatorAnalyzeQueryOperation: mediator }, 3);
-    await expect(analyzeQueryOperation(mediator, PROPERTY_MAX_SOLUTIONS, pattern, context)).resolves.toBe(1);
+  it('should be overridden by an actor of a higher priority', async() => {
+    new ActorPattern({ name: 'higher', bus, mediatorAnalyzeQueryOperation: mediator, priority: 1 }, 5);
+    await expect(analyzeQueryOperation(mediator, PROPERTY_MAX_SOLUTIONS, pattern, context)).resolves.toBe(5);
+  });
+
+  it('should let an actor overriding it defer to it', async() => {
+    new ActorPatternConstantSubject({ name: 'constant', bus, mediatorAnalyzeQueryOperation: mediator, priority: 1 });
+    const constantSubject = AF.createPattern(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.variable('o'));
+    await expect(analyzeQueryOperation(mediator, PROPERTY_MAX_SOLUTIONS, pattern, context)).resolves.toBe(2);
+    await expect(analyzeQueryOperation(mediator, PROPERTY_MAX_SOLUTIONS, constantSubject, context)).resolves.toBe(1);
+  });
+
+  it('should defer to the unknown value where no actor is ranked below', async() => {
+    bus.unsubscribe(actorPattern);
+    new ActorPatternConstantSubject({ name: 'constant', bus, mediatorAnalyzeQueryOperation: mediator, priority: 1 });
+    await expect(analyzeQueryOperation(mediator, PROPERTY_MAX_SOLUTIONS, pattern, context))
+      .resolves.toBe(Number.POSITIVE_INFINITY);
   });
 
   it('should fall back to the unknown value for inputs of types no actor handles', async() => {

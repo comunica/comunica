@@ -7,7 +7,7 @@ import {
 } from '@comunica/bus-analyze-query-operation';
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
-import { MediatorCombinePipeline } from '@comunica/mediator-combine-pipeline';
+import { MediatorRanked } from '@comunica/mediator-ranked';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { AlgebraFactory } from '@comunica/utils-algebra';
@@ -37,8 +37,13 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
 
   beforeEach(() => {
     const bus = new BusAnalyzeQueryOperation({ name: 'bus' });
-    mediator = new MediatorCombinePipeline({ name: 'mediator', bus, filterFailures: true });
-    actor = new ActorAnalyzeQueryOperationVariables({ name: 'actor', bus, mediatorAnalyzeQueryOperation: mediator });
+    mediator = new MediatorRanked({ name: 'mediator', bus });
+    actor = new ActorAnalyzeQueryOperationVariables({
+      name: 'actor',
+      bus,
+      mediatorAnalyzeQueryOperation: mediator,
+      priority: 0,
+    });
   });
 
   function variablesOf(operation: Algebra.Operation, actionContext: IActionContext = context):
@@ -46,14 +51,29 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
     return analyzeQueryOperation(mediator, PROPERTY_VARIABLES, operation, actionContext);
   }
 
-  it('should test on the SPARQL operation types', async() => {
-    await expect(actor.test({ operation: input, property: PROPERTY_VARIABLES, context })).resolves.toPassTestVoid();
-  });
-
-  it('should not test on other operation types', async() => {
-    await expect(actor.test({ operation: AF.createNop(), property: PROPERTY_VARIABLES, context })).resolves
-      .toFailTest(`Actor actor only computes the variables of bgp, distinct, extend, filter, from, graph, group, join, ${
-        'leftjoin, minus, orderby, path, pattern, project, reduced, service, slice, union, values'} operations, but got nop`);
+  it('should be ranked for the SPARQL operation types', () => {
+    expect(actor.propertyName).toBe('variables');
+    expect([ ...actor.operationTypes! ].sort()).toEqual([
+      'bgp',
+      'distinct',
+      'extend',
+      'filter',
+      'from',
+      'graph',
+      'group',
+      'join',
+      'leftjoin',
+      'minus',
+      'orderby',
+      'path',
+      'pattern',
+      'project',
+      'reduced',
+      'service',
+      'slice',
+      'union',
+      'values',
+    ]);
   });
 
   it('should possibly bind the variables of inputs of other types', async() => {
