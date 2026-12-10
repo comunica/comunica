@@ -2,6 +2,7 @@
  * Tests of the XPath test suite (https://comunica.github.io/sparql-manifest-xpath-tests/) that Comunica is known to
  * fail, grouped by the reason why. The suite itself rejects the tests that contradict SPARQL, which are thus not here.
  * xpath-spec.js reports these as skipped, or warns once they pass.
+ * A group with runtimes only applies when running on one of those runtimes.
  */
 module.exports = [
   {
@@ -1065,6 +1066,14 @@ module.exports = [
       're00988',
       're00989',
       're00995',
+    ],
+  },
+  {
+    reason: 'JavaScriptCore rejects regular expressions with quantifiers that V8 accepts, such as ' +
+      'a{99999999999999999999999999}, which then fail as invalid regular expressions (see above).',
+    runtimes: [ 'bun' ],
+    tests: [
+      'cbcl-matches-004',
     ],
   },
 ];
