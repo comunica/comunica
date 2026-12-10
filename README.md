@@ -121,6 +121,17 @@ $ yarn install
 
 **Note: `npm install` is not supported at the moment, as this project makes use of Yarn's [workspaces](https://yarnpkg.com/lang/en/docs/workspaces/) functionality**
 
+Alternatively, this project can be set up with [Bun](https://bun.com/), which needs neither Node.JS nor Yarn:
+
+```bash
+$ bun install --ignore-scripts
+$ bun run postinstall
+```
+
+The first command skips the build scripts, as Bun would otherwise build the engines before the packages they depend on.
+Scripts can then be run with `bun run`, such as `bun run test`.
+Adding or upgrading dependencies still requires Yarn, as `yarn.lock` remains the lockfile of this project.
+
 This will install the dependencies of all modules, and bootstrap the Lerna monorepo.
 After that, all [Comunica packages](https://github.com/comunica/comunica/tree/master/packages) are available in the `packages/` folder,
 and the [Comunica engines](https://github.com/comunica/comunica/tree/master/engines) are available in the `engines/` folder.

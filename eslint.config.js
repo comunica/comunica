@@ -1,3 +1,15 @@
+// Bun lists npm packages such as undici as builtin modules, which some lint rules would then flag
+if (process.versions.bun) {
+  // eslint-disable-next-line import/no-nodejs-modules
+  const { builtinModules } = require('node:module');
+  for (const name of [ 'undici', 'ws' ]) {
+    const index = builtinModules.indexOf(name);
+    if (index >= 0) {
+      builtinModules.splice(index, 1);
+    }
+  }
+}
+
 const config = require('@rubensworks/eslint-config');
 const requireAsyncIteratorAutostartFalse = require('./packages/utils-monorepo/lib/eslint/require-async-iterator-autostart-false');
 

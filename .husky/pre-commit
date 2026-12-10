@@ -1,3 +1,9 @@
-yarn run lint
-yarn run build
-yarn run test
+# Developers without Yarn can use Bun
+if command -v yarn > /dev/null 2>&1; then
+  run="yarn run"
+else
+  run="bun run"
+fi
+$run lint
+$run build
+$run test
