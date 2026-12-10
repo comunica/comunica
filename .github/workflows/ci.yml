@@ -185,9 +185,8 @@ jobs:
           bun-version: latest
       - name: Install dependencies and build
         run: bun install --ignore-scripts && bun --bun run postinstall
-      # Coverage is checked on Node.js, as some tests only apply there
       - name: Run tests
-        run: bun --bun run test:ci --coverage=false
+        run: bun --bun run test:ci
 
   spectest-bun:
     name: Specification tests (bun)
