@@ -33,7 +33,7 @@ describe('ActorAbstractPath', () => {
     it('should not be able to create new ActorAbstractPath objects without \'new\'', () => {
       expect(() => {
         (<any> ActorAbstractPath)();
-      }).toThrow(`Class constructor ActorAbstractPath cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

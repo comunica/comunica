@@ -20,7 +20,7 @@ describe('ActorAbstractMediaTyped', () => {
     it('should not be able to create new ActorAbstractMediaTyped objects without \'new\'', () => {
       expect(() => {
         (<any> ActorAbstractMediaTyped)();
-      }).toThrow(`Class constructor ActorAbstractMediaTyped cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

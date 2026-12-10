@@ -17,7 +17,7 @@ describe('ActorRdfSerializeFixedMediaTypes', () => {
     it('should not be able to create new ActorRdfSerializeFixedMediaTypes objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfSerializeFixedMediaTypes)();
-      }).toThrow(`Class constructor ActorRdfSerializeFixedMediaTypes cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

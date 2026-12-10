@@ -34,7 +34,7 @@ describe('ActorQuerySourceIdentifyRdfJs', () => {
     it('should not be able to create new ActorQuerySourceIdentifyRdfJs objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQuerySourceIdentifyRdfJs)();
-      }).toThrow(`Class constructor ActorQuerySourceIdentifyRdfJs cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

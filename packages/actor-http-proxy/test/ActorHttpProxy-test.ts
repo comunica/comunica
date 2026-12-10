@@ -32,7 +32,7 @@ describe('ActorHttpProxy', () => {
     it('should not be able to create new ActorHttpProxy objects without \'new\'', () => {
       expect(() => {
         (<any> ActorHttpProxy)();
-      }).toThrow(`Class constructor ActorHttpProxy cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

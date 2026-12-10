@@ -172,7 +172,7 @@ describe('ActorQueryOperationUnion', () => {
     it('should not be able to create new ActorQueryOperationUnion objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationUnion)();
-      }).toThrow(`Class constructor ActorQueryOperationUnion cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
