@@ -14,7 +14,7 @@ import type {
   IQuerySourceWrapper,
   ComunicaDataFactory,
 } from '@comunica/types';
-import { Algebra, isKnownOperation } from '@comunica/utils-algebra';
+import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
 import {
@@ -32,7 +32,7 @@ import {
   EmptyIterator,
 } from 'asynciterator';
 import { termToString } from 'rdf-string';
-import { getTermsNested, getVariables, uniqTerms } from 'rdf-terms';
+import { matchPatternMappings, someTermsNested } from 'rdf-terms';
 import { PathVariableObjectIterator } from './PathVariableObjectIterator';
 
 /**
@@ -63,59 +63,12 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     }
 
     // Path predicates can't contain variables
-    if (path && [ path.subject, path.object, path.graph ].some(term => term.value === name ||
-      ActorAbstractPath.getNestedVariables(term).some(variable => variable.value === name))) {
+    if (path && (path.subject.value === name || path.object.value === name || path.graph.value === name ||
+      algebraUtils.inScopeVariables(path).some(variable => variable.value === name))) {
       return this.generateVariable(dataFactory, path, `${name}b`);
     }
 
     return dataFactory.variable(name);
-  }
-
-  /**
-   * Get the distinct variables that occur within the given term, including those nested within triple terms.
-   * @param term An RDF term.
-   */
-  public static getNestedVariables(term: RDF.Term): RDF.Variable[] {
-    if (term.termType === 'Variable') {
-      return [ term ];
-    }
-    if (term.termType === 'Quad') {
-      return uniqTerms(getVariables(getTermsNested(term)));
-    }
-    return [];
-  }
-
-  /**
-   * Match the given term against the given term pattern,
-   * and extend the given bindings with the variables within the pattern.
-   * @param pattern A term that may be a variable or a triple term containing variables.
-   * @param term A concrete term.
-   * @param bindings The bindings to extend.
-   * @return The extended bindings, or undefined if the term does not match the pattern
-   *         or conflicts with the given bindings.
-   */
-  public static unifyTerm(pattern: RDF.Term, term: RDF.Term, bindings: Bindings): Bindings | undefined {
-    if (pattern.termType === 'Variable') {
-      const existing = bindings.get(pattern);
-      if (existing) {
-        return existing.equals(term) ? bindings : undefined;
-      }
-      return bindings.set(pattern, term);
-    }
-    if (pattern.termType === 'Quad') {
-      if (term.termType !== 'Quad') {
-        return undefined;
-      }
-      let current: Bindings | undefined = bindings;
-      for (const key of <const> [ 'subject', 'predicate', 'object', 'graph' ]) {
-        current = ActorAbstractPath.unifyTerm(pattern[key], term[key], current);
-        if (!current) {
-          return undefined;
-        }
-      }
-      return current;
-    }
-    return pattern.equals(term) ? bindings : undefined;
   }
 
   /**
@@ -129,34 +82,29 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
    * @param operation A path operation.
    * @param context The context to pass to sub-operations.
    * @param algebraFactory The algebra factory.
+   * @param bindingsFactory The bindings factory.
    * @return The path result, or undefined if no endpoint of the path is a triple term containing variables.
    */
   public async runOperationTripleTermPatterns(
     operation: Algebra.Path,
     context: IActionContext,
     algebraFactory: AlgebraFactory,
+    bindingsFactory: BindingsFactory,
   ): Promise<IQueryOperationResultBindings | undefined> {
-    const nestedVariables = uniqTerms([ operation.subject, operation.object, operation.graph ]
-      .flatMap(term => ActorAbstractPath.getNestedVariables(term)));
-    const usedNames = new Set(nestedVariables.map(variable => variable.value));
+    const dataFactory = <ComunicaDataFactory> algebraFactory.dataFactory;
 
-    // Replace all triple terms with variables by fresh variables
-    const replacements: { variable: RDF.Variable; pattern: RDF.Term }[] = [];
-    const replace = (term: RDF.Term): RDF.Term => {
-      if (term.termType !== 'Quad' || ActorAbstractPath.getNestedVariables(term).length === 0) {
+    // Replace all triple terms with variables by fresh variables, whose distinct name prefixes prevent clashes
+    const replacements: { variable: RDF.Variable; pattern: RDF.BaseQuad }[] = [];
+    const replace = (term: RDF.Term, name: string): RDF.Term => {
+      if (term.termType !== 'Quad' || !someTermsNested(term, value => value.termType === 'Variable')) {
         return term;
       }
-      let name = 'tt';
-      while (usedNames.has(name)) {
-        name += 't';
-      }
-      usedNames.add(name);
-      const variable = (<ComunicaDataFactory> algebraFactory.dataFactory).variable(name);
+      const variable = this.generateVariable(dataFactory, operation, name);
       replacements.push({ variable, pattern: term });
       return variable;
     };
-    const subject = replace(operation.subject);
-    const object = replace(operation.object);
+    const subject = replace(operation.subject, 'tts');
+    const object = replace(operation.object, 'tto');
     if (replacements.length === 0) {
       return undefined;
     }
@@ -170,7 +118,13 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     const bindingsStream = results.bindingsStream.map<Bindings>((bindings) => {
       let current: Bindings | undefined = bindings;
       for (const { variable, pattern } of replacements) {
-        current = ActorAbstractPath.unifyTerm(pattern, current.get(variable)!, current.delete(variable));
+        const term: RDF.Term = current.get(variable)!;
+        const mappings = term.termType === 'Quad' && matchPatternMappings(term, pattern, { returnMappings: true });
+        if (!mappings) {
+          return null;
+        }
+        current = current.delete(variable).merge(bindingsFactory.bindings(Object.entries(mappings)
+          .map(([ name, value ]): [ RDF.Variable, RDF.Term ] => [ dataFactory.variable(name), value ])));
         if (!current) {
           return null;
         }
@@ -185,7 +139,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
         const metadata = await results.metadata();
         const variables: MetadataVariable[] = metadata.variables
           .filter(entry => !replacements.some(({ variable }) => variable.equals(entry.variable)));
-        for (const variable of nestedVariables) {
+        for (const variable of algebraUtils.inScopeVariables(operation)) {
           if (!variables.some(entry => entry.variable.equals(variable))) {
             variables.push({ variable, canBeUndef: false });
           }

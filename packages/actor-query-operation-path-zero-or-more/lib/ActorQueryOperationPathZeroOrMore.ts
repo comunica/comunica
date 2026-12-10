@@ -31,7 +31,8 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
     const algebraFactory = new AlgebraFactory(dataFactory);
     const bindingsFactory = await BindingsFactory.create(this.mediatorMergeBindingsContext, context, dataFactory);
 
-    const tripleTermPatterns = await this.runOperationTripleTermPatterns(operation, context, algebraFactory);
+    const tripleTermPatterns = await this
+      .runOperationTripleTermPatterns(operation, context, algebraFactory, bindingsFactory);
     if (tripleTermPatterns) {
       return tripleTermPatterns;
     }

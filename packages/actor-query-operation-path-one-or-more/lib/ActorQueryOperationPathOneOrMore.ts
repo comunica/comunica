@@ -34,7 +34,8 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
       dataFactory,
     );
 
-    const tripleTermPatterns = await this.runOperationTripleTermPatterns(operation, context, algebraFactory);
+    const tripleTermPatterns = await this
+      .runOperationTripleTermPatterns(operation, context, algebraFactory, bindingsFactory);
     if (tripleTermPatterns) {
       return tripleTermPatterns;
     }

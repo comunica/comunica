@@ -565,14 +565,14 @@ describe('ActorQueryOperationPathZeroOrMore', () => {
       jest.spyOn(mediatorQueryOperation, 'mediate').mockImplementation(async() => ({
         type: 'bindings',
         bindingsStream: new ArrayIterator([
-          BF.bindings([[ DF.variable('s'), DF.namedNode('1') ], [ DF.variable('tt'), tripleTerm ]]),
-          BF.bindings([[ DF.variable('s'), DF.namedNode('2') ], [ DF.variable('tt'), DF.namedNode('3') ]]),
+          BF.bindings([[ DF.variable('s'), DF.namedNode('1') ], [ DF.variable('tto'), tripleTerm ]]),
+          BF.bindings([[ DF.variable('s'), DF.namedNode('2') ], [ DF.variable('tto'), DF.namedNode('3') ]]),
         ], { autoStart: false }),
         metadata: async() => ({
           cardinality: { value: 2 },
           variables: [
             { variable: DF.variable('s'), canBeUndef: false },
-            { variable: DF.variable('tt'), canBeUndef: false },
+            { variable: DF.variable('tto'), canBeUndef: false },
           ],
         }),
       }));
@@ -601,7 +601,7 @@ describe('ActorQueryOperationPathZeroOrMore', () => {
       expect(mediatorQueryOperation.mediate).toHaveBeenCalledTimes(1);
       expect(mediatorQueryOperation.mediate).toHaveBeenCalledWith({
         context: expect.any(ActionContext),
-        operation: factory.createPath(DF.variable('s'), predicate, DF.variable('tt')),
+        operation: factory.createPath(DF.variable('s'), predicate, DF.variable('tto')),
       });
     });
   });
