@@ -31,6 +31,11 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
     const algebraFactory = new AlgebraFactory(dataFactory);
     const bindingsFactory = await BindingsFactory.create(this.mediatorMergeBindingsContext, context, dataFactory);
 
+    const tripleTermPatterns = await this.runOperationTripleTermPatterns(operation, context, algebraFactory);
+    if (tripleTermPatterns) {
+      return tripleTermPatterns;
+    }
+
     const distinct = await this.isPathArbitraryLengthDistinct(algebraFactory, context, operation);
     if (distinct.operation) {
       return distinct.operation;

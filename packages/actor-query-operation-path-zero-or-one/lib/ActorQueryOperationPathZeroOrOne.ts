@@ -38,6 +38,12 @@ export class ActorQueryOperationPathZeroOrOne extends ActorAbstractPath {
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
     const algebraFactory = new AlgebraFactory(dataFactory);
     const bindingsFactory = await BindingsFactory.create(this.mediatorMergeBindingsContext, context, dataFactory);
+
+    const tripleTermPatterns = await this.runOperationTripleTermPatterns(operation, context, algebraFactory);
+    if (tripleTermPatterns) {
+      return tripleTermPatterns;
+    }
+
     const predicate = <Algebra.ZeroOrOnePath> operation.predicate;
     const sources = this.getPathSources(predicate);
 

@@ -8,6 +8,7 @@ import { failTest, passTestVoid } from '@comunica/core';
 import type {
   IQueryOperationResultBindings,
   Bindings,
+  MetadataVariable,
   IActionContext,
   MetadataBindings,
   IQuerySourceWrapper,
@@ -31,6 +32,7 @@ import {
   EmptyIterator,
 } from 'asynciterator';
 import { termToString } from 'rdf-string';
+import { getTermsNested, getVariables, uniqTerms } from 'rdf-terms';
 import { PathVariableObjectIterator } from './PathVariableObjectIterator';
 
 /**
@@ -61,11 +63,136 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     }
 
     // Path predicates can't contain variables
-    if (path && (path.subject.value === name || path.object.value === name || path.graph.value === name)) {
+    if (path && [ path.subject, path.object, path.graph ].some(term => term.value === name ||
+      ActorAbstractPath.getNestedVariables(term).some(variable => variable.value === name))) {
       return this.generateVariable(dataFactory, path, `${name}b`);
     }
 
     return dataFactory.variable(name);
+  }
+
+  /**
+   * Get the distinct variables that occur within the given term, including those nested within triple terms.
+   * @param term An RDF term.
+   */
+  public static getNestedVariables(term: RDF.Term): RDF.Variable[] {
+    if (term.termType === 'Variable') {
+      return [ term ];
+    }
+    if (term.termType === 'Quad') {
+      return uniqTerms(getVariables(getTermsNested(term)));
+    }
+    return [];
+  }
+
+  /**
+   * Match the given term against the given term pattern,
+   * and extend the given bindings with the variables within the pattern.
+   * @param pattern A term that may be a variable or a triple term containing variables.
+   * @param term A concrete term.
+   * @param bindings The bindings to extend.
+   * @return The extended bindings, or undefined if the term does not match the pattern
+   *         or conflicts with the given bindings.
+   */
+  public static unifyTerm(pattern: RDF.Term, term: RDF.Term, bindings: Bindings): Bindings | undefined {
+    if (pattern.termType === 'Variable') {
+      const existing = bindings.get(pattern);
+      if (existing) {
+        return existing.equals(term) ? bindings : undefined;
+      }
+      return bindings.set(pattern, term);
+    }
+    if (pattern.termType === 'Quad') {
+      if (term.termType !== 'Quad') {
+        return undefined;
+      }
+      let current: Bindings | undefined = bindings;
+      for (const key of <const> [ 'subject', 'predicate', 'object', 'graph' ]) {
+        current = ActorAbstractPath.unifyTerm(pattern[key], term[key], current);
+        if (!current) {
+          return undefined;
+        }
+      }
+      return current;
+    }
+    return pattern.equals(term) ? bindings : undefined;
+  }
+
+  /**
+   * Evaluate paths that have a triple term containing variables as subject or object.
+   *
+   * Arbitrary-length path evaluation distinguishes between variables and concrete terms as path endpoints.
+   * A triple term that contains variables is neither of those,
+   * so such endpoints are replaced by fresh variables,
+   * after which the terms bound to those variables are matched against the original triple term patterns.
+   *
+   * @param operation A path operation.
+   * @param context The context to pass to sub-operations.
+   * @param algebraFactory The algebra factory.
+   * @return The path result, or undefined if no endpoint of the path is a triple term containing variables.
+   */
+  public async runOperationTripleTermPatterns(
+    operation: Algebra.Path,
+    context: IActionContext,
+    algebraFactory: AlgebraFactory,
+  ): Promise<IQueryOperationResultBindings | undefined> {
+    const nestedVariables = uniqTerms([ operation.subject, operation.object, operation.graph ]
+      .flatMap(term => ActorAbstractPath.getNestedVariables(term)));
+    const usedNames = new Set(nestedVariables.map(variable => variable.value));
+
+    // Replace all triple terms with variables by fresh variables
+    const replacements: { variable: RDF.Variable; pattern: RDF.Term }[] = [];
+    const replace = (term: RDF.Term): RDF.Term => {
+      if (term.termType !== 'Quad' || ActorAbstractPath.getNestedVariables(term).length === 0) {
+        return term;
+      }
+      let name = 'tt';
+      while (usedNames.has(name)) {
+        name += 't';
+      }
+      usedNames.add(name);
+      const variable = (<ComunicaDataFactory> algebraFactory.dataFactory).variable(name);
+      replacements.push({ variable, pattern: term });
+      return variable;
+    };
+    const subject = replace(operation.subject);
+    const object = replace(operation.object);
+    if (replacements.length === 0) {
+      return undefined;
+    }
+
+    const results = getSafeBindings(await this.mediatorQueryOperation.mediate({
+      context,
+      operation: algebraFactory.createPath(subject, operation.predicate, object, operation.graph),
+    }));
+
+    // Match the terms that were found for the fresh variables with the triple term patterns
+    const bindingsStream = results.bindingsStream.map<Bindings>((bindings) => {
+      let current: Bindings | undefined = bindings;
+      for (const { variable, pattern } of replacements) {
+        current = ActorAbstractPath.unifyTerm(pattern, current.get(variable)!, current.delete(variable));
+        if (!current) {
+          return null;
+        }
+      }
+      return current;
+    });
+
+    return {
+      type: 'bindings',
+      bindingsStream,
+      metadata: async() => {
+        const metadata = await results.metadata();
+        const variables: MetadataVariable[] = metadata.variables
+          .filter(entry => !replacements.some(({ variable }) => variable.equals(entry.variable)));
+        for (const variable of nestedVariables) {
+          if (!variables.some(entry => entry.variable.equals(variable))) {
+            variables.push({ variable, canBeUndef: false });
+          }
+        }
+        return { ...metadata, variables };
+      },
+    };
   }
 
   // Such connectivity matching does not introduce duplicates (it does not incorporate any count of the number
