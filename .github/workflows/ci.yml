@@ -289,6 +289,69 @@ jobs:
         env:
           COMUNICA_TEST_BIN_RUNNER: ${{ matrix.runtime == 'bun' && 'bun' || '' }}
 
+  # Standalone executables of the engine CLIs, compiled ahead of time by Bun for the platform it runs on
+  executables:
+    name: Executables (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-latest
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+          - target: darwin-arm64
+            os: macos-latest
+          - target: windows-x64
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Ensure line endings are consistent
+        run: git config --global core.autocrlf input
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Use Node.js ${{ env.NODE_VERSION_LOWEST }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION_LOWEST }}
+          cache: yarn
+      - name: Install dependencies and build monorepo
+        run: yarn install --frozen-lockfile
+      - name: Install Bun canary, which can compile ahead of time
+        run: npm install --prefix "$RUNNER_TEMP/bun-canary" bun@1.4.5-canary.20261209.1
+      - name: Compile executables
+        run: |
+          for engine in query-sparql query-sparql-file; do
+            "$RUNNER_TEMP/bun-canary/node_modules/.bin/bun" compile --trim-locales=en --no-compile-function-source --production \
+              engines/$engine/bin/query.ts --outfile dist/comunica-${engine#query-}${{ runner.os == 'Windows' && '.exe' || '' }}
+          done
+          ls -l dist
+      - name: Test executables
+        working-directory: dist
+        run: |
+          for engine in query-sparql query-sparql-file; do
+            bash ../engines/$engine/test/test-bin.sh
+          done
+      # Tar keeps the executable bit, which zipped artifacts lose
+      - name: Archive executables
+        working-directory: dist
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a ../comunica-${{ matrix.target }}.zip *
+          else
+            XZ_OPT=-T0 tar -cJf ../comunica-${{ matrix.target }}.tar.xz *
+          fi
+      - name: Upload executables
+        uses: actions/upload-artifact@v7
+        with:
+          path: comunica-${{ matrix.target }}.${{ runner.os == 'Windows' && 'zip' || 'tar.xz' }}
+          archive: false
+          retention-days: 7
+
   configtest:
     name: Config backwards-compat tests
     runs-on: ubuntu-latest
