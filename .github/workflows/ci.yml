@@ -300,10 +300,14 @@ jobs:
             os: ubuntu-latest
           - target: linux-arm64
             os: ubuntu-24.04-arm
+          - target: darwin-x64
+            os: macos-15-intel
           - target: darwin-arm64
             os: macos-latest
           - target: windows-x64
             os: windows-latest
+          - target: windows-arm64
+            os: windows-11-arm
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -345,12 +349,43 @@ jobs:
           else
             XZ_OPT=-T0 tar -cJf ../comunica-${{ matrix.target }}.tar.xz *
           fi
+      # Tags only keep the artifacts until they are attached to the release
       - name: Upload executables
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/next') || startsWith(github.ref, 'refs/tags/v'))
         uses: actions/upload-artifact@v7
         with:
           path: comunica-${{ matrix.target }}.${{ runner.os == 'Windows' && 'zip' || 'tar.xz' }}
           archive: false
-          retention-days: 7
+          retention-days: ${{ github.ref_type == 'tag' && 1 || 7 }}
+
+  # A separate job, so that the jobs that install dependencies don't get write access
+  executables-release:
+    name: Attach executables to release
+    needs: executables
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download executables
+        uses: actions/download-artifact@v8
+        with:
+          pattern: comunica-*
+          path: executables
+          merge-multiple: true
+          # Keep the Windows zips instead of extracting them
+          skip-decompress: true
+      # The publish-github-release workflow creates the release
+      - name: Attach executables to release
+        run: |
+          for i in $(seq 1 30); do
+            gh release view "$GITHUB_REF_NAME" > /dev/null && break
+            sleep 10
+          done
+          gh release upload "$GITHUB_REF_NAME" executables/* --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
 
   configtest:
     name: Config backwards-compat tests
