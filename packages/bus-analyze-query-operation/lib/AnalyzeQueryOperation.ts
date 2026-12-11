@@ -80,7 +80,7 @@ async function computeProperty<T>(
     property,
     context: sourceContext ? inSourceContext(context, sourceContext) : context,
   });
-  return property.inContext(value === undefined ? property.unknown(operation) : <T> value, operation, context);
+  return value === undefined ? property.unknown(operation) : <T> value;
 }
 
 /**

@@ -6,6 +6,9 @@ An [Analyze Query Operation](https://github.com/comunica/comunica/tree/master/pa
 
 It has a rule per SPARQL operation type, deriving the variables of an operation from those of its inputs through the bus,
 so actors for other operation types can be added next to it, and actors with a higher priority can override it.
+An operation delegated to the target of a SERVICE SILENT clause yields a single empty solution instead of failing,
+so it binds no variable certainly: an actor computing variables checks this with `isDelegatedToSilentSource`
+and then applies `silencedVariables`, as this one does.
 
 ## Soundness
 

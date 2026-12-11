@@ -6,7 +6,9 @@ import {
 } from '@comunica/bus-analyze-query-operation';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
+import { isDelegatedToSilentSource } from '@comunica/utils-query-operation';
 import { variablesOfFilter } from './FilterVariables';
+import { silencedVariables } from './VariableCombinations';
 import type { VariablesRule } from './VariablesRules';
 import {
   variablesOfExtend,
@@ -59,11 +61,13 @@ export class ActorAnalyzeQueryOperationVariables extends ActorAnalyzeQueryOperat
     super(args, PROPERTY_VARIABLES, [ ...VARIABLES_RULES.keys() ]);
   }
 
-  protected analyze(operation: Algebra.Operation, context: IActionContext): Promise<MetadataVariable[]> {
+  protected async analyze(operation: Algebra.Operation, context: IActionContext): Promise<MetadataVariable[]> {
     const mediator = this.mediatorAnalyzeQueryOperation;
-    return VARIABLES_RULES.get(operation.type)!(operation, {
+    const variables = await VARIABLES_RULES.get(operation.type)!(operation, {
       context,
       variablesOf: input => analyzeQueryOperation(mediator, PROPERTY_VARIABLES, input, context),
     });
+    // The target of a SERVICE SILENT clause yields a single empty solution instead of failing.
+    return isDelegatedToSilentSource(operation) ? silencedVariables(variables) : variables;
   }
 }
