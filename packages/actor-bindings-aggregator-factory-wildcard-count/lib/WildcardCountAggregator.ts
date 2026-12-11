@@ -46,7 +46,6 @@ export class WildcardCountAggregator extends AggregateEvaluator implements IBind
   private handleDistinct(bindings: RDF.Bindings): boolean {
     if (this.distinct) {
       const variables = [ ...bindings.keys() ].sort((first, second) => first.value.localeCompare(second.value));
-      // Correct since a variable name cannot contain `,`
       const variablesKey = variables.map(variable => variable.value).join(',');
 
       let termsSet = this.bindingValues.get(variablesKey);
