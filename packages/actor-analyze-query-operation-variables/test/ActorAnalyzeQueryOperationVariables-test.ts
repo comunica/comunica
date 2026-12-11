@@ -407,6 +407,7 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
       [ 'a negation of no bound', operator('!', operator('isliteral', variable('y'))) ],
       [ 'a negation of a term', operator('!', variable('y')) ],
       [ 'a disjunction implying no variable in each', operator('||', variable('x'), operator('bound', variable('y'))) ],
+      [ 'a sameTerm of one argument', operator('sameterm', variable('y')) ],
     ])('should keep the variables of its input for %s', async(_, expression) => {
       await expect(filter(expression)).resolves.toEqual([ x, y ]);
     });

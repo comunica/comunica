@@ -101,7 +101,8 @@ export type MetadataVariable = {
    */
   canBeUndef: boolean;
   /**
-   * The term types this variable can be bound to, where undefined means any term type.
+   * The term types this variable can be bound to, where undefined means any term type,
+   * which for a graph variable in union default graph mode includes the default graph.
    * An empty array means that the variable is never bound.
    * With `canBeUndef` false as well, both hold because there are no solutions, as for VALUES without rows.
    */

@@ -107,6 +107,7 @@ describe('BusAnalyzeQueryOperation', () => {
     expect(bus.unsubscribe(forAnyType)).toBe(false);
     expect(bus.unsubscribe(forType)).toBe(false);
     expect(ranking(bus, action)).toEqual([]);
+    expect((<any> bus).actorsByTypeByProperty.size + (<any> bus).actorsForAnyTypeByProperty.size).toBe(0);
   });
 
   it('should refuse to order actors by their dependencies, and not rank such an actor', () => {

@@ -52,13 +52,13 @@ export class BusAnalyzeQueryOperation extends Bus<
   }
 
   public override unsubscribe(actor: ActorAnalyzeQueryOperation): boolean {
-    for (const actors of this.getActorLists(actor)) {
-      const index = actors.indexOf(actor);
-      if (index >= 0) {
-        actors.splice(index, 1);
-      }
+    if (!super.unsubscribe(actor)) {
+      return false;
     }
-    return super.unsubscribe(actor);
+    for (const actors of this.getActorLists(actor)) {
+      actors.splice(actors.indexOf(actor), 1);
+    }
+    return true;
   }
 
   /**

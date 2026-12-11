@@ -68,7 +68,7 @@ function variablesRequiredBoundBy(
     args.flatMap((arg, index) => {
       const name = variableNameOf(arg);
       // A term type test allows the term types it tests for, sameTerm those of its other argument.
-      const termTypes = operator === 'sameterm' ?
+      const termTypes = operator === 'sameterm' && args.length === 2 ?
         termTypesOfExpression(args[1 - index], scope) :
         TERM_TYPE_TESTS.get(operator);
       return name && termTypes ? [[ name, termTypes ]] : [];

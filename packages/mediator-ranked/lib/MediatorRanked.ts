@@ -39,6 +39,10 @@ export class MediatorRanked<
     return actor ? actor.runObservable(action, <TS> undefined) : action;
   }
 
+  public override async mediateTestable(action: H): Promise<TestResult<H, TS>> {
+    return passTestWithSideData(await this.mediate(action), <TS> undefined);
+  }
+
   public override async mediateActor(action: H): Promise<TestResult<A, TS>> {
     const actor = this.rankedBus.getHighestRanked(action);
     return actor ?

@@ -78,6 +78,13 @@ describe('MediatorRanked', () => {
     await expect(mediator.mediate(action)).resolves.toBe(action);
   });
 
+  it('should pass a testable mediation as it mediates', async() => {
+    expect((await mediator.mediateTestable({ context, type: 'a' })).get())
+      .toEqual({ context, type: 'a', value: 'high' });
+    const action = { context, type: 'b' };
+    expect((await mediator.mediateTestable(action)).get()).toBe(action);
+  });
+
   it('should select the actor ranked highest for the action', async() => {
     expect((await mediator.mediateActor({ context, type: 'a' })).get()).toBe(high);
   });
