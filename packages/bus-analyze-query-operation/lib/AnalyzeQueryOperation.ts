@@ -37,7 +37,7 @@ export function withAnalysisCache(context: IActionContext): IActionContext {
  * @param context The action context, of which the cache is used if it has one.
  * @return Its value, or the value of an unknown operation where no actor computes it.
  */
-export function analyzeQueryOperation<T>(
+export function analyzeQueryOperation<T extends NonNullable<unknown> | null>(
   mediator: MediatorAnalyzeQueryOperation,
   property: IQueryOperationProperty<T>,
   operation: Algebra.Operation,
@@ -68,7 +68,7 @@ export function analyzeQueryOperation<T>(
  * @param context The action context.
  * @return Its value where it is evaluated, or that of an unknown operation where no actor computes it.
  */
-async function computeProperty<T>(
+async function computeProperty<T extends NonNullable<unknown> | null>(
   mediator: MediatorAnalyzeQueryOperation,
   property: IQueryOperationProperty<T>,
   operation: Algebra.Operation,

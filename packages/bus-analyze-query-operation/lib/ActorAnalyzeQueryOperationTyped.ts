@@ -12,8 +12,10 @@ import type { IQueryOperationProperty } from './QueryOperationProperty';
  * A base implementation for actors computing a property of operations of specific types.
  * An actor of a higher priority for the same types overrides it, and can defer to it through `next`.
  */
-export abstract class ActorAnalyzeQueryOperationTyped<T, O extends Algebra.Operation = Algebra.Operation>
-  extends ActorAnalyzeQueryOperation {
+export abstract class ActorAnalyzeQueryOperationTyped<
+  T extends NonNullable<unknown> | null,
+  O extends Algebra.Operation = Algebra.Operation,
+> extends ActorAnalyzeQueryOperation {
   public readonly mediatorAnalyzeQueryOperation: MediatorAnalyzeQueryOperation;
   public override readonly property: IQueryOperationProperty<T>;
 

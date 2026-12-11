@@ -53,7 +53,6 @@
     "integration": "rdf-test-suite-ldf spec/sparql-engine.js https://comunica.github.io/manifest-ldf-tests/sparql-rdfjs/rdfjs-manifest.ttl -d 200000 -c ../../.rdf-test-suite-ldf-cache/"
   },
   "dependencies": {
-    "@comunica/actor-analyze-query-operation-variables": "^5.5.1",
     "@comunica/actor-bindings-aggregator-factory-average": "^5.5.1",
     "@comunica/actor-bindings-aggregator-factory-count": "^5.5.1",
     "@comunica/actor-bindings-aggregator-factory-extensions": "^5.5.1",
@@ -246,7 +245,6 @@
     "@comunica/actor-rdf-metadata-accumulate-requesttime": "^5.5.1",
     "@comunica/actor-rdf-update-quads-rdfjs-store": "^5.5.1",
     "@comunica/actor-term-comparator-factory-expression-evaluator": "^5.5.1",
-    "@comunica/bus-analyze-query-operation": "^5.5.1",
     "@comunica/bus-function-factory": "^5.5.1",
     "@comunica/bus-http-invalidate": "^5.5.1",
     "@comunica/bus-query-operation": "^5.5.1",
@@ -259,7 +257,6 @@
     "@comunica/mediator-join-coefficients-fixed": "^5.5.1",
     "@comunica/mediator-number": "^5.5.1",
     "@comunica/mediator-race": "^5.5.1",
-    "@comunica/mediator-ranked": "^5.5.1",
     "@comunica/runner": "^5.5.1",
     "@comunica/types": "^5.5.1"
   },
