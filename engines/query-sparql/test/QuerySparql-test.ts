@@ -1277,6 +1277,80 @@ SELECT ?person ?label WHERE {
       });
     });
 
+    describe('static expressions', () => {
+      let store: Store;
+
+      beforeEach(() => {
+        store = new Store([
+          DF.quad(DF.namedNode('ex:s1'), DF.namedNode('ex:p'), DF.literal('a')),
+          DF.quad(DF.namedNode('ex:s2'), DF.namedNode('ex:p'), DF.literal('b')),
+        ]);
+      });
+
+      it('should evaluate a static expression in a BIND', async() => {
+        const result = <QueryBindings> await engine.query(`SELECT ?s ?x WHERE {
+          ?s <ex:p> ?o .
+          BIND(STRLEN(CONCAT("a", "bc")) + 1 AS ?x)
+        }`, { sources: [ store ]});
+
+        await expect(result.execute()).resolves.toEqualBindingsStream([
+          BF.bindings([
+            [ DF.variable('s'), DF.namedNode('ex:s1') ],
+            [ DF.variable('x'), DF.literal('4', DF.namedNode('http://www.w3.org/2001/XMLSchema#integer')) ],
+          ]),
+          BF.bindings([
+            [ DF.variable('s'), DF.namedNode('ex:s2') ],
+            [ DF.variable('x'), DF.literal('4', DF.namedNode('http://www.w3.org/2001/XMLSchema#integer')) ],
+          ]),
+        ]);
+      });
+
+      it('should filter on static expressions', async() => {
+        const result = <QueryBindings> await engine.query(`SELECT ?s WHERE {
+          ?s <ex:p> ?o .
+          FILTER(?o = "a" || sameTerm(<ex:a>, <ex:a>))
+          FILTER(?unbound || 1 + 1 = 2)
+        }`, { sources: [ store ]});
+
+        await expect(result.execute()).resolves.toEqualBindingsStream([
+          BF.bindings([[ DF.variable('s'), DF.namedNode('ex:s1') ]]),
+          BF.bindings([[ DF.variable('s'), DF.namedNode('ex:s2') ]]),
+        ]);
+      });
+
+      it('should produce no results for a conjunction with a static false operand', async() => {
+        const result = <QueryBindings> await engine.query(`SELECT ?s WHERE {
+          ?s <ex:p> ?o .
+          FILTER(?unbound && sameTerm(<ex:a>, <ex:b>))
+        }`, { sources: [ store ]});
+
+        await expect(result.execute()).resolves.toEqualBindingsStream([]);
+      });
+
+      it('should keep a static expression that raises an error', async() => {
+        const result = <QueryBindings> await engine.query(`SELECT ?s ?x WHERE {
+          ?s <ex:p> "a" .
+          BIND(COALESCE(1 / 0, "fallback") AS ?x)
+        }`, { sources: [ store ]});
+
+        await expect(result.execute()).resolves.toEqualBindingsStream([
+          BF.bindings([
+            [ DF.variable('s'), DF.namedNode('ex:s1') ],
+            [ DF.variable('x'), DF.literal('fallback') ],
+          ]),
+        ]);
+      });
+
+      it('should fold static expressions in the optimized query plan', async() => {
+        const result = await engine.explain(`SELECT ?s WHERE {
+          ?s <ex:p> ?o .
+          FILTER(?o = CONCAT("a", ""))
+        }`, { sources: [ store ]}, 'logical');
+
+        expect(JSON.stringify(result.data)).not.toContain('concat');
+      });
+    });
+
     describe('left join with an optional', () => {
       it('should handle filters inside the optional block', async() => {
         const store = new Store();

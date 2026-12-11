@@ -14,6 +14,7 @@
     "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-optimize-query-operation-distinct-terms-pushdown/^5.0.0/components/context.jsonld",
     "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-optimize-query-operation-group-sources/^5.0.0/components/context.jsonld",
     "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-optimize-query-operation-filter-equality-join/^5.0.0/components/context.jsonld",
+    "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-optimize-query-operation-fold-static-expressions/^5.0.0/components/context.jsonld",
     "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-optimize-query-operation-rewrite-add/^5.0.0/components/context.jsonld",
     "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-optimize-query-operation-rewrite-copy/^5.0.0/components/context.jsonld",
     "https://linkedsoftwaredependencies.org/bundles/npm/@comunica/actor-optimize-query-operation-rewrite-move/^5.0.0/components/context.jsonld",
@@ -79,9 +80,19 @@
       "@id": "urn:comunica:default:optimize-query-operation/actors#assign-sources-exhaustive",
       "@type": "ActorOptimizeQueryOperationAssignSourcesExhaustive",
       "beforeActors": [
+        { "@id": "urn:comunica:default:optimize-query-operation/actors#fold-static-expressions" },
         { "@id": "urn:comunica:default:optimize-query-operation/actors#join-bgp" },
         { "@id": "urn:comunica:default:optimize-query-operation/actors#distinct-terms-pushdown" },
         { "@id": "urn:comunica:default:optimize-query-operation/actors#annotate-union-order" }
+      ]
+    },
+    {
+      "@id": "urn:comunica:default:optimize-query-operation/actors#fold-static-expressions",
+      "@type": "ActorOptimizeQueryOperationFoldStaticExpressions",
+      "mediatorExpressionEvaluatorFactory": { "@id": "urn:comunica:default:expression-evaluator-factory/mediators#main" },
+      "beforeActors": [
+        { "@id": "urn:comunica:default:optimize-query-operation/actors#join-bgp" },
+        { "@id": "urn:comunica:default:optimize-query-operation/actors#leftjoin-expression-pushdown" }
       ]
     },
     {
