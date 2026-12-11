@@ -1,7 +1,6 @@
 import type { MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { transformer } from '@comunica/utils-algebra';
-import { isDelegatedToSilentSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { IQueryOperationProperty } from './QueryOperationProperty';
 
@@ -12,7 +11,6 @@ import type { IQueryOperationProperty } from './QueryOperationProperty';
 export const PROPERTY_VARIABLES: IQueryOperationProperty<MetadataVariable[]> = {
   name: 'variables',
   unknown: unknownVariables,
-  inContext: variablesInContext,
 };
 
 /**
@@ -29,18 +27,4 @@ function unknownVariables(operation: Algebra.Operation): MetadataVariable[] {
     }
   });
   return [ ...variables.values() ].map(variable => ({ variable, canBeUndef: true }));
-}
-
-/**
- * The variables of an operation where it is evaluated: none certainly bound where it is delegated to the target of a
- * SERVICE SILENT clause, which yields a single empty solution instead of failing.
- * This applies to an operation of any type, whichever actor computes its variables.
- * @param variables The variables of the operation on its own.
- * @param operation The operation.
- * @return Its variables there.
- */
-function variablesInContext(variables: MetadataVariable[], operation: Algebra.Operation): MetadataVariable[] {
-  return isDelegatedToSilentSource(operation) ?
-    variables.map(variable => ({ ...variable, canBeUndef: true })) :
-    variables;
 }

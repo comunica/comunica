@@ -20,13 +20,11 @@ const AF = new AlgebraFactory(DF);
 const PROPERTY_MAX_SOLUTIONS: IQueryOperationProperty<number> = {
   name: 'maxSolutions',
   unknown: () => Number.POSITIVE_INFINITY,
-  inContext: maxSolutions => maxSolutions,
 };
 
 const PROPERTY_OTHER: IQueryOperationProperty<string> = {
   name: 'other',
   unknown: () => 'unknown',
-  inContext: value => value,
 };
 
 class ActorPattern extends ActorAnalyzeQueryOperationTyped<number, Algebra.Pattern> {

@@ -7,9 +7,10 @@ import {
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
 import { MediatorRanked } from '@comunica/mediator-ranked';
-import type { IActionContext, MetadataVariable } from '@comunica/types';
+import type { IActionContext, IQuerySourceWrapper, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { AlgebraFactory } from '@comunica/utils-algebra';
+import { assignOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorAnalyzeQueryOperationVariables } from '../lib/ActorAnalyzeQueryOperationVariables';
@@ -378,6 +379,17 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
 
     it('should possibly bind every variable if silent', async() => {
       await expect(variablesOf(AF.createService(serviceInput, DF.namedNode('ex:s'), true))).resolves.toEqual([
+        { ...serviceX, canBeUndef: true },
+        { ...service, canBeUndef: true },
+      ]);
+    });
+
+    it('should possibly bind every variable of an operation delegated to a silent source', async() => {
+      const delegated = assignOperationSource(serviceInput, <IQuerySourceWrapper> <unknown> {
+        source: { referenceValue: 'ex:s' },
+        context: new ActionContext({ [KeysQueryOperation.silent.name]: true }),
+      });
+      await expect(variablesOf(delegated)).resolves.toEqual([
         { ...serviceX, canBeUndef: true },
         { ...service, canBeUndef: true },
       ]);

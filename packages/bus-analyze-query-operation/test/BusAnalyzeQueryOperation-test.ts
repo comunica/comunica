@@ -9,7 +9,7 @@ const AF = new AlgebraFactory(DF);
 
 class ActorProperty extends ActorAnalyzeQueryOperation {
   public constructor(args: IActorAnalyzeQueryOperationArgs, propertyName: string, operationTypes?: string[]) {
-    super(args, { name: propertyName, unknown: () => 'unknown', inContext: value => value }, operationTypes);
+    super(args, { name: propertyName, unknown: () => 'unknown' }, operationTypes);
   }
 
   public async run(action: IActionAnalyzeQueryOperation): Promise<IActionAnalyzeQueryOperation> {
@@ -35,7 +35,6 @@ describe('BusAnalyzeQueryOperation', () => {
   const property: IQueryOperationProperty<string> = {
     name: 'description',
     unknown: () => 'unknown',
-    inContext: value => value,
   };
   const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('o'));
   const action: IActionAnalyzeQueryOperation = { operation: pattern, property, context: new ActionContext() };

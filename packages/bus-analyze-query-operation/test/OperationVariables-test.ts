@@ -1,9 +1,6 @@
-import { KeysQueryOperation } from '@comunica/context-entries';
-import { ActionContext } from '@comunica/core';
-import type { IQuerySourceWrapper, MetadataVariable } from '@comunica/types';
+import type { MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { AlgebraFactory } from '@comunica/utils-algebra';
-import { assignOperationSource } from '@comunica/utils-query-operation';
 import { DataFactory } from 'rdf-data-factory';
 import { PROPERTY_VARIABLES } from '../lib/OperationVariables';
 
@@ -35,24 +32,6 @@ describe('OperationVariables', () => {
       };
       expect(PROPERTY_VARIABLES.unknown(operation))
         .toEqual([ variable('s', true), variable('o', true), variable('v', true) ]);
-    });
-  });
-
-  describe('PROPERTY_VARIABLES.inContext', () => {
-    const pattern = AF.createPattern(DF.variable('x'), DF.namedNode('ex:p'), DF.variable('y'));
-    const variables = [ variable('x', false, [ 'NamedNode' ]), variable('y', true) ];
-
-    it('should keep the variables of an operation not delegated to a silent source', () => {
-      expect(PROPERTY_VARIABLES.inContext(variables, pattern, new ActionContext())).toBe(variables);
-    });
-
-    it('should make every variable of an operation delegated to a silent source possibly undefined', () => {
-      const silentPattern = assignOperationSource(pattern, <IQuerySourceWrapper> <unknown> {
-        source: { referenceValue: 'ex:source' },
-        context: new ActionContext({ [KeysQueryOperation.silent.name]: true }),
-      });
-      expect(PROPERTY_VARIABLES.inContext(variables, silentPattern, new ActionContext()))
-        .toStrictEqual([ variable('x', true, [ 'NamedNode' ]), variable('y', true) ]);
     });
   });
 });
