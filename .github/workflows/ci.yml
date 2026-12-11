@@ -289,6 +289,101 @@ jobs:
         env:
           COMUNICA_TEST_BIN_RUNNER: ${{ matrix.runtime == 'bun' && 'bun' || '' }}
 
+  executables:
+    name: Executables (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-latest
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+          - target: darwin-x64
+            os: macos-15-intel
+          - target: darwin-arm64
+            os: macos-latest
+          - target: windows-x64
+            os: windows-latest
+          - target: windows-arm64
+            os: windows-11-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Ensure line endings are consistent
+        run: git config --global core.autocrlf input
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Use Node.js ${{ env.NODE_VERSION_LOWEST }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION_LOWEST }}
+          cache: yarn
+      - name: Install dependencies and build monorepo
+        run: yarn install --frozen-lockfile
+      - name: Install Bun canary, which can compile ahead of time
+        run: npm install --prefix "$RUNNER_TEMP/bun-canary" bun@1.4.5-canary.20261209.1
+      - name: Compile executables
+        run: |
+          for engine in query-sparql query-sparql-file; do
+            "$RUNNER_TEMP/bun-canary/node_modules/.bin/bun" compile --trim-locales=en --no-compile-function-source --production \
+              engines/$engine/bin/query.ts --outfile dist/comunica-${engine#query-}${{ runner.os == 'Windows' && '.exe' || '' }}
+          done
+          ls -l dist
+      - name: Test executables
+        working-directory: dist
+        run: |
+          for engine in query-sparql query-sparql-file; do
+            bash ../engines/$engine/test/test-bin.sh
+          done
+      # Tar keeps the executable bit, which zipped artifacts lose
+      - name: Archive executables
+        working-directory: dist
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a ../comunica-${{ matrix.target }}.zip *
+          else
+            XZ_OPT=-T0 tar -cJf ../comunica-${{ matrix.target }}.tar.xz *
+          fi
+      # Tags only keep the artifacts until they are attached to the release
+      - name: Upload executables
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/next') || startsWith(github.ref, 'refs/tags/v'))
+        uses: actions/upload-artifact@v7
+        with:
+          path: comunica-${{ matrix.target }}.${{ runner.os == 'Windows' && 'zip' || 'tar.xz' }}
+          archive: false
+          retention-days: ${{ github.ref_type == 'tag' && 1 || 7 }}
+
+  # A separate job, so that the jobs that install dependencies don't get write access
+  executables-release:
+    name: Attach executables to release
+    needs: executables
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download executables
+        uses: actions/download-artifact@v8
+        with:
+          pattern: comunica-*
+          path: executables
+          merge-multiple: true
+          skip-decompress: true
+      - name: Attach executables to release
+        run: |
+          for i in $(seq 1 30); do
+            gh release view "$GITHUB_REF_NAME" > /dev/null && break
+            sleep 10
+          done
+          gh release upload "$GITHUB_REF_NAME" executables/* --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
   configtest:
     name: Config backwards-compat tests
     runs-on: ubuntu-latest
