@@ -2,9 +2,8 @@ import type { Algebra } from '@comunica/utils-algebra';
 
 /**
  * A property of query operations that can be computed without evaluating them, such as their variables.
- * Its values are never undefined, which signals that no actor computed one.
  */
-export interface IQueryOperationProperty<T> {
+export interface IQueryOperationProperty<T extends NonNullable<unknown> | null> {
   /**
    * The unique name of the property, on which the bus ranks the actors computing it.
    */
