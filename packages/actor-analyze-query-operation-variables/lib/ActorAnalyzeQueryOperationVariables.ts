@@ -1,9 +1,5 @@
 import type { IActorAnalyzeQueryOperationTypedArgs } from '@comunica/bus-analyze-query-operation';
-import {
-  ActorAnalyzeQueryOperationTyped,
-  analyzeQueryOperation,
-  PROPERTY_VARIABLES,
-} from '@comunica/bus-analyze-query-operation';
+import { analyzeQueryOperation, ActorAnalyzeQueryOperationTyped, PROPERTY_VARIABLES } from '@comunica/bus-analyze-query-operation';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 import { isDelegatedToSilentSource } from '@comunica/utils-query-operation';
@@ -63,7 +59,8 @@ export class ActorAnalyzeQueryOperationVariables extends ActorAnalyzeQueryOperat
 
   protected async analyze(operation: Algebra.Operation, context: IActionContext): Promise<MetadataVariable[]> {
     const mediator = this.mediatorAnalyzeQueryOperation;
-    const variables = await VARIABLES_RULES.get(operation.type)!(operation, {
+    const resolver = VARIABLES_RULES.get(operation.type)!;
+    const variables = await resolver(operation, {
       context,
       variablesOf: input => analyzeQueryOperation(mediator, PROPERTY_VARIABLES, input, context),
     });
