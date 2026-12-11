@@ -372,7 +372,6 @@ jobs:
           pattern: comunica-*
           path: executables
           merge-multiple: true
-          # Keep the Windows zips instead of extracting them
           skip-decompress: true
       # The publish-github-release workflow creates the release
       - name: Attach executables to release
