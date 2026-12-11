@@ -14,6 +14,15 @@ export const PROPERTY_VARIABLES: IQueryOperationProperty<MetadataVariable[]> = {
 };
 
 /**
+ * The variables of an operation that yields a single empty solution instead of its solutions when it fails.
+ * @param variables The variables of the operation when it does not fail.
+ * @return The same variables, none certainly bound.
+ */
+export function silencedVariables(variables: MetadataVariable[]): MetadataVariable[] {
+  return variables.map(variable => ({ ...variable, canBeUndef: true }));
+}
+
+/**
  * The variables of an operation nothing is known about: every variable it mentions, each possibly undefined.
  * Those out of scope are included, so that no variable it binds is missing, even for an operation of an unknown type.
  * @param operation The operation.

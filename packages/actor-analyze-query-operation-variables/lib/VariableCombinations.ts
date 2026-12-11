@@ -129,12 +129,3 @@ export function unitedVariables(inputs: MetadataVariable[][]): MetadataVariable[
     termTypes: uniteTermTypes(entries.map(termTypesOfVariable)),
   }));
 }
-
-/**
- * The variables of an operation that yields a single empty solution instead of its solutions when it fails.
- * @param variables The variables of the operation when it does not fail.
- * @return The same variables, none certainly bound.
- */
-export function silencedVariables(variables: MetadataVariable[]): MetadataVariable[] {
-  return variables.map(variable => ({ ...variable, canBeUndef: true }));
-}

@@ -2,7 +2,7 @@ import type { MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
-import { PROPERTY_VARIABLES } from '../lib/OperationVariables';
+import { PROPERTY_VARIABLES, silencedVariables } from '../lib/OperationVariables';
 
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);
@@ -13,6 +13,13 @@ function variable(name: string, canBeUndef: boolean, termTypes?: MetadataVariabl
 }
 
 describe('OperationVariables', () => {
+  describe('silencedVariables', () => {
+    it('should make every variable possibly undefined', () => {
+      expect(silencedVariables([ variable('x', false, [ 'Literal' ]), variable('y', true) ]))
+        .toStrictEqual([ variable('x', true, [ 'Literal' ]), variable('y', true) ]);
+    });
+  });
+
   describe('PROPERTY_VARIABLES.unknown', () => {
     it('should possibly bind every variable an operation mentions', () => {
       const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('o'));
