@@ -4,10 +4,11 @@
 [![Node.js versions](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcomunica%2Fcomunica%2Fmaster%2F.github%2Fworkflows%2Fci.yml&query=%24.jobs.test.strategy.matrix%5B%27node-version%27%5D&label=node.js)](https://github.com/comunica/comunica/blob/master/.github/workflows/ci.yml)
 [![Docker Pulls](https://img.shields.io/docker/pulls/comunica/query-sparql.svg)](https://hub.docker.com/r/comunica/query-sparql/)
 
-Comunica SPARQL is a SPARQL query engine for JavaScript for querying over decentralized RDF knowledge graphs on the Web.
+Comunica SPARQL is a high-performance SPARQL query engine for JavaScript for querying over decentralized RDF knowledge graphs on the Web.
 
-It's main distinguishing features are the following:
+Its main distinguishing features are the following:
 
+* High performance, tracked through [continuous and large-scale benchmarks](https://comunica.dev/performance/).
 * Execute [SPARQL 1.2](https://www.w3.org/TR/sparql12-query/) or [GraphQL-LD](https://github.com/rubensworks/graphql-ld.js) queries.
 * Federated querying over [heterogeneous interfaces](https://comunica.dev/docs/query/advanced/source_types/), such as RDF files, SPARQL endpoints, [Triple Pattern Fragments](https://linkeddatafragments.org/), or [Solid data pods](https://inrupt.com/solid).
 * High modularity enabling [easy extensions and customization](https://comunica.dev/docs/modify/).
@@ -201,7 +202,7 @@ const bindingsStream = await myEngine.queryBindings(`...`, {
       type: 'file',
       value: 'https://www.rubensworks.net/'
     },
-    new N3Store(),
+    RdfStore.createDefault(), // Any RDF/JS source, such as an in-memory store from rdf-stores
     {
       type: 'sparql',
       value: 'https://dbpedia.org/sparql'

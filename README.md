@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>A knowledge graph querying framework for JavaScript</strong>
+  <strong>A high-performance knowledge graph querying framework for JavaScript</strong>
   <br />
   <i>Flexible SPARQL and GraphQL over decentralized RDF on the Web.</i>
 </p>
