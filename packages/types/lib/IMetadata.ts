@@ -88,7 +88,7 @@ export type MetadataBindings = IMetadata<RDF.Variable> & {
 /**
  * The type of a term a variable can be bound to.
  */
-export type BoundTermType = 'NamedNode' | 'BlankNode' | 'Literal' | 'Quad';
+export type BoundTermType = Exclude<RDF.Term['termType'], RDF.Variable['termType']>;
 
 export type MetadataVariable = {
   /**
