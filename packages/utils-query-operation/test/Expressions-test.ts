@@ -1,6 +1,6 @@
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
-import { canExpressionBeUndef } from '../lib/Expressions';
+import { canExpressionBeUndef, getExpressionBoundVariables } from '../lib/Expressions';
 
 const AF = new AlgebraFactory();
 const DF = new DataFactory();
@@ -30,6 +30,42 @@ describe('Expressions', () => {
       [ 'variables absent from the input', DF.variable('absent'), true ],
     ])('should handle %s', (_description, term, canBeUndef) => {
       expect(canExpressionBeUndef(AF.createTermExpression(term), () => inputVariables)).toBe(canBeUndef);
+    });
+  });
+
+  describe('getExpressionBoundVariables', () => {
+    const bound = (variable: string) => AF.createOperatorExpression('bound', [
+      AF.createTermExpression(DF.variable(variable)),
+    ]);
+
+    it('should return the variable of a BOUND call', () => {
+      expect(getExpressionBoundVariables(bound('a'))).toEqual([ DF.variable('a') ]);
+    });
+
+    it('should return the unique variables of BOUND calls within conjunctions', () => {
+      expect(getExpressionBoundVariables(AF.createOperatorExpression('&&', [
+        bound('a'),
+        AF.createOperatorExpression('&&', [ bound('b'), bound('a') ]),
+      ]))).toEqual([ DF.variable('a'), DF.variable('b') ]);
+    });
+
+    it('should ignore BOUND calls within other operators', () => {
+      expect(getExpressionBoundVariables(AF.createOperatorExpression('||', [ bound('a'), bound('b') ])))
+        .toEqual([]);
+      expect(getExpressionBoundVariables(AF.createOperatorExpression('!', [ bound('a') ]))).toEqual([]);
+    });
+
+    it('should ignore BOUND calls over non-variables', () => {
+      expect(getExpressionBoundVariables(AF.createOperatorExpression('bound', [
+        AF.createTermExpression(DF.literal('a')),
+      ]))).toEqual([]);
+      expect(getExpressionBoundVariables(AF.createOperatorExpression('bound', [
+        AF.createOperatorExpression('str', [ AF.createTermExpression(DF.variable('a')) ]),
+      ]))).toEqual([]);
+    });
+
+    it('should return no variables for other expressions', () => {
+      expect(getExpressionBoundVariables(AF.createTermExpression(DF.variable('a')))).toEqual([]);
     });
   });
 });

@@ -1,12 +1,13 @@
 import type { IBindingsAggregator } from '@comunica/bus-bindings-aggregator-factory';
 import { AggregateEvaluator } from '@comunica/bus-bindings-aggregator-factory';
 import type { IExpressionEvaluator } from '@comunica/types';
+import { bindingsToCompactString } from '@comunica/utils-bindings-factory';
 import { typedLiteral, TypeURL } from '@comunica/utils-expression-evaluator';
 import type * as RDF from '@rdfjs/types';
-import * as RdfString from 'rdf-string';
+import { BigSet } from 'big-collections';
 
 export class WildcardCountAggregator extends AggregateEvaluator implements IBindingsAggregator {
-  private readonly bindingValues: Map<string, Set<string>> = new Map();
+  private readonly bindingValues: Map<string, BigSet<string>> = new Map();
   private state: number | undefined = undefined;
 
   public constructor(evaluator: IExpressionEvaluator, distinct: boolean, throwError?: boolean) {
@@ -44,21 +45,20 @@ export class WildcardCountAggregator extends AggregateEvaluator implements IBind
    */
   private handleDistinct(bindings: RDF.Bindings): boolean {
     if (this.distinct) {
-      const bindingList: [RDF.Variable, RDF.Term][] = [ ...bindings ];
-      bindingList.sort((first, snd) => first[0].value.localeCompare(snd[0].value));
-      const variables = bindingList.map(([ variable ]) => variable.value).join(',');
-      const terms = bindingList.map(([ , term ]) => RdfString.termToString(term)).join(',');
+      const variables = [ ...bindings.keys() ].sort((first, second) => first.value.localeCompare(second.value));
+      const variablesKey = variables.map(variable => variable.value).join(',');
 
-      const set = this.bindingValues.get(variables);
-      const result = set !== undefined && set.has(terms);
-
-      // Add to the set:
-      if (!set) {
-        this.bindingValues.set(variables, new Set());
+      let termsSet = this.bindingValues.get(variablesKey);
+      if (!termsSet) {
+        termsSet = new BigSet();
+        this.bindingValues.set(variablesKey, termsSet);
       }
-      this.bindingValues.get(variables)!.add(terms);
-
-      return result;
+      const terms = bindingsToCompactString(bindings, variables);
+      if (termsSet.has(terms)) {
+        return true;
+      }
+      termsSet.add(terms);
+      return false;
     }
     return false;
   }

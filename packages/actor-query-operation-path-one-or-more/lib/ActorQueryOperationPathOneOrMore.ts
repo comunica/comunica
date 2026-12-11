@@ -11,6 +11,7 @@ import type {
 } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { setCardinalityType } from '@comunica/utils-metadata';
 import { getSafeBindings, groupRepeatedSubOperations } from '@comunica/utils-query-operation';
 import { BufferedIterator, MultiTransformIterator, TransformIterator } from 'asynciterator';
 
@@ -66,7 +67,7 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
       return {
         type: 'bindings',
         bindingsStream: starEval.bindingsStream,
-        metadata: async() => ({ ...await starEval.metadata(), variables }),
+        metadata: async() => setCardinalityType({ ...await starEval.metadata(), variables }, 'estimate'),
       };
     }
     if (operation.subject.termType === 'Variable' && operation.subject.equals(operation.object)) {
@@ -83,10 +84,10 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
         bindingsStream,
         metadata: async() => {
           const metadata = await results.metadata();
-          return {
+          return setCardinalityType({
             ...metadata,
             variables: metadata.variables.filter(({ variable }) => !variable.equals(objectVar)),
-          };
+          }, 'estimate');
         },
       };
     }
@@ -151,7 +152,7 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
       return {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => ({ ...await results.metadata(), variables }),
+        metadata: async() => setCardinalityType({ ...await results.metadata(), variables }, 'estimate'),
       };
     }
     if (operation.subject.termType === 'Variable' && operation.object.termType !== 'Variable') {
@@ -182,11 +183,11 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
     return {
       type: 'bindings',
       bindingsStream,
-      metadata: async() => ({
+      metadata: async() => setCardinalityType({
         ...await results.metadata(),
         variables: (operation.graph.termType === 'Variable' ? [ operation.graph ] : [])
           .map(variable => ({ variable, canBeUndef: false })),
-      }),
+      }, 'estimate'),
     };
   }
 }

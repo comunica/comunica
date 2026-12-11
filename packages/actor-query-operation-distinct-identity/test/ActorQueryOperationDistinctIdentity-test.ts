@@ -25,7 +25,10 @@ describe('ActorQueryOperationDistinctIdentity', () => {
           BF.bindings([[ DF.variable('a'), DF.literal('3') ]]),
           BF.bindings([[ DF.variable('a'), DF.literal('2') ]]),
         ], { autoStart: false }),
-        metadata: () => Promise.resolve({ cardinality: 5, variables: [{ variable: DF.variable('a') }]}),
+        metadata: () => Promise.resolve({
+          cardinality: { type: 'estimate', value: 5 },
+          variables: [{ variable: DF.variable('a') }],
+        }),
         operated: arg,
         type: 'bindings',
       }),
@@ -49,7 +52,7 @@ describe('ActorQueryOperationDistinctIdentity', () => {
             DF.namedNode('o'),
           ),
         ], { autoStart: false }),
-        metadata: () => Promise.resolve({ cardinality: 3 }),
+        metadata: () => Promise.resolve({ cardinality: { type: 'estimate', value: 3 }}),
         operated: arg,
         type: 'quads',
       }),
@@ -84,6 +87,18 @@ describe('ActorQueryOperationDistinctIdentity', () => {
       expect(filter(BF.bindings([[ DF.variable('a'), DF.literal('b') ]]))).toBe(false);
       expect(filter(BF.bindings([[ DF.variable('a'), DF.literal('b') ]]))).toBe(false);
       expect(filter(BF.bindings([[ DF.variable('a'), DF.literal('b') ]]))).toBe(false);
+    });
+
+    it('should create a filter that distinguishes bindings whose terms concatenate to the same string', async() => {
+      const filter = await actor.newIdentityFilter([ DF.variable('a'), DF.variable('b') ]);
+      expect(filter(BF.bindings([
+        [ DF.variable('a'), DF.namedNode('ex:a-ex:b') ],
+        [ DF.variable('b'), DF.namedNode('ex:c') ],
+      ]))).toBe(true);
+      expect(filter(BF.bindings([
+        [ DF.variable('a'), DF.namedNode('ex:a') ],
+        [ DF.variable('b'), DF.namedNode('ex:b-ex:c') ],
+      ]))).toBe(true);
     });
 
     it('should create a filters that are independent', async() => {
@@ -131,6 +146,12 @@ describe('ActorQueryOperationDistinctIdentity', () => {
       expect(filter(DF.quad(DF.namedNode('s'), DF.namedNode('p'), DF.namedNode('o')))).toBe(false);
     });
 
+    it('should create a filter that distinguishes quads whose terms concatenate to the same string', async() => {
+      const filter = await actor.newIdentityFilterQuads();
+      expect(filter(DF.quad(DF.namedNode('a b'), DF.namedNode('c'), DF.namedNode('o')))).toBe(true);
+      expect(filter(DF.quad(DF.namedNode('a'), DF.namedNode('b c'), DF.namedNode('o')))).toBe(true);
+    });
+
     it('should create a filters that are independent', async() => {
       const filter1 = await actor.newIdentityFilterQuads();
       const filter2 = await actor.newIdentityFilterQuads();
@@ -172,7 +193,7 @@ describe('ActorQueryOperationDistinctIdentity', () => {
         const op: any = { operation: { type: 'distinct' }, context: new ActionContext() };
         const output = getSafeBindings(await actor.run(op, undefined));
         await expect(output.metadata()).resolves.toEqual({
-          cardinality: 5,
+          cardinality: { type: 'estimate', value: 5 },
           variables: [{ variable: DF.variable('a') }],
         });
         expect(output.type).toBe('bindings');
@@ -191,7 +212,7 @@ describe('ActorQueryOperationDistinctIdentity', () => {
         );
         const op: any = { operation: { type: 'distinct' }, context: new ActionContext() };
         const output = getSafeQuads(await actor.run(op, undefined));
-        await expect(output.metadata()).resolves.toEqual({ cardinality: 3 });
+        await expect(output.metadata()).resolves.toEqual({ cardinality: { type: 'estimate', value: 3 }});
         expect(output.type).toBe('quads');
         await expect(output.quadStream.toArray()).resolves.toEqual([
           DF.quad(

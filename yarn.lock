@@ -2536,7 +2536,7 @@
     "@traqula/core" "^1.5.0"
     "@traqula/rules-sparql-1-1" "^1.5.0"
 
-"@traqula/parser-sparql-1-2@^1.0.0", "@traqula/parser-sparql-1-2@^1.5.0":
+"@traqula/parser-sparql-1-2@^1.0.0", "@traqula/parser-sparql-1-2@^1.4.0", "@traqula/parser-sparql-1-2@^1.5.0":
   version "1.5.0"
   resolved "https://registry.yarnpkg.com/@traqula/parser-sparql-1-2/-/parser-sparql-1-2-1.5.0.tgz#556e503f89c2e3a2f48854892779000b8da9dcab"
   integrity sha512-HHz8K06Po+AzcqIuyXTSFdSdID9PtYrCCUcDk8S/SSZisDnDXYha7FzY5BsBJu0XkPKFJIw3S6+GCedQMfm4+A==
@@ -4018,17 +4018,17 @@ async@^3.2.3:
   resolved "https://registry.npmjs.org/async/-/async-3.2.5.tgz"
   integrity sha512-baNZyqaaLhyLVKm/DlvdW051MSgO6b8eVfIezl9E5PqWxFgzLm/wQntEW4zOytVburDEr0JlALEpdOFwvErLsg==
 
-asynciterator@^3.10.0, asynciterator@^3.8.0, asynciterator@^3.9.0:
-  version "3.10.0"
-  resolved "https://registry.yarnpkg.com/asynciterator/-/asynciterator-3.10.0.tgz#b9baade3792078235dbb6b35f6d28e88db76c5ce"
-  integrity sha512-eDOBoUf2m+4ht0ETVn2SCfuBIZZ6UWyyQbP++LRPKoK7PmrCQq37pJ6vRvyef4o1Pn+CwWnzMlkXxGdh/krVIw==
+asynciterator@^3.12.0, asynciterator@^3.8.0, asynciterator@^3.9.0:
+  version "3.12.0"
+  resolved "https://registry.yarnpkg.com/asynciterator/-/asynciterator-3.12.0.tgz#8af80f29af7cda2098fa0e0324832fa06df6d50a"
+  integrity sha512-QfKPwpHbE97I1J8SOhnESg2BDyDcXxZTRpSV6SBUEOKhGhD80zAGjbur4TO4j+oe7vKINKruz/5621cpWAjraw==
   dependencies:
     tiny-set-immediate "^1.0.2"
 
-asyncjoin@^2.0.1:
-  version "2.0.1"
-  resolved "https://registry.yarnpkg.com/asyncjoin/-/asyncjoin-2.0.1.tgz#d75a8094b318acaa7528452e18f622c718436f6c"
-  integrity sha512-rMOdsIf9IlUQkY2VhFyUyFMFt8uLteB64OHx/RCJ+zrM5ZJXUItJu3v5LhMJ/OG4gzAqTGpStywqjuVERVXj1w==
+asyncjoin@^2.1.0:
+  version "2.1.0"
+  resolved "https://registry.yarnpkg.com/asyncjoin/-/asyncjoin-2.1.0.tgz#8028dcd05ac407f43504a950cae589bc17d06a8c"
+  integrity sha512-TwkB8k5pEGfTZNnmgglEj8zN1zIEhb4u3D1N5EPcI9khm6CMJ3SXAjl7OnEDPPFNjSKDvjToU0/UgRcIkHS9wA==
   dependencies:
     asynciterator "^3.9.0"
 
@@ -4188,6 +4188,11 @@ benchmark@^2.1.4:
   dependencies:
     lodash "^4.17.4"
     platform "^1.3.3"
+
+big-collections@^1.1.0:
+  version "1.1.0"
+  resolved "https://registry.yarnpkg.com/big-collections/-/big-collections-1.1.0.tgz#3e42ce74c304655178601e3f4abd94291d4d8bab"
+  integrity sha512-W1b8QrWd6esIZ/sxtxlTrOZI7QId5AoAnnQP/ANMjPsTWxTV9qn9FIrG6bJ7G7rCtuB3a7W71iKTx2kiqMG8Kg==
 
 bignumber.js@^11.0.0:
   version "11.0.0"
@@ -6751,10 +6756,10 @@ fetch-sparql-endpoint@^5.1.0:
     stream-to-string "^1.0.0"
     yargs "^17.0.0"
 
-fetch-sparql-endpoint@^7.3.0:
-  version "7.3.0"
-  resolved "https://registry.yarnpkg.com/fetch-sparql-endpoint/-/fetch-sparql-endpoint-7.3.0.tgz#d6f647dd51c1fee46a1a6af59d7943212b07785b"
-  integrity sha512-pKVem6kZ4+ssy4tngyw4Z7ob08bGoSzYwqlV3s8Az/FnNdS7YFQgqBSUtS4kxCTYNflS7Xj07op1Os2xpDXKew==
+fetch-sparql-endpoint@^7.4.1:
+  version "7.4.1"
+  resolved "https://registry.yarnpkg.com/fetch-sparql-endpoint/-/fetch-sparql-endpoint-7.4.1.tgz#15e8641f7d66708bbec40478a4b7700218d99847"
+  integrity sha512-p3qSDSWTwkEjvn6ztd/c+uav1kO0EOFdfKUHR5xcy75sB4VyO5UiixJIgOIqxWVif8MbOUbFZC7WLlbd3oqHrw==
   dependencies:
     "@traqula/parser-sparql-1-2" "^1.0.0"
     "@traqula/rules-sparql-1-2" "^1.0.0"
@@ -11552,12 +11557,13 @@ rdf-store-stream@^3.0.0:
   dependencies:
     rdf-stores "^2.0.0"
 
-rdf-stores@^2.0.0, rdf-stores@^2.10.0, rdf-stores@^2.10.3:
-  version "2.10.3"
-  resolved "https://registry.yarnpkg.com/rdf-stores/-/rdf-stores-2.10.3.tgz#0c95b2407db443befcc506c9c313d29ba95921a8"
-  integrity sha512-Ewg9UfWR3nzLcxZM70ccsBOsoYulLqm7LIjPenLoBUT/N+OFEd69JS8Sj/Cc0bUJLfEzJ5P8+BgLr/i3VtW9vw==
+rdf-stores@^2.0.0, rdf-stores@^2.10.0, rdf-stores@^2.11.0:
+  version "2.11.0"
+  resolved "https://registry.yarnpkg.com/rdf-stores/-/rdf-stores-2.11.0.tgz#0ec905d512cf4e5a7ef8a7df88ef620c44307cda"
+  integrity sha512-a1g1VaQ5r62JR32P8RnUavp6Usibkclh4r9iL4g5BFSvHuu5ouJJUkHBliZJGUNnIAmjWt9PXth7OabTZuKRzQ==
   dependencies:
-    asynciterator "^3.8.0"
+    asynciterator "^3.12.0"
+    big-collections "^1.1.0"
     rdf-data-factory "^2.0.1"
     rdf-string "^2.0.0"
     rdf-terms "^2.0.0"

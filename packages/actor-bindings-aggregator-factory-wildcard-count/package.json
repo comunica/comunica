@@ -40,8 +40,9 @@
     "@comunica/bus-bindings-aggregator-factory": "^5.5.1",
     "@comunica/core": "^5.5.1",
     "@comunica/types": "^5.5.1",
+    "@comunica/utils-bindings-factory": "^5.5.1",
     "@comunica/utils-expression-evaluator": "^5.5.1",
     "@rdfjs/types": "*",
-    "rdf-string": "^2.0.1"
+    "big-collections": "^1.1.0"
   }
 }

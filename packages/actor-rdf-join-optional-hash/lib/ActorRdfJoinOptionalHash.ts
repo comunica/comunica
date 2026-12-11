@@ -68,9 +68,6 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
             iterator.push(bindings);
           });
           buffer.bindingsStream.on('end', resolve);
-          buffer.bindingsStream.on('error', (error) => {
-            bindingsStream.emit('error', error);
-          });
         });
 
         // Start our left-hand iterator and try to join with the index
@@ -115,9 +112,6 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
           }
           indexActive = false;
         });
-        buffer.bindingsStream.on('error', (error) => {
-          bindingsStream.emit('error', error);
-        });
 
         // Start our left-hand iterator and try to join with the index
         return new MultiTransformIterator(
@@ -154,6 +148,7 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
         },
       });
     }
+    buffer.bindingsStream.on('error', error => bindingsStream.emit('error', error));
 
     return {
       result: {
@@ -190,8 +185,9 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
       iterations,
       persistedItems: metadatas[0].cardinality.value,
       blockingItems: this.blocking ? metadatas[0].cardinality.value : 0,
-      requestTime: requestInitialTimes[0] + metadatas[0].cardinality.value * requestItemTimes[0] +
-        requestInitialTimes[1] + metadatas[1].cardinality.value * requestItemTimes[1],
+      requestTime: requestInitialTimes[0] +
+        ActorRdfJoin.getRequestItemsTime(metadatas[0].cardinality.value, requestItemTimes[0]) +
+        requestInitialTimes[1] + ActorRdfJoin.getRequestItemsTime(metadatas[1].cardinality.value, requestItemTimes[1]),
     }, sideData);
   }
 }

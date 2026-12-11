@@ -177,6 +177,23 @@ export abstract class ActorHttp<TS = undefined> extends Actor<IActionHttp, IActo
   }
 
   /**
+   * Check if the given error was caused by losing the connection to the server while a request was in flight,
+   * such as a reset connection, a closed socket, or an HTTP/2 GOAWAY frame.
+   * @param {unknown} error An error, of which the cause may be the actual error.
+   */
+  public static isConnectionLostError(error: unknown): boolean {
+    for (let current: any = error; current; current = current.cause) {
+      if (ActorHttp.connectionLostCodes.has(current.code) || /GOAWAY/u.test(current.message)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Error codes of Node.js and undici for connections that were closed while a request was in flight
+  private static readonly connectionLostCodes = new Set([ 'ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_CLOSED' ]);
+
+  /**
    * Attempts to determine whether the current environment is a browser or not.
    * @returns {boolean} True for browsers and web workers, false for other runtimes.
    */

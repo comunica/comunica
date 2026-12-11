@@ -46,7 +46,7 @@ describe('ActorQueryOperationPathNps', () => {
 
         return Promise.resolve({
           bindingsStream: new ArrayIterator(bindings, { autoStart: false }),
-          metadata: () => Promise.resolve({ cardinality: 3 }),
+          metadata: () => Promise.resolve({ cardinality: { type: 'estimate', value: 3 }}),
           operated: arg,
           type: 'bindings',
           variables: vars,
@@ -104,7 +104,7 @@ describe('ActorQueryOperationPathNps', () => {
         DF.variable('x'),
       ), context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }) };
       const output = getSafeBindings(await actor.run(op, undefined));
-      await expect(output.metadata()).resolves.toEqual({ cardinality: 3 });
+      await expect(output.metadata()).resolves.toEqual({ cardinality: { type: 'estimate', value: 3 }});
       await expect(output.bindingsStream).toEqualBindingsStream([
         BF.bindings([[ DF.variable('x'), DF.namedNode('2') ]]),
         BF.bindings([[ DF.variable('x'), DF.namedNode('4') ]]),
@@ -120,7 +120,7 @@ describe('ActorQueryOperationPathNps', () => {
       op.operation.predicate.metadata = { a: 'b' };
 
       const output = getSafeBindings(await actor.run(op, undefined));
-      await expect(output.metadata()).resolves.toEqual({ cardinality: 3 });
+      await expect(output.metadata()).resolves.toEqual({ cardinality: { type: 'estimate', value: 3 }});
       await expect(output.bindingsStream).toEqualBindingsStream([
         BF.bindings([[ DF.variable('x'), DF.namedNode('2') ]]),
         BF.bindings([[ DF.variable('x'), DF.namedNode('4') ]]),

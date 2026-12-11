@@ -14,8 +14,10 @@ import type {
 } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { ClosableTransformIterator } from '@comunica/utils-iterator';
 import { getGroupOutputCardinality, getSafeBindings } from '@comunica/utils-query-operation';
-import { ArrayIterator, TransformIterator } from 'asynciterator';
+import type * as RDF from '@rdfjs/types';
+import { ArrayIterator } from 'asynciterator';
 import { GroupsState } from './GroupsState';
 
 /**
@@ -35,6 +37,18 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
     return passTestVoid();
   }
 
+  /**
+   * Check if the given group operation only counts all bindings of its input, without grouping.
+   * @param operation A group operation.
+   */
+  public static isCountAll(operation: Algebra.Group): boolean {
+    return operation.variables.length === 0 &&
+      operation.aggregates.length === 1 &&
+      operation.aggregates[0].aggregator === 'count' &&
+      !operation.aggregates[0].distinct &&
+      operation.aggregates[0].expression.subType === 'wildcard';
+  }
+
   public async runOperation(operation: Algebra.Group, context: IActionContext):
   Promise<IQueryOperationResult> {
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
@@ -42,8 +56,12 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
 
     // Get result stream for the input query
     const { input, aggregates } = operation;
-    const outputRaw = await this.mediatorQueryOperation
-      .mediate({ operation: input, context: context.delete(KeysQueryOperation.limitIndicator) });
+    const countAll = ActorQueryOperationGroup.isCountAll(operation);
+    const outputRaw = await this.mediatorQueryOperation.mediate({
+      operation: input,
+      context: context.delete(KeysQueryOperation.limitIndicator)
+        .set(KeysQueryOperation.exactCardinalityIndicator, countAll),
+    });
     const output = getSafeBindings(outputRaw);
 
     // The variables in scope are the variables on which we group, i.e. pattern.variables.
@@ -54,10 +72,35 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
       canBeUndef: ActorQueryOperationGroup.canAggregateBeUndef(aggregate),
     }));
 
-    const variablesInner = (await output.metadata()).variables.map(v => v.variable);
+    const metadataInner = await output.metadata();
+    const variablesInner = metadataInner.variables.map(v => v.variable);
+
+    // If a count-star without grouping was requested,
+    // we use the metadata's cardinality if it is exact, which is much cheaper.
+    if (countAll && metadataInner.cardinality.type === 'exact') {
+      output.bindingsStream.destroy();
+      const count = dataFactory.literal(
+        String(metadataInner.cardinality.value),
+        dataFactory.namedNode('http://www.w3.org/2001/XMLSchema#integer'),
+      );
+      return {
+        type: 'bindings',
+        bindingsStream: new ArrayIterator<RDF.Bindings>(
+          [ bindingsFactory.bindings([[ aggregates[0].variable, count ]]) ],
+          { autoStart: false },
+        ),
+        metadata: async() => ({
+          ...metadataInner,
+          cardinality: { type: 'exact', value: 1 },
+          variables: aggregateVariables,
+          termOrder: undefined,
+          canSeek: undefined,
+        }),
+      };
+    }
 
     // Wrap a new promise inside an iterator that completes when the stream has ended or when an error occurs
-    const bindingsStream = new TransformIterator(() => new Promise<BindingsStream>((resolve, reject) => {
+    const bindingsStream = new ClosableTransformIterator(() => new Promise<BindingsStream>((resolve, reject) => {
       const groups = new GroupsState(
         operation,
         this.mediatorBindingsAggregatorFactory,
@@ -89,7 +132,10 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
       output.bindingsStream.on('data', (bindings) => {
         groups.consumeBindings(bindings).catch(reject);
       });
-    }), { autoStart: false });
+    }), {
+      autoStart: false,
+      onClose: () => output.bindingsStream.destroy(),
+    });
 
     return {
       type: 'bindings',

@@ -17,6 +17,8 @@ import type {
 import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { termsToCompactString } from '@comunica/utils-bindings-factory';
+import { setCardinalityType } from '@comunica/utils-metadata';
 import {
   assignOperationSource,
   getOperationSource,
@@ -31,7 +33,6 @@ import {
   TransformIterator,
   EmptyIterator,
 } from 'asynciterator';
-import { termToString } from 'rdf-string';
 import { matchPatternMappings, someTermsNested } from 'rdf-terms';
 import { PathVariableObjectIterator } from './PathVariableObjectIterator';
 
@@ -238,7 +239,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
 
     return {
       bindingsStream,
-      metadata: results.metadata,
+      metadata: async() => setCardinalityType(await results.metadata(), 'estimate'),
     };
   }
 
@@ -294,8 +295,10 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
         });
         // Increment cardinality by one, because we always have at least one result once we reach this stage.
         // See the transformation above where we push a single binding.
-        metadata.cardinality.value++;
-        return metadata;
+        return setCardinalityType({
+          ...metadata,
+          cardinality: { ...metadata.cardinality, value: metadata.cardinality.value + 1 },
+        }, 'estimate');
       },
     };
   }
@@ -322,8 +325,8 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     it: BufferedIterator<RDF.Term>,
     counter: any,
   ): Promise<IPathResultStream['metadata'] | undefined> {
-    const termString = termToString(object);
-    if (termHashes[termString]) {
+    const termString = termsToCompactString([ object ]);
+    if (termHashes[termString] || it.done) {
       return;
     }
 
@@ -340,6 +343,10 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     // TODO: fixme
     // eslint-disable-next-line ts/no-misused-promises
     results.bindingsStream.on('data', async(bindings: Bindings) => {
+      if (it.done) {
+        results.bindingsStream.destroy();
+        return;
+      }
       const result = bindings.get(thisVariable);
       await this.getObjectsPredicateStar(algebraFactory, result!, predicate, graph, context, termHashes, it, counter);
     });
@@ -388,10 +395,10 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     algebraFactory: AlgebraFactory,
     bindingsFactory: BindingsFactory,
   ): Promise<void> {
-    const termString = termToString(objectVal) + termToString(graph);
+    const termString = termsToCompactString([ objectVal, graph ]);
 
-    // If this combination of subject and object already done, return nothing
-    if (termHashesCurrentSubject[termString]) {
+    // If this combination of subject and object already done, or the output is closed, return nothing
+    if (termHashesCurrentSubject[termString] || it.done) {
       return;
     }
 
@@ -446,6 +453,10 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
       // TODO: fixme
       // eslint-disable-next-line ts/no-misused-promises
       results.bindingsStream.on('data', async(bindings: RDF.Bindings) => {
+        if (it.done) {
+          results.bindingsStream.destroy();
+          return;
+        }
         const result: RDF.Term = bindings.get(thisVariable)!;
         objectsArray.push(result);
         await this.getSubjectAndObjectBindingsPredicateStar(
