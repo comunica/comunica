@@ -291,6 +291,7 @@ jobs:
 
   executables:
     name: Executables (${{ matrix.target }})
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/next/') || startsWith(github.ref, 'refs/tags/v'))
     strategy:
       fail-fast: false
       matrix:
@@ -350,7 +351,6 @@ jobs:
           fi
       # Tags only keep the artifacts until they are attached to the release
       - name: Upload executables
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/next') || startsWith(github.ref, 'refs/tags/v'))
         uses: actions/upload-artifact@v7
         with:
           path: comunica-${{ matrix.target }}.${{ runner.os == 'Windows' && 'zip' || 'tar.xz' }}
