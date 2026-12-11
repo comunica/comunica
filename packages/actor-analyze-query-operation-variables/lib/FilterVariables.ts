@@ -1,6 +1,7 @@
 import type { BoundTermType, MetadataVariable } from '@comunica/types';
 import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
-import { ExpressionAnalysis } from './ExpressionAnalysis';
+import type { IExpressionScope } from './ExpressionAnalysis';
+import { expressionScope, termTypesOfExpression } from './ExpressionAnalysis';
 import { ANY_TERM_TYPES, intersectTermTypes, uniteTermTypes } from './TermTypes';
 import { narrowVariable, neverBoundVariable } from './VariableCombinations';
 import type { IVariablesRuleArgs } from './VariablesRules';
@@ -27,8 +28,7 @@ const TERM_TYPE_TESTS = new Map<string, readonly BoundTermType[]>([
 export async function variablesOfFilter(operation: Algebra.Filter, args: IVariablesRuleArgs):
 Promise<MetadataVariable[]> {
   const inputVariables = await args.variablesOf(operation.input);
-  const expressionAnalysis = new ExpressionAnalysis(inputVariables, args.context);
-  const requiredBound = variablesRequiredBoundBy(operation.expression, expressionAnalysis);
+  const requiredBound = variablesRequiredBoundBy(operation.expression, expressionScope(inputVariables, args.context));
   const requiredUnbound = variablesRequiredUnboundBy(operation.expression);
   return inputVariables.map((variable) => {
     const name = variable.variable.value;
@@ -43,12 +43,12 @@ Promise<MetadataVariable[]> {
 /**
  * The variables a condition only holds for when they are bound, each with the term types it allows them.
  * @param expression The condition.
- * @param expressionAnalysis The analysis of expressions over the input solutions.
+ * @param scope What the condition is evaluated over.
  * @return The term types of those variables by name.
  */
 function variablesRequiredBoundBy(
   expression: Algebra.Expression,
-  expressionAnalysis: ExpressionAnalysis,
+  scope: IExpressionScope,
 ): Map<string, readonly BoundTermType[]> {
   if (!isKnownSubType(expression, Algebra.ExpressionTypes.OPERATOR)) {
     return new Map();
@@ -57,17 +57,17 @@ function variablesRequiredBoundBy(
   if (operator === '||') {
     // An erroring disjunct does not fail the disjunction where another one holds,
     // so only what every disjunct requires holds, to the term types of any of them.
-    const disjuncts = args.map(arg => variablesRequiredBoundBy(arg, expressionAnalysis));
+    const disjuncts = args.map(arg => variablesRequiredBoundBy(arg, scope));
     return new Map([ ...disjuncts[0].keys() ]
       .filter(name => disjuncts.every(disjunct => disjunct.has(name)))
       .map(name => [ name, uniteTermTypes(disjuncts.map(disjunct => disjunct.get(name)!)) ]));
   }
   // Every conjunct holds, as does a condition on each of its arguments.
   const requirements: [string, readonly BoundTermType[]][] = operator === '&&' ?
-    args.flatMap(arg => [ ...variablesRequiredBoundBy(arg, expressionAnalysis) ]) :
+    args.flatMap(arg => [ ...variablesRequiredBoundBy(arg, scope) ]) :
     args.flatMap((arg, index) => {
       const name = variableNameOf(arg);
-      const termTypes = termTypesAllowedBy(operator, args, index, expressionAnalysis);
+      const termTypes = termTypesAllowedBy(operator, args, index, scope);
       return name && termTypes ? [[ name, termTypes ]] : [];
     });
   const requiredBound = new Map<string, readonly BoundTermType[]>();
@@ -82,17 +82,17 @@ function variablesRequiredBoundBy(
  * @param operator The operator, such as `isIRI` or `sameTerm`.
  * @param args Its arguments.
  * @param index The position of the argument.
- * @param expressionAnalysis The analysis of expressions over the input solutions.
+ * @param scope What the condition is evaluated over.
  * @return The term types, undefined where the operator does not require the argument to be bound.
  */
 function termTypesAllowedBy(
   operator: string,
   args: Algebra.Expression[],
   index: number,
-  expressionAnalysis: ExpressionAnalysis,
+  scope: IExpressionScope,
 ): readonly BoundTermType[] | undefined {
   if (operator === 'sameterm') {
-    return expressionAnalysis.termTypesOf(args[1 - index]);
+    return termTypesOfExpression(args[1 - index], scope);
   }
   return TERM_TYPE_TESTS.get(operator);
 }

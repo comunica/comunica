@@ -1,8 +1,9 @@
+import { silencedVariables } from '@comunica/bus-analyze-query-operation';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { algebraUtils } from '@comunica/utils-algebra';
 import { forEachTermsNested } from 'rdf-terms';
-import { ExpressionAnalysis } from './ExpressionAnalysis';
+import { expressionCertainlyEvaluates, expressionScope, termTypesOfExpression } from './ExpressionAnalysis';
 import { termTypesOfPatternPosition } from './PositionTermTypes';
 import { ANY_TERM_TYPES } from './TermTypes';
 import {
@@ -10,7 +11,6 @@ import {
   narrowVariable,
   overrideVariable,
   projectVariables,
-  silencedVariables,
   unitedVariables,
   withTermTypes,
 } from './VariableCombinations';
@@ -191,11 +191,11 @@ Promise<MetadataVariable[]> {
 export async function variablesOfGroup(operation: Algebra.Group, args: IVariablesRuleArgs):
 Promise<MetadataVariable[]> {
   const inputVariables = await args.variablesOf(operation.input);
-  const expressionAnalysis = new ExpressionAnalysis(inputVariables, args.context);
+  const scope = expressionScope(inputVariables, args.context);
   // COUNT drops the unbound and erroring values it counts, so it always yields an integer; others can fail.
   const aggregates = operation.aggregates.map(aggregate => withTermTypes(
     { variable: aggregate.variable, canBeUndef: aggregate.aggregator !== 'count' },
-    expressionAnalysis.termTypesOf(aggregate),
+    termTypesOfExpression(aggregate, scope),
   ));
   return aggregates.reduce(overrideVariable, projectVariables(inputVariables, operation.variables));
 }
@@ -209,11 +209,11 @@ Promise<MetadataVariable[]> {
 export async function variablesOfExtend(operation: Algebra.Extend, args: IVariablesRuleArgs):
 Promise<MetadataVariable[]> {
   const inputVariables = await args.variablesOf(operation.input);
-  const expressionAnalysis = new ExpressionAnalysis(inputVariables, args.context);
+  const scope = expressionScope(inputVariables, args.context);
   // Binding a variable the input binds already is an error, so the target is never one of the input.
   return overrideVariable(inputVariables, withTermTypes(
-    { variable: operation.variable, canBeUndef: !expressionAnalysis.certainlyEvaluates(operation.expression) },
-    expressionAnalysis.termTypesOf(operation.expression),
+    { variable: operation.variable, canBeUndef: !expressionCertainlyEvaluates(operation.expression, scope) },
+    termTypesOfExpression(operation.expression, scope),
   ));
 }
 

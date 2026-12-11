@@ -7,7 +7,6 @@ import {
   neverBoundVariable,
   overrideVariable,
   projectVariables,
-  silencedVariables,
   unitedVariables,
   withTermTypes,
 } from '../lib/VariableCombinations';
@@ -114,13 +113,6 @@ describe('VariableCombinations', () => {
     it('should count a variable an input lists more than once for that input only', () => {
       expect(unitedVariables([[ variable('x', false), variable('x', false) ], [ variable('y', false) ]]))
         .toStrictEqual([ variable('x', true), variable('y', true) ]);
-    });
-  });
-
-  describe('silencedVariables', () => {
-    it('should make every variable possibly undefined', () => {
-      expect(silencedVariables([ variable('x', false, [ 'Literal' ]), variable('y', true) ]))
-        .toStrictEqual([ variable('x', true, [ 'Literal' ]), variable('y', true) ]);
     });
   });
 });

@@ -4,7 +4,7 @@ import type { MetadataVariable } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
 import { DataFactory } from 'rdf-data-factory';
-import { ExpressionAnalysis } from '../lib/ExpressionAnalysis';
+import { expressionCertainlyEvaluates, expressionScope, termTypesOfExpression } from '../lib/ExpressionAnalysis';
 import { ANY_TERM_TYPES } from '../lib/TermTypes';
 
 const DF = new DataFactory();
@@ -18,12 +18,12 @@ describe('ExpressionAnalysis', () => {
     { variable: DF.variable('optionalTriple'), canBeUndef: true, termTypes: [ 'Quad' ]},
     { variable: DF.variable('any'), canBeUndef: false },
   ];
-  const analysis = new ExpressionAnalysis(inputVariables, new ActionContext());
+  const scope = expressionScope(inputVariables, new ActionContext());
   const term = (value: RDF.Term) => AF.createTermExpression(value);
   const variable = (name: string) => term(DF.variable(name));
   const operator = (name: string, ...args: ReturnType<typeof term>[]) => AF.createOperatorExpression(name, args);
 
-  describe('termTypesOf', () => {
+  describe('termTypesOfExpression', () => {
     it.each([
       [ 'a variable', variable('iri'), [ 'NamedNode' ]],
       [ 'a variable out of scope', variable('unknown'), []],
@@ -54,18 +54,18 @@ describe('ExpressionAnalysis', () => {
       }, ANY_TERM_TYPES ],
       [ 'a wildcard', AF.createWildcardExpression(), ANY_TERM_TYPES ],
     ])('should give for %s', (_, expression, termTypes) => {
-      expect(analysis.termTypesOf(expression)).toEqual(termTypes);
+      expect(termTypesOfExpression(expression, scope)).toEqual(termTypes);
     });
 
     it('should give any term type for a subject accessor in symmetric RDF', () => {
-      const symmetric = new ExpressionAnalysis(inputVariables, new ActionContext({
+      const symmetric = expressionScope(inputVariables, new ActionContext({
         [KeysInitQuery.rdfVariant.name]: 'symmetricRdf',
       }));
-      expect(symmetric.termTypesOf(operator('subject', variable('triple')))).toEqual(ANY_TERM_TYPES);
+      expect(termTypesOfExpression(operator('subject', variable('triple')), symmetric)).toEqual(ANY_TERM_TYPES);
     });
   });
 
-  describe('certainlyEvaluates', () => {
+  describe('expressionCertainlyEvaluates', () => {
     const tripleTerm = (subject: RDF.Term, graph: RDF.Term = DF.defaultGraph()) =>
       term(DF.quad(<RDF.Quad_Subject> subject, DF.namedNode('ex:p'), DF.variable('literal'), <RDF.Quad_Graph> graph));
 
@@ -76,7 +76,7 @@ describe('ExpressionAnalysis', () => {
       [ 'a triple of admitted terms', operator('triple', variable('iri'), variable('iri'), variable('literal')) ],
       [ 'an accessor of a triple', operator('object', variable('triple')) ],
     ])('should hold for %s', (_, expression) => {
-      expect(analysis.certainlyEvaluates(expression)).toBe(true);
+      expect(expressionCertainlyEvaluates(expression, scope)).toBe(true);
     });
 
     it.each([
@@ -97,7 +97,7 @@ describe('ExpressionAnalysis', () => {
       [ 'another operator', operator('str', variable('iri')) ],
       [ 'an aggregate', AF.createAggregateExpression('count', variable('iri'), false) ],
     ])('should not hold for %s', (_, expression) => {
-      expect(analysis.certainlyEvaluates(expression)).toBe(false);
+      expect(expressionCertainlyEvaluates(expression, scope)).toBe(false);
     });
   });
 });

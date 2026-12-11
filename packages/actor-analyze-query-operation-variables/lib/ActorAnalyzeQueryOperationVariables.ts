@@ -3,12 +3,12 @@ import {
   ActorAnalyzeQueryOperationTyped,
   analyzeQueryOperation,
   PROPERTY_VARIABLES,
+  silencedVariables,
 } from '@comunica/bus-analyze-query-operation';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 import { isDelegatedToSilentSource } from '@comunica/utils-query-operation';
 import { variablesOfFilter } from './FilterVariables';
-import { silencedVariables } from './VariableCombinations';
 import type { VariablesRule } from './VariablesRules';
 import {
   variablesOfExtend,
