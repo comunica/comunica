@@ -63,7 +63,8 @@ export class ActorAnalyzeQueryOperationVariables extends ActorAnalyzeQueryOperat
 
   protected async analyze(operation: Algebra.Operation, context: IActionContext): Promise<MetadataVariable[]> {
     const mediator = this.mediatorAnalyzeQueryOperation;
-    const variables = await VARIABLES_RULES.get(operation.type)!(operation, {
+    const resolver = VARIABLES_RULES.get(operation.type)!;
+    const variables = await resolver(operation, {
       context,
       variablesOf: input => analyzeQueryOperation(mediator, PROPERTY_VARIABLES, input, context),
     });

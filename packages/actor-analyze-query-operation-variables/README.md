@@ -16,9 +16,6 @@ The rules follow the SPARQL specification, which Comunica's evaluation does not 
 These questions must be settled before a consumer trusts `canBeUndef: false` at runtime,
 such as to pick a join that cannot handle unbound values:
 
-* **COUNT**: the rules always bind the target of a COUNT, as SPARQL 1.2 does,
-  while Comunica leaves it unbound when its expression errors in some solution, until it has
-  [#2116](https://github.com/comunica/comunica/pull/2116), which ignores those errors.
 * **SERVICE executors**: an operation delegated to a custom SERVICE executor is analyzed like any other,
   while `QuerySourceServiceExecutor` marks every variable possibly unbound on purpose, as an executor can return any bindings.
 * **RDF variant**: the term types of pattern positions assume the source data follows the configured `rdfVariant`,
