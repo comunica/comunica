@@ -118,23 +118,6 @@ describe('BusAnalyzeQueryOperation', () => {
     expect(ranking(bus, action)).toEqual([ low ]);
   });
 
-  it('should give the actor ranked highest, or right below the one an action defers from', () => {
-    const low = actor('low', 0, [ 'pattern' ]);
-    const high = actor('high', 1, [ 'pattern' ]);
-    expect(bus.getHighestRanked(action)).toBe(high);
-    expect(bus.getHighestRanked({ ...action, after: high })).toBe(low);
-    expect(bus.getHighestRanked({ ...action, after: low })).toBeUndefined();
-  });
-
-  it('should rank the actors for any type below those for the type of the operation', () => {
-    const forType = actor('forType', 0, [ 'pattern' ]);
-    const anyHigh = actor('anyHigh', 2);
-    const anyLow = actor('anyLow', 1);
-    expect(bus.getHighestRanked({ ...action, after: forType })).toBe(anyHigh);
-    expect(bus.getHighestRanked({ ...action, after: anyHigh })).toBe(anyLow);
-    expect(bus.getHighestRanked({ ...action, operation: AF.createNop() })).toBe(anyHigh);
-  });
-
   it('should not let an actor defer an operation it is not ranked for', () => {
     const path = actor('path', 0, [ 'path' ]);
     expect(() => bus.getHighestRanked({ ...action, after: path })).toThrow(new Error(

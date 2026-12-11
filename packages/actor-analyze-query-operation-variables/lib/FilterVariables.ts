@@ -67,7 +67,10 @@ function variablesRequiredBoundBy(
     args.flatMap(arg => [ ...variablesRequiredBoundBy(arg, scope) ]) :
     args.flatMap((arg, index) => {
       const name = variableNameOf(arg);
-      const termTypes = termTypesAllowedBy(operator, args, index, scope);
+      // A term type test allows the term types it tests for, sameTerm those of its other argument.
+      const termTypes = operator === 'sameterm' ?
+        termTypesOfExpression(args[1 - index], scope) :
+        TERM_TYPE_TESTS.get(operator);
       return name && termTypes ? [[ name, termTypes ]] : [];
     });
   const requiredBound = new Map<string, readonly BoundTermType[]>();
@@ -75,26 +78,6 @@ function variablesRequiredBoundBy(
     requiredBound.set(name, intersectTermTypes([ termTypes, requiredBound.get(name) ?? ANY_TERM_TYPES ]));
   }
   return requiredBound;
-}
-
-/**
- * The term types an operator allows an argument where it holds.
- * @param operator The operator, such as `isIRI` or `sameTerm`.
- * @param args Its arguments.
- * @param index The position of the argument.
- * @param scope What the condition is evaluated over.
- * @return The term types, undefined where the operator does not require the argument to be bound.
- */
-function termTypesAllowedBy(
-  operator: string,
-  args: Algebra.Expression[],
-  index: number,
-  scope: IExpressionScope,
-): readonly BoundTermType[] | undefined {
-  if (operator === 'sameterm') {
-    return termTypesOfExpression(args[1 - index], scope);
-  }
-  return TERM_TYPE_TESTS.get(operator);
 }
 
 /**

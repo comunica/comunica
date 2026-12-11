@@ -1,4 +1,4 @@
-import { ActionContextKey } from '@comunica/core';
+import { ActionContext, ActionContextKey } from '@comunica/core';
 import type { IActionContext } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { getOperationSource } from '@comunica/utils-query-operation';
@@ -92,9 +92,8 @@ async function computeProperty<T>(
  * @return The context to analyze the operation in.
  */
 function inSourceContext(context: IActionContext, sourceContext: IActionContext): IActionContext {
-  const merged = context.merge(sourceContext);
-  if (merged !== context && merged.has(KEY_CONTEXT_ANALYSIS_CACHE)) {
-    return merged.set(KEY_CONTEXT_ANALYSIS_CACHE, new Map());
-  }
-  return merged;
+  // Merging copies the context once, so the fresh cache is merged in along with the source context.
+  return context.has(KEY_CONTEXT_ANALYSIS_CACHE) && sourceContext.keys().length > 0 ?
+    context.merge(sourceContext, new ActionContext({ [KEY_CONTEXT_ANALYSIS_CACHE.name]: new Map() })) :
+    context.merge(sourceContext);
 }

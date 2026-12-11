@@ -28,6 +28,11 @@ const XSD_CASTS = new Set([
 ].map(name => `${XSD}${name}`));
 
 /**
+ * The aggregators that give one of the values they aggregate, rather than compute a literal.
+ */
+const SELECTING_AGGREGATORS = new Set([ 'max', 'min', 'sample' ]);
+
+/**
  * The operators that evaluate to a literal, whatever their arguments.
  */
 const LITERAL_OPERATORS = [
@@ -161,7 +166,7 @@ export function termTypesOfExpression(
   if (isKnownSubType(expression, Algebra.ExpressionTypes.AGGREGATE)) {
     // MIN, MAX and SAMPLE give one of the values they aggregate, the others compute a literal.
     const { aggregator, expression: aggregated } = expression;
-    return [ 'max', 'min', 'sample' ].includes(aggregator) ? termTypesOfExpression(aggregated, scope) : [ 'Literal' ];
+    return SELECTING_AGGREGATORS.has(aggregator) ? termTypesOfExpression(aggregated, scope) : [ 'Literal' ];
   }
   if (isKnownSubType(expression, Algebra.ExpressionTypes.EXISTENCE)) {
     return [ 'Literal' ];

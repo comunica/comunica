@@ -1,6 +1,7 @@
 import { KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
 import type { IQuerySourceWrapper } from '@comunica/types';
+import type { Algebra } from '@comunica/utils-algebra';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { assignOperationSource } from '@comunica/utils-query-operation';
 import { DataFactory } from 'rdf-data-factory';
@@ -9,10 +10,22 @@ import { analyzeQueryOperation, KEY_CONTEXT_ANALYSIS_CACHE, withAnalysisCache } 
 
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);
+const operation = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('o'));
+
+/**
+ * Delegates the operation of the tests to a source.
+ * @param sourceContext The context of the source.
+ * @return The delegated operation.
+ */
+function delegated(sourceContext: ActionContext): Algebra.Operation {
+  return assignOperationSource(operation, <IQuerySourceWrapper> <unknown> {
+    source: { referenceValue: 'ex:source' },
+    context: sourceContext,
+  });
+}
 
 describe('AnalyzeQueryOperation', () => {
   const context = new ActionContext();
-  const operation = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('o'));
   const property: IQueryOperationProperty<string> = {
     name: 'description',
     unknown: unknownOperation => `unknown ${unknownOperation.type}`,
@@ -43,21 +56,15 @@ describe('AnalyzeQueryOperation', () => {
     });
 
     it('should compute the value of an operation delegated to a source in the context of that source', async() => {
-      const delegated = assignOperationSource(operation, <IQuerySourceWrapper> <unknown> {
-        source: { referenceValue: 'ex:source' },
-        context: new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true }),
-      });
-      await analyzeQueryOperation(mediator, property, delegated, context);
+      const delegatedOperation = delegated(new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true }));
+      await analyzeQueryOperation(mediator, property, delegatedOperation, context);
       expect(mediator.mediate.mock.calls[0][0].context.get(KeysQueryOperation.unionDefaultGraph)).toBe(true);
     });
 
     it('should analyze an operation delegated to a source with a context in a cache of its own', async() => {
       const cached = withAnalysisCache(context);
-      const delegated = assignOperationSource(operation, <IQuerySourceWrapper> <unknown> {
-        source: { referenceValue: 'ex:source' },
-        context: new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true }),
-      });
-      await analyzeQueryOperation(mediator, property, delegated, cached);
+      const delegatedOperation = delegated(new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true }));
+      await analyzeQueryOperation(mediator, property, delegatedOperation, cached);
       const sourceCache = mediator.mediate.mock.calls[0][0].context.get(KEY_CONTEXT_ANALYSIS_CACHE);
       expect(sourceCache).toBeInstanceOf(Map);
       expect(sourceCache).not.toBe(cached.get(KEY_CONTEXT_ANALYSIS_CACHE));
@@ -65,11 +72,8 @@ describe('AnalyzeQueryOperation', () => {
 
     it('should analyze an operation delegated to a source without a context in the cache of the query', async() => {
       const cached = withAnalysisCache(context);
-      const delegated = assignOperationSource(operation, <IQuerySourceWrapper> <unknown> {
-        source: { referenceValue: 'ex:source' },
-        context: new ActionContext(),
-      });
-      await analyzeQueryOperation(mediator, property, delegated, cached);
+      const delegatedOperation = delegated(new ActionContext());
+      await analyzeQueryOperation(mediator, property, delegatedOperation, cached);
       expect(mediator.mediate.mock.calls[0][0].context).toBe(cached);
     });
 

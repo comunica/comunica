@@ -36,7 +36,7 @@ export class BusAnalyzeQueryOperation extends Bus<
     if (actor.operationTypes?.length === 0) {
       throw new Error(`Actor ${actor.name} has no operation types; leave them out for any type`);
     }
-    const lists = this.getActorLists(actor, true);
+    const lists = this.getActorLists(actor);
     for (const actors of lists) {
       const tie = actors.find(other => other.priority === actor.priority);
       if (tie) {
@@ -52,7 +52,7 @@ export class BusAnalyzeQueryOperation extends Bus<
   }
 
   public override unsubscribe(actor: ActorAnalyzeQueryOperation): boolean {
-    for (const actors of this.getActorLists(actor, false)) {
+    for (const actors of this.getActorLists(actor)) {
       const index = actors.indexOf(actor);
       if (index >= 0) {
         actors.splice(index, 1);
@@ -99,31 +99,31 @@ export class BusAnalyzeQueryOperation extends Bus<
    * The lists an actor is ranked in: one per distinct operation type it computes its property for, or that for
    * any type.
    * @param actor The actor.
-   * @param create Whether to create the lists that do not exist yet.
-   * @return The lists of the actors ranked for the same property and operation type, by descending priority.
+   * @return The lists of the actors ranked for the same property and operation type, by descending priority,
+   * created where they do not exist yet.
    */
-  protected getActorLists(actor: ActorAnalyzeQueryOperation, create: boolean): ActorAnalyzeQueryOperation[][] {
+  protected getActorLists(actor: ActorAnalyzeQueryOperation): ActorAnalyzeQueryOperation[][] {
     const { name } = actor.property;
     if (!actor.operationTypes) {
-      let actors = this.actorsForAnyTypeByProperty.get(name);
-      if (!actors && create) {
-        actors = [];
-        this.actorsForAnyTypeByProperty.set(name, actors);
-      }
-      return actors ? [ actors ] : [];
+      return [ getOrCreate(this.actorsForAnyTypeByProperty, name, () => []) ];
     }
-    let actorsByType = this.actorsByTypeByProperty.get(name);
-    if (!actorsByType && create) {
-      actorsByType = new Map();
-      this.actorsByTypeByProperty.set(name, actorsByType);
-    }
-    return [ ...new Set(actor.operationTypes) ].flatMap((type) => {
-      let actors = actorsByType?.get(type);
-      if (!actors && create) {
-        actors = [];
-        actorsByType!.set(type, actors);
-      }
-      return actors ? [ actors ] : [];
-    });
+    const actorsByType = getOrCreate(this.actorsByTypeByProperty, name, () => new Map());
+    return [ ...new Set(actor.operationTypes) ].map(type => getOrCreate(actorsByType, type, () => []));
   }
+}
+
+/**
+ * The value of a key in a map, set to a new value first where the map has none.
+ * @param map The map.
+ * @param key The key.
+ * @param create Creates the new value.
+ * @return The value.
+ */
+function getOrCreate<K, V>(map: Map<K, V>, key: K, create: () => V): V {
+  let value = map.get(key);
+  if (value === undefined) {
+    value = create();
+    map.set(key, value);
+  }
+  return value;
 }
