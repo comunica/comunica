@@ -86,9 +86,9 @@ export type MetadataBindings = IMetadata<RDF.Variable> & {
 };
 
 /**
- * The type of a term a variable can be bound to.
+ * The type of a term a variable can be bound to: any but a variable or the default graph.
  */
-export type BoundTermType = Exclude<RDF.Term['termType'], RDF.Variable['termType']>;
+export type BoundTermType = Exclude<RDF.Term['termType'], RDF.Variable['termType'] | RDF.DefaultGraph['termType']>;
 
 export type MetadataVariable = {
   /**

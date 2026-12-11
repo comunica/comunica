@@ -51,6 +51,7 @@
     "IMetadata",
     "MetadataBindings",
     "MetadataQuads",
+    "BoundTermType",
     "Response",
     "RequestInfo",
     "RequestInit",
