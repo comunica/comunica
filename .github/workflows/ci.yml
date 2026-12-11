@@ -289,7 +289,6 @@ jobs:
         env:
           COMUNICA_TEST_BIN_RUNNER: ${{ matrix.runtime == 'bun' && 'bun' || '' }}
 
-  # Standalone executables of the engine CLIs, compiled ahead of time by Bun for the platform it runs on
   executables:
     name: Executables (${{ matrix.target }})
     strategy:
