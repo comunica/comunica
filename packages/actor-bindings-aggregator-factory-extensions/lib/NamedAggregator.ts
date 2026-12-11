@@ -1,9 +1,8 @@
 import type { IBindingsAggregator, IExpressionEvaluator, IExtensionAggregator } from '@comunica/types';
-import { bindingsToString } from '@comunica/utils-bindings-factory';
+import { bindingsToString, termsToCompactString } from '@comunica/utils-bindings-factory';
 import { UnboundVariableError } from '@comunica/utils-expression-evaluator';
 import type * as RDF from '@rdfjs/types';
 import { BigSet } from 'big-collections';
-import { termToString } from 'rdf-string';
 
 /**
  * Aggregates bindings with an extension aggregate.
@@ -34,7 +33,7 @@ export class NamedAggregator implements IBindingsAggregator {
         return;
       }
       if (this.distinct) {
-        const key = JSON.stringify(args.map(arg => termToString(arg)));
+        const key = termsToCompactString(args);
         if (this.putArguments.has(key)) {
           return;
         }

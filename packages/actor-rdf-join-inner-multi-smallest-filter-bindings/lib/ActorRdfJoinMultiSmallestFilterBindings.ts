@@ -20,7 +20,7 @@ import type {
   IQuerySourceWrapper,
 } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
-import { bindingsToString } from '@comunica/utils-bindings-factory';
+import { bindingsToCompactString } from '@comunica/utils-bindings-factory';
 import { ChunkedIterator } from '@comunica/utils-iterator';
 import {
   doesShapeAcceptOperationInContext,
@@ -131,13 +131,13 @@ export class ActorRdfJoinMultiSmallestFilterBindings extends ActorRdfJoin {
     // The common variables array is guaranteed to be non-empty, due to the way the test of this actor is implemented.
     const commonVariables = first.metadata.variables
       .filter(variableFirst => secondIn.metadata.variables
-        .some(variableSecond => variableFirst.variable.equals(variableSecond.variable)));
+        .some(variableSecond => variableFirst.variable.equals(variableSecond.variable)))
+      .map(({ variable }) => variable);
     const hashes = new BigSet<string>();
     const smallestStream1Projected: BindingsStream = smallestStream1.clone()
-      .map(binding => binding.filter((value, key) =>
-        commonVariables.some(commonVariable => commonVariable.variable.equals(key))))
+      .map(binding => binding.filter((value, key) => commonVariables.some(variable => variable.equals(key))))
       .filter((binding) => {
-        const hash: string = bindingsToString(binding);
+        const hash = bindingsToCompactString(binding, commonVariables);
         return !hashes.has(hash) && Boolean(hashes.add(hash));
       });
 
