@@ -373,7 +373,6 @@ jobs:
           path: executables
           merge-multiple: true
           skip-decompress: true
-      # The publish-github-release workflow creates the release
       - name: Attach executables to release
         run: |
           for i in $(seq 1 30); do
