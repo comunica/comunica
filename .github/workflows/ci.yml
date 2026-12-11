@@ -140,8 +140,6 @@ jobs:
           # Retry because of https://github.com/rubensworks/rdf-test-suite.js/issues/64
           command: yarn run test:integration
 
-  # Develop with Bun instead of Node.js and Yarn, as described in the README.
-  # --bun makes node in package scripts run on Bun, also where Node.js is installed.
   misc-bun:
     name: Tooling checks (bun)
     runs-on: ubuntu-latest
@@ -215,14 +213,12 @@ jobs:
         with:
           timeout_minutes: 5
           max_attempts: 3
-          # Retry because of https://github.com/rubensworks/rdf-test-suite.js/issues/64
           command: bun --bun run test:spec
       - name: Run integration tests
         uses: nick-fields/retry@v4
         with:
           timeout_minutes: 5
           max_attempts: 3
-          # Retry because of https://github.com/rubensworks/rdf-test-suite.js/issues/64
           command: bun --bun run test:integration
 
   browsertest:
