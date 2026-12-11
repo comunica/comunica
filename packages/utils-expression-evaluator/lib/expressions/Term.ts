@@ -262,6 +262,11 @@ export class DoubleLiteral extends NumericLiteral {
   }
 
   protected override specificFormatter(val: number): string {
+    // Negative zero has a canonical form of its own, which toExponential() would lose.
+    if (Object.is(val, -0)) {
+      return '-0.0E0';
+    }
+
     if (Number.isFinite(val)) {
       let [ mantissa, exponent ] = val.toExponential().split('e');
 

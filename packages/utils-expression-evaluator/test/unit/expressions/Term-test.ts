@@ -127,6 +127,11 @@ describe('Term', () => {
         expect(num.toRDF(DF).value).toBe('0.0E0');
       });
 
+      it('should properly express negative zero', () => {
+        const num = createLiteral(-0);
+        expect(num.toRDF(DF).value).toBe('-0.0E0');
+      });
+
       it('should properly express large positive finite values', () => {
         const num = createLiteral(1100);
         expect(num.toRDF(DF).value).toBe('1.1E3');
