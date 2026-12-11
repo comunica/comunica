@@ -45,11 +45,12 @@ it can widen or tighten what the actors ranked below it compute, deferring to th
 Actors are ranked by a `priority` rather than ordered through `beforeActors`:
 an override needs no reference to the actors it overrides,
 and actors for the same operations are never left in the order in which they happen to be instantiated.
-As the bus ranks its actors when they subscribe, `MediatorRanked` runs the actor ranked highest without testing any.
+As the bus ranks its actors when they subscribe, `MediatorRanked` runs the actor ranked highest without testing any:
+per call, it looks that actor up in two maps, where a `MediatorRace` passes through about four async frames
+and tests each candidate actor, allocating a promise and a result per test.
 That matters where operations are analyzed per binding, such as those a bind join creates for each binding,
 rather than once per query: the ranked dispatch costs about 1.15 times calling the rules directly,
-against 1.6 times for a `MediatorCombinePipeline` and 1.85 times for a `BusIndexed` with a `MediatorRace`,
-which test actors on every call.
+against 1.6 times for a `MediatorCombinePipeline` and 1.85 times for a `BusIndexed` with a `MediatorRace`.
 
 ## Bus usage
 
