@@ -106,7 +106,7 @@ describe('ActorQueryOperationPathZeroOrOne', () => {
     it('should not be able to create new ActorQueryOperationPathZeroOrOne objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationPathZeroOrOne)();
-      }).toThrow(`Class constructor ActorQueryOperationPathZeroOrOne cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

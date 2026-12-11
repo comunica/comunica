@@ -33,7 +33,7 @@ describe('ActorRdfParseHtmlRdfa', () => {
     it('should not be able to create new ActorRdfParseHtmlRdfa objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfParseHtmlRdfa)();
-      }).toThrow(`Class constructor ActorRdfParseHtmlRdfa cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

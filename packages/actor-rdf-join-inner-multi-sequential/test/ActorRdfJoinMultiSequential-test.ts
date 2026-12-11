@@ -41,7 +41,7 @@ describe('ActorRdfJoinMultiSequential', () => {
     it('should not be able to create new ActorRdfJoinMultiSequential objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfJoinMultiSequential)();
-      }).toThrow(`Class constructor ActorRdfJoinMultiSequential cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

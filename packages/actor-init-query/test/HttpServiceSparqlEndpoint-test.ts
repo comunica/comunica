@@ -15,7 +15,7 @@ import { DataFactory } from 'rdf-data-factory';
 import { Readable } from 'readable-stream';
 
 // @ts-expect-error
-import { QueryEngineFactoryBase, QueryEngineBase } from '../__mocks__';
+import { QueryEngineFactoryBase } from '../__mocks__';
 
 // @ts-expect-error
 import { fs, testArgumentDict, testFileContentDict } from '../__mocks__/fs';
@@ -35,11 +35,8 @@ const cluster: Cluster = clusterUntyped;
 
 const quad = require('rdf-quad');
 
-jest.mock<typeof import('..')>('..', () => {
-  return <any> {
-    QueryEngineBase,
-    QueryEngineFactoryBase,
-  };
+jest.mock<typeof import('../lib/QueryEngineFactoryBase')>('../lib/QueryEngineFactoryBase', () => {
+  return <any> { QueryEngineFactoryBase };
 });
 
 jest.mock<typeof import('node:http')>('node:http', () => {

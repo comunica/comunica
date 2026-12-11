@@ -33,7 +33,7 @@ describe('ActorRdfSerializeN3', () => {
     it('should not be able to create new ActorRdfSerializeN3 objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfSerializeN3)();
-      }).toThrow(`Class constructor ActorRdfSerializeN3 cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

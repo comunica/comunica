@@ -27,7 +27,7 @@ describe('ActorHttp', () => {
 
   describe('toWebReadableStream', () => {
     it('should handle null input', () => {
-      expect(() => ActorHttp.toWebReadableStream(null)).toThrow('Cannot read properties of null (reading \'on\')');
+      expect(() => ActorHttp.toWebReadableStream(null)).toThrow(TypeError);
     });
 
     it('should handle NodeJS.ReadableStream', () => {

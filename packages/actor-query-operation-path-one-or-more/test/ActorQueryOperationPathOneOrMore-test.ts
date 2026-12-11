@@ -94,7 +94,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
     it('should not be able to create new ActorQueryOperationPathOneOrMore objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationPathOneOrMore)();
-      }).toThrow(`Class constructor ActorQueryOperationPathOneOrMore cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

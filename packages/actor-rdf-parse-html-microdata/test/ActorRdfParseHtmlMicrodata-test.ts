@@ -33,7 +33,7 @@ describe('ActorRdfParseHtmlMicrodata', () => {
     it('should not be able to create new ActorRdfParseHtmlMicrodata objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfParseHtmlMicrodata)();
-      }).toThrow(`Class constructor ActorRdfParseHtmlMicrodata cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

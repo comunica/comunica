@@ -34,7 +34,7 @@ describe('ActorHttpNative', () => {
     it('should not be able to create new ActorHttpNative objects without \'new\'', () => {
       expect(() => {
         (<any> ActorHttpNative)();
-      }).toThrow(`Class constructor ActorHttpNative cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

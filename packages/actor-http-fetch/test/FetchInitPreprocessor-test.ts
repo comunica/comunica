@@ -1,5 +1,6 @@
 import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
+import { dirname } from 'node:path';
 import type { ActorHttpInvalidateListenable, IInvalidateListener } from '@comunica/bus-http-invalidate';
 import { KeysHttp } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
@@ -18,11 +19,19 @@ describe('FetchInitPreprocessor', () => {
   let defaultHeaders: Headers;
   let context: IActionContext;
 
-  beforeEach(() => {
-    httpInvalidator = <any>{
-      addInvalidateListener: (listener: IInvalidateListener) => httpInvalidatorListener = listener,
-    };
-    preprocessor = new FetchInitPreprocessor({
+  /**
+   * Create a preprocessor, optionally with the given undici module instead of the one of the runtime.
+   * @param undici A factory of the undici module.
+   */
+  function createPreprocessor(undici?: () => typeof import('undici')): IFetchInitPreprocessor {
+    let Preprocessor = FetchInitPreprocessor;
+    if (undici) {
+      jest.isolateModules(() => {
+        jest.doMock<typeof import('undici')>('undici', undici);
+        Preprocessor = require('../lib/FetchInitPreprocessor').FetchInitPreprocessor;
+      });
+    }
+    return new Preprocessor({
       name: 'abc',
       bus: <any> undefined,
       cacheMaxSize: 104857600,
@@ -31,6 +40,13 @@ describe('FetchInitPreprocessor', () => {
       agentOptions: {},
       httpInvalidator,
     });
+  }
+
+  beforeEach(() => {
+    httpInvalidator = <any>{
+      addInvalidateListener: (listener: IInvalidateListener) => httpInvalidatorListener = listener,
+    };
+    preprocessor = createPreprocessor();
     originalController = globalThis.AbortController;
     defaultHeaders = new Headers({ 'accept-encoding': 'br,gzip,deflate' });
     context = new ActionContext();
@@ -41,6 +57,7 @@ describe('FetchInitPreprocessor', () => {
     jest.clearAllMocks();
     jest.resetAllMocks();
     globalThis.AbortController = originalController;
+    jest.dontMock('undici');
   });
 
   describe('handle', () => {
@@ -83,6 +100,13 @@ describe('FetchInitPreprocessor', () => {
     it('should provide agents for http and https', async() => {
       expect((<any>preprocessor).agent(new URL('http://example.org/'))).toBeInstanceOf(HttpAgent);
       expect((<any>preprocessor).agent(new URL('https://example.org/'))).toBeInstanceOf(HttpsAgent);
+    });
+  });
+
+  describe('with undici cache stores', () => {
+    beforeEach(() => {
+      // Bun replaces undici with a built-in module without cache stores, so load the npm package instead
+      preprocessor = createPreprocessor(() => jest.requireActual(dirname(require.resolve('undici/package.json'))));
     });
 
     it('should include a dispatcher when caching is enabled', async() => {
@@ -144,6 +168,27 @@ describe('FetchInitPreprocessor', () => {
       expect((<any> cache).size).toBe(3);
       httpInvalidatorListener({ context });
       expect((<any> preprocessor).cache.size).toBe(0);
+    });
+  });
+
+  describe('without undici cache stores', () => {
+    beforeEach(() => {
+      preprocessor = createPreprocessor(() => ({ ...jest.requireActual('undici'), cacheStores: <any> undefined }));
+    });
+
+    it('should not include a dispatcher when caching is enabled', async() => {
+      expect((<any> preprocessor).cache).toBeUndefined();
+      await expect(preprocessor.handle({}, context.set(KeysHttp.httpCache, true))).resolves.toEqual({
+        agent: expect.any(Function),
+        dispatcher: undefined,
+        headers: defaultHeaders,
+        keepalive: true,
+      });
+    });
+
+    it('should ignore cache invalidation', () => {
+      expect(() => httpInvalidatorListener({ url: 'http://localhost:8080/a.html', context })).not.toThrow();
+      expect(() => httpInvalidatorListener({ context })).not.toThrow();
     });
   });
 });

@@ -93,7 +93,7 @@ async function depInfo(pckg: any): Promise<any> {
   };
 }
 
-async function depcheckTask(): Promise<void> {
+export async function depcheckTask(): Promise<void> {
   const packages = (await getPackages(process.cwd())).packages.filter(
     (pckg: any) => pckg.relativeDir.startsWith('packages/') ||
       pckg.relativeDir.startsWith('engines/'),
@@ -129,5 +129,3 @@ async function depcheckTask(): Promise<void> {
     process.exit(1);
   }
 }
-
-module.exports.depcheckTask = depcheckTask;

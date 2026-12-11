@@ -19,7 +19,7 @@ describe('ActorHttpInvalidateListenable', () => {
     it('should not be able to create new ActorHttpInvalidateListenable objects without \'new\'', () => {
       expect(() => {
         (<any> ActorHttpInvalidateListenable)();
-      }).toThrow(`Class constructor ActorHttpInvalidateListenable cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

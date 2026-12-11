@@ -70,7 +70,7 @@ describe('ActorQueryOperationPathNps', () => {
     it('should not be able to create new ActorQueryOperationPathNps objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationPathNps)();
-      }).toThrow(`Class constructor ActorQueryOperationPathNps cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

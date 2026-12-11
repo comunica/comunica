@@ -28,7 +28,7 @@ describe('ActorHashQuadsMurmur', () => {
     it('should not be able to create new ActorHashQuadsMurmur objects without \'new\'', () => {
       expect(() => {
         (<any> ActorHashQuadsMurmur)();
-      }).toThrow(`Class constructor ActorHashQuadsMurmur cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

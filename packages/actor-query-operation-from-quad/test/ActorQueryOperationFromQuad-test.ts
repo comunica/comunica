@@ -54,7 +54,7 @@ describe('ActorQueryOperationFromQuad', () => {
     it('should not be able to create new ActorQueryOperationFromQuad objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationFromQuad)();
-      }).toThrow(`Class constructor ActorQueryOperationFromQuad cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

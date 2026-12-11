@@ -18,14 +18,13 @@ import { DataFactory } from 'rdf-data-factory';
 
 import yargs from 'yargs';
 
-import type { IDynamicQueryEngineOptions } from '..';
-
-import { QueryEngineBase, QueryEngineFactoryBase } from '..';
-
 import { CliArgsHandlerBase } from './cli/CliArgsHandlerBase';
 import { CliArgsHandlerHttp } from './cli/CliArgsHandlerHttp';
 import type { IGraphStoreResult } from './HttpServiceGraphStore';
 import { HttpServiceGraphStore } from './HttpServiceGraphStore';
+import { QueryEngineBase } from './QueryEngineBase';
+import type { IDynamicQueryEngineOptions } from './QueryEngineFactoryBase';
+import { QueryEngineFactoryBase } from './QueryEngineFactoryBase';
 import { StoppedQueryMonitor } from './StoppedQueryMonitor';
 import { VoidMetadataEmitter } from './VoidMetadataEmitter';
 
