@@ -334,7 +334,6 @@ jobs:
               engines/$engine/bin/query.ts --outfile dist/comunica-${engine#query-}${{ runner.os == 'Windows' && '.exe' || '' }}
           done
           ls -l dist
-      # Retry, as the tests query remote servers
       - name: Test executables
         working-directory: dist
         run: |
