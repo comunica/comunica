@@ -334,11 +334,16 @@ jobs:
               engines/$engine/bin/query.ts --outfile dist/comunica-${engine#query-}${{ runner.os == 'Windows' && '.exe' || '' }}
           done
           ls -l dist
+      # Retry, as the tests query remote servers
       - name: Test executables
         working-directory: dist
         run: |
           for engine in query-sparql query-sparql-file; do
-            bash ../engines/$engine/test/test-bin.sh
+            for attempt in 1 2 3; do
+              bash ../engines/$engine/test/test-bin.sh && break
+              [ $attempt -lt 3 ] || exit 1
+              sleep 10
+            done
           done
       # Tar keeps the executable bit, which zipped artifacts lose
       - name: Archive executables
