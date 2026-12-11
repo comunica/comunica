@@ -46,6 +46,7 @@
     "@comunica/core": "^5.5.1",
     "@comunica/mediatortype-join-coefficients": "^5.5.1",
     "@comunica/types": "^5.5.1",
+    "@comunica/utils-iterator": "^5.5.1",
     "@comunica/utils-metadata": "^5.5.1",
     "@rdfjs/types": "*",
     "asynciterator": "^3.10.0"
