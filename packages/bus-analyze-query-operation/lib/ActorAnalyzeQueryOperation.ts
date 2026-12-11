@@ -74,7 +74,7 @@ export interface IActionAnalyzeQueryOperation extends IAction {
   property: IQueryOperationProperty<any>;
   /**
    * An actor deferring to the actors ranked below it, which then compute the value instead.
-   * It only concerns this operation, so leave it out when mediating another one, such as an input.
+   * Used by the bus, leave it out when mediating for another operation.
    */
   after?: ActorAnalyzeQueryOperation;
   /**
