@@ -1,5 +1,6 @@
 import type { MetadataVariable } from '@comunica/types';
 import { DataFactory } from 'rdf-data-factory';
+import { ANY_TERM_TYPES } from '../lib/TermTypes';
 import {
   indexVariables,
   joinedVariables,
@@ -59,7 +60,7 @@ describe('VariableCombinations', () => {
     });
 
     it('should leave out term types admitting any term type', () => {
-      expect(withTermTypes(variable('x', false, [ 'Literal' ]), [ 'Quad', 'Literal', 'BlankNode', 'NamedNode' ]))
+      expect(withTermTypes(variable('x', false, [ 'Literal' ]), [ ...ANY_TERM_TYPES ].reverse()))
         .toStrictEqual(variable('x', false));
     });
   });
@@ -75,7 +76,7 @@ describe('VariableCombinations', () => {
     });
 
     it('should leave a variable without term types narrowed by every term type without term types', () => {
-      expect(narrowVariable(variable('x', false), [ 'Quad', 'Literal', 'BlankNode', 'NamedNode' ]))
+      expect(narrowVariable(variable('x', false), [ 'DefaultGraph', 'Quad', 'Literal', 'BlankNode', 'NamedNode' ]))
         .toStrictEqual(variable('x', false));
     });
   });

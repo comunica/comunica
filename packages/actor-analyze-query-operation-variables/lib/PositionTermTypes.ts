@@ -1,7 +1,7 @@
-import { KeysInitQuery } from '@comunica/context-entries';
+import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import type { BoundTermType, IActionContext, RdfVariant } from '@comunica/types';
 import type { QuadTermName } from 'rdf-terms';
-import { ANY_TERM_TYPES } from './TermTypes';
+import { ANY_TERM_TYPES, uniteTermTypes } from './TermTypes';
 
 /**
  * The term types a resource, such as a graph name, can be.
@@ -34,14 +34,18 @@ export function termTypesOfPosition(
 
 /**
  * The term types a variable at a position of a pattern or path can be bound to in the given context.
- * A graph variable is bound to graph names only, also in union default graph mode, as SPARQL defines.
+ * In union default graph mode, Comunica also binds a graph variable to the default graph,
+ * whether it comes from a quad pattern or a GRAPH operation.
  * @param position The quad position.
- * @param context The action context, of which the RDF variant is used.
+ * @param context The action context, of which the RDF variant and union default graph mode are used.
  * @return The term types the position admits.
  */
 export function termTypesOfPatternPosition(
   position: QuadTermName,
   context: IActionContext,
 ): readonly BoundTermType[] {
-  return termTypesOfPosition(position, context.get(KeysInitQuery.rdfVariant));
+  const termTypes = termTypesOfPosition(position, context.get(KeysInitQuery.rdfVariant));
+  return position === 'graph' && context.get(KeysQueryOperation.unionDefaultGraph) ?
+    uniteTermTypes([ termTypes, [ 'DefaultGraph' ]]) :
+    termTypes;
 }

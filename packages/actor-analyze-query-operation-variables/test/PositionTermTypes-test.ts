@@ -29,9 +29,10 @@ describe('PositionTermTypes', () => {
       expect(termTypesOfPatternPosition('graph', context)).toEqual(RESOURCE_TERM_TYPES);
     });
 
-    it('should give graph names for the graph in union default graph mode too', () => {
+    it('should also give the default graph for the graph in union default graph mode', () => {
       const context = new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true });
-      expect(termTypesOfPatternPosition('graph', context)).toEqual(RESOURCE_TERM_TYPES);
+      expect(termTypesOfPatternPosition('graph', context)).toEqual([ 'NamedNode', 'BlankNode', 'DefaultGraph' ]);
+      expect(termTypesOfPatternPosition('subject', context)).toEqual(RESOURCE_TERM_TYPES);
     });
   });
 });

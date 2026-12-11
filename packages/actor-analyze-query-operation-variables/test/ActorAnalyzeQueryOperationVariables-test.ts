@@ -19,6 +19,7 @@ import '@comunica/utils-jest';
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);
 const RESOURCE = [ 'NamedNode', 'BlankNode' ];
+const GRAPH_IN_UNION = [ 'NamedNode', 'BlankNode', 'DefaultGraph' ];
 
 describe('ActorAnalyzeQueryOperationVariables', () => {
   const context = new ActionContext();
@@ -120,13 +121,13 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
       await expect(variablesOf(operation, new ActionContext({ [KeysInitQuery.rdfVariant.name]: 'symmetricRdf' })))
         .resolves.toEqual([{ variable: DF.variable('s'), canBeUndef: false }]);
     });
-    it('should bind a graph to graph names in union default graph mode too', async() => {
+    it('should also bind a graph to the default graph in union default graph mode', async() => {
       const operation = AF
         .createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.namedNode('ex:o'), DF.variable('g'));
       await expect(variablesOf(operation, new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true })))
         .resolves.toEqual([
           { variable: DF.variable('s'), canBeUndef: false, termTypes: RESOURCE },
-          { variable: DF.variable('g'), canBeUndef: false, termTypes: RESOURCE },
+          { variable: DF.variable('g'), canBeUndef: false, termTypes: GRAPH_IN_UNION },
         ]);
     });
   });
@@ -142,12 +143,12 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
         { variable: DF.variable('g'), canBeUndef: false, termTypes: RESOURCE },
       ]);
     });
-    it('should certainly bind the graph to graph names in union default graph mode too', async() => {
+    it('should certainly bind the graph to graph names or the default graph in union default graph mode', async() => {
       await expect(variablesOf(operation, new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true })))
         .resolves.toEqual([
           { variable: DF.variable('s'), canBeUndef: false },
           { variable: DF.variable('o'), canBeUndef: false },
-          { variable: DF.variable('g'), canBeUndef: false, termTypes: RESOURCE },
+          { variable: DF.variable('g'), canBeUndef: false, termTypes: GRAPH_IN_UNION },
         ]);
     });
   });
@@ -179,12 +180,12 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
       ]);
     });
 
-    it('should certainly bind a graph variable to graph names in union default graph mode too', async() => {
+    it('should certainly bind a graph variable to graph names or the default graph in union mode', async() => {
       const unionDefaultGraph = new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true });
       await expect(variablesOf(AF.createGraph(graphInput, DF.variable('x')), unionDefaultGraph)).resolves.toEqual([
         { variable: DF.variable('g'), canBeUndef: false, termTypes: [ 'NamedNode', 'Literal' ]},
         { variable: DF.variable('h'), canBeUndef: true, termTypes: [ 'NamedNode' ]},
-        { variable: DF.variable('x'), canBeUndef: false, termTypes: RESOURCE },
+        { variable: DF.variable('x'), canBeUndef: false, termTypes: GRAPH_IN_UNION },
       ]);
     });
 
