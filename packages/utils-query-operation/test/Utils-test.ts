@@ -1,4 +1,4 @@
-import { KeysInitQuery } from '@comunica/context-entries';
+import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
 import type { ExtensionAggregator, IQuerySourceWrapper, IServiceExecutor } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
@@ -11,6 +11,7 @@ import {
   getExtensionAggregatorLookup,
   getOperationEquivalentQueryString,
   getOperationSource,
+  isDelegatedToSilentSource,
   getOriginalSparqlQueryString,
   getSafeBindings,
   getSafeBoolean,
@@ -86,6 +87,28 @@ describe('utils', () => {
       const op: Algebra.Nop = AF.createNop();
       op.metadata = { scopedSource: { source: 'abc' }};
       expect(getOperationSource(op)).toEqual({ source: 'abc' });
+    });
+  });
+
+  describe('#isDelegatedToSilentSource', () => {
+    function delegated(sourceContext?: ActionContext): Algebra.Nop {
+      const op: Algebra.Nop = AF.createNop();
+      op.metadata = { scopedSource: { source: 'abc', context: sourceContext }};
+      return op;
+    }
+
+    it('should be false for an operation not delegated to a source', () => {
+      expect(isDelegatedToSilentSource(AF.createNop())).toBe(false);
+    });
+
+    it('should be false for an operation delegated to a regular source', () => {
+      expect(isDelegatedToSilentSource(delegated())).toBe(false);
+      expect(isDelegatedToSilentSource(delegated(new ActionContext()))).toBe(false);
+    });
+
+    it('should be true for an operation delegated to the target of a SERVICE SILENT clause', () => {
+      expect(isDelegatedToSilentSource(delegated(new ActionContext({ [KeysQueryOperation.silent.name]: true }))))
+        .toBe(true);
     });
   });
 
