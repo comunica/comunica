@@ -3,7 +3,7 @@ import type { BoundTermType, MetadataVariable } from '@comunica/types';
 /**
  * The term types any variable can be bound to: the top of the lattice, what nothing is known about.
  */
-export const ANY_TERM_TYPES: readonly BoundTermType[] = [ 'NamedNode', 'BlankNode', 'Literal', 'Quad', 'DefaultGraph' ];
+export const ANY_TERM_TYPES: readonly BoundTermType[] = [ 'NamedNode', 'BlankNode', 'Literal', 'Quad' ];
 
 /**
  * The term types a variable can be bound to.

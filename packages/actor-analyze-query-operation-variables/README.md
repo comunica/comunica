@@ -21,6 +21,11 @@ such as to pick a join that cannot handle unbound values:
 * **RDF variant**: the term types of pattern positions assume the source data follows the configured `rdfVariant`,
   plain RDF where none is set, which decides whether TRIPLE and triple terms certainly evaluate,
   while a store can hold other data, such as triple terms in subject position.
+* **Union default graph**: the rules bind a graph variable to graph names only, as SPARQL defines,
+  while in union default graph mode Comunica also binds it to the default graph term,
+  which result formats cannot represent.
+  TODO: drop this once [comunica/comunica#2130](https://github.com/comunica/comunica/issues/2130)
+  stops union default graph mode from binding a graph variable to the default graph.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).

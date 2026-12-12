@@ -27,11 +27,7 @@ describe('TermTypes', () => {
 
   describe('admitsAnyTermType', () => {
     it('should hold for every term type in any order', () => {
-      expect(admitsAnyTermType([ 'DefaultGraph', 'Quad', 'Literal', 'BlankNode', 'NamedNode' ])).toBe(true);
-    });
-
-    it('should not hold for the term types of RDF terms without the default graph', () => {
-      expect(admitsAnyTermType([ 'Quad', 'Literal', 'BlankNode', 'NamedNode' ])).toBe(false);
+      expect(admitsAnyTermType([ 'Quad', 'Literal', 'BlankNode', 'NamedNode' ])).toBe(true);
     });
 
     it('should not hold for some term types', () => {
