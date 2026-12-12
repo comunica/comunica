@@ -1,3 +1,5 @@
+import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import { analyzeVariableNames, createSyntacticVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
 import type {
   IActionRdfJoin,
   IActorRdfJoinArgs,
@@ -19,7 +21,7 @@ import type {
   ComunicaDataFactory,
   MetadataBindings,
 } from '@comunica/types';
-import { Algebra, AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
+import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { KeyedChunkedIterator } from '@comunica/utils-iterator';
 import {
   doesShapeAcceptOperationInContext,
@@ -123,7 +125,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     dataFactory: ComunicaDataFactory,
   ): AsyncIterator<RDF.Bindings> {
     return new TransformIterator<RDF.Bindings>(async() => {
-      const variables = new Set(algebraUtils.inScopeVariables(target.operation).map(variable => variable.value));
+      const variables = (await analyzeVariableNames(target.operation, context)).possible;
       const bindingsWithoutBlankNodes = (await bindings.toArray()).filter(binding => ![ ...binding ]
         .some(([ variable, term ]) => term.termType === 'BlankNode' && variables.has(variable.value)));
       if (bindingsWithoutBlankNodes.length === 0) {
@@ -213,6 +215,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
    * @param operations The operations to which the bindings will be sent.
    * @param blockSize The maximum number of distinct values per block.
    * @param maxBlockBindings The maximum number of bindings per block.
+   * @param variableNamesOf Gives the variable names of each of the operations.
    * @return The blocks of bindings.
    */
   public static createBlocks(
@@ -221,9 +224,9 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     operations: Algebra.Operation[],
     blockSize: number,
     maxBlockBindings: number,
+    variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
   ): AsyncIterator<AsyncIterator<RDF.Bindings>> {
-    const variables = new Set(operations
-      .flatMap(operation => algebraUtils.inScopeVariables(operation).map(variable => variable.value)));
+    const variables = new Set(operations.flatMap(operation => [ ...variableNamesOf(operation).possible ]));
     const keyVariables = metadata.variables
       .map(({ variable }) => variable)
       .filter(variable => variables.has(variable.value));
@@ -272,12 +275,17 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     }
 
     // Slice the smallest stream into blocks, so we avoid blocking too long.
+    const namesPerTarget = new Map(await Promise.all(targets.map(async({ operation }) => <const> [
+      operation,
+      await analyzeVariableNames(operation, action.context),
+    ])));
     const chunkedStreams = ActorRdfJoinMultiBindSource.createBlocks(
       smallestStream.bindingsStream,
       smallestMetadata,
-      targets.map(target => target.operation),
+      [ ...namesPerTarget.keys() ],
       this.blockSize,
       this.maxBlockBindings,
+      operation => namesPerTarget.get(operation)!,
     );
 
     // For each chunk, pass the query and the bindings to the sources for execution.

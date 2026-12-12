@@ -19,12 +19,15 @@ export type OperationVariableNamesLookup = (operation: Algebra.Operation) => IOp
 
 /**
  * The names of the given variables, split by whether they may be undefined.
+ * Variables without term types are never bound, so they are not possibly bound.
  * @param variables The variables of an operation.
  * @return The names of the variables it may bind, and of those it certainly binds.
  */
 export function operationVariableNames(variables: MetadataVariable[]): IOperationVariableNames {
   return {
-    possible: new Set(variables.map(({ variable }) => variable.value)),
+    possible: new Set(variables
+      .filter(({ termTypes }) => !termTypes || termTypes.length > 0)
+      .map(({ variable }) => variable.value)),
     certain: certainVariableNames(variables),
   };
 }
@@ -50,6 +53,20 @@ export function createSyntacticVariableNamesLookup(): OperationVariableNamesLook
 }
 
 /**
+ * Analyzes the variable names of an operation, or takes them from its syntax if the context has no analysis mediator.
+ * @param operation The operation.
+ * @param context The action context.
+ * @return Its variable names.
+ */
+export async function analyzeVariableNames(
+  operation: Algebra.Operation,
+  context: IActionContext,
+): Promise<IOperationVariableNames> {
+  const variables = analyzeQueryOperationInContext(PROPERTY_VARIABLES, operation, context);
+  return variables ? operationVariableNames(await variables) : createSyntacticVariableNamesLookup()(operation);
+}
+
+/**
  * Analyzes the variable names of every operation within the given one, itself included, for synchronous lookups.
  * Without an analysis mediator in the context, the lookup falls back to the syntax of each operation.
  * @param operation The operation.
@@ -70,7 +87,7 @@ export async function analyzeVariableNamesWithin(
   }
   const namesPerOperation = new Map(await Promise.all(operations.map(async subOperation => <const> [
     subOperation,
-    operationVariableNames((await analyzeQueryOperationInContext(PROPERTY_VARIABLES, subOperation, context))!),
+    await analyzeVariableNames(subOperation, context),
   ])));
   return subOperation => namesPerOperation.get(subOperation)!;
 }

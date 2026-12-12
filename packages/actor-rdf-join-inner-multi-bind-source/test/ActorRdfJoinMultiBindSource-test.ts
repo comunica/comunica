@@ -1,3 +1,4 @@
+import { withAnalysisMediator } from '@comunica/bus-analyze-query-operation';
 import type { IActionRdfJoin } from '@comunica/bus-rdf-join';
 import type { IActionRdfJoinEntriesSort, MediatorRdfJoinEntriesSort } from '@comunica/bus-rdf-join-entries-sort';
 import type { MediatorRdfJoinSelectivity } from '@comunica/bus-rdf-join-selectivity';
@@ -988,6 +989,21 @@ describe('ActorRdfJoinMultiBindSource', () => {
         ];
         await expect(queryTarget(bindings, metadata)).toEqualBindingsStream([]);
         expect(sourceRecording.source.queryBindings).not.toHaveBeenCalled();
+      });
+
+      it('takes the variables of the operation from the analysis in the context', async() => {
+        const mediator: any = {
+          mediate: async() => ({ value: [{ variable: DF.variable('a'), canBeUndef: false }]}),
+        };
+        context = withAnalysisMediator(context, mediator);
+        const bindings = [
+          BF.bindings([
+            [ DF.variable('a'), DF.namedNode('ex:a1') ],
+            [ DF.variable('c'), DF.blankNode('c') ],
+          ]),
+        ];
+        await expect(queryTarget(bindings, metadata).toArray()).resolves.toHaveLength(1);
+        expect(sourceRecording.source.queryBindings).toHaveBeenCalledTimes(1);
       });
     });
 

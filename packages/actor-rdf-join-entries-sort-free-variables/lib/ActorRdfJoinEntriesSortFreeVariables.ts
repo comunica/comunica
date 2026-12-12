@@ -47,10 +47,8 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
     // for which we bind their variables.
     const sortedEntries: IJoinEntryWithMetadata[] = action.entries.filter(entry => entry.operationModified);
     const remainingEntries = action.entries.filter(entry => !entry.operationModified);
-    const boundVariables = new Set<string>();
-    for (const entry of sortedEntries) {
-      ActorRdfJoinEntriesSortFreeVariables.addVariables(entry.operation, boundVariables);
-    }
+    const boundVariables = new Set(sortedEntries
+      .flatMap(entry => ActorRdfJoinEntriesSortFreeVariables.getEntryVariables(entry)));
 
     // Repeatedly add the remaining entry with the lowest cost, given the variables bound by the entries before it.
     while (remainingEntries.length > 0) {
@@ -58,7 +56,11 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
       let minCost: number[] | undefined;
       for (const [ index, entry ] of remainingEntries.entries()) {
         const cost = [
-          ...ActorRdfJoinEntriesSortFreeVariables.estimateCost(entry.operation, boundVariables),
+          ...ActorRdfJoinEntriesSortFreeVariables.estimateCost(
+            entry.operation,
+            boundVariables,
+            ActorRdfJoinEntriesSortFreeVariables.getEntryVariables(entry),
+          ),
           entry.metadata.cardinality.value,
         ];
         if (!minCost || ActorRdfJoinEntriesSortFreeVariables.compareCosts(cost, minCost) < 0) {
@@ -68,7 +70,9 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
       }
       const entry = remainingEntries.splice(minIndex, 1)[0];
       sortedEntries.push(entry);
-      ActorRdfJoinEntriesSortFreeVariables.addVariables(entry.operation, boundVariables);
+      for (const variable of ActorRdfJoinEntriesSortFreeVariables.getEntryVariables(entry)) {
+        boundVariables.add(variable);
+      }
     }
 
     return { entries: sortedEntries };
@@ -94,9 +98,13 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
    * as a tuple that must be compared lexicographically.
    * @param operation An operation.
    * @param boundVariables The variables bound by earlier operations.
+   * @param variables The names of the variables of the operation.
    */
-  public static estimateCost(operation: Algebra.Operation, boundVariables: Set<string>): number[] {
-    const variables = ActorRdfJoinEntriesSortFreeVariables.getVariables(operation);
+  public static estimateCost(
+    operation: Algebra.Operation,
+    boundVariables: Set<string>,
+    variables = ActorRdfJoinEntriesSortFreeVariables.getVariables(operation),
+  ): number[] {
     const disconnected = boundVariables.size > 0 && !variables.some(variable => boundVariables.has(variable));
     let patternsOperation = operation;
     let sources = 1;
@@ -148,10 +156,22 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
     return patterns;
   }
 
+  /**
+   * The names of the variables of a join entry, from its metadata.
+   * @param entry A join entry.
+   * @return The names of its variables.
+   */
+  public static getEntryVariables(entry: IJoinEntryWithMetadata): string[] {
+    return entry.metadata.variables.map(({ variable }) => variable.value);
+  }
+
   public static getVariables(operation: Algebra.Operation): string[] {
     return algebraUtils.inScopeVariables(operation).map(variable => variable.value);
   }
 
+  /**
+   * @deprecated Use `getEntryVariables`, which reads the variables from the metadata of a join entry.
+   */
   public static addVariables(operation: Algebra.Operation, variables: Set<string>): void {
     for (const variable of ActorRdfJoinEntriesSortFreeVariables.getVariables(operation)) {
       variables.add(variable);

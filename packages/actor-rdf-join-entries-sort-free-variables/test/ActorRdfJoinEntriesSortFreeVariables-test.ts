@@ -1,7 +1,7 @@
 import { ActionContext, Bus } from '@comunica/core';
 import type { IActionContext, IJoinEntryWithMetadata, IQuerySourceWrapper } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
-import { AlgebraFactory } from '@comunica/utils-algebra';
+import { AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
 import { assignOperationSource } from '@comunica/utils-query-operation';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorRdfJoinEntriesSortFreeVariables } from '../lib/ActorRdfJoinEntriesSortFreeVariables';
@@ -32,7 +32,14 @@ function entry(
   operationModified?: boolean,
   cardinality = Number.POSITIVE_INFINITY,
 ): IJoinEntryWithMetadata {
-  return <any> { operation, operationModified, metadata: { cardinality: { type: 'estimate', value: cardinality }}};
+  return <any> {
+    operation,
+    operationModified,
+    metadata: {
+      cardinality: { type: 'estimate', value: cardinality },
+      variables: algebraUtils.inScopeVariables(operation).map(variable => ({ variable, canBeUndef: false })),
+    },
+  };
 }
 
 function overSources(operation: Algebra.Operation): Algebra.Union {
@@ -167,6 +174,14 @@ describe('ActorRdfJoinEntriesSortFreeVariables', () => {
       expect(A.compareCosts([ 0, 1 ], [ 0, 1 ])).toBe(0);
       expect(A.compareCosts([ 0, 1 ], [ 0, 2 ])).toBeLessThan(0);
       expect(A.compareCosts([ 1, 0 ], [ 0, 2 ])).toBeGreaterThan(0);
+    });
+  });
+
+  describe('addVariables', () => {
+    it('should add the in-scope variables of an operation', () => {
+      const variables = new Set([ 'x' ]);
+      A.addVariables(pattern('?s', 'p', '?o'), variables);
+      expect(variables).toEqual(new Set([ 'x', 's', 'o' ]));
     });
   });
 

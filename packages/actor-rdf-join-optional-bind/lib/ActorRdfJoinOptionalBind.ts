@@ -15,7 +15,7 @@ import { passTestWithSideData, failTest } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
 import type { Bindings, BindingsStream, ComunicaDataFactory } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
-import { AlgebraFactory, algebraUtils, inScopeVariables } from '@comunica/utils-algebra';
+import { AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { getSafeBindings, groupRepeatedSubOperations } from '@comunica/utils-query-operation';
 
@@ -121,7 +121,7 @@ export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
     const requestItemTimes = ActorRdfJoin.getRequestItemTimes(metadatas);
 
     // Reject binding on some operation types (including when reachable through e.g. a Project or Filter wrapper)
-    const boundVariables = inScopeVariables(action.entries[0].operation);
+    const boundVariables = metadatas[0].variables.map(({ variable }) => variable);
     const bindOperation = ActorRdfJoinOptionalBind.getBindOperation(action);
     if (!ActorRdfJoinMultiBind.canBindWithOperation(bindOperation, boundVariables)) {
       return failTest(`Actor ${this.name} can not bind on Extend, Group, or conflicting LeftJoin/Minus operations`);
