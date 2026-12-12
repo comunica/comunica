@@ -70,7 +70,7 @@ describe('ActorQueryOperationLeftJoin', () => {
     it('should not be able to create new ActorQueryOperationLeftJoin objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationLeftJoin)();
-      }).toThrow(`Class constructor ActorQueryOperationLeftJoin cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

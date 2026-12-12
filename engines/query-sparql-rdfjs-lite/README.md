@@ -3,7 +3,7 @@
 [![npm version](https://badge.fury.io/js/%40comunica%2Fquery-sparql-rdfjs-lite.svg)](https://www.npmjs.com/package/@comunica/query-sparql-rdfjs-lite)
 [![Node.js versions](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcomunica%2Fcomunica%2Fmaster%2F.github%2Fworkflows%2Fci.yml&query=%24.jobs.test.strategy.matrix%5B%27node-version%27%5D&label=node.js)](https://github.com/comunica/comunica/blob/master/.github/workflows/ci.yml)
 
-Comunica SPARQL is a SPARQL query engine for JavaScript for querying RDF/JS sources
+Comunica SPARQL is a high-performance SPARQL query engine for JavaScript for querying RDF/JS sources
 that implement the [Source interface](http://rdf.js.org/#source-interface).
 
 This package has been optimized for a small bundle size when it is used in Web applications.
@@ -26,15 +26,18 @@ $ yarn add @comunica/query-sparql-rdfjs-lite
 
 ```typescript
 const QueryEngine = require('@comunica/query-sparql-rdfjs-lite').QueryEngine;
-const N3Store = require('n3').Store;
-const DataFactory = require('n3').DataFactory;
+const RdfStore = require('rdf-stores').RdfStore;
+const DataFactory = require('rdf-data-factory').DataFactory;
 
-// This can be any RDFJS source
-const store = new N3Store();
-store.addQuad(DataFactory.quad(
-  DataFactory.namedNode('a'), DataFactory.namedNode('b'), DataFactory.namedNode('http://dbpedia.org/resource/Belgium')));
-store.addQuad(DataFactory.quad(
-  DataFactory.namedNode('a'), DataFactory.namedNode('b'), DataFactory.namedNode('http://dbpedia.org/resource/Ghent')));
+const DF = new DataFactory();
+
+// This can be any RDF/JS source.
+// When loading data in bulk, RdfStore.createOrdered() uses less memory and enables merge joins.
+const store = RdfStore.createDefault();
+store.addQuad(DF.quad(
+  DF.namedNode('a'), DF.namedNode('b'), DF.namedNode('http://dbpedia.org/resource/Belgium')));
+store.addQuad(DF.quad(
+  DF.namedNode('a'), DF.namedNode('b'), DF.namedNode('http://dbpedia.org/resource/Ghent')));
 
 // Create our engine, and query it.
 // If you intend to query multiple times, be sure to cache your engine for optimal performance.
@@ -83,10 +86,10 @@ _[**Read more** about querying in an application](https://comunica.dev/docs/quer
 
 ```javascript
 const QueryEngine = require('@comunica/query-sparql-rdfjs-lite').QueryEngine;
-const N3Store = require('n3').Store;
+const RdfStore = require('rdf-stores').RdfStore;
 
-// This can be any RDFJS store
-const store = new N3Store();
+// This can be any RDF/JS store
+const store = RdfStore.createDefault();
 
 // Create our engine, and query it.
 const myEngine = new QueryEngine();
@@ -122,3 +125,8 @@ which would lead to better query performance.
 
 If Comunica does not detect a `countQuads` method, it will fallback to a sub-optimal counting mechanism
 where `match` will be called again to manually count the number of matches.
+
+We recommend [`rdf-stores`](https://github.com/rubensworks/rdf-stores.js) as in-memory store,
+as it implements `countQuads` and the other optional methods of
+[`IRdfJsSourceExtended`](https://comunica.github.io/comunica/interfaces/_comunica_actor-query-source-identify-rdfjs.IRdfJsSourceExtended.html)
+that Comunica uses to execute queries faster.

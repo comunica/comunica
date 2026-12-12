@@ -12,7 +12,7 @@ import type {
 } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { MetadataValidationState } from '@comunica/utils-metadata';
+import { MetadataValidationState, setCardinalityType } from '@comunica/utils-metadata';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import {
@@ -38,6 +38,13 @@ export class ActorQueryOperationPathZeroOrOne extends ActorAbstractPath {
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
     const algebraFactory = new AlgebraFactory(dataFactory);
     const bindingsFactory = await BindingsFactory.create(this.mediatorMergeBindingsContext, context, dataFactory);
+
+    const tripleTermPatterns = await this
+      .runOperationTripleTermPatterns(operation, context, algebraFactory, bindingsFactory);
+    if (tripleTermPatterns) {
+      return tripleTermPatterns;
+    }
+
     const predicate = <Algebra.ZeroOrOnePath> operation.predicate;
     const sources = this.getPathSources(predicate);
 
@@ -93,14 +100,14 @@ export class ActorQueryOperationPathZeroOrOne extends ActorAbstractPath {
 
     const metadata = async(): Promise<MetadataBindings> => {
       const innerMetadata = await bindingsOne.metadata();
-      return {
+      return setCardinalityType({
         ...innerMetadata,
         cardinality: {
           ...innerMetadata.cardinality,
           // Add one to cardinality because we allow *ZERO* or more.
           value: innerMetadata.cardinality.value + 1,
         },
-      };
+      }, 'estimate');
     };
 
     return {

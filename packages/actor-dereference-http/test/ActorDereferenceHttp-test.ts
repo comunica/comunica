@@ -46,7 +46,7 @@ describe('ActorDereferenceHttp', () => {
     it('should not be able to create new ActorDereferenceHttp objects without \'new\'', () => {
       expect(() => {
         (<any> ActorDereferenceHttp)();
-      }).toThrow(`Class constructor ActorDereferenceHttp cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

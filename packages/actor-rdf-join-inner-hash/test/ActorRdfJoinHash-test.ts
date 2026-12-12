@@ -11,7 +11,7 @@ import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
 import arrayifyStream from 'arrayify-stream';
-import { ArrayIterator } from 'asynciterator';
+import { ArrayIterator, BufferedIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorRdfJoinHash } from '../lib/ActorRdfJoinHash';
 import '@comunica/utils-jest';
@@ -46,7 +46,7 @@ describe('ActorRdfJoinHash', () => {
     it('should not be able to create new ActorRdfJoinHash objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfJoinHash)();
-      }).toThrow(`Class constructor ActorRdfJoinHash cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
@@ -2280,6 +2280,17 @@ IActorRdfJoinSelectivityOutput
       await actor.run(action, await getSideData(action)).then(async(output: IQueryOperationResultBindings) => {
         await expect(arrayifyStream(output.bindingsStream)).rejects.toThrow('Error');
       });
+    });
+
+    it('propagates errors in the left stream before the output is read', async() => {
+      iterators[0].destroy();
+      const errorStream = new BufferedIterator<RDF.Bindings>({ autoStart: false });
+      action.entries[0].output.bindingsStream = errorStream;
+      const result = await actor.run(action, await getSideData(action));
+
+      const output = result.bindingsStream.toArray();
+      errorStream.emit('error', new Error('Error'));
+      await expect(output).rejects.toThrow('Error');
     });
 
     it('propagates errors in the right stream', async() => {

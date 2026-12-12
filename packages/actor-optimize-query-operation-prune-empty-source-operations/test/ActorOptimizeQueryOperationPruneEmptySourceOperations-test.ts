@@ -1,6 +1,6 @@
 import { KeysHttp, KeysInitQuery, KeysQueryOperation, KeysQuerySourceIdentify } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
-import type { IQuerySourceWrapper } from '@comunica/types';
+import type { BindingsStream, IActionContext, IQuerySourceWrapper } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { assignOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
@@ -32,6 +32,27 @@ function contextWithAbortSignal(context: ActionContext): any {
       }
     },
     toString: () => 'contextWithAbortSignal',
+  };
+}
+
+/**
+ * Match a context that equals the given context, extended with an ASK batch entry.
+ * @param context The expected context without ASK batch entry.
+ */
+function contextWithAskBatchEntry(context: ActionContext): any {
+  return {
+    asymmetricMatch(actual: ActionContext): boolean {
+      if (!actual.get(KeysQueryOperation.askBatchEntry)) {
+        return false;
+      }
+      try {
+        expect(actual.delete(KeysQueryOperation.askBatchEntry)).toEqual(context);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    toString: () => 'contextWithAskBatchEntry',
   };
 }
 
@@ -359,11 +380,11 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
           expect(source1.source.queryBindings).toHaveBeenCalledTimes(2);
           expect(source1.source.queryBindings).toHaveBeenCalledWith(
             AF.createPattern(DF.variable('s'), DF.namedNode('p1'), DF.variable('o')),
-            ctx,
+            contextWithAskBatchEntry(ctx),
           );
           expect(source1.source.queryBindings).toHaveBeenCalledWith(
             AF.createPattern(DF.variable('s'), DF.namedNode('empty'), DF.variable('o')),
-            ctx,
+            contextWithAskBatchEntry(ctx),
           );
         });
 
@@ -1099,6 +1120,104 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
             const { operation: opOut } = await actor.run({ operation: opIn, context: ctx });
             expect(opOut).toEqual(AF.createProject(AF.createGroup(nonEmptyPattern(), [], [ count ]), [ variable ]));
           });
+        });
+      });
+
+      describe('with batched ASK queries', () => {
+        let sourceAsk2: IQuerySourceWrapper;
+        let send: jest.Mock;
+
+        function pattern(predicate: string, source: IQuerySourceWrapper): Algebra.Pattern {
+          const operation = AF.createPattern(DF.namedNode('s'), DF.namedNode(predicate), DF.namedNode('o'));
+          return assignOperationSource(operation, source);
+        }
+
+        beforeEach(() => {
+          actor = new ActorOptimizeQueryOperationPruneEmptySourceOperations({
+            name: 'actor',
+            bus,
+            useAskIfSupported: true,
+            askTimeout: 0,
+          });
+          send = jest.fn(async(queries: any[]) => queries
+            .map(({ operation }) => operation.input.predicate.value !== 'empty'));
+          const queryBoolean = async(operation: Algebra.Ask, context: IActionContext): Promise<boolean> =>
+            context.getSafe(KeysQueryOperation.askBatchEntry).fill({ operation, context }, send);
+          sourceAsk.source.queryBoolean = queryBoolean;
+          sourceAsk.source.getSelectorShape = async() => ({
+            type: 'operation',
+            operation: { operationType: 'wildcard' },
+          });
+          sourceAsk2 = <any> { source: { ...sourceAsk.source, referenceValue: 'source2' }};
+        });
+
+        it('should send the ASK queries of a source in a single batch', async() => {
+          const opIn = AF.createUnion([
+            pattern('p1', sourceAsk),
+            pattern('empty', sourceAsk),
+          ]);
+          const { operation: opOut } = await actor.run({ operation: opIn, context: ctx });
+          expect(opOut).toEqual(
+            pattern('p1', sourceAsk),
+          );
+          expect(send).toHaveBeenCalledTimes(1);
+          expect(send.mock.calls[0][0]).toHaveLength(2);
+        });
+
+        it('should not pass a batch entry to the ASK queries if batching is disabled', async() => {
+          actor = new ActorOptimizeQueryOperationPruneEmptySourceOperations({
+            name: 'actor',
+            bus,
+            useAskIfSupported: true,
+            askTimeout: 0,
+            batchAskQueries: false,
+          });
+          const queryBoolean = jest.fn(async(_operation: Algebra.Ask, context: IActionContext) =>
+            !context.has(KeysQueryOperation.askBatchEntry));
+          sourceAsk.source.queryBoolean = queryBoolean;
+          const opIn = AF.createUnion([
+            pattern('p1', sourceAsk),
+            pattern('p2', sourceAsk),
+          ]);
+          const { operation: opOut } = await actor.run({ operation: opIn, context: ctx });
+          expect(opOut).toEqual(opIn);
+          expect(queryBoolean).toHaveBeenCalledTimes(2);
+        });
+
+        it('should send the ASK queries of different sources in different batches', async() => {
+          const opIn = AF.createUnion([
+            pattern('p1', sourceAsk),
+            pattern('p1', sourceAsk2),
+          ]);
+          await actor.run({ operation: opIn, context: ctx });
+          expect(send).toHaveBeenCalledTimes(2);
+          expect(send.mock.calls[0][0]).toHaveLength(1);
+          expect(send.mock.calls[1][0]).toHaveLength(1);
+        });
+
+        it('should send the ASK queries of a source once the other checks of that source are answered', async() => {
+          // The first check uses ASK, the second one COUNT, without results
+          let checks = 0;
+          const queryBindings = jest.fn((): BindingsStream => {
+            const bindingsStream = new ArrayIterator<RDF.Bindings>([], { autoStart: false });
+            bindingsStream.setProperty('metadata', { cardinality: { type: 'exact', value: 0 }});
+            return bindingsStream;
+          });
+          sourceAsk.source.queryBindings = queryBindings;
+          sourceAsk.source.getSelectorShape = async() => checks++ === 0 ?
+              { type: 'operation', operation: { operationType: 'wildcard' }} :
+              { type: 'operation', operation: { operationType: 'type', type: Algebra.Types.NOP }};
+          const opIn = AF.createUnion([
+            pattern('p1', sourceAsk),
+            pattern('p2', sourceAsk),
+          ]);
+          const { operation: opOut } = await actor.run({ operation: opIn, context: ctx });
+          expect(opOut).toEqual(
+            pattern('p1', sourceAsk),
+          );
+          expect(queryBindings).toHaveBeenCalledTimes(1);
+          expect(send).toHaveBeenCalledTimes(1);
+          expect(send.mock.calls[0][0]).toHaveLength(1);
         });
       });
     });

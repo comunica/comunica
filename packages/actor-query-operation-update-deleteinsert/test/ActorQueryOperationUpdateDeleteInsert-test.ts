@@ -61,7 +61,7 @@ describe('ActorQueryOperationUpdateDeleteInsert', () => {
     it('should not be able to create new ActorQueryOperationUpdateDeleteInsert objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationUpdateDeleteInsert)();
-      }).toThrow(`Class constructor ActorQueryOperationUpdateDeleteInsert cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

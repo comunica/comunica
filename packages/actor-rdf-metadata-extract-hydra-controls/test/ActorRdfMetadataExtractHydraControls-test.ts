@@ -33,7 +33,7 @@ describe('ActorRdfMetadataExtractHydraControls', () => {
     it('should not be able to create new ActorRdfMetadataExtractHydraControls objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfMetadataExtractHydraControls)();
-      }).toThrow(`Class constructor ActorRdfMetadataExtractHydraControls cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

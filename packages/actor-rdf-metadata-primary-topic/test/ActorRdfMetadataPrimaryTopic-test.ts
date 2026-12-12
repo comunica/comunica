@@ -34,7 +34,7 @@ describe('ActorRdfMetadataPrimaryTopic', () => {
     it('should not be able to create new ActorRdfMetadataPrimaryTopic objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfMetadataPrimaryTopic)();
-      }).toThrow(`Class constructor ActorRdfMetadataPrimaryTopic cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

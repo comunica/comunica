@@ -17,7 +17,7 @@ describe('ActorRdfParseFixedMediaTypes', () => {
     it('should not be able to create new ActorRdfParseFixedMediaTypes objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfParseFixedMediaTypes)();
-      }).toThrow(`Class constructor ActorRdfParseFixedMediaTypes cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

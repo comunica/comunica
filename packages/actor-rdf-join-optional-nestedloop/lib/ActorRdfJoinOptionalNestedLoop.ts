@@ -14,6 +14,7 @@ import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-
 import type { Bindings, BindingsStream, IActionContext, IExpressionEvaluator } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { isExpressionError } from '@comunica/utils-expression-evaluator';
+import { ClosableTransformIterator } from '@comunica/utils-iterator';
 import { NestedLoopJoin } from 'asyncjoin';
 
 /**
@@ -68,7 +69,7 @@ export class ActorRdfJoinOptionalNestedLoop extends ActorRdfJoin {
     const evaluator = await this.mediatorExpressionEvaluatorFactory!
       .mediate({ algExpr: expression, context: action.context });
     let rightBindings: Promise<Bindings[]> | undefined;
-    const bindingsStream: BindingsStream = action.entries[0].output.bindingsStream.transform<Bindings>({
+    const joined: BindingsStream = action.entries[0].output.bindingsStream.transform<Bindings>({
       autoStart: false,
       // eslint-disable-next-line ts/no-misused-promises
       transform: async(left, done, push) => {
@@ -86,12 +87,16 @@ export class ActorRdfJoinOptionalNestedLoop extends ActorRdfJoin {
             push(left);
           }
         } catch (error: unknown) {
-          bindingsStream.emit('error', error);
+          joined.emit('error', error);
         }
         done();
       },
     });
-    return bindingsStream;
+    // The right entry is only read through rightBindings, so it is not destroyed with the left entry
+    return new ClosableTransformIterator(joined, {
+      autoStart: false,
+      onClose: () => action.entries[1].output.bindingsStream.destroy(),
+    });
   }
 
   /**
@@ -127,8 +132,9 @@ export class ActorRdfJoinOptionalNestedLoop extends ActorRdfJoin {
       iterations: metadatas[0].cardinality.value * metadatas[1].cardinality.value,
       persistedItems: 0,
       blockingItems: 0,
-      requestTime: requestInitialTimes[0] + metadatas[0].cardinality.value * requestItemTimes[0] +
-        requestInitialTimes[1] + metadatas[1].cardinality.value * requestItemTimes[1],
+      requestTime: requestInitialTimes[0] +
+        ActorRdfJoin.getRequestItemsTime(metadatas[0].cardinality.value, requestItemTimes[0]) +
+        requestInitialTimes[1] + ActorRdfJoin.getRequestItemsTime(metadatas[1].cardinality.value, requestItemTimes[1]),
     }, sideData);
   }
 }

@@ -27,7 +27,7 @@ describe('ActorHttp', () => {
 
   describe('toWebReadableStream', () => {
     it('should handle null input', () => {
-      expect(() => ActorHttp.toWebReadableStream(null)).toThrow('Cannot read properties of null (reading \'on\')');
+      expect(() => ActorHttp.toWebReadableStream(null)).toThrow(TypeError);
     });
 
     it('should handle NodeJS.ReadableStream', () => {
@@ -195,6 +195,32 @@ describe('ActorHttp', () => {
       expect(ActorHttp.isReplayableRequestBody(<any> { input: 'http://example.org/' })).toBe(true);
       expect(ActorHttp.isReplayableRequestBody(<any> { input: 'http://example.org/', init: { body: 'abc' }}))
         .toBe(true);
+    });
+  });
+
+  describe('isConnectionLostError', () => {
+    it.each([ 'ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_CLOSED' ])('should be true for code %s', (code) => {
+      expect(ActorHttp.isConnectionLostError(Object.assign(new Error('error'), { code }))).toBe(true);
+    });
+
+    it('should be true for errors caused by such errors', () => {
+      expect(ActorHttp.isConnectionLostError(new TypeError('fetch failed', {
+        cause: new Error('wrapper', { cause: Object.assign(new Error('reset'), { code: 'ECONNRESET' }) }),
+      }))).toBe(true);
+    });
+
+    it('should be true for HTTP/2 GOAWAY frames', () => {
+      expect(ActorHttp.isConnectionLostError(new TypeError('fetch failed', {
+        cause: Object.assign(new Error('HTTP/2: "GOAWAY" frame received with code 0'), { code: 'UND_ERR_INFO' }),
+      }))).toBe(true);
+    });
+
+    it('should be false for other errors', () => {
+      expect(ActorHttp.isConnectionLostError(new TypeError('fetch failed', {
+        cause: Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }),
+      }))).toBe(false);
+      expect(ActorHttp.isConnectionLostError(new Error('error'))).toBe(false);
+      expect(ActorHttp.isConnectionLostError(undefined)).toBe(false);
     });
   });
 

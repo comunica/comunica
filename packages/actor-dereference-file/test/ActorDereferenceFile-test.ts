@@ -42,7 +42,7 @@ describe('ActorDereferenceFile', () => {
 
     it('should not be able to create new ActorDereferenceFile objects without \'new\'', () => {
       expect(ActorDereferenceFile)
-        .toThrow(`Class constructor ActorDereferenceFile cannot be invoked without 'new'`);
+        .toThrow(TypeError);
     });
   });
 

@@ -1,13 +1,18 @@
-import { Actor, Bus } from '@comunica/core';
+import { ActionContext, Actor, Bus } from '@comunica/core';
 import type { IQuerySourceWrapper } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
+import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { assignOperationSource } from '@comunica/utils-query-operation';
+import type * as RDF from '@rdfjs/types';
+import { ArrayIterator, BufferedIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { termToString } from 'rdf-string';
 import { ActorAbstractPath } from '../lib/ActorAbstractPath';
+import '@comunica/utils-jest';
 
 const DF = new DataFactory();
 const AF = new AlgebraFactory();
+const BF = new BindingsFactory(DF);
 
 describe('ActorAbstractPath', () => {
   const bus = new Bus({ name: 'bus' });
@@ -28,7 +33,7 @@ describe('ActorAbstractPath', () => {
     it('should not be able to create new ActorAbstractPath objects without \'new\'', () => {
       expect(() => {
         (<any> ActorAbstractPath)();
-      }).toThrow(`Class constructor ActorAbstractPath cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
@@ -54,6 +59,15 @@ describe('ActorAbstractPath', () => {
         DF.variable('b'),
       );
       expect(actor.generateVariable(DF, path)).toEqual(DF.variable('bb'));
+    });
+
+    it('generates a variable that differs from variables nested in triple terms', () => {
+      const path = factory.createPath(
+        DF.quad(DF.variable('bb'), DF.namedNode('p'), DF.variable('o')),
+        factory.createLink(DF.namedNode('p')),
+        DF.quad(DF.namedNode('s'), DF.namedNode('p'), DF.quad(DF.variable('b'), DF.namedNode('p'), DF.variable('o'))),
+      );
+      expect(actor.generateVariable(DF, path)).toEqual(DF.variable('bbb'));
     });
 
     describe('getPathSources', () => {
@@ -153,6 +167,294 @@ describe('ActorAbstractPath', () => {
           ),
         ]));
       });
+    });
+
+    describe('runOperationTripleTermPatterns', () => {
+      const context = new ActionContext();
+      const predicate = AF.createOneOrMorePath(AF.createLink(DF.namedNode('p')));
+      const tt1 = DF.quad(DF.namedNode('a'), DF.namedNode('b'), DF.namedNode('c'));
+      const tt2 = DF.quad(DF.namedNode('c'), DF.namedNode('b'), DF.namedNode('a'));
+      let mediatorQueryOperation: any;
+      let actorMediated: ActorAbstractPath;
+      let subResults: [string, any][][];
+
+      beforeEach(() => {
+        subResults = [];
+        mediatorQueryOperation = {
+          mediate: jest.fn(async() => ({
+            type: 'bindings',
+            bindingsStream: new ArrayIterator(subResults.map(entries => BF.bindings(entries
+              .map(([ name, term ]) => [ DF.variable(name), term ]))), { autoStart: false }),
+            metadata: async() => ({
+              cardinality: { value: subResults.length },
+              variables: Object.keys(Object.fromEntries(subResults.flat()))
+                .map(name => ({ variable: DF.variable(name), canBeUndef: false })),
+            }),
+          })),
+        };
+        actorMediated = new (<any> ActorAbstractPath)({ bus, name: 'actor', mediatorQueryOperation });
+      });
+
+      it('returns undefined for variables and concrete terms', async() => {
+        await expect(actorMediated.runOperationTripleTermPatterns(
+          AF.createPath(DF.variable('s'), predicate, DF.namedNode('o')),
+          context,
+          AF,
+          BF,
+        )).resolves.toBeUndefined();
+        expect(mediatorQueryOperation.mediate).not.toHaveBeenCalled();
+      });
+
+      it('returns undefined for triple terms without variables', async() => {
+        await expect(actorMediated.runOperationTripleTermPatterns(
+          AF.createPath(tt1, predicate, tt2),
+          context,
+          AF,
+          BF,
+        )).resolves.toBeUndefined();
+        expect(mediatorQueryOperation.mediate).not.toHaveBeenCalled();
+      });
+
+      it('handles a triple term with variables as object', async() => {
+        subResults = [
+          [[ 's', DF.namedNode('1') ], [ 'tto', tt1 ]],
+          [[ 's', DF.namedNode('2') ], [ 'tto', DF.namedNode('3') ]],
+          [[ 's', DF.namedNode('4') ], [ 'tto', tt2 ]],
+        ];
+        const output = (await actorMediated.runOperationTripleTermPatterns(
+          AF.createPath(
+            DF.variable('s'),
+            predicate,
+            DF.quad(DF.variable('x'), DF.namedNode('b'), DF.variable('y')),
+            DF.namedNode('g'),
+          ),
+          context,
+          AF,
+          BF,
+        ))!;
+        expect(mediatorQueryOperation.mediate).toHaveBeenCalledWith({
+          context,
+          operation: AF.createPath(DF.variable('s'), predicate, DF.variable('tto'), DF.namedNode('g')),
+        });
+        await expect(output.metadata()).resolves.toEqual({
+          cardinality: { value: 3 },
+          variables: [
+            { variable: DF.variable('s'), canBeUndef: false },
+            { variable: DF.variable('x'), canBeUndef: false },
+            { variable: DF.variable('y'), canBeUndef: false },
+          ],
+        });
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([
+            [ DF.variable('s'), DF.namedNode('1') ],
+            [ DF.variable('x'), DF.namedNode('a') ],
+            [ DF.variable('y'), DF.namedNode('c') ],
+          ]),
+          BF.bindings([
+            [ DF.variable('s'), DF.namedNode('4') ],
+            [ DF.variable('x'), DF.namedNode('c') ],
+            [ DF.variable('y'), DF.namedNode('a') ],
+          ]),
+        ]);
+      });
+
+      it('handles a triple term with variables as subject that shares a variable with the object', async() => {
+        subResults = [
+          [[ 'tts', tt1 ], [ 'x', DF.namedNode('a') ]],
+          [[ 'tts', tt2 ], [ 'x', DF.namedNode('a') ]],
+        ];
+        const output = (await actorMediated.runOperationTripleTermPatterns(
+          AF.createPath(
+            DF.quad(DF.variable('x'), DF.namedNode('b'), DF.variable('y')),
+            predicate,
+            DF.variable('x'),
+          ),
+          context,
+          AF,
+          BF,
+        ))!;
+        expect(mediatorQueryOperation.mediate).toHaveBeenCalledWith({
+          context,
+          operation: AF.createPath(DF.variable('tts'), predicate, DF.variable('x')),
+        });
+        await expect(output.metadata()).resolves.toEqual({
+          cardinality: { value: 2 },
+          variables: [
+            { variable: DF.variable('x'), canBeUndef: false },
+            { variable: DF.variable('y'), canBeUndef: false },
+          ],
+        });
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([
+            [ DF.variable('x'), DF.namedNode('a') ],
+            [ DF.variable('y'), DF.namedNode('c') ],
+          ]),
+        ]);
+      });
+
+      it('handles a nested triple term pattern with a repeated variable', async() => {
+        subResults = [
+          [[ 's', DF.namedNode('1') ], [ 'tto', DF.quad(DF.namedNode('a'), DF.namedNode('b'), tt2) ]],
+          [[ 's', DF.namedNode('2') ], [ 'tto', DF.quad(DF.namedNode('a'), DF.namedNode('b'), tt1) ]],
+          [[ 's', DF.namedNode('3') ], [ 'tto', tt1 ]],
+        ];
+        const output = (await actorMediated.runOperationTripleTermPatterns(
+          AF.createPath(
+            DF.variable('s'),
+            predicate,
+            DF.quad(
+              DF.variable('x'),
+              DF.namedNode('b'),
+              DF.quad(DF.variable('y'), DF.namedNode('b'), DF.variable('x')),
+            ),
+          ),
+          context,
+          AF,
+          BF,
+        ))!;
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([
+            [ DF.variable('s'), DF.namedNode('1') ],
+            [ DF.variable('x'), DF.namedNode('a') ],
+            [ DF.variable('y'), DF.namedNode('c') ],
+          ]),
+        ]);
+      });
+
+      it('handles triple terms with variables as subject and object without variable name clashes', async() => {
+        subResults = [
+          [[ 'ttsb', tt1 ], [ 'ttob', tt2 ], [ 'tts', DF.namedNode('g') ]],
+          [[ 'ttsb', tt1 ], [ 'ttob', tt1 ], [ 'tts', DF.namedNode('g') ]],
+          [[ 'ttsb', DF.namedNode('1') ], [ 'ttob', tt2 ], [ 'tts', DF.namedNode('g') ]],
+        ];
+        const output = (await actorMediated.runOperationTripleTermPatterns(
+          AF.createPath(
+            DF.quad(DF.variable('x'), DF.namedNode('b'), DF.variable('tto')),
+            predicate,
+            DF.quad(DF.variable('tto'), DF.namedNode('b'), DF.variable('x')),
+            DF.variable('tts'),
+          ),
+          context,
+          AF,
+          BF,
+        ))!;
+        expect(mediatorQueryOperation.mediate).toHaveBeenCalledWith({
+          context,
+          operation: AF.createPath(DF.variable('ttsb'), predicate, DF.variable('ttob'), DF.variable('tts')),
+        });
+        await expect(output.metadata()).resolves.toEqual({
+          cardinality: { value: 3 },
+          variables: [
+            { variable: DF.variable('tts'), canBeUndef: false },
+            { variable: DF.variable('x'), canBeUndef: false },
+            { variable: DF.variable('tto'), canBeUndef: false },
+          ],
+        });
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([
+            [ DF.variable('tts'), DF.namedNode('g') ],
+            [ DF.variable('x'), DF.namedNode('a') ],
+            [ DF.variable('tto'), DF.namedNode('c') ],
+          ]),
+        ]);
+      });
+    });
+  });
+
+  describe('An ActorAbstractPath instance whose output is closed during a search', () => {
+    const context = new ActionContext();
+    const predicate = AF.createLink(DF.namedNode('p'));
+    const bindingsFactory: any = { bindings: () => ({}) };
+    let steps: BufferedIterator<any>[];
+    let actor: ActorAbstractPath;
+
+    beforeEach(() => {
+      steps = [];
+      actor = new (<any> ActorAbstractPath)({
+        bus,
+        name: 'actor',
+        mediatorQueryOperation: {
+          async mediate() {
+            const bindingsStream = new BufferedIterator<any>({ autoStart: false });
+            steps.push(bindingsStream);
+            return { type: 'bindings', bindingsStream, metadata: async() => ({}) };
+          },
+        },
+      });
+    });
+
+    it('does not search the objects of a closed output', async() => {
+      const it = new BufferedIterator<RDF.Term>();
+      it.destroy();
+      await actor.getObjectsPredicateStar(AF, DF.namedNode('s'), predicate, DF.defaultGraph(), context, {}, it, {
+        count: 0,
+      });
+      expect(steps).toHaveLength(0);
+    });
+
+    it('stops searching the objects once the output is closed', async() => {
+      const it = new BufferedIterator<RDF.Term>();
+      await actor.getObjectsPredicateStar(AF, DF.namedNode('s'), predicate, DF.defaultGraph(), context, {}, it, {
+        count: 0,
+      });
+      expect(steps).toHaveLength(1);
+
+      it.destroy();
+      steps[0].emit('data', { get: () => DF.namedNode('o') });
+
+      expect(steps[0].destroyed).toBe(true);
+      await new Promise(resolve => setImmediate(resolve));
+      expect(steps).toHaveLength(1);
+    });
+
+    it('does not search the subject and object bindings of a closed output', async() => {
+      const it = new BufferedIterator<any>();
+      it.destroy();
+      await actor.getSubjectAndObjectBindingsPredicateStar(
+        DF.variable('s'),
+        DF.variable('o'),
+        DF.namedNode('s'),
+        DF.namedNode('s'),
+        predicate,
+        DF.defaultGraph(),
+        context,
+        {},
+        {},
+        it,
+        { count: 0 },
+        AF,
+        bindingsFactory,
+      );
+      await new Promise(resolve => setImmediate(resolve));
+      expect(steps).toHaveLength(0);
+    });
+
+    it('stops searching the subject and object bindings once the output is closed', async() => {
+      const it = new BufferedIterator<any>();
+      await actor.getSubjectAndObjectBindingsPredicateStar(
+        DF.variable('s'),
+        DF.variable('o'),
+        DF.namedNode('s'),
+        DF.namedNode('s'),
+        predicate,
+        DF.defaultGraph(),
+        context,
+        {},
+        {},
+        it,
+        { count: 0 },
+        AF,
+        bindingsFactory,
+      );
+      await new Promise(resolve => setImmediate(resolve));
+      expect(steps).toHaveLength(1);
+
+      it.destroy();
+      steps[0].emit('data', { get: () => DF.namedNode('o') });
+
+      expect(steps[0].destroyed).toBe(true);
+      await new Promise(resolve => setImmediate(resolve));
+      expect(steps).toHaveLength(1);
     });
   });
 });

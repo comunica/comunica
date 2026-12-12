@@ -55,7 +55,7 @@ describe('ActorQueryOperationFromQuad', () => {
     it('should not be able to create new ActorQueryOperationFromQuad objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationFromQuad)();
-      }).toThrow(`Class constructor ActorQueryOperationFromQuad cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
@@ -103,6 +103,15 @@ describe('ActorQueryOperationFromQuad', () => {
       expect(copied.template).toBe(operation.template);
       expect(recursiveCb).toHaveBeenCalledTimes(1);
       expect(recursiveCb).toHaveBeenCalledWith(operation.input);
+    });
+  });
+
+  describe('#copyMetadata', () => {
+    it('should copy the metadata of the original operation', () => {
+      const original = Object.assign(AF.createNop(), { metadata: { a: 'b' }});
+      const operation = AF.createNop();
+      expect(ActorQueryOperationFromQuad.copyMetadata(operation, original)).toBe(operation);
+      expect((<any> operation).metadata).toEqual({ a: 'b' });
     });
   });
 

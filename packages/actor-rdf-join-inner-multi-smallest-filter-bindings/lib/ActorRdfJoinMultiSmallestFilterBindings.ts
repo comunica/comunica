@@ -20,7 +20,7 @@ import type {
   IQuerySourceWrapper,
 } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
-import { bindingsToString } from '@comunica/utils-bindings-factory';
+import { bindingsToCompactString } from '@comunica/utils-bindings-factory';
 import { ChunkedIterator } from '@comunica/utils-iterator';
 import {
   doesShapeAcceptOperationInContext,
@@ -31,6 +31,7 @@ import {
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { UnionIterator } from 'asynciterator';
+import { BigSet } from 'big-collections';
 
 /**
  * A comunica Inner Multi Smallest Filter Bindings RDF Join Actor.
@@ -130,14 +131,14 @@ export class ActorRdfJoinMultiSmallestFilterBindings extends ActorRdfJoin {
     // The common variables array is guaranteed to be non-empty, due to the way the test of this actor is implemented.
     const commonVariables = first.metadata.variables
       .filter(variableFirst => secondIn.metadata.variables
-        .some(variableSecond => variableFirst.variable.equals(variableSecond.variable)));
-    const hashes: Record<string, boolean> = {};
+        .some(variableSecond => variableFirst.variable.equals(variableSecond.variable)))
+      .map(({ variable }) => variable);
+    const hashes = new BigSet<string>();
     const smallestStream1Projected: BindingsStream = smallestStream1.clone()
-      .map(binding => binding.filter((value, key) =>
-        commonVariables.some(commonVariable => commonVariable.variable.equals(key))))
+      .map(binding => binding.filter((value, key) => commonVariables.some(variable => variable.equals(key))))
       .filter((binding) => {
-        const hash: string = bindingsToString(binding);
-        return !(hash in hashes) && (hashes[hash] = true);
+        const hash = bindingsToCompactString(binding, commonVariables);
+        return !hashes.has(hash) && Boolean(hashes.add(hash));
       });
 
     // Slice the first stream into chunks according to the block size, so we avoid blocking too long.
@@ -243,8 +244,9 @@ export class ActorRdfJoinMultiSmallestFilterBindings extends ActorRdfJoin {
         second.metadata.cardinality.value * cardinalityRemaining,
       persistedItems: first.metadata.cardinality.value,
       blockingItems: first.metadata.cardinality.value,
-      requestTime: requestInitialTimes[0] + metadatas[0].cardinality.value * requestItemTimes[0] +
-        requestInitialTimes[1] + cardinalityRemaining * requestItemTimes[1],
+      requestTime: requestInitialTimes[0] +
+        ActorRdfJoin.getRequestItemsTime(metadatas[0].cardinality.value, requestItemTimes[0]) +
+        requestInitialTimes[1] + ActorRdfJoin.getRequestItemsTime(cardinalityRemaining, requestItemTimes[1]),
     }, sideData);
   }
 }

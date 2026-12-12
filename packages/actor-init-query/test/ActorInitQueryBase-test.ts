@@ -55,7 +55,7 @@ describe('ActorInitQueryBase', () => {
     it('should not be able to create new ActorInitQueryBase objects without \'new\'', () => {
       expect(() => {
         (<any> ActorInitQueryBase)();
-      }).toThrow(`Class constructor ActorInitQueryBase cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

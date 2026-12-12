@@ -11,6 +11,7 @@ import type {
 } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { setCardinalityType } from '@comunica/utils-metadata';
 import { groupRepeatedSubOperations } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { MultiTransformIterator, TransformIterator, BufferedIterator } from 'asynciterator';
@@ -30,6 +31,12 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
     const algebraFactory = new AlgebraFactory(dataFactory);
     const bindingsFactory = await BindingsFactory.create(this.mediatorMergeBindingsContext, context, dataFactory);
+
+    const tripleTermPatterns = await this
+      .runOperationTripleTermPatterns(operation, context, algebraFactory, bindingsFactory);
+    if (tripleTermPatterns) {
+      return tripleTermPatterns;
+    }
 
     const distinct = await this.isPathArbitraryLengthDistinct(algebraFactory, context, operation);
     if (distinct.operation) {
@@ -104,7 +111,7 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
       return {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => ({ ...await results.metadata(), variables }),
+        metadata: async() => setCardinalityType({ ...await results.metadata(), variables }, 'estimate'),
       };
     }
     if (!sVar && !oVar) {
@@ -130,11 +137,11 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
       return {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => ({
+        metadata: async() => setCardinalityType({
           ...await starEval.metadata(),
           variables: (operation.graph.termType === 'Variable' ? [ operation.graph ] : [])
             .map(variable => ({ variable, canBeUndef: false })),
-        }),
+        }, 'estimate'),
       };
     }
     // If (sVar || oVar)
@@ -156,7 +163,7 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
     return {
       type: 'bindings',
       bindingsStream: starEval.bindingsStream,
-      metadata: async() => ({ ...await starEval.metadata(), variables }),
+      metadata: async() => setCardinalityType({ ...await starEval.metadata(), variables }, 'estimate'),
     };
   }
 }

@@ -24,7 +24,7 @@ describe('ActorQueryParseGraphql', () => {
     it('should not be able to create new ActorQueryParseGraphql objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryParseGraphql)();
-      }).toThrow(`Class constructor ActorQueryParseGraphql cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

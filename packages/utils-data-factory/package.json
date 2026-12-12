@@ -1,6 +1,6 @@
 {
   "name": "@comunica/utils-data-factory",
-  "version": "5.0.0",
+  "version": "5.6.0",
   "description": "RDFJS DataFactory utilities",
   "license": "MIT",
   "funding": {

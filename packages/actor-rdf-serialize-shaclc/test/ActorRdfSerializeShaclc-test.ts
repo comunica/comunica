@@ -29,7 +29,7 @@ describe('ActorRdfSerializeShaclc', () => {
     it('should not be able to create new ActorRdfSerializeShaclc objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfSerializeShaclc)();
-      }).toThrow(`Class constructor ActorRdfSerializeShaclc cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

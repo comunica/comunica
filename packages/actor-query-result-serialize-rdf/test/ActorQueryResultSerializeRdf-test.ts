@@ -26,7 +26,7 @@ describe('ActorQueryResultSerializeRdf', () => {
     it('should not be able to create new ActorQueryResultSerializeRdf objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryResultSerializeRdf)();
-      }).toThrow(`Class constructor ActorQueryResultSerializeRdf cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

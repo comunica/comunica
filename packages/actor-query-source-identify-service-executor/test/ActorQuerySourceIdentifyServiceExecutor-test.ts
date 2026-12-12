@@ -30,7 +30,7 @@ describe('ActorQuerySourceIdentifyServiceExecutor', () => {
     it('should not be able to create new ActorQuerySourceIdentifyServiceExecutor objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQuerySourceIdentifyServiceExecutor)();
-      }).toThrow(`Class constructor ActorQuerySourceIdentifyServiceExecutor cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
