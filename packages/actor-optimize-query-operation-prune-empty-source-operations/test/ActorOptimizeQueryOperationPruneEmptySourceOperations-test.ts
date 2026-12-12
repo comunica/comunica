@@ -569,6 +569,63 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
         });
       });
 
+      describe('with graph operations', () => {
+        const patternWith = (predicate: string, graph?: RDF.Term): Algebra.Operation => assignOperationSource(
+          AF.createPattern(DF.namedNode('s'), DF.namedNode(predicate), DF.namedNode('o'), graph),
+          source1,
+        );
+        const graphVariable = DF.variable('__comunica:graph');
+
+        it.each([
+          [ 'variable', DF.variable('g'), graphVariable ],
+          [ 'IRI', DF.namedNode('g'), DF.namedNode('g') ],
+        ])('should check the patterns of a graph %s in its named graphs', async(_, name, checkedGraph) => {
+          const opIn = AF.createGraph(AF.createUnion([ patternWith('p1'), patternWith('empty') ]), name);
+          const { operation: opOut } = await actor.run({ operation: opIn, context: ctx });
+          expect(opOut).toEqual(AF.createGraph(patternWith('p1'), name));
+          expect(source1.source.queryBindings)
+            .toHaveBeenCalledWith(patternWith('empty', checkedGraph), expect.anything());
+        });
+
+        it('should check the links of a graph variable in any named graph', async() => {
+          const opIn = AF.createGraph(AF.createPath(DF.namedNode('s'), AF.createAlt([
+            assignOperationSource(AF.createLink(DF.namedNode('p1')), source1),
+            assignOperationSource(AF.createLink(DF.namedNode('empty')), source1),
+          ]), DF.variable('o')), DF.variable('g'));
+          const { operation: opOut } = await actor.run({ operation: opIn, context: ctx });
+          expect(opOut).toEqual(AF.createGraph(AF.createPath(
+            DF.namedNode('s'),
+            assignOperationSource(AF.createLink(DF.namedNode('p1')), source1),
+            DF.variable('o'),
+          ), DF.variable('g')));
+          expect(source1.source.queryBindings).toHaveBeenCalledWith(
+            AF.createPattern(DF.variable('s'), DF.namedNode('empty'), DF.variable('o'), graphVariable),
+            expect.anything(),
+          );
+        });
+
+        it('should check the patterns of nested graphs in their own named graphs', async() => {
+          const opIn = AF.createGraph(AF.createJoin([
+            AF.createUnion([ patternWith('p1'), patternWith('p2') ]),
+            AF.createGraph(AF.createUnion([ patternWith('p1'), patternWith('p2') ]), DF.namedNode('inner')),
+          ]), DF.namedNode('outer'));
+          await actor.run({ operation: opIn, context: ctx });
+          expect(source1.source.queryBindings)
+            .toHaveBeenCalledWith(patternWith('p1', DF.namedNode('outer')), expect.anything());
+          expect(source1.source.queryBindings)
+            .toHaveBeenCalledWith(patternWith('p1', DF.namedNode('inner')), expect.anything());
+        });
+
+        it('should prune a graph operation of which the input has no results in any named graph', async() => {
+          const opIn = AF.createProject(
+            AF.createGraph(AF.createUnion([ patternWith('empty'), patternWith('empty') ]), DF.variable('g')),
+            [ DF.variable('g') ],
+          );
+          const { operation: opOut } = await actor.run({ operation: opIn, context: ctx });
+          expect(opOut).toEqual(AF.createUnion([]));
+        });
+      });
+
       describe('with from operations', () => {
         it('should not modify children', async() => {
           // The graphs of the patterns within a FROM are only rewritten when that FROM is executed,

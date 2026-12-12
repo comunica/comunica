@@ -5,7 +5,9 @@
   "workspaces": [
     "engines/*",
     "packages/*",
-    "performance/*"
+    "performance/*",
+    "./traqula/engines/*",
+    "./traqula/packages/*"
   ],
   "scripts": {
     "approve-staged": "node packages/utils-monorepo/bin/approve-staged.js",
@@ -91,5 +93,8 @@
     "webpack": "^5.0.0",
     "webpack-bundle-analyzer": "^5.0.0",
     "webpack-cli": "^7.0.0"
+  },
+  "resolutions": {
+    "vite": "^8.0.0"
   }
 }

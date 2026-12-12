@@ -81,6 +81,27 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
         ));
       });
 
+      it('for an operation with a filter on the graph variable within its GRAPH operation', async() => {
+        const filterOnGraph = AF.createFilter(
+          AF.createJoin([
+            AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o')),
+            AF.createPattern(DF.variable('s'), DF.namedNode('q'), DF.variable('o2')),
+          ]),
+          AF.createTermExpression(DF.variable('g')),
+        );
+        const operationIn = AF.createJoin([
+          AF.createGraph(filterOnGraph, DF.variable('g')),
+          AF.createGraph(filterOnGraph, DF.namedNode('g')),
+        ]);
+        const { operation: operationOut } = await actor.run({
+          context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }),
+          operation: operationIn,
+        });
+        // The filter stays within its GRAPH operation, as the graph variable is unbound there.
+        // Where the graph variable is no graph name, the filter is kept too, as no operation binds it.
+        expect(operationOut).toEqual(operationIn);
+      });
+
       it('for an operation with filter with aggressivePushdown false', async() => {
         actor = new ActorOptimizeQueryOperationFilterPushdown({
           name: 'actor',
