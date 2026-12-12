@@ -90,7 +90,7 @@ describe('ActorQueryOperationPathAlt', () => {
     it('should not be able to create new ActorQueryOperationPathAlt objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationPathAlt)();
-      }).toThrow(`Class constructor ActorQueryOperationPathAlt cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

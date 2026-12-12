@@ -1,6 +1,7 @@
 import type { IBindingsAggregator } from '@comunica/bus-bindings-aggregator-factory';
 import type { ActorExpressionEvaluatorFactory } from '@comunica/bus-expression-evaluator-factory';
-import type { IActionContext } from '@comunica/types';
+import type { IActionContext, IExpressionEvaluator } from '@comunica/types';
+import { ExpressionError } from '@comunica/utils-expression-evaluator';
 import {
   BF,
   DF,
@@ -19,18 +20,22 @@ async function runAggregator(aggregator: IBindingsAggregator, input: RDF.Binding
   return aggregator.result();
 }
 
-async function createAggregator({ expressionEvaluatorFactory, context, distinct }: {
+interface ICreateAggregatorArgs {
   expressionEvaluatorFactory: ActorExpressionEvaluatorFactory;
   context: IActionContext;
   distinct: boolean;
-}): Promise<CountAggregator> {
-  return new CountAggregator(
-    await expressionEvaluatorFactory.run({
-      algExpr: makeAggregate('count', distinct).expression,
-      context,
-    }, undefined),
-    distinct,
-  );
+}
+
+async function createEvaluator({ expressionEvaluatorFactory, context, distinct }: ICreateAggregatorArgs):
+Promise<IExpressionEvaluator> {
+  return expressionEvaluatorFactory.run({
+    algExpr: makeAggregate('count', distinct).expression,
+    context,
+  }, undefined);
+}
+
+async function createAggregator(args: ICreateAggregatorArgs): Promise<CountAggregator> {
+  return new CountAggregator(await createEvaluator(args), args.distinct);
 }
 
 describe('CountAggregator', () => {
@@ -86,6 +91,37 @@ describe('CountAggregator', () => {
 
     it('with respect to empty input', async() => {
       await expect(runAggregator(aggregator, [])).resolves.toEqual(termInt('0'));
+    });
+  });
+
+  describe('erroring expression', () => {
+    const expressionError = new ExpressionError('expression error');
+    const input = [
+      BF.bindings([[ DF.variable('x'), termInt('1') ]]),
+      BF.bindings([[ DF.variable('x'), termInt('2') ]]),
+    ];
+    let evaluateSpy: jest.SpyInstance;
+    let aggregator: IBindingsAggregator;
+
+    beforeEach(async() => {
+      const evaluator = await createEvaluator({ expressionEvaluatorFactory, context, distinct: false });
+      evaluateSpy = jest.spyOn(evaluator, 'evaluate');
+      aggregator = new CountAggregator(evaluator, false);
+    });
+
+    it('skips the solutions with an expression error', async() => {
+      evaluateSpy.mockRejectedValueOnce(expressionError);
+      await expect(runAggregator(aggregator, input)).resolves.toEqual(termInt('1'));
+    });
+
+    it('counts zero when every solution has an expression error', async() => {
+      evaluateSpy.mockRejectedValue(expressionError);
+      await expect(runAggregator(aggregator, input)).resolves.toEqual(termInt('0'));
+    });
+
+    it('leaves the result unbound on a non-expression error', async() => {
+      evaluateSpy.mockRejectedValueOnce(new Error('programming error'));
+      await expect(runAggregator(aggregator, input)).resolves.toBeUndefined();
     });
   });
 });

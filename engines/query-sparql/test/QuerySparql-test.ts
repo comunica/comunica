@@ -2882,6 +2882,20 @@ WHERE { }
       });
     });
 
+    describe('count over an erroring expression', () => {
+      it.each([
+        [ '?x / 0', '0' ],
+        [ 'STRLEN(<ex:a>)', '0' ],
+        [ '?x / ?y', '1' ],
+      ])('ignores the solutions where COUNT(%s) errors', async(expression, expected) => {
+        const bindings = await (await engine.queryBindings(
+          `SELECT (COUNT(${expression}) AS ?c) WHERE { VALUES (?x ?y) { (1 0) (1 1) } }`,
+          { sources: [ new Store() ]},
+        )).toArray();
+        expect(bindings.map(binding => binding.get('c')!.value)).toEqual([ expected ]);
+      });
+    });
+
     describe('blank nodes created per solution', () => {
       it('should not merge CONSTRUCT template blank nodes whose labels end in digits', async() => {
         const quads = await arrayifyStream(await engine.queryQuads(`

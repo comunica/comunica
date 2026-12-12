@@ -8,14 +8,16 @@ import { failTest, passTestVoid } from '@comunica/core';
 import type {
   IQueryOperationResultBindings,
   Bindings,
+  MetadataVariable,
   IActionContext,
   MetadataBindings,
   IQuerySourceWrapper,
   ComunicaDataFactory,
 } from '@comunica/types';
-import { Algebra, isKnownOperation } from '@comunica/utils-algebra';
+import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { termsToCompactString } from '@comunica/utils-bindings-factory';
 import { setCardinalityType } from '@comunica/utils-metadata';
 import {
   assignOperationSource,
@@ -31,7 +33,7 @@ import {
   TransformIterator,
   EmptyIterator,
 } from 'asynciterator';
-import { termToString } from 'rdf-string';
+import { matchPatternMappings, someTermsNested } from 'rdf-terms';
 import { PathVariableObjectIterator } from './PathVariableObjectIterator';
 
 /**
@@ -62,11 +64,85 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     }
 
     // Path predicates can't contain variables
-    if (path && (path.subject.value === name || path.object.value === name || path.graph.value === name)) {
+    if (path && (path.subject.value === name || path.object.value === name || path.graph.value === name ||
+      algebraUtils.inScopeVariables(path).some(variable => variable.value === name))) {
       return this.generateVariable(dataFactory, path, `${name}b`);
     }
 
     return dataFactory.variable(name);
+  }
+
+  /**
+   * Evaluate paths that have a triple term containing variables as subject or object.
+   *
+   * @param operation A path operation.
+   * @param context The context to pass to sub-operations.
+   * @param algebraFactory The algebra factory.
+   * @param bindingsFactory The bindings factory.
+   * @return The path result, or undefined if no endpoint of the path is a triple term containing variables.
+   */
+  public async runOperationTripleTermPatterns(
+    operation: Algebra.Path,
+    context: IActionContext,
+    algebraFactory: AlgebraFactory,
+    bindingsFactory: BindingsFactory,
+  ): Promise<IQueryOperationResultBindings | undefined> {
+    const dataFactory = <ComunicaDataFactory> algebraFactory.dataFactory;
+
+    // Replace all triple terms with variables by unique variables
+    const replacements: { variable: RDF.Variable; pattern: RDF.BaseQuad }[] = [];
+    const replace = (term: RDF.Term, name: string): RDF.Term => {
+      if (term.termType !== 'Quad' || !someTermsNested(term, value => value.termType === 'Variable')) {
+        return term;
+      }
+      const variable = this.generateVariable(dataFactory, operation, name);
+      replacements.push({ variable, pattern: term });
+      return variable;
+    };
+    const subject = replace(operation.subject, 'tts');
+    const object = replace(operation.object, 'tto');
+    if (replacements.length === 0) {
+      return undefined;
+    }
+
+    const results = getSafeBindings(await this.mediatorQueryOperation.mediate({
+      context,
+      operation: algebraFactory.createPath(subject, operation.predicate, object, operation.graph),
+    }));
+
+    // Match the terms that were found for the fresh variables with the triple term patterns
+    const bindingsStream = results.bindingsStream.map<Bindings>((bindings) => {
+      let current: Bindings | undefined = bindings;
+      for (const { variable, pattern } of replacements) {
+        const term: RDF.Term = current.get(variable)!;
+        const mappings = term.termType === 'Quad' && matchPatternMappings(term, pattern, { returnMappings: true });
+        if (!mappings) {
+          return null;
+        }
+        current = current.delete(variable).merge(bindingsFactory.bindings(Object.entries(mappings)
+          .map(([ name, value ]): [ RDF.Variable, RDF.Term ] => [ dataFactory.variable(name), value ])));
+        if (!current) {
+          return null;
+        }
+      }
+      return current;
+    });
+
+    return {
+      type: 'bindings',
+      bindingsStream,
+      metadata: async() => {
+        const metadata = await results.metadata();
+        const variables: MetadataVariable[] = metadata.variables
+          .filter(entry => !replacements.some(({ variable }) => variable.equals(entry.variable)));
+        for (const variable of algebraUtils.inScopeVariables(operation)) {
+          if (!variables.some(entry => entry.variable.equals(variable))) {
+            variables.push({ variable, canBeUndef: false });
+          }
+        }
+        return { ...metadata, variables };
+      },
+    };
   }
 
   // Such connectivity matching does not introduce duplicates (it does not incorporate any count of the number
@@ -249,7 +325,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     it: BufferedIterator<RDF.Term>,
     counter: any,
   ): Promise<IPathResultStream['metadata'] | undefined> {
-    const termString = termToString(object);
+    const termString = termsToCompactString([ object ]);
     if (termHashes[termString] || it.done) {
       return;
     }
@@ -319,7 +395,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     algebraFactory: AlgebraFactory,
     bindingsFactory: BindingsFactory,
   ): Promise<void> {
-    const termString = termToString(objectVal) + termToString(graph);
+    const termString = termsToCompactString([ objectVal, graph ]);
 
     // If this combination of subject and object already done, or the output is closed, return nothing
     if (termHashesCurrentSubject[termString] || it.done) {

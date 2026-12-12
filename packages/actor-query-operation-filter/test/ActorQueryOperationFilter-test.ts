@@ -94,7 +94,7 @@ describe('ActorQueryOperationFilter', () => {
     it('should not be able to create new ActorQueryOperationFilter objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationFilter)();
-      }).toThrow(`Class constructor ActorQueryOperationFilter cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

@@ -46,7 +46,7 @@ describe('ActorRdfJoinHash', () => {
     it('should not be able to create new ActorRdfJoinHash objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfJoinHash)();
-      }).toThrow(`Class constructor ActorRdfJoinHash cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

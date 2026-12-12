@@ -94,7 +94,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
     it('should not be able to create new ActorQueryOperationPathOneOrMore objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationPathOneOrMore)();
-      }).toThrow(`Class constructor ActorQueryOperationPathOneOrMore cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
@@ -500,6 +500,51 @@ describe('ActorQueryOperationPathOneOrMore', () => {
           [ DF.variable('g'), DF.namedNode('3') ],
         ]),
       ]);
+    });
+
+    it('should support triple terms with variables as path endpoints', async() => {
+      const tripleTerm = DF.quad(DF.namedNode('a'), DF.namedNode('b'), DF.namedNode('c'));
+      jest.spyOn(mediatorQueryOperation, 'mediate').mockImplementation(async() => ({
+        type: 'bindings',
+        bindingsStream: new ArrayIterator([
+          BF.bindings([[ DF.variable('s'), DF.namedNode('1') ], [ DF.variable('tto'), tripleTerm ]]),
+          BF.bindings([[ DF.variable('s'), DF.namedNode('2') ], [ DF.variable('tto'), DF.namedNode('3') ]]),
+        ], { autoStart: false }),
+        metadata: async() => ({
+          cardinality: { value: 2 },
+          variables: [
+            { variable: DF.variable('s'), canBeUndef: false },
+            { variable: DF.variable('tto'), canBeUndef: false },
+          ],
+        }),
+      }));
+      const predicate = factory.createOneOrMorePath(factory.createLink(DF.namedNode('p')));
+      const op: any = { operation: factory.createPath(
+        DF.variable('s'),
+        predicate,
+        DF.quad(DF.variable('x'), DF.namedNode('b'), DF.variable('y')),
+      ), context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }) };
+      const output = getSafeBindings(await actor.run(op, undefined));
+      await expect(output.metadata()).resolves.toEqual({
+        cardinality: { value: 2 },
+        variables: [
+          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('x'), canBeUndef: false },
+          { variable: DF.variable('y'), canBeUndef: false },
+        ],
+      });
+      await expect(output.bindingsStream).toEqualBindingsStream([
+        BF.bindings([
+          [ DF.variable('s'), DF.namedNode('1') ],
+          [ DF.variable('x'), DF.namedNode('a') ],
+          [ DF.variable('y'), DF.namedNode('c') ],
+        ]),
+      ]);
+      expect(mediatorQueryOperation.mediate).toHaveBeenCalledTimes(1);
+      expect(mediatorQueryOperation.mediate).toHaveBeenCalledWith({
+        context: expect.any(ActionContext),
+        operation: factory.createPath(DF.variable('s'), predicate, DF.variable('tto')),
+      });
     });
   });
 });

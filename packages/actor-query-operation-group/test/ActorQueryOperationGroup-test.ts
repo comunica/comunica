@@ -283,7 +283,7 @@ describe('ActorQueryOperationGroup', () => {
     it('should not be able to create new ActorQueryOperationGroup objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationGroup)();
-      }).toThrow(`Class constructor ActorQueryOperationGroup cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
@@ -456,7 +456,7 @@ describe('ActorQueryOperationGroup', () => {
       };
       const { actor } = constructCase({});
       await expect(actor.test(op)).resolves.toPassTestVoid();
-      await expect(actor.run(op, undefined)).rejects.toThrow(`Cannot read properties of undefined (reading 'length')`);
+      await expect(actor.run(op, undefined)).rejects.toThrow(TypeError);
     });
 
     it('should test on distinct aggregate', async() => {

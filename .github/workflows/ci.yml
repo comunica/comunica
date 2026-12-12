@@ -140,6 +140,87 @@ jobs:
           # Retry because of https://github.com/rubensworks/rdf-test-suite.js/issues/64
           command: yarn run test:integration
 
+  misc-bun:
+    name: Tooling checks (bun)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Ensure line endings are consistent
+        run: git config --global core.autocrlf input
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Use Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install dependencies and build
+        run: bun install --ignore-scripts && bun --bun run postinstall
+      - name: Build TypeScript with esModuleInterop flag
+        run: bun --bun run build:ts --esModuleInterop true
+      - name: Run linter
+        run: bun --bun run lint
+      - name: Type-check tests
+        run: bun --bun run test:types
+      - name: Run depcheck
+        run: bun --bun run depcheck
+      - name: Check actor READMEs
+        run: bun --bun run readme-check
+      - name: Test clean script
+        run: bun --bun run clean
+
+  test-bun:
+    name: Jest tests (bun)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Ensure line endings are consistent
+        run: git config --global core.autocrlf input
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Use Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install dependencies and build
+        run: bun install --ignore-scripts && bun --bun run postinstall
+      - name: Run tests
+        run: bun --bun run test:ci
+
+  spectest-bun:
+    name: Specification tests (bun)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Ensure line endings are consistent
+        run: git config --global core.autocrlf input
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Use Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install dependencies and build
+        run: bun install --ignore-scripts && bun --bun run postinstall
+      - name: Load RDF test suite cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            .rdf-test-suite-cache
+            .rdf-test-suite-ldf-cache
+          key: ${{ runner.os }}-rdftestsuite-${{ secrets.CACHE_VERSION }}-${{ hashFiles('yarn.lock') }}
+      - name: Run specification tests
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 5
+          max_attempts: 3
+          command: bun --bun run test:spec
+      - name: Run integration tests
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 5
+          max_attempts: 3
+          command: bun --bun run test:integration
+
   browsertest:
     name: Browser tests
     strategy:
@@ -178,8 +259,60 @@ jobs:
           COMUNICA_BROWSER_BUNDLE: ${{ matrix.bundle-path }}
 
   bintest:
-    name: Binary tests
+    name: Binary tests (${{ matrix.runtime }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime:
+          - node
+          - bun
     runs-on: ubuntu-latest
+    steps:
+      - name: Ensure line endings are consistent
+        run: git config --global core.autocrlf input
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Use Node.js ${{ env.NODE_VERSION_LOWEST }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION_LOWEST }}
+          cache: yarn
+      - name: Use Bun
+        if: matrix.runtime == 'bun'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install dependencies and build monorepo
+        run: yarn install --frozen-lockfile
+      - name: Test binaries
+        run: yarn run test:bins
+        env:
+          COMUNICA_TEST_BIN_RUNNER: ${{ matrix.runtime == 'bun' && 'bun' || '' }}
+
+  executables:
+    name: Executables (${{ matrix.target }})
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/next/') || startsWith(github.ref, 'refs/tags/v'))
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-latest
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+          - target: darwin-x64
+            os: macos-15-intel
+          - target: darwin-arm64
+            os: macos-latest
+          - target: windows-x64
+            os: windows-latest
+          - target: windows-arm64
+            os: windows-11-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Ensure line endings are consistent
         run: git config --global core.autocrlf input
@@ -192,8 +325,68 @@ jobs:
           cache: yarn
       - name: Install dependencies and build monorepo
         run: yarn install --frozen-lockfile
-      - name: Test binaries
-        run: yarn run test:bins
+      - name: Install Bun canary, which can compile ahead of time
+        run: npm install --prefix "$RUNNER_TEMP/bun-canary" bun@1.4.5-canary.20261209.1
+      - name: Compile executables
+        run: |
+          for engine in query-sparql query-sparql-file; do
+            "$RUNNER_TEMP/bun-canary/node_modules/.bin/bun" compile --trim-locales=en --no-compile-function-source --production \
+              engines/$engine/bin/query.ts --outfile dist/comunica-${engine#query-}${{ runner.os == 'Windows' && '.exe' || '' }}
+          done
+          ls -l dist
+      - name: Test executables
+        working-directory: dist
+        run: |
+          for engine in query-sparql query-sparql-file; do
+            for attempt in 1 2 3; do
+              bash ../engines/$engine/test/test-bin.sh && break
+              [ $attempt -lt 3 ] || exit 1
+              sleep 10
+            done
+          done
+      # Tar keeps the executable bit, which zipped artifacts lose
+      - name: Archive executables
+        working-directory: dist
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a ../comunica-${{ matrix.target }}.zip *
+          else
+            XZ_OPT=-T0 tar -cJf ../comunica-${{ matrix.target }}.tar.xz *
+          fi
+      # Tags only keep the artifacts until they are attached to the release
+      - name: Upload executables
+        uses: actions/upload-artifact@v7
+        with:
+          path: comunica-${{ matrix.target }}.${{ runner.os == 'Windows' && 'zip' || 'tar.xz' }}
+          archive: false
+          retention-days: ${{ github.ref_type == 'tag' && 1 || 7 }}
+
+  # A separate job, so that the jobs that install dependencies don't get write access
+  executables-release:
+    name: Attach executables to release
+    needs: executables
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download executables
+        uses: actions/download-artifact@v8
+        with:
+          pattern: comunica-*
+          path: executables
+          merge-multiple: true
+          skip-decompress: true
+      - name: Attach executables to release
+        run: |
+          for i in $(seq 1 30); do
+            gh release view "$GITHUB_REF_NAME" > /dev/null && break
+            sleep 10
+          done
+          gh release upload "$GITHUB_REF_NAME" executables/* --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
 
   configtest:
     name: Config backwards-compat tests
@@ -237,8 +430,11 @@ jobs:
     name: Browser builds
     needs:
       - misc
+      - misc-bun
       - test
+      - test-bun
       - spectest
+      - spectest-bun
       - browsertest
       - bintest
       - configtest
@@ -279,8 +475,11 @@ jobs:
     name: Web clients
     needs:
       - misc
+      - misc-bun
       - test
+      - test-bun
       - spectest
+      - spectest-bun
       - browsertest
       - bintest
       - configtest
@@ -316,8 +515,11 @@ jobs:
     name: Docker images
     needs:
       - misc
+      - misc-bun
       - test
+      - test-bun
       - spectest
+      - spectest-bun
       - browsertest
       - bintest
       - configtest
@@ -550,8 +752,11 @@ jobs:
     if: github.event_name != 'pull_request'
     needs:
       - misc
+      - misc-bun
       - test
+      - test-bun
       - spectest
+      - spectest-bun
       - browsertest
       - bintest
       - configtest
@@ -934,8 +1139,11 @@ jobs:
     name: Publish documentation
     needs:
       - misc
+      - misc-bun
       - test
+      - test-bun
       - spectest
+      - spectest-bun
       - browsertest
       - bintest
       - configtest

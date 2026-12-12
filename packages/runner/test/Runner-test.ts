@@ -24,7 +24,7 @@ describe('Runner', () => {
     it('should not be able to create new Runner objects without \'new\'', () => {
       expect(() => {
         (<any> Runner)();
-      }).toThrow('Class constructor Runner cannot be invoked without \'new\'');
+      }).toThrow(TypeError);
     });
 
     it('should throw an error when constructed without actors', () => {

@@ -70,7 +70,7 @@ describe('ActorQueryOperationPathNps', () => {
     it('should not be able to create new ActorQueryOperationPathNps objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationPathNps)();
-      }).toThrow(`Class constructor ActorQueryOperationPathNps cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
@@ -129,6 +129,22 @@ describe('ActorQueryOperationPathNps', () => {
       expect(mediatorQueryOperation.mediate).toHaveBeenCalledWith({
         operation: Object.assign(AF
           .createPattern(DF.namedNode('s'), DF.variable('b'), DF.variable('x')), { metadata: { a: 'b' }}),
+        context: expect.any(ActionContext),
+      });
+    });
+
+    it('should not reuse a variable nested in a triple term for the predicate', async() => {
+      const tripleTerm = DF.quad(DF.variable('b'), DF.namedNode('p'), DF.variable('y'));
+      const op: any = { operation: factory.createPath(
+        DF.variable('s'),
+        factory.createNps([ DF.namedNode('2') ]),
+        tripleTerm,
+      ), context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }) };
+      await actor.run(op, undefined);
+      expect(mediatorQueryOperation.mediate).toHaveBeenCalledWith({
+        operation: Object.assign(AF.createPattern(DF.variable('s'), DF.variable('bb'), tripleTerm), {
+          metadata: undefined,
+        }),
         context: expect.any(ActionContext),
       });
     });

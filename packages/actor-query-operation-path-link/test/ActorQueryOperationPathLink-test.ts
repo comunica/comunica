@@ -49,7 +49,7 @@ describe('ActorQueryOperationPathLink', () => {
     it('should not be able to create new ActorQueryOperationPathLink objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationPathLink)();
-      }).toThrow(`Class constructor ActorQueryOperationPathLink cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

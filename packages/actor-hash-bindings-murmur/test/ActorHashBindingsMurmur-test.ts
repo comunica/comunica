@@ -29,7 +29,7 @@ describe('ActorHashBindingsMurmur', () => {
     it('should not be able to create new ActorHashBindingsMurmur objects without \'new\'', () => {
       expect(() => {
         (<any> ActorHashBindingsMurmur)();
-      }).toThrow(`Class constructor ActorHashBindingsMurmur cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

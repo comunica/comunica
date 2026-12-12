@@ -61,7 +61,10 @@ async function main() {
     results.push(...await runner.runManifest(manifestUrl, engine, config));
   }
 
-  const knownFailureNames = new Set(knownFailures.flatMap(({ tests }) => tests));
+  const runtime = process.versions.bun ? 'bun' : 'node';
+  const knownFailureNames = new Set(knownFailures
+    .filter(({ runtimes }) => !runtimes || runtimes.includes(runtime))
+    .flatMap(({ tests }) => tests));
   const passingKnownFailures = results.filter(({ ok, test }) => ok && knownFailureNames.has(test.name));
   for (const result of results) {
     if (!result.ok && knownFailureNames.has(result.test.name)) {

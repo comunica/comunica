@@ -18,7 +18,7 @@ describe('Actor', () => {
     it('should not be able to create new Actor objects without \'new\'', () => {
       expect(() => {
         (<any> Actor)();
-      }).toThrow(`Class constructor Actor cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
 
     it('should be a Actor constructor with a beforeActors field', () => {

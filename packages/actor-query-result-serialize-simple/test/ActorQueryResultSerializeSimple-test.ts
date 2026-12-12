@@ -37,7 +37,7 @@ describe('ActorQueryResultSerializeSimple', () => {
     it('should not be able to create new ActorQueryResultSerializeSimple objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryResultSerializeSimple)();
-      }).toThrow(`Class constructor ActorQueryResultSerializeSimple cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

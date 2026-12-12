@@ -1,6 +1,6 @@
 {
   "name": "@comunica/actor-rdf-serialize-n3",
-  "version": "5.5.1",
+  "version": "5.6.0",
   "description": "A n3 rdf-serialize actor",
   "lsd:module": true,
   "license": "MIT",
@@ -37,8 +37,8 @@
     "build:components": "componentsjs-generator"
   },
   "dependencies": {
-    "@comunica/bus-rdf-serialize": "^5.5.1",
-    "@comunica/context-entries": "^5.5.1",
+    "@comunica/bus-rdf-serialize": "^5.6.0",
+    "@comunica/context-entries": "^5.6.0",
     "n3": "^2.0.0"
   }
 }

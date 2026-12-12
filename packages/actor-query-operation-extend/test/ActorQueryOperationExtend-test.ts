@@ -88,7 +88,7 @@ describe('ActorQueryOperationExtend', () => {
     it('should not be able to create new ActorQueryOperationExtend objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationExtend)();
-      }).toThrow(`Class constructor ActorQueryOperationExtend cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

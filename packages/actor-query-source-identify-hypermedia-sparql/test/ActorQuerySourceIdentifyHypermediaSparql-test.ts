@@ -46,7 +46,7 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
     it('should not be able to create new ActorQuerySourceIdentifyHypermediaSparql objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQuerySourceIdentifyHypermediaSparql)();
-      }).toThrow(`Class constructor ActorQuerySourceIdentifyHypermediaSparql cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

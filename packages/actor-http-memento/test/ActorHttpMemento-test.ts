@@ -28,7 +28,7 @@ describe('ActorHttpMemento', () => {
     it('should not be able to create new ActorHttpMemento objects without \'new\'', () => {
       expect(() => {
         (<any> ActorHttpMemento)();
-      }).toThrow(`Class constructor ActorHttpMemento cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
