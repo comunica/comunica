@@ -400,7 +400,10 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
       });
 
       it('should possibly bind every variable with an executor creator', async() => {
-        const creator = new ActionContext({ [KeysInitQuery.serviceExecutorCreator.name]: () => undefined });
+        const creator = new ActionContext({
+          [KeysInitQuery.serviceExecutorCreator.name]: () => undefined,
+          [KeysInitQuery.dataFactory.name]: DF,
+        });
         await expect(variablesOf(AF.createService(pattern, DF.namedNode('ex:other')), creator))
           .resolves.toEqual(unknown);
       });

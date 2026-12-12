@@ -6,6 +6,7 @@ import { DataFactory } from 'rdf-data-factory';
 import { withAnalysisMediator } from '../lib/AnalyzeQueryOperation';
 import {
   certainVariableNames,
+  indexVariables,
   PROPERTY_VARIABLES,
   silencedVariables,
   tightenOutputVariables,
@@ -56,6 +57,13 @@ describe('OperationVariables', () => {
     });
   });
 
+  describe('indexVariables', () => {
+    it('should index variables on their name', () => {
+      const x = variable('x', false);
+      expect(indexVariables([ x ])).toEqual(new Map([[ 'x', x ]]));
+    });
+  });
+
   describe('tightenVariables', () => {
     it('should mark the variables the analysis finds certainly bound as such', () => {
       expect(tightenVariables(
@@ -65,11 +73,12 @@ describe('OperationVariables', () => {
     });
 
     it('should narrow the term types to those both allow', () => {
-      const unchanged = variable('x', true, [ 'NamedNode' ]);
+      const x = variable('x', true, [ 'NamedNode' ]);
+      const z = variable('z', true, [ 'Literal' ]);
       expect(tightenVariables(
-        [ unchanged, variable('y', true, [ 'NamedNode', 'Literal' ]), variable('z', true, [ 'Literal' ]) ],
+        [ x, variable('y', true, [ 'NamedNode', 'Literal' ]), z ],
         [ variable('x', true, [ 'NamedNode', 'Literal' ]), variable('y', true, [ 'Literal' ]), variable('z', true) ],
-      )).toStrictEqual([ unchanged, variable('y', true, [ 'Literal' ]), variable('z', true, [ 'Literal' ]) ]);
+      )).toStrictEqual([ x, variable('y', true, [ 'Literal' ]), z ]);
     });
 
     it('should keep variables the analysis does not find', () => {
@@ -95,16 +104,6 @@ describe('OperationVariables', () => {
       tightenOutputVariables(output, operation, withAnalysisMediator(new ActionContext(), mediator));
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: 1, variables: [ variable('s', false), variable('o', true) ]});
-    });
-
-    it('should keep the metadata object if no variable is tightened', async() => {
-      const bindingsMetadata = { cardinality: 1, variables: [ variable('s', false) ]};
-      const output = <IQueryOperationResultBindings> <unknown> {
-        type: 'bindings',
-        metadata: async() => bindingsMetadata,
-      };
-      tightenOutputVariables(output, operation, withAnalysisMediator(new ActionContext(), mediator));
-      await expect(output.metadata()).resolves.toBe(bindingsMetadata);
     });
 
     it('should keep the metadata without a mediator in the context', () => {

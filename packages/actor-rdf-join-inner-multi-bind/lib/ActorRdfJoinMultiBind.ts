@@ -359,30 +359,11 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
             return { shortcut: false };
           }
 
-          // Binding a variable the left side does not bind in every solution changes which right solutions match.
-          // The right side uses it through its in-scope variables, its expression, or a hoisted filter.
-          const leftOp = op.input[0];
-          const rightOp = op.input[1];
-          let rightVariables: RDF.Variable[];
-          try {
-            rightVariables = [
-              ...inScopeVariables(rightOp),
-              ...op.expression ? getExpressionVariables(op.expression) : [],
-              ...algebraUtils.isKnownOperation(rightOp, Algebra.Types.FILTER) &&
-                rightOp.metadata?.isHoistedLeftJoinFilter ?
-                getExpressionVariables(rightOp.expression) :
-                  [],
-            ];
-          } catch {
-            // Unknown expression types are considered unsafe
-            valid = false;
-            return { shortcut: true };
-          }
-
-          const leftCertainNames = variableNamesOf(leftOp).certain;
-          const conflict = rightVariables
-            .some(({ value }) => !leftCertainNames.has(value) && boundVarNames.includes(value));
-          if (conflict) {
+          // Binding a variable the left side does not bind in every solution changes which right solutions match
+          const rightVariables = ActorRdfJoinMultiBind.getLeftJoinRightVariables(op);
+          const leftCertainNames = variableNamesOf(op.input[0]).certain;
+          if (!rightVariables || rightVariables
+            .some(({ value }) => !leftCertainNames.has(value) && boundVarNames.includes(value))) {
             valid = false;
             return { shortcut: true };
           }
@@ -435,6 +416,28 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     });
 
     return valid;
+  }
+
+  /**
+   * The variables the right side of a left join uses: its in-scope variables, those of the expression,
+   * and those of a hoisted filter.
+   * @param leftJoin A left join.
+   * @return The variables, or undefined if an expression is of an unknown type.
+   */
+  private static getLeftJoinRightVariables(leftJoin: Algebra.LeftJoin): RDF.Variable[] | undefined {
+    const rightOperation = leftJoin.input[1];
+    try {
+      return [
+        ...inScopeVariables(rightOperation),
+        ...leftJoin.expression ? getExpressionVariables(leftJoin.expression) : [],
+        ...algebraUtils.isKnownOperation(rightOperation, Algebra.Types.FILTER) &&
+          rightOperation.metadata?.isHoistedLeftJoinFilter ?
+          getExpressionVariables(rightOperation.expression) :
+            [],
+      ];
+    } catch {
+      return undefined;
+    }
   }
 
   /**

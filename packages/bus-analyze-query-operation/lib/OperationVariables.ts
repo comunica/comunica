@@ -1,9 +1,10 @@
-import type { BoundTermType, IActionContext, IQueryOperationResult, MetadataVariable } from '@comunica/types';
+import type { IActionContext, IQueryOperationResult, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { transformer } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
-import { analyzeQueryOperationInContext, KEY_CONTEXT_ANALYSIS_MEDIATOR } from './AnalyzeQueryOperation';
+import { analyzeQueryOperation, KEY_CONTEXT_ANALYSIS_MEDIATOR } from './AnalyzeQueryOperation';
 import type { IQueryOperationProperty } from './QueryOperationProperty';
+import { narrowVariable, termTypesOfVariable } from './TermTypes';
 
 /**
  * The variables in scope of the solutions of an operation.
@@ -33,6 +34,15 @@ export function certainVariableNames(variables: MetadataVariable[]): Set<string>
 }
 
 /**
+ * Indexes variables on their name.
+ * @param variables The variables.
+ * @return The variables by name.
+ */
+export function indexVariables(variables: MetadataVariable[]): Map<string, MetadataVariable> {
+  return new Map(variables.map(variable => [ variable.variable.value, variable ]));
+}
+
+/**
  * Narrows the variables of a bindings stream with the analysis of its operation.
  * @param variables The variables of the bindings stream.
  * @param analyzedVariables The variables of its operation, as `PROPERTY_VARIABLES` computes them.
@@ -42,34 +52,15 @@ export function tightenVariables(
   variables: MetadataVariable[],
   analyzedVariables: MetadataVariable[],
 ): MetadataVariable[] {
-  const analyzedPerName = new Map(analyzedVariables.map(analyzed => [ analyzed.variable.value, analyzed ]));
+  const analyzedPerName = indexVariables(analyzedVariables);
   return variables.map((variable) => {
     const analyzed = analyzedPerName.get(variable.variable.value);
     if (!analyzed) {
       return variable;
     }
     const canBeUndef = variable.canBeUndef && analyzed.canBeUndef;
-    const termTypes = intersectTermTypes(variable.termTypes, analyzed.termTypes);
-    return canBeUndef === variable.canBeUndef && termTypes === variable.termTypes ?
-      variable :
-        { ...variable, canBeUndef, termTypes };
+    return narrowVariable({ ...variable, canBeUndef }, termTypesOfVariable(analyzed));
   });
-}
-
-/**
- * The term types both given term types allow.
- * @param termTypes Term types, undefined for any.
- * @param otherTermTypes Other term types, undefined for any.
- * @return The shared term types, the first given ones if the other ones allow all of them.
- */
-function intersectTermTypes(
-  termTypes: BoundTermType[] | undefined,
-  otherTermTypes: BoundTermType[] | undefined,
-): BoundTermType[] | undefined {
-  if (!otherTermTypes || termTypes?.every(termType => otherTermTypes.includes(termType))) {
-    return termTypes;
-  }
-  return termTypes ? termTypes.filter(termType => otherTermTypes.includes(termType)) : otherTermTypes;
 }
 
 /**
@@ -84,19 +75,17 @@ export function tightenOutputVariables(
   operation: Algebra.Operation,
   context: IActionContext,
 ): void {
-  if (output.type !== 'bindings' || !context.has(KEY_CONTEXT_ANALYSIS_MEDIATOR)) {
+  const mediator = context.get(KEY_CONTEXT_ANALYSIS_MEDIATOR);
+  if (output.type !== 'bindings' || !mediator) {
     return;
   }
   const metadata = output.metadata;
   output.metadata = async() => {
     const [ bindingsMetadata, analyzedVariables ] = await Promise.all([
       metadata(),
-      analyzeQueryOperationInContext(PROPERTY_VARIABLES, operation, context)!,
+      analyzeQueryOperation(mediator, PROPERTY_VARIABLES, operation, context),
     ]);
-    const variables = tightenVariables(bindingsMetadata.variables, analyzedVariables);
-    return variables.some((variable, index) => variable !== bindingsMetadata.variables[index]) ?
-        { ...bindingsMetadata, variables } :
-      bindingsMetadata;
+    return { ...bindingsMetadata, variables: tightenVariables(bindingsMetadata.variables, analyzedVariables) };
   };
 }
 

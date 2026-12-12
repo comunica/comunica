@@ -1,5 +1,9 @@
 import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
-import { analyzeVariableNamesWithin, createSyntacticVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import {
+  analyzeVariableNamesWithin,
+  countEntriesPerVariableName,
+  createSyntacticVariableNamesLookup,
+} from '@comunica/bus-analyze-query-operation';
 import type {
   IActionOptimizeQueryOperation,
   IActorOptimizeQueryOperationOutput,
@@ -42,12 +46,7 @@ export class ActorOptimizeQueryOperationAnnotateUnionOrder extends ActorOptimize
     join: Algebra.Join,
     variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
   ): Algebra.Join {
-    const entryCountPerVariableName = new Map<string, number>();
-    for (const input of join.input) {
-      for (const name of variableNamesOf(input).possible) {
-        entryCountPerVariableName.set(name, (entryCountPerVariableName.get(name) ?? 0) + 1);
-      }
-    }
+    const entryCountPerVariableName = countEntriesPerVariableName(join.input.map(variableNamesOf));
     const input = join.input.map((operation) => {
       const shared = [ ...variableNamesOf(operation).possible ]
         .filter(name => entryCountPerVariableName.get(name)! > 1);

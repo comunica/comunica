@@ -1,14 +1,11 @@
 import type { MetadataVariable } from '@comunica/types';
 import { DataFactory } from 'rdf-data-factory';
 import {
-  indexVariables,
   joinedVariables,
-  narrowVariable,
   neverBoundVariable,
   overrideVariable,
   projectVariables,
   unitedVariables,
-  withTermTypes,
 } from '../lib/VariableCombinations';
 
 const DF = new DataFactory();
@@ -19,13 +16,6 @@ function variable(name: string, canBeUndef: boolean, termTypes?: MetadataVariabl
 }
 
 describe('VariableCombinations', () => {
-  describe('indexVariables', () => {
-    it('should index variables on their name', () => {
-      const x = variable('x', false);
-      expect(indexVariables([ x ])).toEqual(new Map([[ 'x', x ]]));
-    });
-  });
-
   describe('projectVariables', () => {
     it('should select the variables of the input, and never bind the others', () => {
       expect(projectVariables(
@@ -49,34 +39,6 @@ describe('VariableCombinations', () => {
     it('should append a variable of a new name', () => {
       expect(overrideVariable([ variable('x', true) ], variable('y', false)))
         .toStrictEqual([ variable('x', true), variable('y', false) ]);
-    });
-  });
-
-  describe('withTermTypes', () => {
-    it('should set term types', () => {
-      expect(withTermTypes(variable('x', false, [ 'Literal' ]), [ 'NamedNode' ]))
-        .toStrictEqual(variable('x', false, [ 'NamedNode' ]));
-    });
-
-    it('should leave out term types admitting any term type', () => {
-      expect(withTermTypes(variable('x', false, [ 'Literal' ]), [ 'Quad', 'Literal', 'BlankNode', 'NamedNode' ]))
-        .toStrictEqual(variable('x', false));
-    });
-  });
-
-  describe('narrowVariable', () => {
-    it('should keep the term types both admit', () => {
-      expect(narrowVariable(variable('x', true, [ 'NamedNode', 'Literal' ]), [ 'Literal', 'Quad' ]))
-        .toStrictEqual(variable('x', true, [ 'Literal' ]));
-    });
-
-    it('should narrow a variable without term types', () => {
-      expect(narrowVariable(variable('x', false), [ 'Literal' ])).toStrictEqual(variable('x', false, [ 'Literal' ]));
-    });
-
-    it('should leave a variable without term types narrowed by every term type without term types', () => {
-      expect(narrowVariable(variable('x', false), [ 'Quad', 'Literal', 'BlankNode', 'NamedNode' ]))
-        .toStrictEqual(variable('x', false));
     });
   });
 

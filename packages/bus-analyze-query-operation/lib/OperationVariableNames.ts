@@ -1,8 +1,9 @@
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { algebraUtils } from '@comunica/utils-algebra';
-import { analyzeQueryOperationInContext, KEY_CONTEXT_ANALYSIS_MEDIATOR } from './AnalyzeQueryOperation';
+import { analyzeQueryOperation, KEY_CONTEXT_ANALYSIS_MEDIATOR } from './AnalyzeQueryOperation';
 import { certainVariableNames, PROPERTY_VARIABLES } from './OperationVariables';
+import { termTypesOfVariable } from './TermTypes';
 
 /**
  * The names of the variables an operation may bind, and of those it binds in every solution.
@@ -19,14 +20,14 @@ export type OperationVariableNamesLookup = (operation: Algebra.Operation) => IOp
 
 /**
  * The names of the given variables, split by whether they may be undefined.
- * Variables without term types are never bound, so they are not possibly bound.
+ * Variables with an empty list of term types are never bound, so they are not possibly bound.
  * @param variables The variables of an operation.
  * @return The names of the variables it may bind, and of those it certainly binds.
  */
 export function operationVariableNames(variables: MetadataVariable[]): IOperationVariableNames {
   return {
     possible: new Set(variables
-      .filter(({ termTypes }) => !termTypes || termTypes.length > 0)
+      .filter(variable => termTypesOfVariable(variable).length > 0)
       .map(({ variable }) => variable.value)),
     certain: certainVariableNames(variables),
   };
@@ -62,8 +63,7 @@ export async function analyzeVariableNames(
   operation: Algebra.Operation,
   context: IActionContext,
 ): Promise<IOperationVariableNames> {
-  const variables = analyzeQueryOperationInContext(PROPERTY_VARIABLES, operation, context);
-  return variables ? operationVariableNames(await variables) : createSyntacticVariableNamesLookup()(operation);
+  return (await analyzeVariableNamesOf([ operation ], context))(operation);
 }
 
 /**
@@ -77,12 +77,13 @@ export async function analyzeVariableNamesOf(
   operations: Algebra.Operation[],
   context: IActionContext,
 ): Promise<OperationVariableNamesLookup> {
-  if (!context.has(KEY_CONTEXT_ANALYSIS_MEDIATOR)) {
+  const mediator = context.get(KEY_CONTEXT_ANALYSIS_MEDIATOR);
+  if (!mediator) {
     return createSyntacticVariableNamesLookup();
   }
   const namesPerOperation = new Map(await Promise.all(operations.map(async operation => <const> [
     operation,
-    await analyzeVariableNames(operation, context),
+    operationVariableNames(await analyzeQueryOperation(mediator, PROPERTY_VARIABLES, operation, context)),
   ])));
   return operation => namesPerOperation.get(operation)!;
 }
@@ -118,12 +119,22 @@ export async function analyzeVariableNamesWithin(
  * @return For each entry, if it sees the values of the join.
  */
 export function seeJoinValues(entries: IOperationVariableNames[], variableNames: string[]): boolean[] {
+  const entryCountPerVariableName = countEntriesPerVariableName(entries);
+  return entries.map(({ possible, certain }) => variableNames.every(name => certain.has(name) ||
+    (entryCountPerVariableName.get(name) ?? 0) === (possible.has(name) ? 1 : 0)));
+}
+
+/**
+ * Counts, for each variable name, the entries that may bind it.
+ * @param entries The variable names of the entries.
+ * @return The number of entries that possibly bind each variable name.
+ */
+export function countEntriesPerVariableName(entries: IOperationVariableNames[]): Map<string, number> {
   const entryCountPerVariableName = new Map<string, number>();
   for (const { possible } of entries) {
     for (const name of possible) {
       entryCountPerVariableName.set(name, (entryCountPerVariableName.get(name) ?? 0) + 1);
     }
   }
-  return entries.map(({ possible, certain }) => variableNames.every(name => certain.has(name) ||
-    (entryCountPerVariableName.get(name) ?? 0) === (possible.has(name) ? 1 : 0)));
+  return entryCountPerVariableName;
 }

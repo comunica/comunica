@@ -504,18 +504,15 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       return [ isModified, unions.length === 1 ? unions[0] : factory.createUnion(unions) ];
     }
     if (isKnownOperation(operation, Algebra.Types.LEFT_JOIN)) {
-      if (this.pushIntoLeftJoins) {
-        // Push into the left entry if the optional part can not change the values of the variables
-        const leftNames = variableNamesOf(operation.input[0]).certain;
-        const rightNames = variableNamesOf(operation.input[1]).possible;
-        if (expressionVariables.every(({ value }) => leftNames.has(value) || !rightNames.has(value))) {
-          this.logDebug(context, `Push down filter into left join`);
-          return [ true, factory.createLeftJoin(
-            pushdownInto(operation.input[0]),
-            operation.input[1],
-            operation.expression,
-          ) ];
-        }
+      // Push into the left entry if the optional part can not change the values of the variables
+      if (this.pushIntoLeftJoins &&
+        seeJoinValues(operation.input.map(variableNamesOf), expressionVariables.map(({ value }) => value))[0]) {
+        this.logDebug(context, `Push down filter into left join`);
+        return [ true, factory.createLeftJoin(
+          pushdownInto(operation.input[0]),
+          operation.input[1],
+          operation.expression,
+        ) ];
       }
 
       // Don't push down in all other cases

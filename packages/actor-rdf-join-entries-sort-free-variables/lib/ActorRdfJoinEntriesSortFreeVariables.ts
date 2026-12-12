@@ -50,6 +50,8 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
     const remainingEntries = action.entries.filter(entry => !entry.operationModified);
     const namesPerEntry = new Map(action.entries
       .map(entry => [ entry, operationVariableNames(entry.metadata.variables) ]));
+    const possibleNamesPerEntry = new Map(action.entries
+      .map(entry => [ entry, [ ...namesPerEntry.get(entry)!.possible ]]));
     // Variables that are only possibly bound still connect entries, but only certainly bound ones act as constants
     const possiblyBoundVariables = new Set<string>();
     const certainlyBoundVariables = new Set<string>();
@@ -75,7 +77,7 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
           ...ActorRdfJoinEntriesSortFreeVariables.estimateCost(
             entry.operation,
             possiblyBoundVariables,
-            [ ...namesPerEntry.get(entry)!.possible ],
+            possibleNamesPerEntry.get(entry),
             certainlyBoundVariables,
           ),
           entry.metadata.cardinality.value,

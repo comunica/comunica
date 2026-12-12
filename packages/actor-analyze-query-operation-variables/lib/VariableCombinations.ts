@@ -1,16 +1,13 @@
+import {
+  indexVariables,
+  intersectTermTypes,
+  termTypesOfVariable,
+  uniteTermTypes,
+  withTermTypes,
+} from '@comunica/bus-analyze-query-operation';
 import type { BoundTermType, MetadataVariable } from '@comunica/types';
 import type * as RDF from '@rdfjs/types';
 import { uniqTerms } from 'rdf-terms';
-import { admitsAnyTermType, intersectTermTypes, termTypesOfVariable, uniteTermTypes } from './TermTypes';
-
-/**
- * Indexes variables on their name.
- * @param variables The variables.
- * @return The variables by name.
- */
-export function indexVariables(variables: MetadataVariable[]): Map<string, MetadataVariable> {
-  return new Map(variables.map(variable => [ variable.variable.value, variable ]));
-}
 
 /**
  * A variable that is in scope but never bound, such as a projected variable its input does not bind.
@@ -45,27 +42,6 @@ export function projectVariables(
 export function overrideVariable(variables: MetadataVariable[], variable: MetadataVariable): MetadataVariable[] {
   const index = variables.findIndex(entry => entry.variable.equals(variable.variable));
   return index < 0 ? [ ...variables, variable ] : variables.with(index, variable);
-}
-
-/**
- * Sets the term types of a variable, leaving them out where they admit any term type.
- * @param variable The variable.
- * @param termTypes The term types it can be bound to.
- * @return The variable with those term types.
- */
-export function withTermTypes(variable: MetadataVariable, termTypes: readonly BoundTermType[]): MetadataVariable {
-  const { termTypes: _, ...untypedVariable } = variable;
-  return admitsAnyTermType(termTypes) ? untypedVariable : { ...untypedVariable, termTypes: [ ...termTypes ]};
-}
-
-/**
- * Restricts the term types of a variable to those it also has to satisfy.
- * @param variable The variable.
- * @param termTypes The term types it also has to satisfy.
- * @return The variable with only the term types both admit.
- */
-export function narrowVariable(variable: MetadataVariable, termTypes: readonly BoundTermType[]): MetadataVariable {
-  return withTermTypes(variable, intersectTermTypes([ termTypesOfVariable(variable), termTypes ]));
 }
 
 /**

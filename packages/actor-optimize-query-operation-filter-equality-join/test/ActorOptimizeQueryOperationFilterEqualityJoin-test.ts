@@ -275,12 +275,20 @@ describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
       .joinOnEqualities(operation, AF, () => DF.variable('key'))).toBe(operation);
   });
 
+  it('keeps a filter that is not over a join when called directly', () => {
+    const operation = AF.createFilter(pattern('a', 'x'), strEquals('x', 'y'));
+    expect(ActorOptimizeQueryOperationFilterEqualityJoin
+      .joinOnEqualities(operation, AF, () => DF.variable('key'))).toBe(operation);
+  });
+
   it('finds the entry for an expression only if it sees the values of the join', () => {
     const expression = str('x');
     expect(ActorOptimizeQueryOperationFilterEqualityJoin
       .getEntryIndex([ new Set([ 'x' ]), new Set([ 'x' ]) ], expression)).toBe(-1);
-    expect(ActorOptimizeQueryOperationFilterEqualityJoin
-      .getEntryIndex([ new Set([ 'x' ]), new Set([ 'x' ]) ], expression, [ new Set(), new Set([ 'x' ]) ])).toBe(1);
+    expect(ActorOptimizeQueryOperationFilterEqualityJoin.getSeeingEntryIndex([
+      { possible: new Set([ 'x' ]), certain: new Set() },
+      { possible: new Set([ 'x' ]), certain: new Set([ 'x' ]) },
+    ], expression)).toBe(1);
   });
 
   it('does not bind a key in an entry that may leave the variable unbound for other entries to bind', async() => {

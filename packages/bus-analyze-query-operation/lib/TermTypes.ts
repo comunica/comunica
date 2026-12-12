@@ -40,3 +40,24 @@ export function intersectTermTypes(ranges: (readonly BoundTermType[])[]): BoundT
 export function uniteTermTypes(ranges: (readonly BoundTermType[])[]): BoundTermType[] {
   return ANY_TERM_TYPES.filter(termType => ranges.some(range => range.includes(termType)));
 }
+
+/**
+ * Sets the term types of a variable, leaving them out where they admit any term type.
+ * @param variable The variable.
+ * @param termTypes The term types it can be bound to.
+ * @return The variable with those term types.
+ */
+export function withTermTypes(variable: MetadataVariable, termTypes: readonly BoundTermType[]): MetadataVariable {
+  const { termTypes: _, ...untypedVariable } = variable;
+  return admitsAnyTermType(termTypes) ? untypedVariable : { ...untypedVariable, termTypes: [ ...termTypes ]};
+}
+
+/**
+ * Restricts the term types of a variable to those it also has to satisfy.
+ * @param variable The variable.
+ * @param termTypes The term types it also has to satisfy.
+ * @return The variable with only the term types both admit.
+ */
+export function narrowVariable(variable: MetadataVariable, termTypes: readonly BoundTermType[]): MetadataVariable {
+  return withTermTypes(variable, intersectTermTypes([ termTypesOfVariable(variable), termTypes ]));
+}

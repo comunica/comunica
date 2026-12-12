@@ -1,5 +1,9 @@
 import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
-import { analyzeVariableNames, createSyntacticVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import {
+  analyzeVariableNames,
+  analyzeVariableNamesOf,
+  createSyntacticVariableNamesLookup,
+} from '@comunica/bus-analyze-query-operation';
 import type {
   IActionRdfJoin,
   IActorRdfJoinArgs,
@@ -83,6 +87,13 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
 
   /**
    * Send a chunk of bindings to each target, and union the results.
+   * @param targets The targets.
+   * @param chunk The bindings.
+   * @param metadata The metadata of the bindings.
+   * @param context The action context.
+   * @param dataFactory The data factory.
+   * @param variableNamesOf Gives the variable names of each target operation, analyzed per target if absent.
+   * @return The results of all targets.
    */
   public queryTargets(
     targets: IBindTarget[],
@@ -90,14 +101,16 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     metadata: IJoinEntryWithMetadata['metadata'],
     context: IActionContext,
     dataFactory: ComunicaDataFactory,
+    variableNamesOf?: OperationVariableNamesLookup,
   ): AsyncIterator<RDF.Bindings> {
     if (targets.length === 1) {
-      return ActorRdfJoinMultiBindSource.queryTarget(targets[0], chunk, metadata, context, dataFactory);
+      return ActorRdfJoinMultiBindSource
+        .queryTarget(targets[0], chunk, metadata, context, dataFactory, variableNamesOf);
     }
     // Each target reads all bindings of the chunk
     return new UnionIterator(
       targets.map(target => ActorRdfJoinMultiBindSource
-        .queryTarget(target, chunk.clone(), metadata, context, dataFactory)),
+        .queryTarget(target, chunk.clone(), metadata, context, dataFactory, variableNamesOf)),
       { autoStart: false },
     );
   }
@@ -114,6 +127,13 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
    * we don't send bindings with blank nodes for variables the target operation binds in every solution.
    * Other blank nodes are sent as dummy IRIs, as we need to keep track of how they connect to the results on our end:
    * they match solutions that leave their variables unbound.
+   * @param target The target.
+   * @param bindings The bindings.
+   * @param metadata The metadata of the bindings.
+   * @param context The action context.
+   * @param dataFactory The data factory.
+   * @param variableNamesOf Gives the variable names of the target operation, analyzed if absent.
+   * @return The results of the target, joined with the bindings.
    */
   public static queryTarget(
     target: IBindTarget,
@@ -121,14 +141,15 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     metadata: IJoinEntryWithMetadata['metadata'],
     context: IActionContext,
     dataFactory: ComunicaDataFactory,
+    variableNamesOf?: OperationVariableNamesLookup,
   ): AsyncIterator<RDF.Bindings> {
     return new TransformIterator<RDF.Bindings>(async() => {
-      // A blank node can not match a variable the operation binds in every solution, as blank nodes are source-scoped.
-      // Where the operation may leave a variable unbound, a blank node of it is sent as a dummy IRI instead.
-      const { possible: variables, certain: certainVariables } = await analyzeVariableNames(target.operation, context);
-      const bindingsWithoutBlankNodes = (await bindings.toArray()).filter(binding => ![ ...binding ]
+      const { possible: variables, certain: certainVariables } = variableNamesOf ?
+        variableNamesOf(target.operation) :
+        await analyzeVariableNames(target.operation, context);
+      const sendableBindings = (await bindings.toArray()).filter(binding => ![ ...binding ]
         .some(([ variable, term ]) => term.termType === 'BlankNode' && certainVariables.has(variable.value)));
-      if (bindingsWithoutBlankNodes.length === 0) {
+      if (sendableBindings.length === 0) {
         return new ArrayIterator<RDF.Bindings>([], { autoStart: false });
       }
       const targetContext = target.sourceWrapper.context ? context.merge(target.sourceWrapper.context) : context;
@@ -137,13 +158,15 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       const keyVariables = metadata.variables
         .map(({ variable }) => variable)
         .filter(variable => variables.has(variable.value));
-      const keys = bindingsWithoutBlankNodes.map(binding => ActorRdfJoinMultiBindSource.getKey(binding, keyVariables));
-      const keysHaveBlankNodes = bindingsWithoutBlankNodes
-        .some(binding => keyVariables.some(variable => binding.get(variable)?.termType === 'BlankNode'));
-      if (keys.every(Boolean) && !keysHaveBlankNodes) {
+      // Blank nodes are sent as dummy IRIs, so their bindings are sent as a whole
+      const keys = sendableBindings.map(binding => keyVariables
+        .some(variable => binding.get(variable)?.termType === 'BlankNode') ?
+        undefined :
+        ActorRdfJoinMultiBindSource.getKey(binding, keyVariables));
+      if (keys.every(Boolean)) {
         const bindingsByKey = new Map<string, RDF.Bindings[]>();
         const keyBindings: RDF.Bindings[] = [];
-        for (const [ index, binding ] of bindingsWithoutBlankNodes.entries()) {
+        for (const [ index, binding ] of sendableBindings.entries()) {
           const bindingsOfKey = bindingsByKey.get(keys[index]!);
           if (bindingsOfKey) {
             bindingsOfKey.push(binding);
@@ -175,7 +198,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
 
       // Otherwise, send the bindings as a whole, with blank nodes replaced by dummy IRIs
       const blankNodes = new Map<string, RDF.Term>();
-      const joinBindings = bindingsWithoutBlankNodes.map(binding => binding.map((term) => {
+      const joinBindings = sendableBindings.map(binding => binding.map((term) => {
         if (term.termType !== 'BlankNode') {
           return term;
         }
@@ -277,23 +300,22 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     }
 
     // Slice the smallest stream into blocks, so we avoid blocking too long.
-    const namesPerTarget = new Map(await Promise.all(targets.map(async({ operation }) => <const> [
-      operation,
-      await analyzeVariableNames(operation, action.context),
-    ])));
+    const targetOperations = targets.map(({ operation }) => operation);
+    const variableNamesOf = await analyzeVariableNamesOf(targetOperations, action.context);
     const chunkedStreams = ActorRdfJoinMultiBindSource.createBlocks(
       smallestStream.bindingsStream,
       smallestMetadata,
-      [ ...namesPerTarget.keys() ],
+      targetOperations,
       this.blockSize,
       this.maxBlockBindings,
-      operation => namesPerTarget.get(operation)!,
+      variableNamesOf,
     );
 
     // For each chunk, pass the query and the bindings to the sources for execution.
     // Bounding the blocks that are read in parallel avoids sending all blocks before any results are needed.
     const bindingsStream = new UnionIterator(
-      chunkedStreams.map(chunk => this.queryTargets(targets, chunk, smallestMetadata, action.context, dataFactory)),
+      chunkedStreams.map(chunk => this
+        .queryTargets(targets, chunk, smallestMetadata, action.context, dataFactory, variableNamesOf)),
       { autoStart: false, maxActiveSources: this.maxActiveBlocks },
     );
 

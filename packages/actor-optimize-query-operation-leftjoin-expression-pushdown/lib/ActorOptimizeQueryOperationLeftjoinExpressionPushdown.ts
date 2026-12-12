@@ -1,4 +1,4 @@
-import { analyzeVariableNamesOf } from '@comunica/bus-analyze-query-operation';
+import { analyzeVariableNamesOf, seeJoinValues } from '@comunica/bus-analyze-query-operation';
 import type {
   IActionOptimizeQueryOperation,
   IActorOptimizeQueryOperationOutput,
@@ -42,12 +42,11 @@ export class ActorOptimizeQueryOperationLeftjoinExpressionPushdown extends Actor
           // Try to push the expression to the right if the right-hand values of its variables are those it sees:
           // each variable the left-hand side may bind is bound by the right-hand side in every solution.
           if (op.expression) {
-            const variablesExpression = getExpressionVariables(op.expression);
+            const expressionVariableNames = getExpressionVariables(op.expression).map(({ value }) => value);
             const variableNamesOf = await analyzeVariableNamesOf(op.input, action.context);
-            const namesLeft = variableNamesOf(op.input[0]).possible;
-            const { possible: namesRight, certain: namesRightCertain } = variableNamesOf(op.input[1]);
-            if (variablesExpression.every(({ value }) => !namesLeft.has(value) || namesRightCertain.has(value)) &&
-              variablesExpression.some(({ value }) => namesRight.has(value))) {
+            const namesRight = variableNamesOf(op.input[1]).possible;
+            if (seeJoinValues(op.input.map(variableNamesOf), expressionVariableNames)[1] &&
+              expressionVariableNames.some(name => namesRight.has(name))) {
               self.logDebug(action.context, `Pushed down optional expression to right-hand operator`);
               // Mark as left join filter, so that bind-joins remain possible.
               // This is safe, as the expression sees the same values on the right-hand side alone.

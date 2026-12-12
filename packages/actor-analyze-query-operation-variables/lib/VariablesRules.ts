@@ -1,20 +1,19 @@
-import { PROPERTY_VARIABLES, silencedVariables } from '@comunica/bus-analyze-query-operation';
+import {
+  ANY_TERM_TYPES,
+  narrowVariable,
+  PROPERTY_VARIABLES,
+  silencedVariables,
+  withTermTypes,
+} from '@comunica/bus-analyze-query-operation';
 import { KeysInitQuery } from '@comunica/context-entries';
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { algebraUtils } from '@comunica/utils-algebra';
+import { getServiceExecutorLookup } from '@comunica/utils-query-operation';
 import { forEachTermsNested } from 'rdf-terms';
 import { expressionCertainlyEvaluates, expressionScope, termTypesOfExpression } from './ExpressionAnalysis';
 import { termTypesOfPatternPosition } from './PositionTermTypes';
-import { ANY_TERM_TYPES } from './TermTypes';
-import {
-  joinedVariables,
-  narrowVariable,
-  overrideVariable,
-  projectVariables,
-  unitedVariables,
-  withTermTypes,
-} from './VariableCombinations';
+import { joinedVariables, overrideVariable, projectVariables, unitedVariables } from './VariableCombinations';
 
 /**
  * What a rule can use to compute the variables of an operation.
@@ -247,7 +246,8 @@ Promise<MetadataVariable[]> {
  * @return Whether an executor may evaluate it.
  */
 function mayUseServiceExecutor(operation: Algebra.Service, context: IActionContext): boolean {
-  const executors = context.get(KeysInitQuery.serviceExecutors);
-  return context.has(KeysInitQuery.serviceExecutorCreator) ||
-    (executors !== undefined && (operation.name.termType === 'Variable' || operation.name.value in executors));
+  // A creator is not called here, as it may create its executor
+  const lookupServiceExecutor = getServiceExecutorLookup(context);
+  return lookupServiceExecutor !== undefined && (context.has(KeysInitQuery.serviceExecutorCreator) ||
+    operation.name.termType === 'Variable' || lookupServiceExecutor(operation.name.value) !== undefined);
 }
