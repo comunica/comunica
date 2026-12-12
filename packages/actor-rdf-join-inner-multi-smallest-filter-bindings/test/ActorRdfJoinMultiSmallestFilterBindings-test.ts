@@ -1,16 +1,17 @@
+import { ActorRdfJoinMerge } from '@comunica/actor-rdf-join-inner-merge';
 import { ActorRdfJoinNestedLoop } from '@comunica/actor-rdf-join-inner-nestedloop';
 import type { MediatorRdfJoin, IActionRdfJoin } from '@comunica/bus-rdf-join';
 import type { IActionRdfJoinEntriesSort, MediatorRdfJoinEntriesSort } from '@comunica/bus-rdf-join-entries-sort';
 import type { MediatorRdfJoinSelectivity } from '@comunica/bus-rdf-join-selectivity';
 import { KeysInitQuery, KeysRdfJoin } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
-import type { IActionContext, IQuerySourceWrapper, IJoinEntryWithMetadata } from '@comunica/types';
+import type { IActionContext, IQuerySourceWrapper, IJoinEntryWithMetadata, TermsOrder } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import { assignOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import { ArrayIterator, AsyncIterator } from 'asynciterator';
+import { ArrayIterator, AsyncIterator, TransformIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorRdfJoinMultiSmallestFilterBindings } from '../lib/ActorRdfJoinMultiSmallestFilterBindings';
 import '@comunica/utils-jest';
@@ -608,6 +609,102 @@ describe('ActorRdfJoinMultiSmallestFilterBindings', () => {
               metadata: expect.anything(),
             },
           },
+        );
+      });
+
+      it('should not claim the order of the unfiltered second entry for its filtered bindings', async() => {
+        // Join the two smallest entries with a merge join wherever it applies.
+        const merge = new ActorRdfJoinMerge({ name: 'merge', bus, mediatorJoinSelectivity });
+        const nestedLoop = new ActorRdfJoinNestedLoop({ name: 'nested-loop', bus, mediatorJoinSelectivity });
+        actor = new ActorRdfJoinMultiSmallestFilterBindings({
+          name: 'actor',
+          bus,
+          selectivityModifier: 0.000_1,
+          blockSize: 2,
+          mediatorJoin: <any> {
+            async mediate(action: IActionRdfJoin) {
+              if (action.entries.length === 1) {
+                return action.entries[0].output;
+              }
+              const test = await merge.test(action);
+              return test.isPassed() ? merge.run(action, test.getSideData()) : nestedLoop.run(action, undefined!);
+            },
+          },
+          mediatorJoinSelectivity,
+          mediatorJoinEntriesSort,
+        });
+        const x = DF.variable('x');
+        const y = DF.variable('y');
+        const termOrder: TermsOrder<RDF.Variable> = [{ term: x, direction: 'asc' }];
+        const values = [ 1, 2, 3, 4, 5, 6 ].map(index => DF.namedNode(`ex:x${index}`));
+        // A source whose answer to each block of filter bindings is sorted on ?x, as its unfiltered answer is.
+        // Like a source answering asynchronously, it answers the three blocks once all are requested.
+        let requested = 0;
+        let answerAll: () => void;
+        const allRequested = new Promise<void>((resolve) => {
+          answerAll = resolve;
+        });
+        const sortedSource = <IQuerySourceWrapper> <any> {
+          source: {
+            getSelectorShape() {
+              return {
+                type: 'operation',
+                operation: { operationType: 'wildcard' },
+                filterBindings: true,
+              };
+            },
+            queryBindings(operation: any, ctx: any, options: any) {
+              if (++requested === 3) {
+                answerAll();
+              }
+              const answer = allRequested.then(() => options.filterBindings.bindings
+                .map((binding: RDF.Bindings) => BF.bindings([[ x, binding.get(x)! ], [ y, DF.namedNode('ex:y') ]])));
+              return new TransformIterator(answer, { autoStart: false });
+            },
+          },
+        };
+        const action: IActionRdfJoin = {
+          context,
+          type: 'inner',
+          entries: [
+            {
+              output: <any> {
+                bindingsStream: new ArrayIterator(
+                  values.map(value => BF.bindings([[ x, value ]])),
+                  { autoStart: false },
+                ),
+                metadata: () => Promise.resolve({
+                  state: new MetadataValidationState(),
+                  cardinality: { type: 'exact', value: values.length },
+                  variables: [{ variable: x, canBeUndef: false }],
+                  termOrder,
+                }),
+                type: 'bindings',
+              },
+              operation: AF.createPattern(x, DF.namedNode('ex:p1'), DF.namedNode('ex:o')),
+            },
+            {
+              output: <any> {
+                bindingsStream: new ArrayIterator([], { autoStart: false }),
+                metadata: () => Promise.resolve({
+                  state: new MetadataValidationState(),
+                  cardinality: { type: 'exact', value: 100 },
+                  variables: [{ variable: x, canBeUndef: false }, { variable: y, canBeUndef: false }],
+                  termOrder,
+                  canSeek: true,
+                }),
+                type: 'bindings',
+              },
+              operation: assignOperationSource(AF.createPattern(x, DF.namedNode('ex:p2'), y), sortedSource),
+            },
+          ],
+        };
+        const { result } = await actor.getOutput(action);
+
+        // The answers to the blocks are interleaved, so a merge join on ?x would lose results.
+        await expect(result.bindingsStream).toEqualBindingsStream(
+          values.map(value => BF.bindings([[ x, value ], [ y, DF.namedNode('ex:y') ]])),
+          true,
         );
       });
     });
