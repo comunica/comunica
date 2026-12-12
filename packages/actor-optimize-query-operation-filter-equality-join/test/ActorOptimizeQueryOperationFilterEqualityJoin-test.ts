@@ -281,10 +281,19 @@ describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
       .joinOnEqualities(operation, AF, () => DF.variable('key'))).toBe(operation);
   });
 
+  it('finds the first entry that may bind all variables of an expression with the deprecated method', () => {
+    expect(ActorOptimizeQueryOperationFilterEqualityJoin
+      .getEntryIndex([ new Set([ 'y' ]), new Set([ 'x' ]), new Set([ 'x' ]) ], str('x'))).toBe(1);
+    expect(ActorOptimizeQueryOperationFilterEqualityJoin
+      .getEntryIndex([ new Set([ 'x' ]) ], AF.createTermExpression(DF.literal('a')))).toBe(-1);
+  });
+
   it('finds the entry for an expression only if it sees the values of the join', () => {
     const expression = str('x');
-    expect(ActorOptimizeQueryOperationFilterEqualityJoin
-      .getEntryIndex([ new Set([ 'x' ]), new Set([ 'x' ]) ], expression)).toBe(-1);
+    expect(ActorOptimizeQueryOperationFilterEqualityJoin.getSeeingEntryIndex([
+      { possible: new Set([ 'x' ]), certain: new Set() },
+      { possible: new Set([ 'x' ]), certain: new Set() },
+    ], expression)).toBe(-1);
     expect(ActorOptimizeQueryOperationFilterEqualityJoin.getSeeingEntryIndex([
       { possible: new Set([ 'x' ]), certain: new Set() },
       { possible: new Set([ 'x' ]), certain: new Set([ 'x' ]) },

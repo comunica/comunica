@@ -195,11 +195,14 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
    * @param entryVariables The names of the variables each join entry may bind.
    * @param expression An expression.
    * @return The index of the entry, or -1 if no single entry binds all variables, or the expression has none.
-   * @deprecated Use `getSeeingEntryIndex`, which also considers the variables each entry certainly binds.
+   * @deprecated Use `getSeeingEntryIndex`, which also checks that other entries can not change the values.
    */
   public static getEntryIndex(entryVariables: Set<string>[], expression: Algebra.Expression): number {
-    return ActorOptimizeQueryOperationFilterEqualityJoin
-      .getSeeingEntryIndex(entryVariables.map(possible => ({ possible, certain: new Set() })), expression);
+    const variables = getExpressionVariables(expression);
+    if (variables.length === 0) {
+      return -1;
+    }
+    return entryVariables.findIndex(names => variables.every(variable => names.has(variable.value)));
   }
 
   /**
