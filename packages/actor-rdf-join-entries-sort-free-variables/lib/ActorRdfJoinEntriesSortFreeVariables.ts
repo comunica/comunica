@@ -1,4 +1,5 @@
 import { ActorRdfJoinSelectivityVariableCounting } from '@comunica/actor-rdf-join-selectivity-variable-counting';
+import { operationVariableNames } from '@comunica/bus-analyze-query-operation';
 import type {
   IActionRdfJoinEntriesSort,
   IActorRdfJoinEntriesSortArgs,
@@ -47,8 +48,23 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
     // for which we bind their variables.
     const sortedEntries: IJoinEntryWithMetadata[] = action.entries.filter(entry => entry.operationModified);
     const remainingEntries = action.entries.filter(entry => !entry.operationModified);
-    const boundVariables = new Set(sortedEntries
-      .flatMap(entry => ActorRdfJoinEntriesSortFreeVariables.getEntryVariables(entry)));
+    const namesPerEntry = new Map(action.entries
+      .map(entry => [ entry, operationVariableNames(entry.metadata.variables) ]));
+    // Variables that are only possibly bound still connect entries, but only certainly bound ones act as constants
+    const possiblyBoundVariables = new Set<string>();
+    const certainlyBoundVariables = new Set<string>();
+    const addVariablesOf = (entry: IJoinEntryWithMetadata): void => {
+      const { possible, certain } = namesPerEntry.get(entry)!;
+      for (const name of possible) {
+        possiblyBoundVariables.add(name);
+      }
+      for (const name of certain) {
+        certainlyBoundVariables.add(name);
+      }
+    };
+    for (const entry of sortedEntries) {
+      addVariablesOf(entry);
+    }
 
     // Repeatedly add the remaining entry with the lowest cost, given the variables bound by the entries before it.
     while (remainingEntries.length > 0) {
@@ -58,8 +74,9 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
         const cost = [
           ...ActorRdfJoinEntriesSortFreeVariables.estimateCost(
             entry.operation,
-            boundVariables,
-            ActorRdfJoinEntriesSortFreeVariables.getEntryVariables(entry),
+            possiblyBoundVariables,
+            [ ...namesPerEntry.get(entry)!.possible ],
+            certainlyBoundVariables,
           ),
           entry.metadata.cardinality.value,
         ];
@@ -70,9 +87,7 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
       }
       const entry = remainingEntries.splice(minIndex, 1)[0];
       sortedEntries.push(entry);
-      for (const variable of ActorRdfJoinEntriesSortFreeVariables.getEntryVariables(entry)) {
-        boundVariables.add(variable);
-      }
+      addVariablesOf(entry);
     }
 
     return { entries: sortedEntries };
@@ -99,11 +114,13 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
    * @param operation An operation.
    * @param boundVariables The variables bound by earlier operations.
    * @param variables The names of the variables of the operation.
+   * @param certainlyBoundVariables The variables bound by earlier operations in every solution.
    */
   public static estimateCost(
     operation: Algebra.Operation,
     boundVariables: Set<string>,
     variables = ActorRdfJoinEntriesSortFreeVariables.getVariables(operation),
+    certainlyBoundVariables = boundVariables,
   ): number[] {
     const disconnected = boundVariables.size > 0 && !variables.some(variable => boundVariables.has(variable));
     let patternsOperation = operation;
@@ -115,7 +132,7 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
     }
     const patterns = ActorRdfJoinEntriesSortFreeVariables.getPatterns(patternsOperation);
     const patternCost = Math.min(...patterns
-      .map(pattern => ActorRdfJoinSelectivityVariableCounting.getPatternCost(pattern, boundVariables)));
+      .map(pattern => ActorRdfJoinSelectivityVariableCounting.getPatternCost(pattern, certainlyBoundVariables)));
     const star = patterns.every(pattern => pattern.subject.equals(patterns[0].subject));
     return [
       disconnected ? 1 : 0,
@@ -156,21 +173,12 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
     return patterns;
   }
 
-  /**
-   * The names of the variables of a join entry, from its metadata.
-   * @param entry A join entry.
-   * @return The names of its variables.
-   */
-  public static getEntryVariables(entry: IJoinEntryWithMetadata): string[] {
-    return entry.metadata.variables.map(({ variable }) => variable.value);
-  }
-
   public static getVariables(operation: Algebra.Operation): string[] {
     return algebraUtils.inScopeVariables(operation).map(variable => variable.value);
   }
 
   /**
-   * @deprecated Use `getEntryVariables`, which reads the variables from the metadata of a join entry.
+   * @deprecated Entries are sorted by the variables in their metadata.
    */
   public static addVariables(operation: Algebra.Operation, variables: Set<string>): void {
     for (const variable of ActorRdfJoinEntriesSortFreeVariables.getVariables(operation)) {

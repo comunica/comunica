@@ -274,4 +274,26 @@ describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
     expect(ActorOptimizeQueryOperationFilterEqualityJoin
       .joinOnEqualities(operation, AF, () => DF.variable('key'))).toBe(operation);
   });
+
+  it('finds the entry for an expression only if it sees the values of the join', () => {
+    const expression = str('x');
+    expect(ActorOptimizeQueryOperationFilterEqualityJoin
+      .getEntryIndex([ new Set([ 'x' ]), new Set([ 'x' ]) ], expression)).toBe(-1);
+    expect(ActorOptimizeQueryOperationFilterEqualityJoin
+      .getEntryIndex([ new Set([ 'x' ]), new Set([ 'x' ]) ], expression, [ new Set(), new Set([ 'x' ]) ])).toBe(1);
+  });
+
+  it('does not bind a key in an entry that may leave the variable unbound for other entries to bind', async() => {
+    const optional = AF.createLeftJoin(pattern('c', 'd'), pattern('d', 'x'));
+    const operation = AF
+      .createFilter(AF.createJoin([ optional, pattern('a', 'x'), pattern('b', 'y') ]), strEquals('x', 'y'));
+    await expect(optimize(operation)).resolves.toEqual(AF.createProject(
+      AF.createFilter(AF.createJoin([
+        optional,
+        bindKey(pattern('a', 'x'), 0, str('x')),
+        bindKey(pattern('b', 'y'), 0, str('y')),
+      ], false), strEquals('x', 'y')),
+      [ DF.variable('c'), DF.variable('d'), DF.variable('x'), DF.variable('a'), DF.variable('b'), DF.variable('y') ],
+    ));
+  });
 });

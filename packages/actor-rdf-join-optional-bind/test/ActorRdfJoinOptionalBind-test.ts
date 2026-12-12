@@ -327,7 +327,8 @@ IQueryOperationResultBindings
               },
             ],
           },
-        )).resolves.toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus operations');
+        )).resolves
+          .toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations');
       });
 
       it('should reject on a right stream of type group', async() => {
@@ -370,7 +371,8 @@ IQueryOperationResultBindings
               },
             ],
           },
-        )).resolves.toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus operations');
+        )).resolves
+          .toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations');
       });
 
       it('should reject on a right stream containing extend wrapped in a project', async() => {
@@ -413,7 +415,8 @@ IQueryOperationResultBindings
               },
             ],
           },
-        )).resolves.toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus operations');
+        )).resolves
+          .toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations');
       });
 
       it('should not reject on a left stream of type group', async() => {
@@ -549,7 +552,8 @@ IQueryOperationResultBindings
               },
             ],
           },
-        )).resolves.toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus operations');
+        )).resolves
+          .toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations');
       });
 
       it('should allow binding on a right stream with safe MINUS', async() => {
@@ -638,7 +642,8 @@ IQueryOperationResultBindings
               },
             ],
           },
-        )).resolves.toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus operations');
+        )).resolves
+          .toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations');
       });
 
       it('should allow binding on a right stream with safe FILTER', async() => {
@@ -727,7 +732,8 @@ IQueryOperationResultBindings
               },
             ],
           },
-        )).resolves.toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus operations');
+        )).resolves
+          .toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations');
       });
     });
 

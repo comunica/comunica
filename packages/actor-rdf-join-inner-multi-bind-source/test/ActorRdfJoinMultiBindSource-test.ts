@@ -1005,6 +1005,33 @@ describe('ActorRdfJoinMultiBindSource', () => {
         await expect(queryTarget(bindings, metadata).toArray()).resolves.toHaveLength(1);
         expect(sourceRecording.source.queryBindings).toHaveBeenCalledTimes(1);
       });
+
+      it('passes blank nodes of variables the operation may leave unbound as IRIs', async() => {
+        const mediator: any = {
+          mediate: async() => ({ value: [
+            { variable: DF.variable('a'), canBeUndef: false },
+            { variable: DF.variable('c'), canBeUndef: true },
+          ]}),
+        };
+        context = withAnalysisMediator(context, mediator);
+        const bindings = [
+          BF.bindings([
+            [ DF.variable('a'), DF.namedNode('ex:a1') ],
+            [ DF.variable('c'), DF.blankNode('c') ],
+          ]),
+        ];
+        const metadataAc: any = { variables: [
+          { variable: DF.variable('a'), canBeUndef: false },
+          { variable: DF.variable('c'), canBeUndef: false },
+        ]};
+        await expect(queryTarget(bindings, metadataAc).toArray()).resolves.toHaveLength(1);
+        expect(calls).toEqual([[
+          BF.bindings([
+            [ DF.variable('a'), DF.namedNode('ex:a1') ],
+            [ DF.variable('c'), DF.namedNode(`${ActorRdfJoinMultiBindSource.BLANK_NODE_IRI_PREFIX}0`) ],
+          ]),
+        ]]);
+      });
     });
 
     describe('with a join mediator', () => {

@@ -1,5 +1,9 @@
 import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
-import { analyzeVariableNamesWithin, createSyntacticVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import {
+  analyzeVariableNamesOf,
+  createSyntacticVariableNamesLookup,
+  seeJoinValues,
+} from '@comunica/bus-analyze-query-operation';
 import type {
   IActionOptimizeQueryOperation,
   IActorOptimizeQueryOperationOutput,
@@ -63,7 +67,9 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
           filter,
           algebraFactory,
           createKeyVariable,
-          await analyzeVariableNamesWithin(filter.input, action.context),
+          isKnownOperation(filter.input, Algebra.Types.JOIN) ?
+            await analyzeVariableNamesOf(filter.input.input, action.context) :
+            undefined,
         ),
       },
     });
@@ -76,7 +82,7 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
    * @param filter A filter operation.
    * @param algebraFactory An algebra factory.
    * @param createKeyVariable A function that returns a new variable.
-   * @param variableNamesOf Gives the variable names of each operation within the input of the filter.
+   * @param variableNamesOf Gives the variable names of each entry of the join below the filter.
    * @return The rewritten operation, or the given filter if it can not be rewritten.
    */
   public static joinOnEqualities(
@@ -92,7 +98,12 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
     }
 
     const entries = [ ...filter.input.input ];
-    const entryVariables = entries.map(entry => new Set(variableNamesOf(entry).possible));
+    const entryNames = entries.map((entry) => {
+      const { possible, certain } = variableNamesOf(entry);
+      return { possible: new Set(possible), certain: new Set(certain) };
+    });
+    const entryVariables = entryNames.map(({ possible }) => possible);
+    const entryCertainVariables = entryNames.map(({ certain }) => certain);
 
     // Group the entries that are joined with each other via shared variables
     const groups = entries.map((_, i) => i);
@@ -114,16 +125,20 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
     // Join the groups that are only related via an equality on a key
     let modified = false;
     for (const [ left, right ] of ActorOptimizeQueryOperationFilterEqualityJoin.getKeyEqualities(filter.expression)) {
-      const leftIndex = ActorOptimizeQueryOperationFilterEqualityJoin.getEntryIndex(entryVariables, left);
-      const rightIndex = ActorOptimizeQueryOperationFilterEqualityJoin.getEntryIndex(entryVariables, right);
+      const leftIndex = ActorOptimizeQueryOperationFilterEqualityJoin
+        .getEntryIndex(entryVariables, left, entryCertainVariables);
+      const rightIndex = ActorOptimizeQueryOperationFilterEqualityJoin
+        .getEntryIndex(entryVariables, right, entryCertainVariables);
       if (leftIndex >= 0 && rightIndex >= 0 && groups[leftIndex] !== groups[rightIndex]) {
         const key = createKeyVariable();
         entries[leftIndex] = ActorOptimizeQueryOperationFilterEqualityJoin
           .bindKey(entries[leftIndex], key, left, algebraFactory);
         entries[rightIndex] = ActorOptimizeQueryOperationFilterEqualityJoin
           .bindKey(entries[rightIndex], key, right, algebraFactory);
-        entryVariables[leftIndex].add(key.value);
-        entryVariables[rightIndex].add(key.value);
+        for (const index of [ leftIndex, rightIndex ]) {
+          entryVariables[index].add(key.value);
+          entryCertainVariables[index].add(key.value);
+        }
         mergeGroups(groups[leftIndex], groups[rightIndex]);
         modified = true;
       }
@@ -179,16 +194,27 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
   }
 
   /**
-   * Find the join entry that binds all variables of an expression.
-   * @param entryVariables The names of the variables of each join entry.
+   * Find the join entry that binds all variables of an expression to the same values as the join,
+   * so the expression can be bound within that entry.
+   * @param entryVariables The names of the variables each join entry may bind.
    * @param expression An expression.
+   * @param entryCertainVariables The names of the variables each join entry binds in every solution.
    * @return The index of the entry, or -1 if no single entry binds all variables, or the expression has none.
    */
-  public static getEntryIndex(entryVariables: Set<string>[], expression: Algebra.Expression): number {
-    const variables = getExpressionVariables(expression);
-    if (variables.length === 0) {
+  public static getEntryIndex(
+    entryVariables: Set<string>[],
+    expression: Algebra.Expression,
+    entryCertainVariables: Set<string>[] = [],
+  ): number {
+    const names = getExpressionVariables(expression).map(variable => variable.value);
+    if (names.length === 0) {
       return -1;
     }
-    return entryVariables.findIndex(names => variables.every(variable => names.has(variable.value)));
+    const seesJoinValues = seeJoinValues(
+      entryVariables.map((possible, index) => ({ possible, certain: entryCertainVariables[index] ?? new Set() })),
+      names,
+    );
+    return entryVariables
+      .findIndex((possible, index) => seesJoinValues[index] && names.every(name => possible.has(name)));
   }
 }

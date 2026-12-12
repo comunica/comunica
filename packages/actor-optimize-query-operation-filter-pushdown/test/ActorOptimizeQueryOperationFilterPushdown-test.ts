@@ -741,6 +741,15 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
       });
     });
 
+    describe('getPushableJoinEntries', () => {
+      it('should use the syntax of the entries by default', () => {
+        const pattern = AF.createPattern(DF.variable('x'), DF.namedNode('p'), DF.variable('y'));
+        const other = AF.createPattern(DF.variable('x'), DF.namedNode('q'), DF.variable('z'));
+        expect(actor.getPushableJoinEntries([ pattern ], [ pattern, other ], [ DF.variable('y') ]))
+          .toEqual([ pattern ]);
+      });
+    });
+
     describe('getOverlappingOperations', () => {
       it('should split entries by their in-scope variables by default', () => {
         const pattern = AF.createPattern(DF.variable('x'), DF.namedNode('p'), DF.variable('y'));
@@ -1480,20 +1489,31 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
             ) ]);
           });
 
-          it('is not pushed down when right variables intersect', async() => {
+          it('is pushed down when the intersecting right variables are certainly bound on the left', async() => {
             expect(filterPushdown(
               AF.createTermExpression(DF.variable('s')),
               AF.createLeftJoin(
                 AF.createPattern(DF.variable('s'), DF.variable('p'), DF.namedNode('o1')),
                 AF.createPattern(DF.variable('s'), DF.namedNode('p2'), DF.namedNode('o2')),
               ),
-            )).toEqual([ false, AF.createFilter(
-              AF.createLeftJoin(
+            )).toEqual([ true, AF.createLeftJoin(
+              AF.createFilter(
                 AF.createPattern(DF.variable('s'), DF.variable('p'), DF.namedNode('o1')),
-                AF.createPattern(DF.variable('s'), DF.namedNode('p2'), DF.namedNode('o2')),
+                AF.createTermExpression(DF.variable('s')),
               ),
-              AF.createTermExpression(DF.variable('s')),
+              AF.createPattern(DF.variable('s'), DF.namedNode('p2'), DF.namedNode('o2')),
             ) ]);
+          });
+
+          it('is not pushed down when right variables intersect variables the left may not bind', async() => {
+            const left = AF.createLeftJoin(
+              AF.createPattern(DF.variable('x'), DF.variable('p'), DF.namedNode('o1')),
+              AF.createPattern(DF.variable('x'), DF.namedNode('p1'), DF.variable('s')),
+            );
+            const right = AF.createPattern(DF.variable('s'), DF.namedNode('p2'), DF.namedNode('o2'));
+            const expression = AF.createTermExpression(DF.variable('s'));
+            expect(filterPushdown(expression, AF.createLeftJoin(left, right)))
+              .toEqual([ false, AF.createFilter(AF.createLeftJoin(left, right), expression) ]);
           });
         });
       });

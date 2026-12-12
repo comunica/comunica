@@ -1,3 +1,5 @@
+import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import { analyzeVariableNamesWithin, createSyntacticVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
 import type { MediatorMergeBindingsContext } from '@comunica/bus-merge-bindings-context';
 import type { MediatorQueryOperation } from '@comunica/bus-query-operation';
 import type {
@@ -16,6 +18,7 @@ import type {
   Bindings,
   BindingsStream,
   ComunicaDataFactory,
+  IActionContext,
   IJoinEntryWithMetadata,
   IQueryOperationResultBindings,
 } from '@comunica/types';
@@ -305,7 +308,37 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     };
   }
 
-  public static canBindWithOperation(operation: Algebra.Operation, boundVariables?: RDF.Variable[]): boolean {
+  /**
+   * Check if bindings of the given variables can be bound into the given operation,
+   * first by the syntax of the operation, then by the variables analysis in the context.
+   * @param operation The operation to bind into.
+   * @param boundVariables The variables of the bindings.
+   * @param context The action context.
+   * @return If either check allows binding.
+   */
+  public static async canBindWithOperationInContext(
+    operation: Algebra.Operation,
+    boundVariables: RDF.Variable[],
+    context: IActionContext,
+  ): Promise<boolean> {
+    return ActorRdfJoinMultiBind.canBindWithOperation(operation, boundVariables) ||
+      ActorRdfJoinMultiBind
+        .canBindWithOperation(operation, boundVariables, await analyzeVariableNamesWithin(operation, context));
+  }
+
+  /**
+   * Check if bindings of the given variables can be bound into the given operation:
+   * it may not contain extends or groups, nor left joins, minuses or filters whose results binding would change.
+   * @param operation The operation to bind into.
+   * @param boundVariables The variables of the bindings.
+   * @param variableNamesOf Gives the variable names of each operation within the given one.
+   * @return If binding is allowed.
+   */
+  public static canBindWithOperation(
+    operation: Algebra.Operation,
+    boundVariables?: RDF.Variable[],
+    variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
+  ): boolean {
     let valid = true;
     const boundVarNames = boundVariables ? boundVariables.map(v => v.value) : [];
 
@@ -326,13 +359,29 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
             return { shortcut: false };
           }
 
+          // Binding a variable the left side does not bind in every solution changes which right solutions match.
+          // The right side uses it through its in-scope variables, its expression, or a hoisted filter.
           const leftOp = op.input[0];
           const rightOp = op.input[1];
+          let rightVariables: RDF.Variable[];
+          try {
+            rightVariables = [
+              ...inScopeVariables(rightOp),
+              ...op.expression ? getExpressionVariables(op.expression) : [],
+              ...algebraUtils.isKnownOperation(rightOp, Algebra.Types.FILTER) &&
+                rightOp.metadata?.isHoistedLeftJoinFilter ?
+                getExpressionVariables(rightOp.expression) :
+                  [],
+            ];
+          } catch {
+            // Unknown expression types are considered unsafe
+            valid = false;
+            return { shortcut: true };
+          }
 
-          const leftVars = new Set(inScopeVariables(leftOp).map(v => v.value));
-          const rightVars = inScopeVariables(rightOp).map(v => v.value);
-
-          const conflict = rightVars.some(v => !leftVars.has(v) && boundVarNames.includes(v));
+          const leftCertainNames = variableNamesOf(leftOp).certain;
+          const conflict = rightVariables
+            .some(({ value }) => !leftCertainNames.has(value) && boundVarNames.includes(value));
           if (conflict) {
             valid = false;
             return { shortcut: true };
@@ -366,7 +415,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
           }
           // Also bind if the source operation is wrapped with a local FILTER
           if (!boundVariables || !(getOperationSource(op) ?? getOperationSource(op.input)) ||
-            ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(op, boundVarNames)) {
+            ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(op, boundVarNames, variableNamesOf)) {
             valid = false;
             return { shortcut: true };
           }
@@ -390,11 +439,16 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
 
   /**
    * Check if the expression of the given FILTER uses any of the given variables
-   * that are not in scope of the FILTER's input.
+   * that the FILTER's input does not bind in every solution.
    * @param filter A FILTER operation.
    * @param variableNames Variable names.
+   * @param variableNamesOf Gives the variable names of the FILTER's input.
    */
-  public static filterUsesOutOfScopeVariables(filter: Algebra.Filter, variableNames: string[]): boolean {
+  public static filterUsesOutOfScopeVariables(
+    filter: Algebra.Filter,
+    variableNames: string[],
+    variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
+  ): boolean {
     let expressionVariables: RDF.Variable[];
     try {
       expressionVariables = getExpressionVariables(filter.expression);
@@ -402,7 +456,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
       // Unknown expression types are considered unsafe
       return true;
     }
-    const inputVariableNames = new Set(inScopeVariables(filter.input).map(variable => variable.value));
+    const inputVariableNames = variableNamesOf(filter.input).certain;
     return expressionVariables
       .some(variable => variableNames.includes(variable.value) && !inputVariableNames.has(variable.value));
   }
@@ -449,8 +503,9 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
 
     // Reject binding on some operation types
     const boundVariables = metadatas[0].variables.map(variable => variable.variable);
-    if (remainingEntries
-      .some(entry => !ActorRdfJoinMultiBind.canBindWithOperation(entry.operation, boundVariables))) {
+    const canBindEntries = await Promise.all(remainingEntries.map(entry => ActorRdfJoinMultiBind
+      .canBindWithOperationInContext(entry.operation, boundVariables, action.context)));
+    if (canBindEntries.includes(false)) {
       return failTest(`Actor ${this.name} can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations`);
     }
 

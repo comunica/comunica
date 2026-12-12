@@ -1,4 +1,4 @@
-import { analyzeVariableNamesWithin } from '@comunica/bus-analyze-query-operation';
+import { analyzeVariableNamesOf } from '@comunica/bus-analyze-query-operation';
 import type {
   IActionOptimizeQueryOperation,
   IActorOptimizeQueryOperationOutput,
@@ -39,18 +39,18 @@ export class ActorOptimizeQueryOperationLeftjoinExpressionPushdown extends Actor
     operation = await algebraTransformer().transformNodeAsync(operation, {
       [Algebra.Types.LEFT_JOIN]: {
         transform: async(op: Algebra.LeftJoin) => {
-          // Try to push the expression to the right if it exclusively overlaps with that one.
+          // Try to push the expression to the right if the right-hand values of its variables are those it sees:
+          // each variable the left-hand side may bind is bound by the right-hand side in every solution.
           if (op.expression) {
             const variablesExpression = getExpressionVariables(op.expression);
-            const variableNamesOf = await analyzeVariableNamesWithin(op, action.context);
+            const variableNamesOf = await analyzeVariableNamesOf(op.input, action.context);
             const namesLeft = variableNamesOf(op.input[0]).possible;
-            const namesRight = variableNamesOf(op.input[1]).possible;
-            const intersectLeft = variablesExpression.some(variable => namesLeft.has(variable.value));
-            const intersectRight = variablesExpression.some(variable => namesRight.has(variable.value));
-            if (!intersectLeft && intersectRight) {
+            const { possible: namesRight, certain: namesRightCertain } = variableNamesOf(op.input[1]);
+            if (variablesExpression.every(({ value }) => !namesLeft.has(value) || namesRightCertain.has(value)) &&
+              variablesExpression.some(({ value }) => namesRight.has(value))) {
               self.logDebug(action.context, `Pushed down optional expression to right-hand operator`);
               // Mark as left join filter, so that bind-joins remain possible.
-              // This is safe, as the expression does not use any left-hand variables.
+              // This is safe, as the expression sees the same values on the right-hand side alone.
               const filter = algebraUtils.withMetadata(algebraFactory.createFilter(op.input[1], op.expression));
               filter.metadata.isHoistedLeftJoinFilter = true;
               return algebraFactory.createLeftJoin(op.input[0], filter);
@@ -67,6 +67,7 @@ export class ActorOptimizeQueryOperationLeftjoinExpressionPushdown extends Actor
 
   /**
    * Check if there is an overlap between the two given lists of variables.
+   * @deprecated Variables are now compared by name, through the variables analysis.
    * @param varsA A list of variables.
    * @param varsB A list of variables.
    */

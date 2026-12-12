@@ -105,17 +105,15 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
   /**
    * Send bindings to a target.
    *
-   * If all bindings bind the relevant variables of the target operation,
+   * If all bindings bind the relevant variables of the target operation to terms other than blank nodes,
    * this makes sure that only variables that are part of the bound operation
    * end up in the VALUES clauses.
    * Otherwise, the bindings are sent as a whole.
    *
    * Since blank nodes are scoped to sources,
-   * we don't send blank nodes bound to variables of the target operation.
-   * For blank nodes that are not bound to variables of the target operation,
-   * we will need to send them because we need to keep track of how they
-   * connect to the results on our end, even though the source won't need it,
-   * so we send dummy IRIs instead.
+   * we don't send bindings with blank nodes for variables the target operation binds in every solution.
+   * Other blank nodes are sent as dummy IRIs, as we need to keep track of how they connect to the results on our end:
+   * they match solutions that leave their variables unbound.
    */
   public static queryTarget(
     target: IBindTarget,
@@ -125,9 +123,11 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     dataFactory: ComunicaDataFactory,
   ): AsyncIterator<RDF.Bindings> {
     return new TransformIterator<RDF.Bindings>(async() => {
-      const variables = (await analyzeVariableNames(target.operation, context)).possible;
+      // A blank node can not match a variable the operation binds in every solution, as blank nodes are source-scoped.
+      // Where the operation may leave a variable unbound, a blank node of it is sent as a dummy IRI instead.
+      const { possible: variables, certain: certainVariables } = await analyzeVariableNames(target.operation, context);
       const bindingsWithoutBlankNodes = (await bindings.toArray()).filter(binding => ![ ...binding ]
-        .some(([ variable, term ]) => term.termType === 'BlankNode' && variables.has(variable.value)));
+        .some(([ variable, term ]) => term.termType === 'BlankNode' && certainVariables.has(variable.value)));
       if (bindingsWithoutBlankNodes.length === 0) {
         return new ArrayIterator<RDF.Bindings>([], { autoStart: false });
       }
@@ -138,7 +138,9 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
         .map(({ variable }) => variable)
         .filter(variable => variables.has(variable.value));
       const keys = bindingsWithoutBlankNodes.map(binding => ActorRdfJoinMultiBindSource.getKey(binding, keyVariables));
-      if (keys.every(Boolean)) {
+      const keysHaveBlankNodes = bindingsWithoutBlankNodes
+        .some(binding => keyVariables.some(variable => binding.get(variable)?.termType === 'BlankNode'));
+      if (keys.every(Boolean) && !keysHaveBlankNodes) {
         const bindingsByKey = new Map<string, RDF.Bindings[]>();
         const keyBindings: RDF.Bindings[] = [];
         for (const [ index, binding ] of bindingsWithoutBlankNodes.entries()) {

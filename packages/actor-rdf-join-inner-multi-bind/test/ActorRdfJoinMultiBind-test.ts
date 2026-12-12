@@ -1,3 +1,4 @@
+import { withAnalysisMediator } from '@comunica/bus-analyze-query-operation';
 import type { IActionQueryOperation } from '@comunica/bus-query-operation';
 import type { IActionRdfJoin } from '@comunica/bus-rdf-join';
 import { ActorRdfJoin } from '@comunica/bus-rdf-join';
@@ -173,6 +174,18 @@ IQueryOperationResultBindings
     });
 
     describe('static helper methods', () => {
+      describe('filterUsesOutOfScopeVariables', () => {
+        it('should detect expression variables the input does not bind syntactically by default', () => {
+          const filter = FACTORY.createFilter(
+            FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.namedNode('o')),
+            FACTORY.createTermExpression(DF.variable('b')),
+          );
+
+          expect(ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(filter, [ 'b' ])).toBe(true);
+          expect(ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(filter, [ 'a' ])).toBe(false);
+        });
+      });
+
       describe('canBindWithOperation', () => {
         describe('default without boundVariables', () => {
           it('should return true even with conflicting variables with LEFT_JOIN', () => {
@@ -236,6 +249,65 @@ IQueryOperationResultBindings
             const boundVariables = [ DF.variable('b') ];
 
             expect(ActorRdfJoinMultiBind.canBindWithOperation(leftJoinOp, boundVariables)).toBe(false);
+          });
+
+          it('should reject on a LEFT_JOIN of which the left side may not bind a bound variable', () => {
+            const left = FACTORY.createUnion([
+              FACTORY.createPattern(DF.variable('x'), DF.namedNode('p'), DF.variable('y')),
+              FACTORY.createPattern(DF.variable('x'), DF.namedNode('q'), DF.variable('v')),
+            ]);
+            const right = FACTORY.createPattern(DF.variable('x'), DF.namedNode('r'), DF.variable('v'));
+            expect(ActorRdfJoinMultiBind
+              .canBindWithOperation(FACTORY.createLeftJoin(left, right), [ DF.variable('v') ])).toBe(false);
+          });
+
+          it('should reject on a LEFT_JOIN of which the expression uses a bound variable', () => {
+            const left = FACTORY.createPattern(DF.variable('x'), DF.namedNode('p'), DF.variable('y'));
+            const right = FACTORY.createPattern(DF.variable('x'), DF.namedNode('r'), DF.variable('w'));
+            const expression = FACTORY.createOperatorExpression('=', [
+              FACTORY.createTermExpression(DF.variable('w')),
+              FACTORY.createTermExpression(DF.variable('v')),
+            ]);
+            expect(ActorRdfJoinMultiBind
+              .canBindWithOperation(FACTORY.createLeftJoin(left, right, expression), [ DF.variable('v') ])).toBe(false);
+          });
+
+          it('should reject on a LEFT_JOIN of which the hoisted filter uses a bound variable', () => {
+            const left = FACTORY.createPattern(DF.variable('x'), DF.namedNode('p'), DF.variable('y'));
+            const right = algebraUtils.withMetadata(FACTORY.createFilter(
+              FACTORY.createPattern(DF.variable('x'), DF.namedNode('r'), DF.variable('w')),
+              FACTORY.createTermExpression(DF.variable('v')),
+            ));
+            right.metadata.isHoistedLeftJoinFilter = true;
+            expect(ActorRdfJoinMultiBind
+              .canBindWithOperation(FACTORY.createLeftJoin(left, right), [ DF.variable('v') ])).toBe(false);
+          });
+
+          it('should reject on a LEFT_JOIN with an expression of an unknown type', () => {
+            const left = FACTORY.createPattern(DF.variable('x'), DF.namedNode('p'), DF.variable('y'));
+            const right = FACTORY.createPattern(DF.variable('x'), DF.namedNode('r'), DF.variable('w'));
+            const expression = <Algebra.Expression> <unknown> { type: 'expression', subType: 'unknown' };
+            expect(ActorRdfJoinMultiBind
+              .canBindWithOperation(FACTORY.createLeftJoin(left, right, expression), [ DF.variable('x') ])).toBe(false);
+          });
+
+          it('should allow binding in context if the analysis finds the left side binds a bound variable', async() => {
+            const left = FACTORY.createUnion([
+              FACTORY.createPattern(DF.variable('x'), DF.namedNode('p'), DF.variable('v')),
+              FACTORY.createPattern(DF.variable('x'), DF.namedNode('q'), DF.variable('v')),
+            ]);
+            const right = FACTORY.createPattern(DF.variable('x'), DF.namedNode('r'), DF.variable('v'));
+            const mediator: any = {
+              mediate: async() => ({ value: [{ variable: DF.variable('v'), canBeUndef: false }]}),
+            };
+            const leftJoin = FACTORY.createLeftJoin(left, right);
+            await expect(ActorRdfJoinMultiBind
+              .canBindWithOperationInContext(leftJoin, [ DF.variable('v') ], new ActionContext())).resolves.toBe(false);
+            await expect(ActorRdfJoinMultiBind.canBindWithOperationInContext(
+              leftJoin,
+              [ DF.variable('v') ],
+              withAnalysisMediator(new ActionContext(), mediator),
+            )).resolves.toBe(true);
           });
 
           it('should allow binding on a right stream with safe MINUS', () => {

@@ -112,6 +112,18 @@ describe('ActorRdfJoinEntriesSortFreeVariables', () => {
         .toEqual({ entries: [ evaluated, related, unrelated ]});
     });
 
+    it('should only consider certainly bound variables as constants in patterns', async() => {
+      const evaluated = entry(AF.createJoin([ pattern('?a', 'p', '?b') ]), true);
+      evaluated.metadata.variables = [
+        { variable: v('a'), canBeUndef: false },
+        { variable: v('b'), canBeUndef: true },
+      ];
+      const possiblyBound = entry(assignOperationSource(pattern('?b', '?q', '?d'), sourceA));
+      const certainlyBound = entry(assignOperationSource(pattern('?a', '?q', '?e'), sourceA));
+      await expect(actor.run({ entries: [ possiblyBound, certainlyBound, evaluated ], context })).resolves
+        .toEqual({ entries: [ evaluated, certainlyBound, possiblyBound ]});
+    });
+
     it('should prefer stars over other groups with equally selective patterns', async() => {
       const chain = entry(assignOperationSource(AF.createJoin([
         pattern('?enzyme', 'type', 'Enzyme'),

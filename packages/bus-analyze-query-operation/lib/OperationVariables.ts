@@ -1,4 +1,4 @@
-import type { IActionContext, IQueryOperationResult, MetadataVariable } from '@comunica/types';
+import type { BoundTermType, IActionContext, IQueryOperationResult, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { transformer } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
@@ -33,19 +33,43 @@ export function certainVariableNames(variables: MetadataVariable[]): Set<string>
 }
 
 /**
- * Marks the variables of a bindings stream that the analysis of its operation finds certainly bound as such.
+ * Narrows the variables of a bindings stream with the analysis of its operation.
  * @param variables The variables of the bindings stream.
  * @param analyzedVariables The variables of its operation, as `PROPERTY_VARIABLES` computes them.
- * @return The variables, each possibly undefined only if both allow it.
+ * @return The variables, each possibly undefined only if both allow it, and bound to the term types both allow.
  */
 export function tightenVariables(
   variables: MetadataVariable[],
   analyzedVariables: MetadataVariable[],
 ): MetadataVariable[] {
-  const certainNames = certainVariableNames(analyzedVariables);
-  return variables.map(variable => variable.canBeUndef && certainNames.has(variable.variable.value) ?
-      { ...variable, canBeUndef: false } :
-    variable);
+  const analyzedPerName = new Map(analyzedVariables.map(analyzed => [ analyzed.variable.value, analyzed ]));
+  return variables.map((variable) => {
+    const analyzed = analyzedPerName.get(variable.variable.value);
+    if (!analyzed) {
+      return variable;
+    }
+    const canBeUndef = variable.canBeUndef && analyzed.canBeUndef;
+    const termTypes = intersectTermTypes(variable.termTypes, analyzed.termTypes);
+    return canBeUndef === variable.canBeUndef && termTypes === variable.termTypes ?
+      variable :
+        { ...variable, canBeUndef, termTypes };
+  });
+}
+
+/**
+ * The term types both given term types allow.
+ * @param termTypes Term types, undefined for any.
+ * @param otherTermTypes Other term types, undefined for any.
+ * @return The shared term types, the first given ones if the other ones allow all of them.
+ */
+function intersectTermTypes(
+  termTypes: BoundTermType[] | undefined,
+  otherTermTypes: BoundTermType[] | undefined,
+): BoundTermType[] | undefined {
+  if (!otherTermTypes || termTypes?.every(termType => otherTermTypes.includes(termType))) {
+    return termTypes;
+  }
+  return termTypes ? termTypes.filter(termType => otherTermTypes.includes(termType)) : otherTermTypes;
 }
 
 /**

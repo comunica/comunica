@@ -61,7 +61,15 @@ describe('OperationVariables', () => {
       expect(tightenVariables(
         [ variable('x', true), variable('y', true), variable('z', false) ],
         [ variable('x', false, [ 'Literal' ]), variable('y', true), variable('z', true) ],
-      )).toStrictEqual([ variable('x', false), variable('y', true), variable('z', false) ]);
+      )).toStrictEqual([ variable('x', false, [ 'Literal' ]), variable('y', true), variable('z', false) ]);
+    });
+
+    it('should narrow the term types to those both allow', () => {
+      const unchanged = variable('x', true, [ 'NamedNode' ]);
+      expect(tightenVariables(
+        [ unchanged, variable('y', true, [ 'NamedNode', 'Literal' ]), variable('z', true, [ 'Literal' ]) ],
+        [ variable('x', true, [ 'NamedNode', 'Literal' ]), variable('y', true, [ 'Literal' ]), variable('z', true) ],
+      )).toStrictEqual([ unchanged, variable('y', true, [ 'Literal' ]), variable('z', true, [ 'Literal' ]) ]);
     });
 
     it('should keep variables the analysis does not find', () => {

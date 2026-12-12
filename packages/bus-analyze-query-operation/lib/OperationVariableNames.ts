@@ -67,6 +67,27 @@ export async function analyzeVariableNames(
 }
 
 /**
+ * Analyzes the variable names of the given operations, for synchronous lookups.
+ * Without an analysis mediator in the context, the lookup falls back to the syntax of each operation.
+ * @param operations The operations.
+ * @param context The action context.
+ * @return The lookup, for the given operations.
+ */
+export async function analyzeVariableNamesOf(
+  operations: Algebra.Operation[],
+  context: IActionContext,
+): Promise<OperationVariableNamesLookup> {
+  if (!context.has(KEY_CONTEXT_ANALYSIS_MEDIATOR)) {
+    return createSyntacticVariableNamesLookup();
+  }
+  const namesPerOperation = new Map(await Promise.all(operations.map(async operation => <const> [
+    operation,
+    await analyzeVariableNames(operation, context),
+  ])));
+  return operation => namesPerOperation.get(operation)!;
+}
+
+/**
  * Analyzes the variable names of every operation within the given one, itself included, for synchronous lookups.
  * Without an analysis mediator in the context, the lookup falls back to the syntax of each operation.
  * @param operation The operation.
@@ -85,9 +106,24 @@ export async function analyzeVariableNamesWithin(
   for (const subOperation of operations) {
     operations.push(...algebraUtils.getSubOperations(subOperation));
   }
-  const namesPerOperation = new Map(await Promise.all(operations.map(async subOperation => <const> [
-    subOperation,
-    await analyzeVariableNames(subOperation, context),
-  ])));
-  return subOperation => namesPerOperation.get(subOperation)!;
+  return analyzeVariableNamesOf(operations, context);
+}
+
+/**
+ * Determines, for each join entry, if it sees the same values for the given variables as the join:
+ * each variable is either bound by the entry in every solution, or not bound by any other entry.
+ * A filter on the variables can then be applied to that entry instead of the join.
+ * @param entries The variable names of the join entries.
+ * @param variableNames The names of the variables.
+ * @return For each entry, if it sees the values of the join.
+ */
+export function seeJoinValues(entries: IOperationVariableNames[], variableNames: string[]): boolean[] {
+  const entryCountPerVariableName = new Map<string, number>();
+  for (const { possible } of entries) {
+    for (const name of possible) {
+      entryCountPerVariableName.set(name, (entryCountPerVariableName.get(name) ?? 0) + 1);
+    }
+  }
+  return entries.map(({ possible, certain }) => variableNames.every(name => certain.has(name) ||
+    (entryCountPerVariableName.get(name) ?? 0) === (possible.has(name) ? 1 : 0)));
 }

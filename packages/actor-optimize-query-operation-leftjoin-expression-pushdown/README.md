@@ -3,8 +3,8 @@
 [![npm version](https://badge.fury.io/js/%40comunica%2Factor-optimize-query-operation-leftjoin-expression-pushdown.svg)](https://www.npmjs.com/package/@comunica/actor-optimize-query-operation-leftjoin-expression-pushdown)
 
 An [Optimize Query Operation](https://github.com/comunica/comunica/tree/master/packages/bus-optimize-query-operation) actor
-that pushes down expressions in left joins into either the left-hand or right-hand operator
-if it overlaps with just one of them.
+that pushes down expressions in left joins into the right-hand operator,
+if each expression variable the left-hand operator may bind is bound by the right-hand operator in every solution.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).

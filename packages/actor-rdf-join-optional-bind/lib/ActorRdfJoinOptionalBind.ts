@@ -123,8 +123,8 @@ export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
     // Reject binding on some operation types (including when reachable through e.g. a Project or Filter wrapper)
     const boundVariables = metadatas[0].variables.map(({ variable }) => variable);
     const bindOperation = ActorRdfJoinOptionalBind.getBindOperation(action);
-    if (!ActorRdfJoinMultiBind.canBindWithOperation(bindOperation, boundVariables)) {
-      return failTest(`Actor ${this.name} can not bind on Extend, Group, or conflicting LeftJoin/Minus operations`);
+    if (!await ActorRdfJoinMultiBind.canBindWithOperationInContext(bindOperation, boundVariables, action.context)) {
+      return failTest(`Actor ${this.name} can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations`);
     }
 
     // Determine selectivity of join

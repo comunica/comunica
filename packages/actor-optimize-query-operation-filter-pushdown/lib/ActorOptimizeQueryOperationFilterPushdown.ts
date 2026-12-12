@@ -2,6 +2,7 @@ import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-o
 import {
   analyzeVariableNamesWithin,
   createSyntacticVariableNamesLookup,
+  seeJoinValues,
 } from '@comunica/bus-analyze-query-operation';
 import type {
   IActionOptimizeQueryOperation,
@@ -305,7 +306,8 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
     index: number,
     expressionVariables: RDF.Variable[],
   ): boolean {
-    return this.getPushableJoinEntries([ inputs[index] ], inputs, expressionVariables).length > 0;
+    const variableNamesOf = createSyntacticVariableNamesLookup();
+    return seeJoinValues(inputs.map(variableNamesOf), expressionVariables.map(variable => variable.value))[index];
   }
 
   /**
@@ -324,17 +326,12 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
     expressionVariables: RDF.Variable[],
     variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
   ): Algebra.Operation[] {
-    const entryCountPerVariableName = new Map<string, number>();
-    for (const input of inputs) {
-      for (const name of variableNamesOf(input).possible) {
-        entryCountPerVariableName.set(name, (entryCountPerVariableName.get(name) ?? 0) + 1);
-      }
-    }
-    return candidates.filter((candidate) => {
-      const { possible, certain } = variableNamesOf(candidate);
-      return expressionVariables.every(({ value }) => certain.has(value) ||
-        (entryCountPerVariableName.get(value) ?? 0) === (possible.has(value) ? 1 : 0));
-    });
+    const seesJoinValues = seeJoinValues(
+      inputs.map(variableNamesOf),
+      expressionVariables.map(variable => variable.value),
+    );
+    const pushable = new Set(inputs.filter((_, index) => seesJoinValues[index]));
+    return candidates.filter(candidate => pushable.has(candidate));
   }
 
   /**
@@ -508,9 +505,10 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
     }
     if (isKnownOperation(operation, Algebra.Types.LEFT_JOIN)) {
       if (this.pushIntoLeftJoins) {
+        // Push into the left entry if the optional part can not change the values of the variables
+        const leftNames = variableNamesOf(operation.input[0]).certain;
         const rightNames = variableNamesOf(operation.input[1]).possible;
-        if (!expressionVariables.some(variable => rightNames.has(variable.value))) {
-          // If filter *only* applies to left entry of optional, push it down into that.
+        if (expressionVariables.every(({ value }) => leftNames.has(value) || !rightNames.has(value))) {
           this.logDebug(context, `Push down filter into left join`);
           return [ true, factory.createLeftJoin(
             pushdownInto(operation.input[0]),
