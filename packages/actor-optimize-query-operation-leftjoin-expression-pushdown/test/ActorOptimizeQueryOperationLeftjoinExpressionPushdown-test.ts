@@ -1,5 +1,7 @@
+import { withAnalysisMediator } from '@comunica/bus-analyze-query-operation';
 import { KeysInitQuery } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
+import type { Algebra } from '@comunica/utils-algebra';
 import { AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorOptimizeQueryOperationLeftjoinExpressionPushdown } from '..';
@@ -153,6 +155,33 @@ describe('ActorOptimizeQueryOperationLeftjoinExpressionPushdown', () => {
           operation: operationIn,
         });
         expect(operationOut).toEqual(operationIn);
+      });
+
+      it('for an operation with leftjoin that the analysis in the context finds to overlap only right', async() => {
+        const left = AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'));
+        const right = AF.createPattern(DF.variable('s'), DF.namedNode('q'), DF.variable('o'));
+        const expression = AF.createTermExpression(DF.variable('o'));
+        const mediator: any = {
+          mediate: async({ operation }: { operation: Algebra.Operation }) => ({
+            value: algebraUtils.areOperationsEqual(operation, left) ?
+                [{ variable: DF.variable('s'), canBeUndef: false }] :
+              undefined,
+          }),
+        };
+        const { operation: operationOut } = await actor.run({
+          context: withAnalysisMediator(new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }), mediator),
+          operation: AF.createLeftJoin(left, right, expression),
+        });
+        const filter = algebraUtils.withMetadata(AF.createFilter(right, expression));
+        filter.metadata.isHoistedLeftJoinFilter = true;
+        expect(operationOut).toEqual(AF.createLeftJoin(left, filter));
+      });
+    });
+
+    describe('variablesIntersect', () => {
+      it('should check if two lists of variables share a variable', () => {
+        expect(actor.variablesIntersect([ DF.variable('a') ], [ DF.variable('b'), DF.variable('a') ])).toBe(true);
+        expect(actor.variablesIntersect([ DF.variable('a') ], [ DF.variable('b') ])).toBe(false);
       });
     });
   });

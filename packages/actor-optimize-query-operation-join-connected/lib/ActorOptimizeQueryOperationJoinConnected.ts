@@ -1,3 +1,5 @@
+import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import { analyzeVariableNamesWithin, createSyntacticVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
 import type {
   IActionOptimizeQueryOperation,
   IActorOptimizeQueryOperationOutput,
@@ -7,7 +9,7 @@ import { KeysInitQuery } from '@comunica/context-entries';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
 import type { ComunicaDataFactory } from '@comunica/types';
-import { Algebra, algebraUtils, AlgebraFactory } from '@comunica/utils-algebra';
+import { Algebra, algebraTransformer, algebraUtils, AlgebraFactory } from '@comunica/utils-algebra';
 
 /**
  * A comunica Join Connected Optimize Query Operation Actor.
@@ -21,9 +23,10 @@ export class ActorOptimizeQueryOperationJoinConnected extends ActorOptimizeQuery
     const dataFactory: ComunicaDataFactory = action.context.getSafe(KeysInitQuery.dataFactory);
     const factory = new AlgebraFactory(dataFactory);
 
-    const operation = algebraUtils.mapOperation(action.operation, {
+    const operation = await algebraTransformer().transformNodeAsync(action.operation, {
       [Algebra.Types.JOIN]: {
-        transform: op => ActorOptimizeQueryOperationJoinConnected.cluster(op, factory),
+        transform: async(op: Algebra.Join) => ActorOptimizeQueryOperationJoinConnected
+          .cluster(op, factory, await analyzeVariableNamesWithin(op, action.context)),
       },
     });
     return { operation, context: action.context };
@@ -33,14 +36,18 @@ export class ActorOptimizeQueryOperationJoinConnected extends ActorOptimizeQuery
    * Iteratively cluster join entries based on their overlapping variables.
    * @param op A join operation.
    * @param factory An algebra factory.
+   * @param variableNamesOf Gives the variable names of each operation within the join.
    */
-  public static cluster(op: Algebra.Join, factory: AlgebraFactory): Algebra.Operation {
+  public static cluster(
+    op: Algebra.Join,
+    factory: AlgebraFactory,
+    variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
+  ): Algebra.Operation {
     // Initialize each entry to be in a separate cluster, after flattening nested joins
     const initialClusters: IJoinCluster[] = op.input
       .flatMap(subOp => algebraUtils.isKnownOperation(subOp, Algebra.Types.JOIN) ? subOp.input : [ subOp ])
       .map(subOp => ({
-        inScopeVariables: Object.fromEntries(algebraUtils.inScopeVariables(subOp)
-          .map(variable => [ variable.value, true ])),
+        inScopeVariables: Object.fromEntries([ ...variableNamesOf(subOp).possible ].map(name => [ name, true ])),
         entries: [ subOp ],
       }));
 
@@ -114,7 +121,7 @@ export class ActorOptimizeQueryOperationJoinConnected extends ActorOptimizeQuery
  */
 export interface IJoinCluster {
   /**
-   * Union of all variables in scope within the join entries.
+   * Union of the names of all variables the join entries may bind.
    */
   inScopeVariables: Record<string, boolean>;
   /**

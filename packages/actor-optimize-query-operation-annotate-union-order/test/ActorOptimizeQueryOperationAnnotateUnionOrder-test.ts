@@ -1,7 +1,8 @@
+import { withAnalysisMediator } from '@comunica/bus-analyze-query-operation';
 import { ActionContext, Bus } from '@comunica/core';
 import type { IActionContext } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
-import { AlgebraFactory } from '@comunica/utils-algebra';
+import { AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorOptimizeQueryOperationAnnotateUnionOrder } from '../lib/ActorOptimizeQueryOperationAnnotateUnionOrder';
 import '@comunica/utils-jest';
@@ -136,5 +137,28 @@ describe('ActorOptimizeQueryOperationAnnotateUnionOrder', () => {
     const operation = await run(factory.createUnion([ inner, pattern('m', 'other', 'c') ]));
     expect(operation.input[0].input[0].metadata).toEqual({ orderUseful: [ 'm' ]});
     expect(operation.metadata).toBeUndefined();
+  });
+
+  it('should annotate with the variables the analysis in the context finds', async() => {
+    const union = factory.createUnion([ pattern('s', 'p0', 'o'), pattern('s', 'p1', 'o') ]);
+    const mediator: any = {
+      mediate: async({ operation }: { operation: Algebra.Operation }) => ({
+        value: (algebraUtils.areOperationsEqual(operation, union) ? [ 's' ] : [ 's', 'o' ]).map(name => ({
+          variable: DF.variable(name),
+          canBeUndef: false,
+        })),
+      }),
+    };
+    context = withAnalysisMediator(context, mediator);
+    const operation = await run(factory.createJoin([ union, pattern('s', 'q', 'o') ]));
+    expect(operation.input[0].metadata).toEqual({ orderUseful: [ 's' ]});
+  });
+
+  it('should annotate with the in-scope variables when called without a lookup', () => {
+    const union = factory.createUnion([ pattern('s', 'p0', 'o'), pattern('s', 'p1', 'o') ]);
+    expect(ActorOptimizeQueryOperationAnnotateUnionOrder.annotate(factory.createJoin([ union, pattern('s', 'q', 'x') ]))
+      .input[0].metadata).toEqual({ orderUseful: [ 's' ]});
+    expect(ActorOptimizeQueryOperationAnnotateUnionOrder.annotateOrderPreserving(union, [ 's' ]).metadata)
+      .toEqual({ orderUseful: [ 's' ]});
   });
 });

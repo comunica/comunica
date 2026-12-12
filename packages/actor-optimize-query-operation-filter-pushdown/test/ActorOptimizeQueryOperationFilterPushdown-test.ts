@@ -1,5 +1,5 @@
 import { QuerySourceSparql } from '@comunica/actor-query-source-identify-hypermedia-sparql';
-import { withAnalysisMediator } from '@comunica/bus-analyze-query-operation';
+import { analyzeVariableNamesWithin, withAnalysisMediator } from '@comunica/bus-analyze-query-operation';
 import { KeysInitQuery } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
 import type { IQuerySourceWrapper } from '@comunica/types';
@@ -725,7 +725,7 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
     });
 
     describe('bindsSharedVariables', () => {
-      it('should use getBoundVariableNames by default', () => {
+      it('should check if a join entry binds the variables that other entries bind', () => {
         const optional = AF.createLeftJoin(
           AF.createPattern(DF.variable('x'), DF.namedNode('q'), DF.variable('c')),
           AF.createPattern(DF.variable('c'), DF.namedNode('r'), DF.variable('d')),
@@ -734,12 +734,19 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
         expect(actor.bindsSharedVariables([ pattern, optional ], 0, [ DF.variable('d') ])).toBe(true);
         expect(actor.bindsSharedVariables([ pattern, optional ], 1, [ DF.variable('d') ])).toBe(false);
       });
+
+      it('should accept variables that no join entry binds', () => {
+        const pattern = AF.createPattern(DF.variable('x'), DF.namedNode('p'), DF.variable('y'));
+        expect(actor.bindsSharedVariables([ pattern ], 0, [ DF.variable('d') ])).toBe(true);
+      });
     });
 
-    describe('getCertainVariableNamesLookup', () => {
-      it('should fall back to getBoundVariableNames without analysis in the context', async() => {
-        await expect(actor.getCertainVariableNamesLookup(AF.createNop(), new ActionContext())).resolves
-          .toBe(algebraUtils.getBoundVariableNames);
+    describe('getOverlappingOperations', () => {
+      it('should split entries by their in-scope variables by default', () => {
+        const pattern = AF.createPattern(DF.variable('x'), DF.namedNode('p'), DF.variable('y'));
+        const other = AF.createPattern(DF.variable('z'), DF.namedNode('p'), DF.variable('w'));
+        expect((<any> actor).getOverlappingOperations(AF.createJoin([ pattern, other ]), [ DF.variable('y') ]))
+          .toEqual({ fullyOverlapping: [ pattern ], partiallyOverlapping: [], notOverlapping: [ other ]});
       });
     });
 
@@ -1040,11 +1047,37 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
             join,
             AF,
             context,
-            await actor.getCertainVariableNamesLookup(join, context),
+            await analyzeVariableNamesWithin(join, context),
           )).toEqual([ true, AF.createJoin([
             AF.createFilter(pattern, expression),
             AF.createUnion([ AF.createFilter(branch1, expression), AF.createFilter(branch2, expression) ]),
           ]) ]);
+        });
+
+        it('is pushed down into an entry if the analysis finds that no other entry binds the variables', async() => {
+          const optional = AF.createLeftJoin(
+            AF.createPattern(DF.variable('x'), DF.namedNode('q'), DF.variable('c')),
+            AF.createPattern(DF.variable('c'), DF.namedNode('r'), DF.variable('d')),
+          );
+          const values = AF.createValues([ DF.variable('x'), DF.variable('d') ], [{ x: DF.namedNode('a') }]);
+          const join = AF.createJoin([ optional, values ]);
+          const mediator: any = {
+            mediate: async({ operation }: { operation: Algebra.Operation }) => ({
+              value: operation === values ?
+                  [{ variable: DF.variable('x'), canBeUndef: false }] :
+                  [{ variable: DF.variable('d'), canBeUndef: true }],
+            }),
+          };
+          const context = withAnalysisMediator(new ActionContext(), mediator);
+          const expression = AF.createTermExpression(DF.variable('d'));
+          expect(actor.filterPushdown(
+            expression,
+            [ DF.variable('d') ],
+            join,
+            AF,
+            context,
+            await analyzeVariableNamesWithin(join, context),
+          )).toEqual([ true, AF.createJoin([ AF.createJoin([ AF.createFilter(optional, expression) ]), values ]) ]);
         });
 
         it('is kept over the overlapping entries if none binds the variables that other entries bind', async() => {

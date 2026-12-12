@@ -1,3 +1,4 @@
+import { analyzeVariableNamesWithin } from '@comunica/bus-analyze-query-operation';
 import type {
   IActionOptimizeQueryOperation,
   IActorOptimizeQueryOperationOutput,
@@ -8,7 +9,7 @@ import { KeysInitQuery } from '@comunica/context-entries';
 import type { TestResult, IActorTest } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
 import type { ComunicaDataFactory } from '@comunica/types';
-import { Algebra, AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
+import { Algebra, AlgebraFactory, algebraTransformer, algebraUtils } from '@comunica/utils-algebra';
 import { getExpressionVariables } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 
@@ -35,16 +36,17 @@ export class ActorOptimizeQueryOperationLeftjoinExpressionPushdown extends Actor
     // eslint-disable-next-line ts/no-this-alias
     const self = this;
     // TODO: pass algebraFactory when traqula supports this.
-    operation = algebraUtils.mapOperation(operation, {
+    operation = await algebraTransformer().transformNodeAsync(operation, {
       [Algebra.Types.LEFT_JOIN]: {
-        transform: (op: Algebra.LeftJoin) => {
+        transform: async(op: Algebra.LeftJoin) => {
           // Try to push the expression to the right if it exclusively overlaps with that one.
           if (op.expression) {
             const variablesExpression = getExpressionVariables(op.expression);
-            const variablesLeft = algebraUtils.inScopeVariables(op.input[0]);
-            const variablesRight = algebraUtils.inScopeVariables(op.input[1]);
-            const intersectLeft = self.variablesIntersect(variablesExpression, variablesLeft);
-            const intersectRight = self.variablesIntersect(variablesExpression, variablesRight);
+            const variableNamesOf = await analyzeVariableNamesWithin(op, action.context);
+            const namesLeft = variableNamesOf(op.input[0]).possible;
+            const namesRight = variableNamesOf(op.input[1]).possible;
+            const intersectLeft = variablesExpression.some(variable => namesLeft.has(variable.value));
+            const intersectRight = variablesExpression.some(variable => namesRight.has(variable.value));
             if (!intersectLeft && intersectRight) {
               self.logDebug(action.context, `Pushed down optional expression to right-hand operator`);
               // Mark as left join filter, so that bind-joins remain possible.

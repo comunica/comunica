@@ -1,3 +1,5 @@
+import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import { analyzeVariableNamesWithin, createSyntacticVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
 import type {
   IActionOptimizeQueryOperation,
   IActorOptimizeQueryOperationOutput,
@@ -8,7 +10,14 @@ import { KeysInitQuery } from '@comunica/context-entries';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
 import type { ComunicaDataFactory } from '@comunica/types';
-import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, isKnownSubType } from '@comunica/utils-algebra';
+import {
+  Algebra,
+  AlgebraFactory,
+  algebraTransformer,
+  algebraUtils,
+  isKnownOperation,
+  isKnownSubType,
+} from '@comunica/utils-algebra';
 import { getExpressionVariables, getOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 
@@ -48,10 +57,14 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
       return dataFactory.variable(name);
     };
 
-    const operation = algebraUtils.mapOperation(action.operation, {
+    const operation = await algebraTransformer().transformNodeAsync(action.operation, {
       [Algebra.Types.FILTER]: {
-        transform: (filter: Algebra.Filter) => ActorOptimizeQueryOperationFilterEqualityJoin
-          .joinOnEqualities(filter, algebraFactory, createKeyVariable),
+        transform: async(filter: Algebra.Filter) => ActorOptimizeQueryOperationFilterEqualityJoin.joinOnEqualities(
+          filter,
+          algebraFactory,
+          createKeyVariable,
+          await analyzeVariableNamesWithin(filter.input, action.context),
+        ),
       },
     });
     return { operation, context: action.context };
@@ -63,12 +76,14 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
    * @param filter A filter operation.
    * @param algebraFactory An algebra factory.
    * @param createKeyVariable A function that returns a new variable.
+   * @param variableNamesOf Gives the variable names of each operation within the input of the filter.
    * @return The rewritten operation, or the given filter if it can not be rewritten.
    */
   public static joinOnEqualities(
     filter: Algebra.Filter,
     algebraFactory: AlgebraFactory,
     createKeyVariable: () => RDF.Variable,
+    variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
   ): Algebra.Operation {
     // Bind joins can be applied on filters of a left join or of a source, but not on extends, so these are kept
     if (!isKnownOperation(filter.input, Algebra.Types.JOIN) || filter.metadata?.isHoistedLeftJoinFilter ||
@@ -77,8 +92,7 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
     }
 
     const entries = [ ...filter.input.input ];
-    const entryVariables = entries.map(entry => new Set(algebraUtils.inScopeVariables(entry)
-      .map(variable => variable.value)));
+    const entryVariables = entries.map(entry => new Set(variableNamesOf(entry).possible));
 
     // Group the entries that are joined with each other via shared variables
     const groups = entries.map((_, i) => i);
