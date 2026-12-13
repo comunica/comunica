@@ -5,6 +5,7 @@
 An [Optimize Query Operation](https://github.com/comunica/comunica/tree/master/packages/bus-optimize-query-operation) actor
 that pushes down expressions in left joins into the right-hand operator,
 if each expression variable the left-hand operator may bind is bound by the right-hand operator in every solution.
+It also rewrites a left join into an inner join if a filter over it needs a variable only the right-hand operator binds.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).

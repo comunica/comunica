@@ -1,4 +1,9 @@
-import { analyzeVariableNamesOf, seeJoinValues } from '@comunica/bus-analyze-query-operation';
+import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import {
+  analyzeVariableNamesOf,
+  createSyntacticVariableNamesLookup,
+  seeJoinValues,
+} from '@comunica/bus-analyze-query-operation';
 import type {
   IActionOptimizeQueryOperation,
   IActorOptimizeQueryOperationOutput,
@@ -10,7 +15,7 @@ import type { TestResult, IActorTest } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
 import type { ComunicaDataFactory } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraTransformer, algebraUtils } from '@comunica/utils-algebra';
-import { getExpressionVariables } from '@comunica/utils-query-operation';
+import { getExpressionVariables, getOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 
 /**
@@ -59,9 +64,48 @@ export class ActorOptimizeQueryOperationLeftjoinExpressionPushdown extends Actor
           return op;
         },
       },
+      [Algebra.Types.FILTER]: {
+        transform: async(filter: Algebra.Filter) => {
+          // A filter that needs a variable only the right-hand side binds drops the solutions without a match,
+          // so the left join is an inner join, which can be reordered and bound into
+          if (!algebraUtils.isKnownOperation(filter.input, Algebra.Types.LEFT_JOIN) ||
+            getOperationSource(filter.input)) {
+            return filter;
+          }
+          const leftJoin = filter.input;
+          const variableNamesOf = await analyzeVariableNamesOf([ filter, leftJoin, leftJoin.input[0] ], action.context);
+          if (!ActorOptimizeQueryOperationLeftjoinExpressionPushdown
+            .requiresRightVariable(filter, leftJoin, variableNamesOf)) {
+            return filter;
+          }
+          self.logDebug(action.context, `Rewrote optional to inner join, as a filter needs a right-hand variable`);
+          const join = algebraFactory.createJoin(leftJoin.input, false);
+          return algebraUtils.copyMetadata(algebraFactory.createFilter(
+            leftJoin.expression ? algebraFactory.createFilter(join, leftJoin.expression) : join,
+            filter.expression,
+          ), filter);
+        },
+      },
     });
 
     return { operation, context: action.context };
+  }
+
+  /**
+   * Check if a filter over a left join needs a variable bound that only the right-hand side of the left join binds.
+   * @param filter A filter over the left join.
+   * @param leftJoin The left join.
+   * @param variableNamesOf Gives the variable names of the filter, the left join, and its left-hand side.
+   * @return If the filter drops each solution without a match on the right-hand side.
+   */
+  public static requiresRightVariable(
+    filter: Algebra.Filter,
+    leftJoin: Algebra.LeftJoin,
+    variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
+  ): boolean {
+    const leftJoinCertain = variableNamesOf(leftJoin).certain;
+    const leftPossible = variableNamesOf(leftJoin.input[0]).possible;
+    return [ ...variableNamesOf(filter).certain ].some(name => !leftJoinCertain.has(name) && !leftPossible.has(name));
   }
 
   /**

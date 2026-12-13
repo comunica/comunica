@@ -154,6 +154,27 @@ IActorRdfJoinSelectivityOutput
   });
 
   describe('overlappingVariables', () => {
+    it('should leave out variables that an entry never binds', () => {
+      expect(ActorRdfJoin.overlappingVariables([
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 10 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: true, termTypes: []},
+            { variable: DF.variable('b'), canBeUndef: false },
+          ],
+        },
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 10 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: false },
+            { variable: DF.variable('b'), canBeUndef: false },
+          ],
+        },
+      ])).toEqual([{ variable: DF.variable('b'), canBeUndef: false }]);
+    });
+
     it('should return an empty array if there is no overlap', () => {
       expect(ActorRdfJoin.overlappingVariables([
         {

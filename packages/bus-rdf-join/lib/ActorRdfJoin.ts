@@ -118,6 +118,7 @@ TS
 
   /**
    * Returns an array containing all the variable names that occur in all bindings streams.
+   * A variable of no term types is never bound, so it constrains no join and is left out.
    * @param {MetadataBindings[]} metadatas An array of optional metadata objects for the entries.
    * @returns {RDF.Variable[]} An array of variables.
    */
@@ -125,6 +126,9 @@ TS
     const variablesIndexed: Record<string, { variable: RDF.Variable; canBeUndef: boolean; occurrences: number }> = {};
     for (const metadata of metadatas) {
       for (const variable of metadata.variables) {
+        if (variable.termTypes?.length === 0) {
+          continue;
+        }
         if (!variablesIndexed[variable.variable.value]) {
           variablesIndexed[variable.variable.value] = {
             variable: variable.variable,
