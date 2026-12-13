@@ -1,8 +1,11 @@
 import type { IActionContext, IQueryOperationResult, MetadataVariable } from '@comunica/types';
-import type { Algebra } from '@comunica/utils-algebra';
-import { transformer } from '@comunica/utils-algebra';
+import { Algebra, algebraUtils, transformer } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
-import { analyzeQueryOperation, KEY_CONTEXT_ANALYSIS_MEDIATOR } from './AnalyzeQueryOperation';
+import {
+  analyzeQueryOperation,
+  cacheQueryOperationProperty,
+  KEY_CONTEXT_ANALYSIS_MEDIATOR,
+} from './AnalyzeQueryOperation';
 import type { IQueryOperationProperty } from './QueryOperationProperty';
 import { narrowVariable, termTypesOfVariable } from './TermTypes';
 
@@ -81,12 +84,121 @@ export function tightenOutputVariables(
   }
   const metadata = output.metadata;
   output.metadata = async() => {
-    const [ bindingsMetadata, analyzedVariables ] = await Promise.all([
-      metadata(),
-      analyzeQueryOperation(mediator, PROPERTY_VARIABLES, operation, context),
-    ]);
+    const bindingsMetadata = await metadata();
+    // Only variables that may be undefined can be tightened, which saves analyzing most operations
+    if (bindingsMetadata.variables.every(({ canBeUndef }) => !canBeUndef)) {
+      return bindingsMetadata;
+    }
+    const analyzedVariables = await analyzeQueryOperation(mediator, PROPERTY_VARIABLES, operation, context);
     return { ...bindingsMetadata, variables: tightenVariables(bindingsMetadata.variables, analyzedVariables) };
   };
+}
+
+/**
+ * The operation types into which materializing bindings only substitutes the bound terms.
+ * An operation of only these types has the variables of the operation it is materialized from, minus the bound ones,
+ * as its solutions are those compatible with the bindings.
+ */
+const SUBSTITUTING_OPERATION_TYPES = new Set<string>([
+  Algebra.Types.BGP,
+  Algebra.Types.DISTINCT,
+  Algebra.Types.JOIN,
+  Algebra.Types.LEFT_JOIN,
+  Algebra.Types.MINUS,
+  Algebra.Types.NOP,
+  Algebra.Types.ORDER_BY,
+  Algebra.Types.PATH,
+  Algebra.Types.PATTERN,
+  Algebra.Types.REDUCED,
+  Algebra.Types.SLICE,
+  Algebra.Types.UNION,
+]);
+
+/**
+ * Whether each operation within the given one, itself included, is of a substituting type.
+ */
+const substitutingOperations = new WeakMap<Algebra.Operation, boolean>();
+
+/**
+ * Lets the cache in the context derive the variables of an operation with bindings materialized into it
+ * from those of the operation it is materialized from, for each operation within it that only had terms substituted,
+ * so that bind joins do not analyze every bound operation again.
+ * The operations within it are only compared once its variables are needed, as most bound operations never are.
+ * @param original The operation the bindings are materialized into.
+ * @param bound The materialized operation.
+ * @param boundVariableNames The names of the bound variables.
+ * @param context The action context.
+ */
+export function cacheBoundOperationVariables(
+  original: Algebra.Operation,
+  bound: Algebra.Operation,
+  boundVariableNames: ReadonlySet<string>,
+  context: IActionContext,
+): void {
+  const mediator = context.get(KEY_CONTEXT_ANALYSIS_MEDIATOR);
+  // Materialization keeps operations without bound variables as they are, which are analyzed as usual
+  if (mediator && original !== bound) {
+    const deriveVariables = (operation: Algebra.Operation) => async(): Promise<MetadataVariable[]> =>
+      (await analyzeQueryOperation(mediator, PROPERTY_VARIABLES, operation, context))
+        .filter(({ variable }) => !boundVariableNames.has(variable.value));
+    cacheQueryOperationProperty(PROPERTY_VARIABLES, bound, () => cacheSubstitutedVariables(
+      original,
+      bound,
+      deriveVariables,
+      context,
+    ) ?
+      deriveVariables(original)() :
+      undefined, context);
+  }
+}
+
+/**
+ * Caches the derived variables of each operation within the bound one that mirrors the original one,
+ * where both have the same shape of substituting types only.
+ * @param original An operation the bindings are materialized into.
+ * @param bound The operation at the same place in the materialized operation.
+ * @param deriveVariables Gives the function deriving the variables of a bound operation from its original one.
+ * @param context The action context.
+ * @return Whether the bound operation mirrors the original one.
+ */
+function cacheSubstitutedVariables(
+  original: Algebra.Operation,
+  bound: Algebra.Operation,
+  deriveVariables: (original: Algebra.Operation) => () => Promise<MetadataVariable[]>,
+  context: IActionContext,
+): boolean {
+  // Materialization keeps operations without bound variables as they are, which are cached already
+  if (original === bound) {
+    return isSubstitutingWithin(original);
+  }
+  const originalSubOperations = algebraUtils.getSubOperations(original);
+  const boundSubOperations = algebraUtils.getSubOperations(bound);
+  if (original.type !== bound.type || originalSubOperations.length !== boundSubOperations.length) {
+    return false;
+  }
+  let mirrors = SUBSTITUTING_OPERATION_TYPES.has(original.type);
+  for (const [ index, subOperation ] of originalSubOperations.entries()) {
+    mirrors = cacheSubstitutedVariables(subOperation, boundSubOperations[index], deriveVariables, context) && mirrors;
+  }
+  if (mirrors) {
+    cacheQueryOperationProperty(PROPERTY_VARIABLES, bound, deriveVariables(original), context);
+  }
+  return mirrors;
+}
+
+/**
+ * Whether an operation and each operation within it are of substituting types.
+ * @param operation The operation.
+ * @return Whether materializing bindings into it only substitutes terms.
+ */
+function isSubstitutingWithin(operation: Algebra.Operation): boolean {
+  let substituting = substitutingOperations.get(operation);
+  if (substituting === undefined) {
+    substituting = SUBSTITUTING_OPERATION_TYPES.has(operation.type) &&
+      algebraUtils.getSubOperations(operation).every(isSubstitutingWithin);
+    substitutingOperations.set(operation, substituting);
+  }
+  return substituting;
 }
 
 /**

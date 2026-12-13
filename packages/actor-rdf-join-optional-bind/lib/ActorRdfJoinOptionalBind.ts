@@ -76,6 +76,9 @@ export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
       true,
       algebraFactory,
       bindingsFactory,
+      undefined,
+      undefined,
+      action.context,
     );
 
     return {

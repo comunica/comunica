@@ -1,10 +1,16 @@
 import { ActionContext } from '@comunica/core';
 import type { IQueryOperationResult, IQueryOperationResultBindings, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
-import { AlgebraFactory } from '@comunica/utils-algebra';
+import { AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
-import { withAnalysisMediator } from '../lib/AnalyzeQueryOperation';
 import {
+  analyzeQueryOperation,
+  KEY_CONTEXT_ANALYSIS_CACHE,
+  withAnalysisCache,
+  withAnalysisMediator,
+} from '../lib/AnalyzeQueryOperation';
+import {
+  cacheBoundOperationVariables,
   certainVariableNames,
   indexVariables,
   PROPERTY_VARIABLES,
@@ -106,6 +112,18 @@ describe('OperationVariables', () => {
         .toEqual({ cardinality: 1, variables: [ variable('s', false), variable('o', true) ]});
     });
 
+    it('should not analyze the operation if every variable is certainly bound', async() => {
+      const analyzingMediator: any = { mediate: jest.fn() };
+      const bindingsMetadata = { cardinality: 1, variables: [ variable('s', false) ]};
+      const output = <IQueryOperationResultBindings> <unknown> {
+        type: 'bindings',
+        metadata: async() => bindingsMetadata,
+      };
+      tightenOutputVariables(output, operation, withAnalysisMediator(new ActionContext(), analyzingMediator));
+      await expect(output.metadata()).resolves.toBe(bindingsMetadata);
+      expect(analyzingMediator.mediate).not.toHaveBeenCalled();
+    });
+
     it('should keep the metadata without a mediator in the context', () => {
       const output = bindingsOutput();
       const metadata = output.metadata;
@@ -117,6 +135,85 @@ describe('OperationVariables', () => {
       const output: IQueryOperationResult = { type: 'void', execute: async() => {} };
       tightenOutputVariables(output, operation, withAnalysisMediator(new ActionContext(), mediator));
       expect(output).toEqual({ type: 'void', execute: expect.any(Function) });
+    });
+  });
+
+  describe('cacheBoundOperationVariables', () => {
+    const x = DF.variable('x');
+    const y = DF.variable('y');
+    const z = DF.variable('z');
+    const mediator: any = {
+      mediate: jest.fn(async({ operation }: { operation: Algebra.Operation }) => ({
+        value: algebraUtils.inScopeVariables(operation).map(name => variable(name.value, false)),
+      })),
+    };
+    let context: ActionContext;
+
+    beforeEach(() => {
+      mediator.mediate.mockClear();
+      context = <ActionContext> withAnalysisMediator(new ActionContext(), mediator);
+    });
+
+    function analyzedOperations(): Algebra.Operation[] {
+      return mediator.mediate.mock.calls.map(([{ operation }]: [{ operation: Algebra.Operation }]) => operation);
+    }
+
+    async function variablesOf(operation: Algebra.Operation): Promise<MetadataVariable[]> {
+      return analyzeQueryOperation(mediator, PROPERTY_VARIABLES, operation, context);
+    }
+
+    it('should derive the variables of a substituted operation and those within it from the original ones', async() => {
+      const original = AF.createJoin([
+        AF.createPattern(x, DF.namedNode('ex:p'), y),
+        AF.createPattern(y, DF.namedNode('ex:q'), z),
+      ]);
+      const bound = AF.createJoin([
+        AF.createPattern(DF.namedNode('ex:x'), DF.namedNode('ex:p'), y),
+        original.input[1],
+      ]);
+      cacheBoundOperationVariables(original, bound, new Set([ 'x' ]), context);
+      expect(mediator.mediate).not.toHaveBeenCalled();
+      await expect(variablesOf(bound)).resolves.toEqual([ variable('y', false), variable('z', false) ]);
+      await expect(variablesOf(bound.input[0])).resolves.toEqual([ variable('y', false) ]);
+      expect(analyzedOperations()).toEqual([ original, original.input[0] ]);
+    });
+
+    it('should not derive the variables of an operation of another shape or type', async() => {
+      const pattern = AF.createPattern(x, DF.namedNode('ex:p'), y);
+      const original = AF.createProject(AF.createJoin([ pattern ]), [ x, y ]);
+      const values = AF.createValues([ x ], [{ x: DF.namedNode('ex:x') }]);
+      const boundPattern = AF.createPattern(DF.namedNode('ex:x'), DF.namedNode('ex:p'), y);
+      const bound = AF.createProject(AF.createJoin([ values, boundPattern ]), [ x, y ]);
+      cacheBoundOperationVariables(original, bound, new Set([ 'x' ]), context);
+      cacheBoundOperationVariables(pattern, values, new Set([ 'x' ]), context);
+      await expect(variablesOf(bound)).resolves.toEqual([ variable('x', false), variable('y', false) ]);
+      await expect(variablesOf(values)).resolves.toEqual([ variable('x', false) ]);
+      expect(mediator.mediate).toHaveBeenCalledTimes(2);
+    });
+
+    it('should derive the variables within an operation of a non-substituting type once it is analyzed', async() => {
+      const pattern = AF.createPattern(x, DF.namedNode('ex:p'), y);
+      const boundPattern = AF.createPattern(DF.namedNode('ex:x'), DF.namedNode('ex:p'), y);
+      const original = AF.createDistinct(AF.createExtend(pattern, z, AF.createTermExpression(y)));
+      const bound = AF.createDistinct(AF.createExtend(boundPattern, z, AF.createTermExpression(y)));
+      cacheBoundOperationVariables(original, bound, new Set([ 'x' ]), context);
+      await variablesOf(bound);
+      await expect(variablesOf(boundPattern)).resolves.toEqual([ variable('y', false) ]);
+      expect(analyzedOperations()).toEqual([ bound, pattern ]);
+    });
+
+    it('should leave an operation that materializing kept as is', async() => {
+      const pattern = AF.createPattern(x, DF.namedNode('ex:p'), y);
+      cacheBoundOperationVariables(pattern, pattern, new Set([ 'z' ]), context);
+      expect(context.getSafe(KEY_CONTEXT_ANALYSIS_CACHE).size).toBe(0);
+    });
+
+    it('should do nothing without a mediator in the context', async() => {
+      const pattern = AF.createPattern(x, DF.namedNode('ex:p'), y);
+      const boundPattern = AF.createPattern(DF.namedNode('ex:x'), DF.namedNode('ex:p'), y);
+      const cached = <ActionContext> withAnalysisCache(new ActionContext());
+      cacheBoundOperationVariables(pattern, boundPattern, new Set([ 'x' ]), cached);
+      expect(cached.getSafe(KEY_CONTEXT_ANALYSIS_CACHE).size).toBe(0);
     });
   });
 });

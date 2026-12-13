@@ -1,4 +1,4 @@
-import { withAnalysisMediator } from '@comunica/bus-analyze-query-operation';
+import { analyzeQueryOperation, PROPERTY_VARIABLES, withAnalysisMediator } from '@comunica/bus-analyze-query-operation';
 import type { IActionQueryOperation } from '@comunica/bus-query-operation';
 import type { IActionRdfJoin } from '@comunica/bus-rdf-join';
 import { ActorRdfJoin } from '@comunica/bus-rdf-join';
@@ -1356,6 +1356,39 @@ IQueryOperationResultBindings
     });
 
     describe('createBindStream', () => {
+      it('derives the variables of bound operations from the given ones with a context', async() => {
+        const operation = FACTORY.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b'));
+        const mediator: any = {
+          mediate: jest.fn(async() => ({ value: [
+            { variable: DF.variable('a'), canBeUndef: false },
+            { variable: DF.variable('b'), canBeUndef: false },
+          ]})),
+        };
+        const analyzingContext = withAnalysisMediator(new ActionContext(), mediator);
+        const boundOperations: Algebra.Operation[] = [];
+        const stream = ActorRdfJoinMultiBind.createBindStream(
+          'depth-first',
+          new ArrayIterator<Bindings>([
+            BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]),
+          ], { autoStart: false }),
+          [ operation ],
+          async(operations: Algebra.Operation[]): Promise<any> => {
+            boundOperations.push(...operations);
+            return new ArrayIterator([], { autoStart: false });
+          },
+          false,
+          FACTORY,
+          BF,
+          undefined,
+          undefined,
+          analyzingContext,
+        );
+        await stream.toArray();
+        await expect(analyzeQueryOperation(mediator, PROPERTY_VARIABLES, boundOperations[0], analyzingContext))
+          .resolves.toEqual([{ variable: DF.variable('b'), canBeUndef: false }]);
+        expect(mediator.mediate).toHaveBeenCalledWith(expect.objectContaining({ operation }));
+      });
+
       it('binds bindings that agree on the variables of the operations', async() => {
         const operationBinder = jest.fn(async(boundOperations: Algebra.Operation[], bindings: Bindings): Promise<any> =>
           new ArrayIterator([

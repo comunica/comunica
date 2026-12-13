@@ -9,6 +9,7 @@ import type { IQueryOperationProperty } from '../lib';
 import {
   analyzeQueryOperation,
   analyzeQueryOperationInContext,
+  cacheQueryOperationProperty,
   KEY_CONTEXT_ANALYSIS_CACHE,
   KEY_CONTEXT_ANALYSIS_MEDIATOR,
   withAnalysisCache,
@@ -91,6 +92,37 @@ describe('AnalyzeQueryOperation', () => {
       await expect(analyzeQueryOperation(mediator, property, operation, cached)).resolves.toBe('computed');
       await expect(analyzeQueryOperation(mediator, otherProperty, operation, cached)).resolves.toBe('computed');
       expect(mediator.mediate).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('cacheQueryOperationProperty', () => {
+    const mediator: any = { mediate: jest.fn(async(action: object) => ({ ...action, value: 'computed' })) };
+
+    beforeEach(() => {
+      mediator.mediate.mockClear();
+    });
+
+    it('should let the cache compute the value with the given function on first use only', async() => {
+      const cached = withAnalysisCache(context);
+      const computeValue = jest.fn(async() => 'derived');
+      cacheQueryOperationProperty(property, operation, computeValue, cached);
+      expect(computeValue).not.toHaveBeenCalled();
+      await expect(analyzeQueryOperation(mediator, property, operation, cached)).resolves.toBe('derived');
+      await expect(analyzeQueryOperation(mediator, property, operation, cached)).resolves.toBe('derived');
+      expect(computeValue).toHaveBeenCalledTimes(1);
+      expect(mediator.mediate).not.toHaveBeenCalled();
+    });
+
+    it('should keep a value the cache has already', async() => {
+      const cached = withAnalysisCache(context);
+      await analyzeQueryOperation(mediator, property, operation, cached);
+      cacheQueryOperationProperty(property, operation, async() => 'derived', cached);
+      await expect(analyzeQueryOperation(mediator, property, operation, cached)).resolves.toBe('computed');
+    });
+
+    it('should do nothing without a cache', async() => {
+      cacheQueryOperationProperty(property, operation, async() => 'derived', context);
+      await expect(analyzeQueryOperation(mediator, property, operation, context)).resolves.toBe('computed');
     });
   });
 
