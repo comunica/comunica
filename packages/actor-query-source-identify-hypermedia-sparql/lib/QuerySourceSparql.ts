@@ -834,6 +834,7 @@ export class QuerySourceSparql implements IQuerySource {
 
   /**
    * Move filters out of the entries of a join, so that they apply to the whole join.
+   * TODO(next major): take the variable names of the entries from the variables analysis instead of their syntax.
    * @param algebraFactory The algebra factory.
    * @param join The join.
    * @param variables Variables that the moved filters may not use.
@@ -999,6 +1000,7 @@ export class QuerySourceSparql implements IQuerySource {
 
   /**
    * Check if the given operation may produce undefined values.
+   * TODO(next major): take the variables that may be undefined from the variables analysis instead of the syntax.
    * @param operation
    */
   public static getOperationUndefs(operation: Algebra.Operation): RDF.Variable[] {

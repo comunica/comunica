@@ -87,6 +87,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
 
   /**
    * Send a chunk of bindings to each target, and union the results.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param targets The targets.
    * @param chunk The bindings.
    * @param metadata The metadata of the bindings.
@@ -127,6 +128,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
    * we don't send bindings with blank nodes for variables the target operation binds in every solution.
    * Other blank nodes are sent as dummy IRIs, as we need to keep track of how they connect to the results on our end:
    * they match solutions that leave their variables unbound.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param target The target.
    * @param bindings The bindings.
    * @param metadata The metadata of the bindings.
@@ -235,6 +237,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
    * As the sources receive the distinct values of the variables of these operations,
    * a block holds the bindings of at most blockSize distinct values of these variables.
    * Bindings that do not bind all these variables count as distinct, as they are sent as a whole.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param bindings The bindings.
    * @param metadata The metadata of the bindings.
    * @param operations The operations to which the bindings will be sent.

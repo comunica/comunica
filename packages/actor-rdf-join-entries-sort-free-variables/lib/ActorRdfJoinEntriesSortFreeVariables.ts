@@ -113,6 +113,7 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
   /**
    * Estimate the cost of evaluating the given operation after operations that bound the given variables,
    * as a tuple that must be compared lexicographically.
+   * TODO(next major): make `certainlyBoundVariables` mandatory.
    * @param operation An operation.
    * @param boundVariables The variables bound by earlier operations.
    * @param variables The names of the variables of the operation.
@@ -181,6 +182,7 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
 
   /**
    * @deprecated Entries are sorted by the variables in their metadata.
+   * TODO(next major): remove.
    */
   public static addVariables(operation: Algebra.Operation, variables: Set<string>): void {
     for (const variable of ActorRdfJoinEntriesSortFreeVariables.getVariables(operation)) {

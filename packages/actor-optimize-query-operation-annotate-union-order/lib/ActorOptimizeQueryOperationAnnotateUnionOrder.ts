@@ -38,6 +38,7 @@ export class ActorOptimizeQueryOperationAnnotateUnionOrder extends ActorOptimize
 
   /**
    * Annotate unions in joins.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param join A join.
    * @param variableNamesOf Gives the variable names of each operation within the join.
    * @return The join with annotated inputs.
@@ -57,6 +58,7 @@ export class ActorOptimizeQueryOperationAnnotateUnionOrder extends ActorOptimize
 
   /**
    * Annotate unions with variables that are useful for order-based joins.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param operation An operation.
    * @param shared The names of the variables that the order of the output can be useful for.
    * @param variableNamesOf Gives the variable names of each operation within the given one.

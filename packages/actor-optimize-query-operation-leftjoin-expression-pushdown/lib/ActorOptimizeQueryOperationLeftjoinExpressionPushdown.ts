@@ -93,6 +93,7 @@ export class ActorOptimizeQueryOperationLeftjoinExpressionPushdown extends Actor
 
   /**
    * Check if a filter over a left join needs a variable bound that only the right-hand side of the left join binds.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param filter A filter over the left join.
    * @param leftJoin The left join.
    * @param variableNamesOf Gives the variable names of the filter, the left join, and its left-hand side.
@@ -111,6 +112,7 @@ export class ActorOptimizeQueryOperationLeftjoinExpressionPushdown extends Actor
   /**
    * Check if there is an overlap between the two given lists of variables.
    * @deprecated Variables are now compared by name, through the variables analysis.
+   * TODO(next major): remove.
    * @param varsA A list of variables.
    * @param varsB A list of variables.
    */

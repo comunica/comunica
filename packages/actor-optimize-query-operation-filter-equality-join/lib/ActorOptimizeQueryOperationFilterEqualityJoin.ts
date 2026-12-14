@@ -80,6 +80,7 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
   /**
    * Rewrite a filter over a join, so that the join entries that are only related via equalities in the filter
    * are joined on these equalities.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param filter A filter operation.
    * @param algebraFactory An algebra factory.
    * @param createKeyVariable A function that returns a new variable.
@@ -196,6 +197,7 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
    * @param expression An expression.
    * @return The index of the entry, or -1 if no single entry binds all variables, or the expression has none.
    * @deprecated Use `getSeeingEntryIndex`, which also checks that other entries can not change the values.
+   * TODO(next major): remove.
    */
   public static getEntryIndex(entryVariables: Set<string>[], expression: Algebra.Expression): number {
     const variables = getExpressionVariables(expression);

@@ -37,6 +37,7 @@ export class ActorOptimizeQueryOperationJoinConnected extends ActorOptimizeQuery
 
   /**
    * Iteratively cluster join entries based on their overlapping variables.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param op A join operation.
    * @param factory An algebra factory.
    * @param variableNamesOf Gives the variable names of each flattened entry of the join.

@@ -258,6 +258,7 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
 
   /**
    * Split the entries of a join or union by whether they may bind all, some, or none of the expression variables.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param operation The join or union.
    * @param expressionVariables The variables of an expression.
    * @param variableNamesOf Gives the variable names of each entry.
@@ -297,6 +298,7 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
    * Check if each expression variable either is bound by the given join entry in every solution,
    * or is not bound by the other join entries.
    * @deprecated Use `getPushableJoinEntries`, which checks all entries of a join at once.
+   * TODO(next major): remove.
    * @param inputs The entries of a join.
    * @param index The index of an entry.
    * @param expressionVariables The variables of an expression.
@@ -314,6 +316,7 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
    * Determine the join entries a filter over the join can be pushed into, as they see the same values
    * for its variables as the join: each variable is either bound by the entry in every solution,
    * or not bound by the other entries.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param candidates The entries to consider.
    * @param inputs All entries of the join.
    * @param expressionVariables The variables of the expression.
@@ -340,6 +343,7 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
    * and how this pushdown is done.
    * Filters are never voided when their variables do not occur in the operation,
    * as an expression over unbound variables can still reject solutions, e.g., by producing an error.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param expression An expression to push down.
    * @param expressionVariables The variables inside the given expression.
    * @param operation The operation to push down into.

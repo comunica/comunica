@@ -172,6 +172,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
    * Create a new bindings stream that takes every binding of the base stream
    * and binds it to the remaining patterns, evaluates those patterns, and emits all their bindings.
    *
+   * TODO(next major): make `context` mandatory.
    * @param bindOrder The order in which elements should be bound.
    * @param baseStream The base stream.
    * @param operations The operations to bind with each binding of the base stream.
@@ -342,6 +343,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
   /**
    * Check if bindings of the given variables can be bound into the given operation:
    * it may not contain extends or groups, nor left joins, minuses or filters whose results binding would change.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param operation The operation to bind into.
    * @param boundVariables The variables of the bindings.
    * @param variableNamesOf Gives the variable names of each operation within the given one.
@@ -456,6 +458,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
   /**
    * Check if the expression of the given FILTER uses any of the given variables
    * that the FILTER's input does not bind in every solution.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param filter A FILTER operation.
    * @param variableNames Variable names.
    * @param variableNamesOf Gives the variable names of the FILTER's input.
