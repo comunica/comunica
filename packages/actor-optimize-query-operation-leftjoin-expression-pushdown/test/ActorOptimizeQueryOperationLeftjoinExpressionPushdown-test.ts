@@ -43,6 +43,17 @@ describe('ActorOptimizeQueryOperationLeftjoinExpressionPushdown', () => {
       await expect(actor.test({ context: new ActionContext(), operation: AF.createNop() })).resolves.toPassTestVoid();
     });
 
+    function analysisContext(variablesPerOperation: [Algebra.Operation, MetadataVariable[]][]): ActionContext {
+      const mediator: any = {
+        mediate: async({ operation }: { operation: Algebra.Operation }) => ({
+          value: variablesPerOperation
+            .find(([ analyzed ]) => algebraUtils.areOperationsEqual(operation, analyzed))?.[1],
+        }),
+      };
+      const context = new ActionContext({ [KeysInitQuery.dataFactory.name]: DF });
+      return <ActionContext> withAnalysisMediator(context, mediator);
+    }
+
     describe('run', () => {
       it('for an operation without leftjoin', async() => {
         const operationIn = AF.createNop();
@@ -164,15 +175,8 @@ describe('ActorOptimizeQueryOperationLeftjoinExpressionPushdown', () => {
         const left = AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'));
         const right = AF.createPattern(DF.variable('s'), DF.namedNode('q'), DF.variable('o'));
         const expression = AF.createTermExpression(DF.variable('o'));
-        const mediator: any = {
-          mediate: async({ operation }: { operation: Algebra.Operation }) => ({
-            value: algebraUtils.areOperationsEqual(operation, left) ?
-                [{ variable: DF.variable('s'), canBeUndef: false }] :
-              undefined,
-          }),
-        };
         const { operation: operationOut } = await actor.run({
-          context: withAnalysisMediator(new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }), mediator),
+          context: analysisContext([[ left, [{ variable: DF.variable('s'), canBeUndef: false }]]]),
           operation: AF.createLeftJoin(left, right, expression),
         });
         const filter = algebraUtils.withMetadata(AF.createFilter(right, expression));
@@ -189,17 +193,6 @@ describe('ActorOptimizeQueryOperationLeftjoinExpressionPushdown', () => {
       const right = AF.createPattern(s, DF.namedNode('q'), x);
       const needsX = AF.createOperatorExpression('bound', [ AF.createTermExpression(x) ]);
 
-      function analysisContext(variablesPerOperation: [Algebra.Operation, MetadataVariable[]][]): ActionContext {
-        const mediator: any = {
-          mediate: async({ operation }: { operation: Algebra.Operation }) => ({
-            value: variablesPerOperation
-              .find(([ analyzed ]) => algebraUtils.areOperationsEqual(operation, analyzed))?.[1],
-          }),
-        };
-        const context = new ActionContext({ [KeysInitQuery.dataFactory.name]: DF });
-        return <ActionContext> withAnalysisMediator(context, mediator);
-      }
-
       function variables(certain: RDF.Variable[], possible: RDF.Variable[] = []): MetadataVariable[] {
         return [
           ...certain.map(variable => ({ variable, canBeUndef: false })),
@@ -207,14 +200,22 @@ describe('ActorOptimizeQueryOperationLeftjoinExpressionPushdown', () => {
         ];
       }
 
+      /**
+       * A context analyzing the filter to bind each variable, its left join to bind x optionally,
+       * and its left as given.
+       */
+      function filterContext(filter: Algebra.Filter, leftVariables = variables([ s, o ])): ActionContext {
+        return analysisContext([
+          [ filter, variables([ s, o, x ]) ],
+          [ filter.input, variables([ s, o ], [ x ]) ],
+          [ left, leftVariables ],
+        ]);
+      }
+
       it('rewrites the left join into an inner join if the filter needs a variable only the right binds', async() => {
         const leftJoin = AF.createLeftJoin(left, right, AF.createTermExpression(o));
         const filter = AF.createFilter(leftJoin, needsX);
-        const context = analysisContext([
-          [ filter, variables([ s, o, x ]) ],
-          [ leftJoin, variables([ s, o ], [ x ]) ],
-          [ left, variables([ s, o ]) ],
-        ]);
+        const context = filterContext(filter);
         const { operation } = await actor.run({ context, operation: filter });
         expect(operation).toEqual(AF.createFilter(
           AF.createFilter(AF.createJoin([ left, right ], false), AF.createTermExpression(o)),
@@ -225,11 +226,7 @@ describe('ActorOptimizeQueryOperationLeftjoinExpressionPushdown', () => {
       it('rewrites a left join without expression into a join', async() => {
         const leftJoin = AF.createLeftJoin(left, right);
         const filter = AF.createFilter(leftJoin, needsX);
-        const context = analysisContext([
-          [ filter, variables([ s, o, x ]) ],
-          [ leftJoin, variables([ s, o ], [ x ]) ],
-          [ left, variables([ s, o ]) ],
-        ]);
+        const context = filterContext(filter);
         const { operation } = await actor.run({ context, operation: filter });
         expect(operation).toEqual(AF.createFilter(AF.createJoin([ left, right ], false), needsX));
       });
@@ -237,11 +234,7 @@ describe('ActorOptimizeQueryOperationLeftjoinExpressionPushdown', () => {
       it('keeps the left join if the left may bind the variable the filter needs', async() => {
         const leftJoin = AF.createLeftJoin(left, right);
         const filter = AF.createFilter(leftJoin, needsX);
-        const context = analysisContext([
-          [ filter, variables([ s, o, x ]) ],
-          [ leftJoin, variables([ s, o ], [ x ]) ],
-          [ left, variables([ s, o ], [ x ]) ],
-        ]);
+        const context = filterContext(filter, variables([ s, o ], [ x ]));
         const { operation } = await actor.run({ context, operation: filter });
         expect(operation).toEqual(filter);
       });
@@ -249,19 +242,9 @@ describe('ActorOptimizeQueryOperationLeftjoinExpressionPushdown', () => {
       it('keeps a left join delegated to a source', async() => {
         const leftJoin = assignOperationSource(AF.createLeftJoin(left, right), <any> { source: {}});
         const filter = AF.createFilter(leftJoin, needsX);
-        const context = analysisContext([
-          [ filter, variables([ s, o, x ]) ],
-          [ leftJoin, variables([ s, o ], [ x ]) ],
-          [ left, variables([ s, o ]) ],
-        ]);
+        const context = filterContext(filter);
         const { operation } = await actor.run({ context, operation: filter });
         expect(operation).toEqual(filter);
-      });
-
-      it('keeps the left join without an analysis', () => {
-        const leftJoin = AF.createLeftJoin(left, right);
-        expect(ActorOptimizeQueryOperationLeftjoinExpressionPushdown
-          .requiresRightVariable(AF.createFilter(leftJoin, needsX), leftJoin)).toBe(false);
       });
     });
 

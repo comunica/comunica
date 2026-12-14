@@ -6,29 +6,19 @@ import type { MediatorAnalyzeQueryOperation } from './ActorAnalyzeQueryOperation
 import type { IQueryOperationProperty } from './QueryOperationProperty';
 
 /**
- * Cached values of properties by property name, each by operation: a value, or a function computing it on first use,
- * which gives undefined where the value is to be computed as usual.
- */
-export type AnalysisCache = Map<
-  string,
-  WeakMap<Algebra.Operation, Promise<unknown> | (() => Promise<unknown> | undefined)>
->;
-
-/**
  * Caches the values of the properties of each operation of a query, by property name,
  * so ancestors reuse what was computed for their inputs.
  * It is keyed on the operation object alone, so a context that changes what an operation is analyzed as,
  * such as that of a source, comes with a cache of its own.
  * It holds an entry only as long as its operation is in use, as it holds operations weakly.
  * A failed computation stays cached as a rejected promise.
- * An entry can also be a function that computes the value on first use, such as from that of another operation.
  * @example ```ts
  * { variables: WeakMap, otherProperty: WeakMap }
  * ```
  */
-export const KEY_CONTEXT_ANALYSIS_CACHE = new ActionContextKey<AnalysisCache>(
-  '@comunica/bus-analyze-query-operation:cache',
-);
+export const KEY_CONTEXT_ANALYSIS_CACHE = new ActionContextKey<
+  Map<string, WeakMap<Algebra.Operation, Promise<unknown>>>
+>('@comunica/bus-analyze-query-operation:cache');
 
 /**
  * The mediator over the analyze query operation bus, for analyzing operations from actors that are not given one.
@@ -74,6 +64,7 @@ export function analyzeQueryOperationInContext<T extends NonNullable<unknown> | 
 
 /**
  * Computes a property of an operation as the actors on the bus do, cached per operation within a query.
+ * Where there is a cache, the property may derive the value from that of another operation instead.
  * @param mediator The mediator over the analyze query operation bus.
  * @param property The property.
  * @param operation The operation.
@@ -90,55 +81,18 @@ export function analyzeQueryOperation<T extends NonNullable<unknown> | null>(
   if (!cache) {
     return computeProperty(mediator, property, operation, context);
   }
-  const values = getCachedValues(cache, property);
-  const cached = <Promise<T> | (() => Promise<T> | undefined) | undefined> values.get(operation);
-  if (cached instanceof Promise) {
-    return cached;
-  }
-  const value = cached?.() ?? computeProperty(mediator, property, operation, context);
-  values.set(operation, value);
-  return value;
-}
-
-/**
- * Lets the cache in the context compute a property of an operation on first use with the given function,
- * unless the cache already has a value for it.
- * @param property The property.
- * @param operation The operation.
- * @param computeValue Computes its value, or gives undefined to compute it as usual.
- * @param context The action context, of which the cache is used if it has one.
- */
-export function cacheQueryOperationProperty<T extends NonNullable<unknown> | null>(
-  property: IQueryOperationProperty<T>,
-  operation: Algebra.Operation,
-  computeValue: () => Promise<T> | undefined,
-  context: IActionContext,
-): void {
-  const cache = context.get(KEY_CONTEXT_ANALYSIS_CACHE);
-  if (cache) {
-    const values = getCachedValues(cache, property);
-    if (!values.has(operation)) {
-      values.set(operation, computeValue);
-    }
-  }
-}
-
-/**
- * The cached values of a property, created if the cache has none yet.
- * @param cache The cache.
- * @param property The property.
- * @return The cached values of the property, by operation.
- */
-function getCachedValues(
-  cache: AnalysisCache,
-  property: IQueryOperationProperty<NonNullable<unknown> | null>,
-): WeakMap<Algebra.Operation, Promise<unknown> | (() => Promise<unknown> | undefined)> {
   let values = cache.get(property.name);
   if (!values) {
     values = new WeakMap();
     cache.set(property.name, values);
   }
-  return values;
+  let value = <Promise<T> | undefined> values.get(operation);
+  if (!value) {
+    value = property.derive?.(operation, other => analyzeQueryOperation(mediator, property, other, context)) ??
+      computeProperty(mediator, property, operation, context);
+    values.set(operation, value);
+  }
+  return value;
 }
 
 /**

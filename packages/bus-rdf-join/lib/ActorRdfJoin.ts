@@ -126,7 +126,7 @@ TS
     const variablesIndexed: Record<string, { variable: RDF.Variable; canBeUndef: boolean; occurrences: number }> = {};
     for (const metadata of metadatas) {
       for (const variable of metadata.variables) {
-        if (variable.termTypes?.length === 0) {
+        if (!ActorRdfJoin.mayBeBound(variable)) {
           continue;
         }
         if (!variablesIndexed[variable.variable.value]) {
@@ -147,13 +147,24 @@ TS
   }
 
   /**
-   * Check if a variable occurs in more than one of the given metadata objects.
+   * Check if an entry may bind a variable, which it never does if the variable has no term types.
+   * @param variable A variable of an entry.
+   * @return If the variable may be bound, and so can constrain a join.
+   */
+  public static mayBeBound(variable: MetadataVariable): boolean {
+    return variable.termTypes?.length !== 0;
+  }
+
+  /**
+   * Check if a variable that may be bound occurs in more than one of the given metadata objects.
    * @param metadatas An array of optional metadata objects for the entries.
    */
   public static hasSharedVariable(metadatas: MetadataBindings[]): boolean {
     const variables = new Set<string>();
     for (const metadata of metadatas) {
-      const entryVariables = new Set(metadata.variables.map(({ variable }) => variable.value));
+      const entryVariables = new Set(metadata.variables
+        .filter(ActorRdfJoin.mayBeBound)
+        .map(({ variable }) => variable.value));
       for (const variable of entryVariables) {
         if (variables.has(variable)) {
           return true;
@@ -324,7 +335,7 @@ TS
     // Collect, per variable, the cardinalities of the entries binding it and their distinct value counts
     const valuesByVariable: Record<string, { cardinalities: number[]; distinctValues: (number | undefined)[] }> = {};
     for (const metadata of metadatas) {
-      for (const { variable, distinctValues } of metadata.variables) {
+      for (const { variable, distinctValues } of metadata.variables.filter(ActorRdfJoin.mayBeBound)) {
         const values = valuesByVariable[variable.value] ??= { cardinalities: [], distinctValues: []};
         values.cardinalities.push(map(metadata.cardinality.value));
         values.distinctValues.push(distinctValues === undefined ? undefined : map(distinctValues));

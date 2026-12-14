@@ -34,6 +34,49 @@ export function materializeTerm(term: RDF.Term, bindings: Bindings): RDF.Term {
 }
 
 /**
+ * The operation and bindings a materialized operation was made from.
+ */
+export interface IMaterializationOrigin {
+  /**
+   * The operation the bindings were materialized into.
+   */
+  operation: Algebra.Operation;
+  /**
+   * The bindings.
+   */
+  bindings: Bindings;
+}
+
+/**
+ * The types of operations into which `materializeOperation` only substitutes the bound terms, keeping their shape.
+ */
+export const SUBSTITUTED_OPERATION_TYPES: ReadonlySet<string> = new Set<string>([
+  Algebra.Types.BGP,
+  Algebra.Types.DISTINCT,
+  Algebra.Types.JOIN,
+  Algebra.Types.LEFT_JOIN,
+  Algebra.Types.MINUS,
+  Algebra.Types.NOP,
+  Algebra.Types.ORDER_BY,
+  Algebra.Types.PATH,
+  Algebra.Types.PATTERN,
+  Algebra.Types.REDUCED,
+  Algebra.Types.SLICE,
+  Algebra.Types.UNION,
+]);
+
+const materializationOrigins = new WeakMap<Algebra.Operation, IMaterializationOrigin>();
+
+/**
+ * The operation and bindings `materializeOperation` made the given operation from.
+ * @param operation An operation.
+ * @return Its origin, or undefined if it is not the result of materializing bindings into another operation.
+ */
+export function getMaterializationOrigin(operation: Algebra.Operation): IMaterializationOrigin | undefined {
+  return materializationOrigins.get(operation);
+}
+
+/**
  * Materialize the given operation (recursively) with the given bindings.
  * Essentially, the variables in the given operation
  * which don't appear in the projection operation will be replaced
@@ -74,7 +117,7 @@ export function materializeOperation(
     (<Bindings> options.originalBindings).size > 0 &&
     (filterOp.expression.subType === 'existence' || filterOp.expression.subType === 'operator');
 
-  return algebraUtils.mapOperation(operation, {
+  const materialized = algebraUtils.mapOperation(operation, {
     [Algebra.Types.SERVICE]: {
       // Materialize the target of a SERVICE clause, which is not traversed by default.
       transform: serviceOp => algebraUtils.copyMetadata(algebraFactory.createService(
@@ -294,6 +337,8 @@ export function materializeOperation(
       },
     },
   });
+  materializationOrigins.set(materialized, { operation, bindings });
+  return materialized;
 }
 
 /**

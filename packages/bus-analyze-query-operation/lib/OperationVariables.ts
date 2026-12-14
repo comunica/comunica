@@ -1,11 +1,11 @@
-import type { IActionContext, IQueryOperationResult, MetadataVariable } from '@comunica/types';
-import { Algebra, algebraUtils, transformer } from '@comunica/utils-algebra';
+import type { Bindings, IActionContext, IQueryOperationResult, MetadataVariable } from '@comunica/types';
+import type { Algebra } from '@comunica/utils-algebra';
+import { algebraUtils, transformer } from '@comunica/utils-algebra';
+import { cachifyMetadata } from '@comunica/utils-metadata';
+import type { IMaterializationOrigin } from '@comunica/utils-query-operation';
+import { getMaterializationOrigin, SUBSTITUTED_OPERATION_TYPES } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import {
-  analyzeQueryOperation,
-  cacheQueryOperationProperty,
-  KEY_CONTEXT_ANALYSIS_MEDIATOR,
-} from './AnalyzeQueryOperation';
+import { analyzeQueryOperation, KEY_CONTEXT_ANALYSIS_MEDIATOR } from './AnalyzeQueryOperation';
 import type { IQueryOperationProperty } from './QueryOperationProperty';
 import { narrowVariable, termTypesOfVariable } from './TermTypes';
 
@@ -16,6 +16,7 @@ import { narrowVariable, termTypesOfVariable } from './TermTypes';
 export const PROPERTY_VARIABLES: IQueryOperationProperty<MetadataVariable[]> = {
   name: 'variables',
   unknown: unknownVariables,
+  derive: deriveMaterializedVariables,
 };
 
 /**
@@ -68,7 +69,7 @@ export function tightenVariables(
 
 /**
  * Lets the metadata of a bindings result tighten its variables with the analysis of its operation,
- * if the context holds the mediator to analyze it with.
+ * if the context holds the mediator to analyze it with, caching the tightened metadata.
  * @param output The result of the operation, of which the metadata is replaced.
  * @param operation The operation.
  * @param context The action context.
@@ -83,122 +84,72 @@ export function tightenOutputVariables(
     return;
   }
   const metadata = output.metadata;
-  output.metadata = async() => {
+  output.metadata = cachifyMetadata(async() => {
     const bindingsMetadata = await metadata();
-    // Only variables that may be undefined can be tightened, which saves analyzing most operations
+    // Certainly bound variables need no tightening, as only the term types of never bound ones are used at runtime
     if (bindingsMetadata.variables.every(({ canBeUndef }) => !canBeUndef)) {
       return bindingsMetadata;
     }
     const analyzedVariables = await analyzeQueryOperation(mediator, PROPERTY_VARIABLES, operation, context);
     return { ...bindingsMetadata, variables: tightenVariables(bindingsMetadata.variables, analyzedVariables) };
-  };
+  });
 }
 
 /**
- * The operation types into which materializing bindings only substitutes the bound terms.
- * An operation of only these types has the variables of the operation it is materialized from, minus the bound ones,
+ * The operations within materialized operations that only had terms substituted,
+ * with the operation and bindings each was materialized from.
+ */
+const substitutionOrigins = new WeakMap<Algebra.Operation, IMaterializationOrigin>();
+
+/**
+ * Derives the variables of an operation in which materializing bindings only substituted terms
+ * as those of the operation it was materialized from minus the bound ones,
  * as its solutions are those compatible with the bindings.
+ * @param operation The operation.
+ * @param analyzeVariables Computes the variables of another operation.
+ * @return Its variables, or undefined if they are not derivable.
  */
-const SUBSTITUTING_OPERATION_TYPES = new Set<string>([
-  Algebra.Types.BGP,
-  Algebra.Types.DISTINCT,
-  Algebra.Types.JOIN,
-  Algebra.Types.LEFT_JOIN,
-  Algebra.Types.MINUS,
-  Algebra.Types.NOP,
-  Algebra.Types.ORDER_BY,
-  Algebra.Types.PATH,
-  Algebra.Types.PATTERN,
-  Algebra.Types.REDUCED,
-  Algebra.Types.SLICE,
-  Algebra.Types.UNION,
-]);
-
-/**
- * Whether each operation within the given one, itself included, is of a substituting type.
- */
-const substitutingOperations = new WeakMap<Algebra.Operation, boolean>();
-
-/**
- * Lets the cache in the context derive the variables of an operation with bindings materialized into it
- * from those of the operation it is materialized from, for each operation within it that only had terms substituted,
- * so that bind joins do not analyze every bound operation again.
- * The operations within it are only compared once its variables are needed, as most bound operations never are.
- * @param original The operation the bindings are materialized into.
- * @param bound The materialized operation.
- * @param boundVariableNames The names of the bound variables.
- * @param context The action context.
- */
-export function cacheBoundOperationVariables(
-  original: Algebra.Operation,
-  bound: Algebra.Operation,
-  boundVariableNames: ReadonlySet<string>,
-  context: IActionContext,
-): void {
-  const mediator = context.get(KEY_CONTEXT_ANALYSIS_MEDIATOR);
-  // Materialization keeps operations without bound variables as they are, which are analyzed as usual
-  if (mediator && original !== bound) {
-    const deriveVariables = (operation: Algebra.Operation) => async(): Promise<MetadataVariable[]> =>
-      (await analyzeQueryOperation(mediator, PROPERTY_VARIABLES, operation, context))
-        .filter(({ variable }) => !boundVariableNames.has(variable.value));
-    cacheQueryOperationProperty(PROPERTY_VARIABLES, bound, () => cacheSubstitutedVariables(
-      original,
-      bound,
-      deriveVariables,
-      context,
-    ) ?
-      deriveVariables(original)() :
-      undefined, context);
+function deriveMaterializedVariables(
+  operation: Algebra.Operation,
+  analyzeVariables: (other: Algebra.Operation) => Promise<MetadataVariable[]>,
+): Promise<MetadataVariable[]> | undefined {
+  let origin = substitutionOrigins.get(operation);
+  if (!origin) {
+    origin = getMaterializationOrigin(operation);
+    if (!origin || !mirrorsSubstitution(origin.operation, operation, origin.bindings)) {
+      return undefined;
+    }
   }
+  const { operation: original, bindings } = origin;
+  return analyzeVariables(original).then(variables => variables.filter(({ variable }) => !bindings.has(variable)));
 }
 
 /**
- * Caches the derived variables of each operation within the bound one that mirrors the original one,
- * where both have the same shape of substituting types only.
+ * Checks if materializing bindings into an operation only substituted terms,
+ * and records the origin of each operation within the materialized one for which that holds.
  * @param original An operation the bindings are materialized into.
- * @param bound The operation at the same place in the materialized operation.
- * @param deriveVariables Gives the function deriving the variables of a bound operation from its original one.
- * @param context The action context.
- * @return Whether the bound operation mirrors the original one.
+ * @param materialized The operation at the same place in the materialized operation.
+ * @param bindings The bindings.
+ * @return Whether the materialized operation mirrors the original one.
  */
-function cacheSubstitutedVariables(
+function mirrorsSubstitution(
   original: Algebra.Operation,
-  bound: Algebra.Operation,
-  deriveVariables: (original: Algebra.Operation) => () => Promise<MetadataVariable[]>,
-  context: IActionContext,
+  materialized: Algebra.Operation,
+  bindings: Bindings,
 ): boolean {
-  // Materialization keeps operations without bound variables as they are, which are cached already
-  if (original === bound) {
-    return isSubstitutingWithin(original);
-  }
   const originalSubOperations = algebraUtils.getSubOperations(original);
-  const boundSubOperations = algebraUtils.getSubOperations(bound);
-  if (original.type !== bound.type || originalSubOperations.length !== boundSubOperations.length) {
+  const materializedSubOperations = algebraUtils.getSubOperations(materialized);
+  if (original.type !== materialized.type || originalSubOperations.length !== materializedSubOperations.length) {
     return false;
   }
-  let mirrors = SUBSTITUTING_OPERATION_TYPES.has(original.type);
+  let mirrors = SUBSTITUTED_OPERATION_TYPES.has(original.type);
   for (const [ index, subOperation ] of originalSubOperations.entries()) {
-    mirrors = cacheSubstitutedVariables(subOperation, boundSubOperations[index], deriveVariables, context) && mirrors;
+    mirrors = mirrorsSubstitution(subOperation, materializedSubOperations[index], bindings) && mirrors;
   }
   if (mirrors) {
-    cacheQueryOperationProperty(PROPERTY_VARIABLES, bound, deriveVariables(original), context);
+    substitutionOrigins.set(materialized, { operation: original, bindings });
   }
   return mirrors;
-}
-
-/**
- * Whether an operation and each operation within it are of substituting types.
- * @param operation The operation.
- * @return Whether materializing bindings into it only substitutes terms.
- */
-function isSubstitutingWithin(operation: Algebra.Operation): boolean {
-  let substituting = substitutingOperations.get(operation);
-  if (substituting === undefined) {
-    substituting = SUBSTITUTING_OPERATION_TYPES.has(operation.type) &&
-      algebraUtils.getSubOperations(operation).every(isSubstitutingWithin);
-    substitutingOperations.set(operation, substituting);
-  }
-  return substituting;
 }
 
 /**

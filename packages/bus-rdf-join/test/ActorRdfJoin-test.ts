@@ -151,6 +151,11 @@ IActorRdfJoinSelectivityOutput
     it('should be true for a variable of two of the entries', () => {
       expect(ActorRdfJoin.hasSharedVariable([ metadata('a'), metadata('b'), metadata('c', 'a') ])).toBe(true);
     });
+
+    it('should be false for a variable an entry never binds', () => {
+      const neverBound = { variables: [{ variable: DF.variable('a'), canBeUndef: true, termTypes: []}]};
+      expect(ActorRdfJoin.hasSharedVariable([ metadata('a'), <any> neverBound ])).toBe(false);
+    });
   });
 
   describe('overlappingVariables', () => {
@@ -827,6 +832,13 @@ IActorRdfJoinSelectivityOutput
     it('should divide by the most selective shared variable only', () => {
       expect(ActorRdfJoin.getSharedVariableJoinCardinality([ meta(10, 'a', 'b'), meta(5, 'a', 'b') ]))
         .toBe(5);
+    });
+
+    it('should be undefined for entries that only share a variable one never binds', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        meta(10, 'a'),
+        { ...meta(5, 'a'), variables: [{ variable: DF.variable('a'), canBeUndef: true, termTypes: []}]},
+      ])).toBeUndefined();
     });
 
     it('should keep the cross product of entries that share nothing with the others', () => {

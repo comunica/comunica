@@ -14,7 +14,7 @@ import type {
 } from '@comunica/types';
 import { Algebra, algebraUtils } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { cachifyMetadata, getMetadataBindings, getMetadataQuads } from '@comunica/utils-metadata';
+import { getMetadataBindings, getMetadataQuads } from '@comunica/utils-metadata';
 import { doesShapeAcceptOperation, getOperationSource, getSourceSelectorShape } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { SilencedBindingsIterator } from './SilencedBindingsIterator';
@@ -63,9 +63,6 @@ export class ActorQueryOperationSource extends ActorQueryOperation {
 
     const output = await this.runDelegated(action);
     tightenOutputVariables(output, action.operation, action.context);
-    if (output.type === 'bindings') {
-      output.metadata = cachifyMetadata(output.metadata);
-    }
 
     // Allow consumers of this output to find the node that produced it
     planNode?.setOutput(output);

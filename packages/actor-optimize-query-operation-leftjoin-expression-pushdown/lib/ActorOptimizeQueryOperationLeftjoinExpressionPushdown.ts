@@ -1,9 +1,5 @@
 import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
-import {
-  analyzeVariableNamesOf,
-  createSyntacticVariableNamesLookup,
-  seeJoinValues,
-} from '@comunica/bus-analyze-query-operation';
+import { analyzeVariableNamesOf, seeJoinValues } from '@comunica/bus-analyze-query-operation';
 import type {
   IActionOptimizeQueryOperation,
   IActorOptimizeQueryOperationOutput,
@@ -93,7 +89,6 @@ export class ActorOptimizeQueryOperationLeftjoinExpressionPushdown extends Actor
 
   /**
    * Check if a filter over a left join needs a variable bound that only the right-hand side of the left join binds.
-   * TODO(next major): make `variableNamesOf` mandatory.
    * @param filter A filter over the left join.
    * @param leftJoin The left join.
    * @param variableNamesOf Gives the variable names of the filter, the left join, and its left-hand side.
@@ -102,7 +97,7 @@ export class ActorOptimizeQueryOperationLeftjoinExpressionPushdown extends Actor
   public static requiresRightVariable(
     filter: Algebra.Filter,
     leftJoin: Algebra.LeftJoin,
-    variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
+    variableNamesOf: OperationVariableNamesLookup,
   ): boolean {
     const leftJoinCertain = variableNamesOf(leftJoin).certain;
     const leftPossible = variableNamesOf(leftJoin.input[0]).possible;

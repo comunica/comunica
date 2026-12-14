@@ -1,9 +1,5 @@
 import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
-import {
-  analyzeVariableNamesWithin,
-  cacheBoundOperationVariables,
-  createSyntacticVariableNamesLookup,
-} from '@comunica/bus-analyze-query-operation';
+import { analyzeVariableNamesWithin, createSyntacticVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
 import type { MediatorMergeBindingsContext } from '@comunica/bus-merge-bindings-context';
 import type { MediatorQueryOperation } from '@comunica/bus-query-operation';
 import type {
@@ -172,7 +168,6 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
    * Create a new bindings stream that takes every binding of the base stream
    * and binds it to the remaining patterns, evaluates those patterns, and emits all their bindings.
    *
-   * TODO(next major): make `context` mandatory.
    * @param bindOrder The order in which elements should be bound.
    * @param baseStream The base stream.
    * @param operations The operations to bind with each binding of the base stream.
@@ -182,7 +177,6 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
    * @param bindingsFactory The bindings factory.
    * @param reuseBindingsMax The max bindings of a bound operation to keep, or 0 to disable reuse.
    * @param reuseBindingsTotalMax The max bindings to keep over all bound operations of a join, or 0 to disable reuse.
-   * @param context The action context, to derive the variables of bound operations from the given ones in.
    * @return {BindingsStream}
    */
   public static createBindStream(
@@ -196,7 +190,6 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     bindingsFactory: BindingsFactory,
     reuseBindingsMax = ActorRdfJoinMultiBind.REUSE_BINDINGS_MAX,
     reuseBindingsTotalMax = ActorRdfJoinMultiBind.REUSE_BINDINGS_TOTAL_MAX,
-    context?: IActionContext,
   ): BindingsStream {
     // Enable auto-start on sub-bindings during depth-first binding for best performance.
     const autoStartSubBindings = bindOrder === 'depth-first';
@@ -219,12 +212,6 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
         bindingsFactory,
         { bindFilter: true },
       ));
-      if (context) {
-        const boundVariableNames = new Set([ ...bindings.keys() ].map(variable => variable.value));
-        for (const [ index, operation ] of operations.entries()) {
-          cacheBoundOperationVariables(operation, subOperations[index], boundVariableNames, context);
-        }
-      }
       const bindingsMerger = (subBindings: Bindings): Bindings | undefined => subBindings.merge(bindings);
       return new TransformIterator(async() => (await getBoundStream(subOperations, bindings))
         .transform({ map: bindingsMerger }), { maxBufferSize: 128, autoStart: autoStartSubBindings });
@@ -306,7 +293,6 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
       bindingsFactory,
       this.reuseBindingsMax,
       this.reuseBindingsTotalMax,
-      action.context,
     );
 
     return {
