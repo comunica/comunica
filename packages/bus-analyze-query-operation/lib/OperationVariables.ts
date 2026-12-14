@@ -137,6 +137,10 @@ function mirrorsSubstitution(
   materialized: Algebra.Operation,
   bindings: Bindings,
 ): boolean {
+  // Materialization keeps a filter it does not materialize as it is, bound variables included
+  if (original === materialized) {
+    return false;
+  }
   const originalSubOperations = algebraUtils.getSubOperations(original);
   const materializedSubOperations = algebraUtils.getSubOperations(materialized);
   if (original.type !== materialized.type || originalSubOperations.length !== materializedSubOperations.length) {

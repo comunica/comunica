@@ -184,6 +184,19 @@ describe('OperationVariables', () => {
       expect(analyzedOperations()).toEqual([ bound ]);
     });
 
+    it('should not derive the variables of operations materialization kept as they are', async() => {
+      const pattern = AF.createPattern(y, DF.namedNode('ex:q'), z);
+      const filter = AF.createFilter(pattern, AF.createNamedExpression(DF.namedNode('ex:f'), [
+        AF.createTermExpression(x),
+      ]));
+      const original = AF.createJoin([ AF.createPattern(x, DF.namedNode('ex:p'), y), filter ]);
+      const bound = <Algebra.Join> materializeOperation(original, bindings, AF, BF);
+      expect(bound.input[1]).toBe(filter);
+      await variablesOf(bound);
+      await variablesOf(pattern);
+      expect(analyzedOperations()).toEqual([ bound, pattern ]);
+    });
+
     it('should derive the variables within an operation of a non-substituting type once it is analyzed', async() => {
       const pattern = AF.createPattern(x, DF.namedNode('ex:p'), y);
       const original = AF.createDistinct(AF.createExtend(pattern, z, AF.createTermExpression(y)));

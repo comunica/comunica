@@ -179,6 +179,15 @@ describe('materializeOperation', () => {
     expect(getMaterializationOrigin(operation)).toBeUndefined();
   });
 
+  it('should record no origin for an operation it keeps as it is', () => {
+    const operation = AF.createFilter(
+      AF.createPattern(termVariableA, termNamedNode, termVariableC),
+      AF.createNamedExpression(termNamedNode, [ AF.createTermExpression(termVariableA) ]),
+    );
+    expect(materializeOperation(operation, bindingsA, AF, BF)).toBe(operation);
+    expect(getMaterializationOrigin(operation)).toBeUndefined();
+  });
+
   it('should materialize the variable target of a service operation', () => {
     const endpoint = DF.namedNode('http://example.org/sparql');
     expect(materializeOperation(

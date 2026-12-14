@@ -337,7 +337,9 @@ export function materializeOperation(
       },
     },
   });
-  materializationOrigins.set(materialized, { operation, bindings });
+  if (materialized !== operation) {
+    materializationOrigins.set(materialized, { operation, bindings });
+  }
   return materialized;
 }
 
