@@ -1,4 +1,5 @@
-import { withAnalysisMediator } from '@comunica/bus-analyze-query-operation';
+import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import { analyzeVariableNamesOf } from '@comunica/bus-analyze-query-operation';
 import type { IActionRdfJoin } from '@comunica/bus-rdf-join';
 import type { IActionRdfJoinEntriesSort, MediatorRdfJoinEntriesSort } from '@comunica/bus-rdf-join-entries-sort';
 import type { MediatorRdfJoinSelectivity } from '@comunica/bus-rdf-join-selectivity';
@@ -854,13 +855,18 @@ describe('ActorRdfJoinMultiBindSource', () => {
         };
       });
 
-      function queryTarget(bindings: RDF.Bindings[], metadataTarget: any): AsyncIterator<RDF.Bindings> {
+      function queryTarget(
+        bindings: RDF.Bindings[],
+        metadataTarget: any,
+        variableNamesOf?: OperationVariableNamesLookup,
+      ): AsyncIterator<RDF.Bindings> {
         return ActorRdfJoinMultiBindSource.queryTarget(
           { sourceWrapper: sourceRecording, operation },
           new ArrayIterator<RDF.Bindings>(bindings, { autoStart: false }),
           metadataTarget,
           context,
           DF,
+          variableNamesOf,
         );
       }
 
@@ -991,18 +997,18 @@ describe('ActorRdfJoinMultiBindSource', () => {
         expect(sourceRecording.source.queryBindings).not.toHaveBeenCalled();
       });
 
-      it('takes the variables of the operation from the analysis in the context', async() => {
+      it('takes the variables of the operation from the analysis', async() => {
         const mediator: any = {
           mediate: async() => ({ value: [{ variable: DF.variable('a'), canBeUndef: false }]}),
         };
-        context = withAnalysisMediator(context, mediator);
+        const variableNamesOf = await analyzeVariableNamesOf(mediator, [ operation ], context);
         const bindings = [
           BF.bindings([
             [ DF.variable('a'), DF.namedNode('ex:a1') ],
             [ DF.variable('c'), DF.blankNode('c') ],
           ]),
         ];
-        await expect(queryTarget(bindings, metadata).toArray()).resolves.toHaveLength(1);
+        await expect(queryTarget(bindings, metadata, variableNamesOf).toArray()).resolves.toHaveLength(1);
         expect(sourceRecording.source.queryBindings).toHaveBeenCalledTimes(1);
       });
 
@@ -1013,7 +1019,7 @@ describe('ActorRdfJoinMultiBindSource', () => {
             { variable: DF.variable('c'), canBeUndef: true },
           ]}),
         };
-        context = withAnalysisMediator(context, mediator);
+        const variableNamesOf = await analyzeVariableNamesOf(mediator, [ operation ], context);
         const bindings = [
           BF.bindings([
             [ DF.variable('a'), DF.namedNode('ex:a1') ],
@@ -1024,7 +1030,7 @@ describe('ActorRdfJoinMultiBindSource', () => {
           { variable: DF.variable('a'), canBeUndef: false },
           { variable: DF.variable('c'), canBeUndef: false },
         ]};
-        await expect(queryTarget(bindings, metadataAc).toArray()).resolves.toHaveLength(1);
+        await expect(queryTarget(bindings, metadataAc, variableNamesOf).toArray()).resolves.toHaveLength(1);
         expect(calls).toEqual([[
           BF.bindings([
             [ DF.variable('a'), DF.namedNode('ex:a1') ],

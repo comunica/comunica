@@ -22,11 +22,10 @@ $ yarn add @comunica/bus-analyze-query-operation
 A property, such as `PROPERTY_VARIABLES`, is an `IQueryOperationProperty`:
 a name and the value of an operation nothing is known about.
 Compute it via `analyzeQueryOperation`, which falls back to that unknown value where no actor computes the property.
-Values are cached per operation if the context holds a cache, as `withAnalysisCache` adds.
-That cache is keyed on the operation object alone, so the operations within one delegated to a source
-are analyzed with a cache of their own where the source has a context; a failed computation stays cached as well.
-An actor analyzing an input in another context, such as the pattern of an EXISTS apart from its solution,
-sets that context, with a cache of its own, before mediating.
+An operation delegated to a source is analyzed in the context of that source.
+
+Actors that use the analysis take the mediator over this bus as an optional `mediatorAnalyzeQueryOperation`,
+and fall back to the syntax of operations without it.
 
 ## Why a bus
 

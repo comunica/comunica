@@ -1,7 +1,8 @@
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { algebraUtils } from '@comunica/utils-algebra';
-import { analyzeQueryOperation, KEY_CONTEXT_ANALYSIS_MEDIATOR } from './AnalyzeQueryOperation';
+import type { MediatorAnalyzeQueryOperation } from './ActorAnalyzeQueryOperation';
+import { analyzeQueryOperation } from './AnalyzeQueryOperation';
 import { certainVariableNames, PROPERTY_VARIABLES } from './OperationVariables';
 import { termTypesOfVariable } from './TermTypes';
 
@@ -36,6 +37,7 @@ export function operationVariableNames(variables: MetadataVariable[]): IOperatio
 /**
  * Looks up variable names from the syntax of each operation: its in-scope variables, and the bound variable names.
  * Each operation is looked up once, so repeated lookups are cheap.
+ * TODO(next major): remove, as the analysis mediator becomes required.
  * @return The lookup.
  */
 export function createSyntacticVariableNamesLookup(): OperationVariableNamesLookup {
@@ -54,30 +56,19 @@ export function createSyntacticVariableNamesLookup(): OperationVariableNamesLook
 }
 
 /**
- * Analyzes the variable names of an operation, or takes them from its syntax if the context has no analysis mediator.
- * @param operation The operation.
- * @param context The action context.
- * @return Its variable names.
- */
-export async function analyzeVariableNames(
-  operation: Algebra.Operation,
-  context: IActionContext,
-): Promise<IOperationVariableNames> {
-  return (await analyzeVariableNamesOf([ operation ], context))(operation);
-}
-
-/**
  * Analyzes the variable names of the given operations, for synchronous lookups.
- * Without an analysis mediator in the context, the lookup falls back to the syntax of each operation.
+ * Without an analysis mediator, the lookup falls back to the syntax of each operation.
+ * TODO(next major): make `mediator` required.
+ * @param mediator The mediator over the analyze query operation bus, if any.
  * @param operations The operations.
  * @param context The action context.
  * @return The lookup, for the given operations.
  */
 export async function analyzeVariableNamesOf(
+  mediator: MediatorAnalyzeQueryOperation | undefined,
   operations: Algebra.Operation[],
   context: IActionContext,
 ): Promise<OperationVariableNamesLookup> {
-  const mediator = context.get(KEY_CONTEXT_ANALYSIS_MEDIATOR);
   if (!mediator) {
     return createSyntacticVariableNamesLookup();
   }
@@ -90,16 +81,19 @@ export async function analyzeVariableNamesOf(
 
 /**
  * Analyzes the variable names of every operation within the given one, itself included, for synchronous lookups.
- * Without an analysis mediator in the context, the lookup falls back to the syntax of each operation.
+ * Without an analysis mediator, the lookup falls back to the syntax of each operation.
+ * TODO(next major): make `mediator` required.
+ * @param mediator The mediator over the analyze query operation bus, if any.
  * @param operation The operation.
  * @param context The action context.
  * @return The lookup, for the given operation and the operations within it.
  */
 export async function analyzeVariableNamesWithin(
+  mediator: MediatorAnalyzeQueryOperation | undefined,
   operation: Algebra.Operation,
   context: IActionContext,
 ): Promise<OperationVariableNamesLookup> {
-  if (!context.has(KEY_CONTEXT_ANALYSIS_MEDIATOR)) {
+  if (!mediator) {
     return createSyntacticVariableNamesLookup();
   }
   // The loop also visits the operations it appends
@@ -107,7 +101,7 @@ export async function analyzeVariableNamesWithin(
   for (const subOperation of operations) {
     operations.push(...algebraUtils.getSubOperations(subOperation));
   }
-  return analyzeVariableNamesOf(operations, context);
+  return analyzeVariableNamesOf(mediator, operations, context);
 }
 
 /**

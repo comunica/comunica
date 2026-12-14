@@ -71,7 +71,6 @@
     "@comunica/actor-bindings-aggregator-factory-sample": "^5.6.0",
     "@comunica/actor-bindings-aggregator-factory-sum": "^5.6.0",
     "@comunica/actor-bindings-aggregator-factory-wildcard-count": "^5.6.0",
-    "@comunica/actor-context-preprocess-analyze-query-operation": "^5.6.0",
     "@comunica/actor-context-preprocess-convert-shortcuts": "^5.6.0",
     "@comunica/actor-context-preprocess-set-defaults": "^5.6.0",
     "@comunica/actor-context-preprocess-source-to-destination": "^5.6.0",

@@ -1,3 +1,4 @@
+import type { MediatorAnalyzeQueryOperation } from '@comunica/bus-analyze-query-operation';
 import { tightenOutputVariables } from '@comunica/bus-analyze-query-operation';
 import type { IActionQueryOperation, IActorQueryOperationArgs } from '@comunica/bus-query-operation';
 import { ActorQueryOperation } from '@comunica/bus-query-operation';
@@ -23,8 +24,11 @@ import { SilencedBindingsIterator } from './SilencedBindingsIterator';
  * A comunica Source Query Operation Actor.
  */
 export class ActorQueryOperationSource extends ActorQueryOperation {
-  public constructor(args: IActorQueryOperationArgs) {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
+
+  public constructor(args: IActorQueryOperationSourceArgs) {
     super(args);
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   public async test(action: IActionQueryOperation): Promise<TestResult<IActorTest>> {
@@ -62,7 +66,7 @@ export class ActorQueryOperationSource extends ActorQueryOperation {
     }
 
     const output = await this.runDelegated(action);
-    tightenOutputVariables(output, action.operation, action.context);
+    tightenOutputVariables(this.mediatorAnalyzeQueryOperation, output, action.operation, action.context);
 
     // Allow consumers of this output to find the node that produced it
     planNode?.setOutput(output);
@@ -165,4 +169,12 @@ export class ActorQueryOperationSource extends ActorQueryOperation {
     // TODO: add mediatorMergeBindingsContext in next major
     return new BindingsFactory(dataFactory).bindings();
   }
+}
+
+export interface IActorQueryOperationSourceArgs extends IActorQueryOperationArgs {
+  /**
+   * The mediator over the analyze query operation bus, to tighten the variables of results with.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

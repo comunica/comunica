@@ -1,4 +1,7 @@
-import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import type {
+  MediatorAnalyzeQueryOperation,
+  OperationVariableNamesLookup,
+} from '@comunica/bus-analyze-query-operation';
 import {
   analyzeVariableNamesWithin,
   countEntriesPerVariableName,
@@ -7,6 +10,7 @@ import {
 import type {
   IActionOptimizeQueryOperation,
   IActorOptimizeQueryOperationOutput,
+  IActorOptimizeQueryOperationArgs,
 } from '@comunica/bus-optimize-query-operation';
 import { ActorOptimizeQueryOperation } from '@comunica/bus-optimize-query-operation';
 import type { IActorTest, TestResult } from '@comunica/core';
@@ -19,6 +23,13 @@ import { Algebra, algebraTransformer, algebraUtils, isKnownOperation } from '@co
  * among unions and their siblings within a join.
  */
 export class ActorOptimizeQueryOperationAnnotateUnionOrder extends ActorOptimizeQueryOperation {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
+
+  public constructor(args: IActorOptimizeQueryOperationAnnotateUnionOrderArgs) {
+    super(args);
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
+  }
+
   public async test(_action: IActionOptimizeQueryOperation): Promise<TestResult<IActorTest>> {
     return passTestVoid();
   }
@@ -30,7 +41,7 @@ export class ActorOptimizeQueryOperationAnnotateUnionOrder extends ActorOptimize
     const operation = await algebraTransformer().transformNodeAsync(action.operation, {
       [Algebra.Types.JOIN]: {
         transform: async(join: Algebra.Join) => ActorOptimizeQueryOperationAnnotateUnionOrder
-          .annotate(join, await analyzeVariableNamesWithin(join, action.context)),
+          .annotate(join, await analyzeVariableNamesWithin(this.mediatorAnalyzeQueryOperation, join, action.context)),
       },
     });
     return { operation, context: action.context };
@@ -114,4 +125,13 @@ export class ActorOptimizeQueryOperationAnnotateUnionOrder extends ActorOptimize
     }
     return operation;
   }
+}
+
+export interface IActorOptimizeQueryOperationAnnotateUnionOrderArgs extends IActorOptimizeQueryOperationArgs {
+  /**
+   * The mediator over the analyze query operation bus, to analyze the variables of operations with.
+   * Without it, the variables are taken from the syntax of operations.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

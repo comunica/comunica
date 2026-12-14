@@ -14,11 +14,4 @@ export interface IQueryOperationProperty<T extends NonNullable<unknown> | null> 
    * @return Its default value.
    */
   unknown: (operation: Algebra.Operation) => T;
-  /**
-   * Derives the value of an operation from that of another one, such as the one it was materialized from.
-   * @param operation The operation.
-   * @param analyze Computes the value of another operation.
-   * @return Its value, or undefined if it is to be computed by the actors.
-   */
-  derive?: (operation: Algebra.Operation, analyze: (other: Algebra.Operation) => Promise<T>) => Promise<T> | undefined;
 }

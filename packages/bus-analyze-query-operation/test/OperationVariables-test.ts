@@ -1,11 +1,8 @@
 import { ActionContext } from '@comunica/core';
 import type { IQueryOperationResult, IQueryOperationResultBindings, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
-import { AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
-import { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { materializeOperation } from '@comunica/utils-query-operation';
+import { AlgebraFactory } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
-import { analyzeQueryOperation, withAnalysisMediator } from '../lib/AnalyzeQueryOperation';
 import {
   certainVariableNames,
   indexVariables,
@@ -17,7 +14,6 @@ import {
 
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);
-const BF = new BindingsFactory(DF);
 
 function variable(name: string, canBeUndef: boolean, termTypes?: MetadataVariable['termTypes']): MetadataVariable {
   const untypedVariable = { variable: DF.variable(name), canBeUndef };
@@ -104,14 +100,14 @@ describe('OperationVariables', () => {
 
     it('should tighten the variables of a bindings result', async() => {
       const output = bindingsOutput();
-      tightenOutputVariables(output, operation, withAnalysisMediator(new ActionContext(), mediator));
+      tightenOutputVariables(mediator, output, operation, new ActionContext());
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: 1, variables: [ variable('s', false), variable('o', true) ]});
     });
 
     it('should cache the tightened metadata', async() => {
       const output = bindingsOutput();
-      tightenOutputVariables(output, operation, withAnalysisMediator(new ActionContext(), mediator));
+      tightenOutputVariables(mediator, output, operation, new ActionContext());
       expect(output.metadata()).toBe(output.metadata());
     });
 
@@ -122,88 +118,22 @@ describe('OperationVariables', () => {
         type: 'bindings',
         metadata: async() => bindingsMetadata,
       };
-      tightenOutputVariables(output, operation, withAnalysisMediator(new ActionContext(), analyzingMediator));
+      tightenOutputVariables(analyzingMediator, output, operation, new ActionContext());
       await expect(output.metadata()).resolves.toBe(bindingsMetadata);
       expect(analyzingMediator.mediate).not.toHaveBeenCalled();
     });
 
-    it('should keep the metadata without a mediator in the context', () => {
+    it('should keep the metadata without a mediator', () => {
       const output = bindingsOutput();
       const metadata = output.metadata;
-      tightenOutputVariables(output, operation, new ActionContext());
+      tightenOutputVariables(undefined, output, operation, new ActionContext());
       expect(output.metadata).toBe(metadata);
     });
 
     it('should keep a result that is not of bindings', () => {
       const output: IQueryOperationResult = { type: 'void', execute: async() => {} };
-      tightenOutputVariables(output, operation, withAnalysisMediator(new ActionContext(), mediator));
+      tightenOutputVariables(mediator, output, operation, new ActionContext());
       expect(output).toEqual({ type: 'void', execute: expect.any(Function) });
-    });
-  });
-
-  describe('deriving the variables of materialized operations', () => {
-    const x = DF.variable('x');
-    const y = DF.variable('y');
-    const z = DF.variable('z');
-    const bindings = BF.bindings([[ x, DF.namedNode('ex:x') ]]);
-    const mediator: any = {
-      mediate: jest.fn(async({ operation }: { operation: Algebra.Operation }) => ({
-        value: algebraUtils.inScopeVariables(operation).map(name => variable(name.value, false)),
-      })),
-    };
-    let context: ActionContext;
-
-    beforeEach(() => {
-      mediator.mediate.mockClear();
-      context = <ActionContext> withAnalysisMediator(new ActionContext(), mediator);
-    });
-
-    function analyzedOperations(): Algebra.Operation[] {
-      return mediator.mediate.mock.calls.map(([{ operation }]: [{ operation: Algebra.Operation }]) => operation);
-    }
-
-    async function variablesOf(operation: Algebra.Operation): Promise<MetadataVariable[]> {
-      return analyzeQueryOperation(mediator, PROPERTY_VARIABLES, operation, context);
-    }
-
-    it('should derive the variables of a substituted operation and those within it from the original ones', async() => {
-      const original = AF.createJoin([
-        AF.createPattern(x, DF.namedNode('ex:p'), y),
-        AF.createPattern(y, DF.namedNode('ex:q'), z),
-      ]);
-      const bound = <Algebra.Join> materializeOperation(original, bindings, AF, BF);
-      await expect(variablesOf(bound)).resolves.toEqual([ variable('y', false), variable('z', false) ]);
-      await expect(variablesOf(bound.input[0])).resolves.toEqual([ variable('y', false) ]);
-      expect(analyzedOperations()).toEqual([ original, original.input[0] ]);
-    });
-
-    it('should not derive the variables of an operation of another shape', async() => {
-      const original = AF.createProject(AF.createPattern(x, DF.namedNode('ex:p'), y), [ x, y ]);
-      const bound = materializeOperation(original, bindings, AF, BF);
-      await expect(variablesOf(bound)).resolves.toEqual([ variable('x', false), variable('y', false) ]);
-      expect(analyzedOperations()).toEqual([ bound ]);
-    });
-
-    it('should not derive the variables of operations materialization kept as they are', async() => {
-      const pattern = AF.createPattern(y, DF.namedNode('ex:q'), z);
-      const filter = AF.createFilter(pattern, AF.createNamedExpression(DF.namedNode('ex:f'), [
-        AF.createTermExpression(x),
-      ]));
-      const original = AF.createJoin([ AF.createPattern(x, DF.namedNode('ex:p'), y), filter ]);
-      const bound = <Algebra.Join> materializeOperation(original, bindings, AF, BF);
-      expect(bound.input[1]).toBe(filter);
-      await variablesOf(bound);
-      await variablesOf(pattern);
-      expect(analyzedOperations()).toEqual([ bound, pattern ]);
-    });
-
-    it('should derive the variables within an operation of a non-substituting type once it is analyzed', async() => {
-      const pattern = AF.createPattern(x, DF.namedNode('ex:p'), y);
-      const original = AF.createDistinct(AF.createExtend(pattern, z, AF.createTermExpression(y)));
-      const bound = <Algebra.Distinct> materializeOperation(original, bindings, AF, BF);
-      await variablesOf(bound);
-      await expect(variablesOf((<Algebra.Extend> bound.input).input)).resolves.toEqual([ variable('y', false) ]);
-      expect(analyzedOperations()).toEqual([ bound, pattern ]);
     });
   });
 });

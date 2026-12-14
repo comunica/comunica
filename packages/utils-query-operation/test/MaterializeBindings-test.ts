@@ -3,7 +3,7 @@ import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { makeNamedAggregate } from '@comunica/utils-jest';
 import type * as RDF from '@rdfjs/types';
 import { DataFactory } from 'rdf-data-factory';
-import { getMaterializationOrigin, materializeOperation, materializeTerm } from '../lib/MaterializeBindings';
+import { materializeOperation, materializeTerm } from '../lib/MaterializeBindings';
 
 const DF = new DataFactory();
 const AF = new AlgebraFactory();
@@ -172,22 +172,6 @@ describe('materializeTerm', () => {
 });
 
 describe('materializeOperation', () => {
-  it('should record the operation and bindings it materializes from', () => {
-    const operation = AF.createPattern(termVariableA, termNamedNode, termVariableC);
-    const materialized = materializeOperation(operation, bindingsA, AF, BF);
-    expect(getMaterializationOrigin(materialized)).toEqual({ operation, bindings: bindingsA });
-    expect(getMaterializationOrigin(operation)).toBeUndefined();
-  });
-
-  it('should record no origin for an operation it keeps as it is', () => {
-    const operation = AF.createFilter(
-      AF.createPattern(termVariableA, termNamedNode, termVariableC),
-      AF.createNamedExpression(termNamedNode, [ AF.createTermExpression(termVariableA) ]),
-    );
-    expect(materializeOperation(operation, bindingsA, AF, BF)).toBe(operation);
-    expect(getMaterializationOrigin(operation)).toBeUndefined();
-  });
-
   it('should materialize the variable target of a service operation', () => {
     const endpoint = DF.namedNode('http://example.org/sparql');
     expect(materializeOperation(

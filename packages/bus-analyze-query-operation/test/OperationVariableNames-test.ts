@@ -3,9 +3,8 @@ import type { MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
-import { withAnalysisMediator } from '../lib/AnalyzeQueryOperation';
 import {
-  analyzeVariableNames,
+  analyzeVariableNamesOf,
   analyzeVariableNamesWithin,
   createSyntacticVariableNamesLookup,
   operationVariableNames,
@@ -49,24 +48,24 @@ describe('OperationVariableNames', () => {
     });
   });
 
-  describe('analyzeVariableNames', () => {
-    it('should fall back to the syntax without a mediator in the context', async() => {
-      await expect(analyzeVariableNames(optional, new ActionContext())).resolves
-        .toEqual({ possible: new Set([ 's', 'o', 'l' ]), certain: new Set([ 's', 'o' ]) });
+  describe('analyzeVariableNamesOf', () => {
+    it('should fall back to the syntax without a mediator', async() => {
+      const lookup = await analyzeVariableNamesOf(undefined, [ optional ], new ActionContext());
+      expect(lookup(optional)).toEqual({ possible: new Set([ 's', 'o', 'l' ]), certain: new Set([ 's', 'o' ]) });
     });
 
-    it('should analyze the operation', async() => {
+    it('should analyze the operations', async() => {
       const mediator: any = {
         mediate: async() => ({ value: [{ variable: DF.variable('s'), canBeUndef: false }]}),
       };
-      await expect(analyzeVariableNames(optional, withAnalysisMediator(new ActionContext(), mediator))).resolves
-        .toEqual({ possible: new Set([ 's' ]), certain: new Set([ 's' ]) });
+      const lookup = await analyzeVariableNamesOf(mediator, [ optional ], new ActionContext());
+      expect(lookup(optional)).toEqual({ possible: new Set([ 's' ]), certain: new Set([ 's' ]) });
     });
   });
 
   describe('analyzeVariableNamesWithin', () => {
-    it('should fall back to the syntax without a mediator in the context', async() => {
-      const lookup = await analyzeVariableNamesWithin(optional, new ActionContext());
+    it('should fall back to the syntax without a mediator', async() => {
+      const lookup = await analyzeVariableNamesWithin(undefined, optional, new ActionContext());
       expect(lookup(optional)).toEqual({ possible: new Set([ 's', 'o', 'l' ]), certain: new Set([ 's', 'o' ]) });
     });
 
@@ -78,7 +77,7 @@ describe('OperationVariableNames', () => {
             <MetadataVariable[]> [{ variable: DF.variable('o'), canBeUndef: true }],
         })),
       };
-      const lookup = await analyzeVariableNamesWithin(optional, withAnalysisMediator(new ActionContext(), mediator));
+      const lookup = await analyzeVariableNamesWithin(mediator, optional, new ActionContext());
       expect(lookup(optional)).toEqual({ possible: new Set([ 's' ]), certain: new Set([ 's' ]) });
       expect(lookup(optional.input[1])).toEqual({ possible: new Set([ 'o' ]), certain: new Set() });
       expect(mediator.mediate).toHaveBeenCalledTimes(3);

@@ -1,4 +1,3 @@
-import { withAnalysisMediator } from '@comunica/bus-analyze-query-operation';
 import type { IActionQueryOperation } from '@comunica/bus-query-operation';
 import type { IActionRdfJoin } from '@comunica/bus-rdf-join';
 import { ActorRdfJoin } from '@comunica/bus-rdf-join';
@@ -291,7 +290,7 @@ IQueryOperationResultBindings
               .canBindWithOperation(FACTORY.createLeftJoin(left, right, expression), [ DF.variable('x') ])).toBe(false);
           });
 
-          it('should allow binding in context if the analysis finds the left side binds a bound variable', async() => {
+          it('should allow binding if the analysis mediator finds the left side binds a bound variable', async() => {
             const left = FACTORY.createUnion([
               FACTORY.createPattern(DF.variable('x'), DF.namedNode('p'), DF.variable('v')),
               FACTORY.createPattern(DF.variable('x'), DF.namedNode('q'), DF.variable('v')),
@@ -302,12 +301,9 @@ IQueryOperationResultBindings
             };
             const leftJoin = FACTORY.createLeftJoin(left, right);
             await expect(ActorRdfJoinMultiBind
-              .canBindWithOperationInContext(leftJoin, [ DF.variable('v') ], new ActionContext())).resolves.toBe(false);
-            await expect(ActorRdfJoinMultiBind.canBindWithOperationInContext(
-              leftJoin,
-              [ DF.variable('v') ],
-              withAnalysisMediator(new ActionContext(), mediator),
-            )).resolves.toBe(true);
+              .canBindWithAnalyzedOperation(undefined, leftJoin, [ DF.variable('v') ], context)).resolves.toBe(false);
+            await expect(ActorRdfJoinMultiBind
+              .canBindWithAnalyzedOperation(mediator, leftJoin, [ DF.variable('v') ], context)).resolves.toBe(true);
           });
 
           it('should allow binding on a right stream with safe MINUS', () => {

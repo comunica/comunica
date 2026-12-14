@@ -1,8 +1,12 @@
-import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import type {
+  MediatorAnalyzeQueryOperation,
+  OperationVariableNamesLookup,
+} from '@comunica/bus-analyze-query-operation';
 import { analyzeVariableNamesOf, createSyntacticVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
 import type {
   IActionOptimizeQueryOperation,
   IActorOptimizeQueryOperationOutput,
+  IActorOptimizeQueryOperationArgs,
 } from '@comunica/bus-optimize-query-operation';
 import { ActorOptimizeQueryOperation } from '@comunica/bus-optimize-query-operation';
 import { KeysInitQuery } from '@comunica/context-entries';
@@ -15,6 +19,13 @@ import { Algebra, algebraTransformer, algebraUtils, AlgebraFactory } from '@comu
  * A comunica Join Connected Optimize Query Operation Actor.
  */
 export class ActorOptimizeQueryOperationJoinConnected extends ActorOptimizeQueryOperation {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
+
+  public constructor(args: IActorOptimizeQueryOperationJoinConnectedArgs) {
+    super(args);
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
+  }
+
   public async test(_action: IActionOptimizeQueryOperation): Promise<TestResult<IActorTest>> {
     return passTestVoid();
   }
@@ -28,7 +39,11 @@ export class ActorOptimizeQueryOperationJoinConnected extends ActorOptimizeQuery
         transform: async(op: Algebra.Join) => {
           const entries = ActorOptimizeQueryOperationJoinConnected.getFlattenedEntries(op);
           return ActorOptimizeQueryOperationJoinConnected
-            .cluster(op, factory, await analyzeVariableNamesOf(entries, action.context));
+            .cluster(op, factory, await analyzeVariableNamesOf(
+              this.mediatorAnalyzeQueryOperation,
+              entries,
+              action.context,
+            ));
         },
       },
     });
@@ -141,4 +156,13 @@ export interface IJoinCluster {
    * Join entries
    */
   entries: Algebra.Operation[];
+}
+
+export interface IActorOptimizeQueryOperationJoinConnectedArgs extends IActorOptimizeQueryOperationArgs {
+  /**
+   * The mediator over the analyze query operation bus, to analyze the variables of operations with.
+   * Without it, the variables are taken from the syntax of operations.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

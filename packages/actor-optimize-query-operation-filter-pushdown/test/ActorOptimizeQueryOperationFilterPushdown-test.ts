@@ -1,5 +1,5 @@
 import { QuerySourceSparql } from '@comunica/actor-query-source-identify-hypermedia-sparql';
-import { analyzeVariableNamesWithin, withAnalysisMediator } from '@comunica/bus-analyze-query-operation';
+import { analyzeVariableNamesWithin } from '@comunica/bus-analyze-query-operation';
 import { KeysInitQuery } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
 import type { IQuerySourceWrapper } from '@comunica/types';
@@ -1038,7 +1038,7 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
             .toEqual([ true, AF.createJoin([ AF.createFilter(pattern, expression), optional ]) ]);
         });
 
-        it('is pushed down into entries that the analysis in the context finds to bind the variables', async() => {
+        it('is pushed down into entries that the analysis finds to bind the variables', async() => {
           const pattern = AF.createPattern(DF.variable('x'), DF.namedNode('p'), DF.variable('d'));
           const branch1 = AF.createPattern(DF.variable('x'), DF.namedNode('q'), DF.variable('d'));
           const branch2 = AF.createPattern(DF.variable('x'), DF.namedNode('r'), DF.variable('d'));
@@ -1048,7 +1048,7 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
             mediate: async(action: object) =>
               ({ ...action, value: [{ variable: DF.variable('d'), canBeUndef: false }]}),
           };
-          const context = withAnalysisMediator(new ActionContext(), mediator);
+          const context = new ActionContext();
           const expression = AF.createTermExpression(DF.variable('d'));
           expect(actor.filterPushdown(
             expression,
@@ -1056,7 +1056,7 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
             join,
             AF,
             context,
-            await analyzeVariableNamesWithin(join, context),
+            await analyzeVariableNamesWithin(mediator, join, context),
           )).toEqual([ true, AF.createJoin([
             AF.createFilter(pattern, expression),
             AF.createUnion([ AF.createFilter(branch1, expression), AF.createFilter(branch2, expression) ]),
@@ -1077,7 +1077,7 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
                   [{ variable: DF.variable('d'), canBeUndef: true }],
             }),
           };
-          const context = withAnalysisMediator(new ActionContext(), mediator);
+          const context = new ActionContext();
           const expression = AF.createTermExpression(DF.variable('d'));
           expect(actor.filterPushdown(
             expression,
@@ -1085,7 +1085,7 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
             join,
             AF,
             context,
-            await analyzeVariableNamesWithin(join, context),
+            await analyzeVariableNamesWithin(mediator, join, context),
           )).toEqual([ true, AF.createJoin([ AF.createJoin([ AF.createFilter(optional, expression) ]), values ]) ]);
         });
 

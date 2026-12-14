@@ -1,4 +1,3 @@
-import { withAnalysisMediator } from '@comunica/bus-analyze-query-operation';
 import { KeysInitQuery } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
 import type { IActionContext } from '@comunica/types';
@@ -54,7 +53,7 @@ describe('ActorOptimizeQueryOperationJoinConnected', () => {
       });
     });
 
-    it('should run with the variables the analysis in the context finds', async() => {
+    it('should run with the variables the analysis mediator finds', async() => {
       const pattern1 = factory.createPattern(DF.variable('s1'), DF.namedNode('p1'), DF.variable('s2'));
       const pattern2 = factory.createPattern(DF.variable('s2'), DF.namedNode('p2'), DF.variable('s3'));
       const mediator: any = {
@@ -64,11 +63,13 @@ describe('ActorOptimizeQueryOperationJoinConnected', () => {
             undefined,
         }),
       };
-      await expect(actor.run({
-        operation: factory.createJoin([ pattern1, pattern2 ]),
-        context: withAnalysisMediator(context, mediator),
-      })).resolves.toEqual({
-        context: expect.anything(),
+      actor = new ActorOptimizeQueryOperationJoinConnected({
+        name: 'actor',
+        bus,
+        mediatorAnalyzeQueryOperation: mediator,
+      });
+      await expect(actor.run({ operation: factory.createJoin([ pattern1, pattern2 ]), context })).resolves.toEqual({
+        context,
         operation: factory.createJoin([ pattern1, pattern2 ], false),
       });
     });

@@ -1,5 +1,6 @@
 import type { BindOrder } from '@comunica/actor-rdf-join-inner-multi-bind';
 import { ActorRdfJoinMultiBind } from '@comunica/actor-rdf-join-inner-multi-bind';
+import type { MediatorAnalyzeQueryOperation } from '@comunica/bus-analyze-query-operation';
 import type { MediatorMergeBindingsContext } from '@comunica/bus-merge-bindings-context';
 import type { MediatorQueryOperation } from '@comunica/bus-query-operation';
 import type {
@@ -27,6 +28,7 @@ export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
   public readonly selectivityModifier: number;
   public readonly mediatorQueryOperation: MediatorQueryOperation;
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 
   public constructor(args: IActorRdfJoinOptionalBindArgs) {
     super(args, {
@@ -42,6 +44,7 @@ export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
     this.selectivityModifier = args.selectivityModifier;
     this.mediatorQueryOperation = args.mediatorQueryOperation;
     this.mediatorMergeBindingsContext = args.mediatorMergeBindingsContext;
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   protected async getOutput(action: IActionRdfJoin): Promise<IActorRdfJoinOutputInner> {
@@ -123,7 +126,12 @@ export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
     // Reject binding on some operation types (including when reachable through e.g. a Project or Filter wrapper)
     const boundVariables = metadatas[0].variables.map(({ variable }) => variable);
     const bindOperation = ActorRdfJoinOptionalBind.getBindOperation(action);
-    if (!await ActorRdfJoinMultiBind.canBindWithOperationInContext(bindOperation, boundVariables, action.context)) {
+    if (!await ActorRdfJoinMultiBind.canBindWithAnalyzedOperation(
+      this.mediatorAnalyzeQueryOperation,
+      bindOperation,
+      boundVariables,
+      action.context,
+    )) {
       return failTest(`Actor ${this.name} can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations`);
     }
 
@@ -168,5 +176,10 @@ export interface IActorRdfJoinOptionalBindArgs extends IActorRdfJoinArgs {
    * A mediator for creating binding context merge handlers
    */
   mediatorMergeBindingsContext: MediatorMergeBindingsContext;
-
+  /**
+   * The mediator over the analyze query operation bus, to analyze the variables of operations with.
+   * Without it, the variables are taken from the syntax of operations.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

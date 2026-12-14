@@ -1,4 +1,3 @@
-import { withAnalysisMediator } from '@comunica/bus-analyze-query-operation';
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext, Bus, passTest } from '@comunica/core';
 import type { IPhysicalQueryPlanLogger, IPhysicalQueryPlanNode } from '@comunica/types';
@@ -79,20 +78,20 @@ describe('ActorQueryOperationTyped', () => {
       await expect(actor.run({ operation: { type: 'op' }, context: new ActionContext() })).resolves.toBeTruthy();
     });
 
-    it('should run and tighten the variables with the analysis in the context', async() => {
+    it('should run and tighten the variables with the analysis mediator', async() => {
       const variable = { termType: 'Variable', value: 'x' };
       const mediator: any = {
         mediate: async(action: object) => ({ ...action, value: [{ variable, canBeUndef: false }]}),
       };
-      const typedActor = new (<any> ActorQueryOperationTyped)({ name: 'actor', bus }, 'op');
+      const typedActor = new (<any> ActorQueryOperationTyped)(
+        { name: 'actor', bus, mediatorAnalyzeQueryOperation: mediator },
+        'op',
+      );
       typedActor.runOperation = async() => ({
         type: 'bindings',
         metadata: async() => ({ state: { valid: true }, variables: [{ variable, canBeUndef: true }]}),
       });
-      const output = await typedActor.run({
-        operation: { type: 'op' },
-        context: withAnalysisMediator(new ActionContext(), mediator),
-      });
+      const output = await typedActor.run({ operation: { type: 'op' }, context: new ActionContext() });
       await expect(output.metadata()).resolves.toEqual({
         state: { valid: true },
         variables: [{ variable, canBeUndef: false }],

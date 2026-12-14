@@ -1,4 +1,8 @@
-import type { IOperationVariableNames, OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import type {
+  IOperationVariableNames,
+  MediatorAnalyzeQueryOperation,
+  OperationVariableNamesLookup,
+} from '@comunica/bus-analyze-query-operation';
 import {
   analyzeVariableNamesOf,
   createSyntacticVariableNamesLookup,
@@ -35,8 +39,11 @@ import type * as RDF from '@rdfjs/types';
 export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimizeQueryOperation {
   public static readonly KEY_VARIABLE_PREFIX = '__comunica_join_key_';
 
-  public constructor(args: IActorOptimizeQueryOperationArgs) {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
+
+  public constructor(args: IActorOptimizeQueryOperationFilterEqualityJoinArgs) {
     super(args);
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   public async test(_action: IActionOptimizeQueryOperation): Promise<TestResult<IActorTest>> {
@@ -69,7 +76,7 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
             filter,
             algebraFactory,
             createKeyVariable,
-            await analyzeVariableNamesOf(filter.input.input, action.context),
+            await analyzeVariableNamesOf(this.mediatorAnalyzeQueryOperation, filter.input.input, action.context),
           ) :
           filter,
       },
@@ -235,4 +242,13 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
       !getOperationSource(filter) &&
       ActorOptimizeQueryOperationFilterEqualityJoin.getKeyEqualities(filter.expression).length > 0;
   }
+}
+
+export interface IActorOptimizeQueryOperationFilterEqualityJoinArgs extends IActorOptimizeQueryOperationArgs {
+  /**
+   * The mediator over the analyze query operation bus, to analyze the variables of operations with.
+   * Without it, the variables are taken from the syntax of operations.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

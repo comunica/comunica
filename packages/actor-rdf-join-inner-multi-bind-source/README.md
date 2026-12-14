@@ -42,7 +42,8 @@ After installing, this package can be added to your engine's configuration as fo
       "@type": "ActorRdfJoinMultiBindSource",
       "mediatorJoinSelectivity": { "@id": "urn:comunica:default:rdf-join-selectivity/mediators#main" },
       "mediatorJoinEntriesSort": { "@id": "urn:comunica:default:rdf-join-entries-sort/mediators#main" },
-      "mediatorQueryOperation": { "@id": "urn:comunica:default:query-operation/mediators#main" }
+      "mediatorQueryOperation": { "@id": "urn:comunica:default:query-operation/mediators#main" },
+      "mediatorAnalyzeQueryOperation": { "@id": "urn:comunica:default:analyze-query-operation/mediators#main" }
     }
   ]
 }
@@ -57,3 +58,4 @@ After installing, this package can be added to your engine's configuration as fo
 * `maxBlockBindings`: The maximum amount of bindings to scan to ensure distinctness within a block. _(defaults to `1024`)_
 * `minMaxCardinalityRatio`: The minimum ratio between the largest and smallest stream to bind on operations of different sources. _(defaults to `60`)_
 * `mediatorJoin`: A mediator over the [RDF Join bus](https://github.com/comunica/comunica/tree/master/packages/bus-rdf-join). _(defaults to `urn:comunica:default:rdf-join/mediators#main`)_
+* `mediatorAnalyzeQueryOperation`: An optional mediator over the [Analyze Query Operation bus](https://github.com/comunica/comunica/tree/master/packages/bus-analyze-query-operation), to analyze the variables of operations with, instead of their syntax.

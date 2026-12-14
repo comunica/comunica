@@ -1,5 +1,6 @@
 import type { Algebra } from '@comunica/utils-algebra';
-import type { IActorQueryOperationArgs, MediatorQueryOperation } from './ActorQueryOperation';
+import type { MediatorQueryOperation } from './ActorQueryOperation';
+import type { IActorQueryOperationTypedArgs } from './ActorQueryOperationTyped';
 import { ActorQueryOperationTyped } from './ActorQueryOperationTyped';
 
 /**
@@ -18,6 +19,6 @@ TS = undefined,
   }
 }
 
-export interface IActorQueryOperationTypedMediatedArgs<TS = undefined> extends IActorQueryOperationArgs<TS> {
+export interface IActorQueryOperationTypedMediatedArgs<TS = undefined> extends IActorQueryOperationTypedArgs<TS> {
   mediatorQueryOperation: MediatorQueryOperation;
 }

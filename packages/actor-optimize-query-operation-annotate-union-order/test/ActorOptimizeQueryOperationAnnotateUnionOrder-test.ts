@@ -1,4 +1,3 @@
-import { withAnalysisMediator } from '@comunica/bus-analyze-query-operation';
 import { ActionContext, Bus } from '@comunica/core';
 import type { IActionContext } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
@@ -139,7 +138,7 @@ describe('ActorOptimizeQueryOperationAnnotateUnionOrder', () => {
     expect(operation.metadata).toBeUndefined();
   });
 
-  it('should annotate with the variables the analysis in the context finds', async() => {
+  it('should annotate with the variables the analysis mediator finds', async() => {
     const union = factory.createUnion([ pattern('s', 'p0', 'o'), pattern('s', 'p1', 'o') ]);
     const mediator: any = {
       mediate: async({ operation }: { operation: Algebra.Operation }) => ({
@@ -149,7 +148,11 @@ describe('ActorOptimizeQueryOperationAnnotateUnionOrder', () => {
         })),
       }),
     };
-    context = withAnalysisMediator(context, mediator);
+    actor = new ActorOptimizeQueryOperationAnnotateUnionOrder({
+      name: 'actor',
+      bus,
+      mediatorAnalyzeQueryOperation: mediator,
+    });
     const operation = await run(factory.createJoin([ union, pattern('s', 'q', 'o') ]));
     expect(operation.input[0].metadata).toEqual({ orderUseful: [ 's' ]});
   });

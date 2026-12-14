@@ -1,4 +1,7 @@
-import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import type {
+  MediatorAnalyzeQueryOperation,
+  OperationVariableNamesLookup,
+} from '@comunica/bus-analyze-query-operation';
 import { analyzeVariableNamesOf, seeJoinValues } from '@comunica/bus-analyze-query-operation';
 import type {
   IActionOptimizeQueryOperation,
@@ -18,8 +21,11 @@ import type * as RDF from '@rdfjs/types';
  * A comunica LeftJoin Expression Pushdown Optimize Query Operation Actor.
  */
 export class ActorOptimizeQueryOperationLeftjoinExpressionPushdown extends ActorOptimizeQueryOperation {
-  public constructor(args: IActorOptimizeQueryOperationArgs) {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
+
+  public constructor(args: IActorOptimizeQueryOperationLeftjoinExpressionPushdownArgs) {
     super(args);
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   public async test(_action: IActionOptimizeQueryOperation): Promise<TestResult<IActorTest>> {
@@ -44,7 +50,11 @@ export class ActorOptimizeQueryOperationLeftjoinExpressionPushdown extends Actor
           // each variable the left-hand side may bind is bound by the right-hand side in every solution.
           if (op.expression) {
             const expressionVariableNames = getExpressionVariables(op.expression).map(({ value }) => value);
-            const variableNamesOf = await analyzeVariableNamesOf(op.input, action.context);
+            const variableNamesOf = await analyzeVariableNamesOf(
+              this.mediatorAnalyzeQueryOperation,
+              op.input,
+              action.context,
+            );
             const namesRight = variableNamesOf(op.input[1]).possible;
             if (seeJoinValues(op.input.map(variableNamesOf), expressionVariableNames)[1] &&
               expressionVariableNames.some(name => namesRight.has(name))) {
@@ -69,7 +79,11 @@ export class ActorOptimizeQueryOperationLeftjoinExpressionPushdown extends Actor
             return filter;
           }
           const leftJoin = filter.input;
-          const variableNamesOf = await analyzeVariableNamesOf([ filter, leftJoin, leftJoin.input[0] ], action.context);
+          const variableNamesOf = await analyzeVariableNamesOf(
+            this.mediatorAnalyzeQueryOperation,
+            [ filter, leftJoin, leftJoin.input[0] ],
+            action.context,
+          );
           if (!ActorOptimizeQueryOperationLeftjoinExpressionPushdown
             .requiresRightVariable(filter, leftJoin, variableNamesOf)) {
             return filter;
@@ -114,4 +128,13 @@ export class ActorOptimizeQueryOperationLeftjoinExpressionPushdown extends Actor
   public variablesIntersect(varsA: RDF.Variable[], varsB: RDF.Variable[]): boolean {
     return varsA.some(varA => varsB.some(varB => varA.equals(varB)));
   }
+}
+
+export interface IActorOptimizeQueryOperationLeftjoinExpressionPushdownArgs extends IActorOptimizeQueryOperationArgs {
+  /**
+   * The mediator over the analyze query operation bus, to analyze the variables of operations with.
+   * Without it, the variables are taken from the syntax of operations.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

@@ -4,10 +4,12 @@
   ],
   "import": [
     "ccqs:config/analyze-query-operation/actors.json",
+    "ccqs:config/analyze-query-operation/consumers.json",
+    "ccqs:config/analyze-query-operation/consumers-service.json",
     "ccqs:config/analyze-query-operation/mediators.json",
     "ccqs:config/bindings-aggregator-factory/actors-v5-4-1.json",
     "ccqs:config/bindings-aggregator-factory/mediators.json",
-    "ccqs:config/context-preprocess/actors-v5-6-0.json",
+    "ccqs:config/context-preprocess/actors.json",
     "ccqs:config/context-preprocess/mediators.json",
     "ccqs:config/expression-evaluator-factory/actors.json",
     "ccqs:config/expression-evaluator-factory/mediators.json",

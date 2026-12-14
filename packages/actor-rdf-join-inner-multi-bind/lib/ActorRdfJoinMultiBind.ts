@@ -1,4 +1,7 @@
-import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import type {
+  MediatorAnalyzeQueryOperation,
+  OperationVariableNamesLookup,
+} from '@comunica/bus-analyze-query-operation';
 import { analyzeVariableNamesWithin, createSyntacticVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
 import type { MediatorMergeBindingsContext } from '@comunica/bus-merge-bindings-context';
 import type { MediatorQueryOperation } from '@comunica/bus-query-operation';
@@ -57,6 +60,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
   public readonly mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
   public readonly mediatorQueryOperation: MediatorQueryOperation;
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 
   public constructor(args: IActorRdfJoinMultiBindArgs) {
     super(args, {
@@ -75,6 +79,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     this.mediatorJoinEntriesSort = args.mediatorJoinEntriesSort;
     this.mediatorQueryOperation = args.mediatorQueryOperation;
     this.mediatorMergeBindingsContext = args.mediatorMergeBindingsContext;
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   /**
@@ -310,20 +315,26 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
 
   /**
    * Check if bindings of the given variables can be bound into the given operation,
-   * first by the syntax of the operation, then by the variables analysis in the context.
+   * first by the syntax of the operation, then by the variables analysis if there is a mediator for it.
+   * TODO(next major): make `mediator` required.
+   * @param mediator The mediator over the analyze query operation bus, if any.
    * @param operation The operation to bind into.
    * @param boundVariables The variables of the bindings.
    * @param context The action context.
    * @return If either check allows binding.
    */
-  public static async canBindWithOperationInContext(
+  public static async canBindWithAnalyzedOperation(
+    mediator: MediatorAnalyzeQueryOperation | undefined,
     operation: Algebra.Operation,
     boundVariables: RDF.Variable[],
     context: IActionContext,
   ): Promise<boolean> {
-    return ActorRdfJoinMultiBind.canBindWithOperation(operation, boundVariables) ||
-      ActorRdfJoinMultiBind
-        .canBindWithOperation(operation, boundVariables, await analyzeVariableNamesWithin(operation, context));
+    return ActorRdfJoinMultiBind.canBindWithOperation(operation, boundVariables) || (mediator !== undefined &&
+      ActorRdfJoinMultiBind.canBindWithOperation(
+        operation,
+        boundVariables,
+        await analyzeVariableNamesWithin(mediator, operation, context),
+      ));
   }
 
   /**
@@ -509,7 +520,12 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     // Reject binding on some operation types
     const boundVariables = metadatas[0].variables.map(variable => variable.variable);
     const canBindEntries = await Promise.all(remainingEntries.map(entry => ActorRdfJoinMultiBind
-      .canBindWithOperationInContext(entry.operation, boundVariables, action.context)));
+      .canBindWithAnalyzedOperation(
+        this.mediatorAnalyzeQueryOperation,
+        entry.operation,
+        boundVariables,
+        action.context,
+      )));
     if (canBindEntries.includes(false)) {
       return failTest(`Actor ${this.name} can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations`);
     }
@@ -642,6 +658,12 @@ export interface IActorRdfJoinMultiBindArgs extends IActorRdfJoinArgs<IActorRdfJ
    * A mediator for creating binding context merge handlers
    */
   mediatorMergeBindingsContext: MediatorMergeBindingsContext;
+  /**
+   * The mediator over the analyze query operation bus, to analyze the variables of operations with.
+   * Without it, the variables are taken from the syntax of operations.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }
 
 export type BindOrder = 'depth-first' | 'breadth-first';

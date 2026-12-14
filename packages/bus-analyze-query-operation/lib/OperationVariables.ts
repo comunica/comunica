@@ -1,11 +1,10 @@
-import type { Bindings, IActionContext, IQueryOperationResult, MetadataVariable } from '@comunica/types';
+import type { IActionContext, IQueryOperationResult, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
-import { algebraUtils, transformer } from '@comunica/utils-algebra';
+import { transformer } from '@comunica/utils-algebra';
 import { cachifyMetadata } from '@comunica/utils-metadata';
-import type { IMaterializationOrigin } from '@comunica/utils-query-operation';
-import { getMaterializationOrigin, SUBSTITUTED_OPERATION_TYPES } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import { analyzeQueryOperation, KEY_CONTEXT_ANALYSIS_MEDIATOR } from './AnalyzeQueryOperation';
+import type { MediatorAnalyzeQueryOperation } from './ActorAnalyzeQueryOperation';
+import { analyzeQueryOperation } from './AnalyzeQueryOperation';
 import type { IQueryOperationProperty } from './QueryOperationProperty';
 import { narrowVariable, termTypesOfVariable } from './TermTypes';
 
@@ -16,7 +15,6 @@ import { narrowVariable, termTypesOfVariable } from './TermTypes';
 export const PROPERTY_VARIABLES: IQueryOperationProperty<MetadataVariable[]> = {
   name: 'variables',
   unknown: unknownVariables,
-  derive: deriveMaterializedVariables,
 };
 
 /**
@@ -69,17 +67,19 @@ export function tightenVariables(
 
 /**
  * Lets the metadata of a bindings result tighten its variables with the analysis of its operation,
- * if the context holds the mediator to analyze it with, caching the tightened metadata.
+ * if there is a mediator to analyze it with, caching the tightened metadata.
+ * TODO(next major): make `mediator` required.
+ * @param mediator The mediator over the analyze query operation bus, if any.
  * @param output The result of the operation, of which the metadata is replaced.
  * @param operation The operation.
  * @param context The action context.
  */
 export function tightenOutputVariables(
+  mediator: MediatorAnalyzeQueryOperation | undefined,
   output: IQueryOperationResult,
   operation: Algebra.Operation,
   context: IActionContext,
 ): void {
-  const mediator = context.get(KEY_CONTEXT_ANALYSIS_MEDIATOR);
   if (output.type !== 'bindings' || !mediator) {
     return;
   }
@@ -93,67 +93,6 @@ export function tightenOutputVariables(
     const analyzedVariables = await analyzeQueryOperation(mediator, PROPERTY_VARIABLES, operation, context);
     return { ...bindingsMetadata, variables: tightenVariables(bindingsMetadata.variables, analyzedVariables) };
   });
-}
-
-/**
- * The operations within materialized operations that only had terms substituted,
- * with the operation and bindings each was materialized from.
- */
-const substitutionOrigins = new WeakMap<Algebra.Operation, IMaterializationOrigin>();
-
-/**
- * Derives the variables of an operation in which materializing bindings only substituted terms
- * as those of the operation it was materialized from minus the bound ones,
- * as its solutions are those compatible with the bindings.
- * @param operation The operation.
- * @param analyzeVariables Computes the variables of another operation.
- * @return Its variables, or undefined if they are not derivable.
- */
-function deriveMaterializedVariables(
-  operation: Algebra.Operation,
-  analyzeVariables: (other: Algebra.Operation) => Promise<MetadataVariable[]>,
-): Promise<MetadataVariable[]> | undefined {
-  let origin = substitutionOrigins.get(operation);
-  if (!origin) {
-    origin = getMaterializationOrigin(operation);
-    if (!origin || !mirrorsSubstitution(origin.operation, operation, origin.bindings)) {
-      return undefined;
-    }
-  }
-  const { operation: original, bindings } = origin;
-  return analyzeVariables(original).then(variables => variables.filter(({ variable }) => !bindings.has(variable)));
-}
-
-/**
- * Checks if materializing bindings into an operation only substituted terms,
- * and records the origin of each operation within the materialized one for which that holds.
- * @param original An operation the bindings are materialized into.
- * @param materialized The operation at the same place in the materialized operation.
- * @param bindings The bindings.
- * @return Whether the materialized operation mirrors the original one.
- */
-function mirrorsSubstitution(
-  original: Algebra.Operation,
-  materialized: Algebra.Operation,
-  bindings: Bindings,
-): boolean {
-  // Materialization keeps a filter it does not materialize as it is, bound variables included
-  if (original === materialized) {
-    return false;
-  }
-  const originalSubOperations = algebraUtils.getSubOperations(original);
-  const materializedSubOperations = algebraUtils.getSubOperations(materialized);
-  if (original.type !== materialized.type || originalSubOperations.length !== materializedSubOperations.length) {
-    return false;
-  }
-  let mirrors = SUBSTITUTED_OPERATION_TYPES.has(original.type);
-  for (const [ index, subOperation ] of originalSubOperations.entries()) {
-    mirrors = mirrorsSubstitution(subOperation, materializedSubOperations[index], bindings) && mirrors;
-  }
-  if (mirrors) {
-    substitutionOrigins.set(materialized, { operation: original, bindings });
-  }
-  return mirrors;
 }
 
 /**

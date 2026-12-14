@@ -1,9 +1,8 @@
-import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
-import {
-  analyzeVariableNames,
-  analyzeVariableNamesOf,
-  createSyntacticVariableNamesLookup,
+import type {
+  MediatorAnalyzeQueryOperation,
+  OperationVariableNamesLookup,
 } from '@comunica/bus-analyze-query-operation';
+import { analyzeVariableNamesOf, createSyntacticVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
 import type {
   IActionRdfJoin,
   IActorRdfJoinArgs,
@@ -50,6 +49,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
   public readonly minMaxCardinalityRatio: number;
   public readonly mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
   public readonly mediatorJoin?: MediatorRdfJoin;
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 
   public constructor(args: IActorRdfJoinInnerMultiBindSourceArgs) {
     super(args, {
@@ -65,6 +65,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     this.minMaxCardinalityRatio = args.minMaxCardinalityRatio ?? 60;
     this.mediatorJoinEntriesSort = args.mediatorJoinEntriesSort;
     this.mediatorJoin = args.mediatorJoin;
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   /**
@@ -93,7 +94,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
    * @param metadata The metadata of the bindings.
    * @param context The action context.
    * @param dataFactory The data factory.
-   * @param variableNamesOf Gives the variable names of each target operation, analyzed per target if absent.
+   * @param variableNamesOf Gives the variable names of each target operation, taken from their syntax if absent.
    * @return The results of all targets.
    */
   public queryTargets(
@@ -134,7 +135,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
    * @param metadata The metadata of the bindings.
    * @param context The action context.
    * @param dataFactory The data factory.
-   * @param variableNamesOf Gives the variable names of the target operation, analyzed if absent.
+   * @param variableNamesOf Gives the variable names of the target operation, taken from its syntax if absent.
    * @return The results of the target, joined with the bindings.
    */
   public static queryTarget(
@@ -146,9 +147,8 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     variableNamesOf?: OperationVariableNamesLookup,
   ): AsyncIterator<RDF.Bindings> {
     return new TransformIterator<RDF.Bindings>(async() => {
-      const { possible: variables, certain: certainVariables } = variableNamesOf ?
-        variableNamesOf(target.operation) :
-        await analyzeVariableNames(target.operation, context);
+      const { possible: variables, certain: certainVariables } =
+        (variableNamesOf ?? createSyntacticVariableNamesLookup())(target.operation);
       const sendableBindings = (await bindings.toArray()).filter(binding => ![ ...binding ]
         .some(([ variable, term ]) => term.termType === 'BlankNode' && certainVariables.has(variable.value)));
       if (sendableBindings.length === 0) {
@@ -304,7 +304,11 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
 
     // Slice the smallest stream into blocks, so we avoid blocking too long.
     const targetOperations = targets.map(({ operation }) => operation);
-    const variableNamesOf = await analyzeVariableNamesOf(targetOperations, action.context);
+    const variableNamesOf = await analyzeVariableNamesOf(
+      this.mediatorAnalyzeQueryOperation,
+      targetOperations,
+      action.context,
+    );
     const chunkedStreams = ActorRdfJoinMultiBindSource.createBlocks(
       smallestStream.bindingsStream,
       smallestMetadata,
@@ -534,6 +538,12 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    * @default {<urn:comunica:default:rdf-join/mediators#main>}
    */
   mediatorJoin?: MediatorRdfJoin;
+  /**
+   * The mediator over the analyze query operation bus, to analyze the variables of operations with.
+   * Without it, the variables are taken from the syntax of operations.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }
 
 export interface IBindTarget {

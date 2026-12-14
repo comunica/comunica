@@ -1,4 +1,3 @@
-import { withAnalysisMediator } from '@comunica/bus-analyze-query-operation';
 import { KeysInitQuery } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
 import type { IActionContext } from '@comunica/types';
@@ -253,11 +252,15 @@ describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
     });
   });
 
-  it('joins entries that share a variable the analysis in the context finds one of them not to bind', async() => {
+  it('joins entries that share a variable the analysis mediator finds one of them not to bind', async() => {
     const left = pattern('a', 'x');
     const right = pattern('a', 'y');
     const expression = strEquals('x', 'y');
-    context = withAnalysisMediator(context, analysisMediator(right, [ 'y' ]));
+    actor = new ActorOptimizeQueryOperationFilterEqualityJoin({
+      name: 'actor',
+      bus,
+      mediatorAnalyzeQueryOperation: analysisMediator(right, [ 'y' ]),
+    });
     await expect(optimize(AF.createFilter(AF.createJoin([ left, right ]), expression))).resolves.toEqual(
       AF.createProject(
         AF.createFilter(AF.createJoin([

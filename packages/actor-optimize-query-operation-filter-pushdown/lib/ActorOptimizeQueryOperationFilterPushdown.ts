@@ -1,4 +1,7 @@
-import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import type {
+  MediatorAnalyzeQueryOperation,
+  OperationVariableNamesLookup,
+} from '@comunica/bus-analyze-query-operation';
 import {
   analyzeVariableNamesWithin,
   createSyntacticVariableNamesLookup,
@@ -30,6 +33,7 @@ import { mapTermsNested } from 'rdf-terms';
  * A comunica Filter Pushdown Optimize Query Operation Actor.
  */
 export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQueryOperation {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
   private readonly aggressivePushdown: boolean;
   private readonly maxIterations: number;
   private readonly splitConjunctive: boolean;
@@ -45,6 +49,7 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
     this.mergeConjunctive = args.mergeConjunctive;
     this.pushIntoLeftJoins = args.pushIntoLeftJoins;
     this.pushEqualityIntoPatterns = args.pushEqualityIntoPatterns;
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   public async test(_action: IActionOptimizeQueryOperation): Promise<TestResult<IActorTest>> {
@@ -114,7 +119,7 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
             filterOp.input,
             algebraFactory,
             action.context,
-            await analyzeVariableNamesWithin(filterOp.input, action.context),
+            await analyzeVariableNamesWithin(this.mediatorAnalyzeQueryOperation, filterOp.input, action.context),
           );
           if (!isModified) {
             return filterOp;
@@ -691,6 +696,12 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
 }
 
 export interface IActorOptimizeQueryOperationFilterPushdownArgs extends IActorOptimizeQueryOperationArgs {
+  /**
+   * The mediator over the analyze query operation bus, to analyze the variables of operations with.
+   * Without it, the variables are taken from the syntax of operations.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
   /**
    * If filters should be pushed down as deep as possible.
    * If false, filters will only be pushed down if the source(s) accept them,
