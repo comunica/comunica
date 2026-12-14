@@ -1,16 +1,19 @@
 import type { Bindings, BindingsStream, ComunicaDataFactory } from '@comunica/types';
 import { BlankNodeLocalizer } from '@comunica/utils-data-factory';
-import { FlatMappingIterator } from '@comunica/utils-iterator';
 import type * as RDF from '@rdfjs/types';
+import type { AsyncIterator } from 'asynciterator';
+import { ArrayIterator, MultiTransformIterator } from 'asynciterator';
 import { mapTermsNested } from 'rdf-terms';
 
 /**
- * Transforms a bindings stream into a quad stream by synchronously instantiating a quad template for each bindings.
+ * Transforms a bindings stream into a quad stream given a quad template.
  *
  * This conforms to the SPARQL 1.1 spec on constructing triples:
  * https://www.w3.org/TR/sparql11-query/#rConstructTriples
+ * @deprecated Use {@link QuadTemplateInstantiator.instantiateStream}, which does not create an iterator per bindings.
+ * TODO(next major): remove.
  */
-export class BindingsToQuadsIterator extends FlatMappingIterator<Bindings, RDF.Quad> {
+export class BindingsToQuadsIterator extends MultiTransformIterator<Bindings, RDF.Quad> {
   protected readonly dataFactory: ComunicaDataFactory;
   protected readonly template: RDF.BaseQuad[];
   /**
@@ -20,8 +23,7 @@ export class BindingsToQuadsIterator extends FlatMappingIterator<Bindings, RDF.Q
   protected blankNodeCounter: number;
 
   public constructor(dataFactory: ComunicaDataFactory, template: RDF.BaseQuad[], bindingsStream: BindingsStream) {
-    // TODO(next major): stop passing the counter, which is only kept for subclasses overriding bindTemplate.
-    super(bindingsStream, bindings => this.bindTemplate(bindings, this.template, this.blankNodeCounter++));
+    super(bindingsStream, { autoStart: false });
     this.dataFactory = dataFactory;
     this.template = template;
     this.blankNodeCounter = 0;
@@ -184,5 +186,10 @@ export class BindingsToQuadsIterator extends FlatMappingIterator<Bindings, RDF.Q
       return blankNodeLocalizer.localize(term);
     }
     return BindingsToQuadsIterator.bindTerm(bindings, term);
+  }
+
+  public override _createTransformer(bindings: Bindings): AsyncIterator<RDF.Quad> {
+    // TODO(next major): stop passing the counter, which is only kept for subclasses overriding bindTemplate.
+    return new ArrayIterator(this.bindTemplate(bindings, this.template, this.blankNodeCounter++), { autoStart: false });
   }
 }
