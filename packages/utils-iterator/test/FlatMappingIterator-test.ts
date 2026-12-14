@@ -33,9 +33,18 @@ describe('FlatMappingIterator', () => {
       await expect(items).resolves.toEqual([ 1, 1 ]);
     });
 
-    it('should destroy itself on source errors', async() => {
+    it('should return pending items after the source ended', async() => {
+      (<any> source)._push(1);
+      expect(iterator.read()).toBe(1);
+      source.close();
+      await new Promise(setImmediate);
+      expect(iterator.done).toBe(false);
+      await expect(iterator.toArray()).resolves.toEqual([ 1 ]);
+    });
+
+    it('should forward source errors', async() => {
       const items = iterator.toArray();
-      source.destroy(new Error('source failure'));
+      source.emit('error', new Error('source failure'));
       await expect(items).rejects.toThrow('source failure');
     });
 

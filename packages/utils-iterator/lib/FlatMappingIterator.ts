@@ -22,7 +22,7 @@ export class FlatMappingIterator<S, D> extends AsyncIterator<D> {
     // Close lazily on end, as items mapped from the last source item may still be pending.
     source.on('readable', setReadable);
     source.on('end', setReadable);
-    source.on('error', error => this.destroy(error));
+    source.on('error', error => this.emit('error', error));
     if (source.done) {
       this.close();
     } else {
