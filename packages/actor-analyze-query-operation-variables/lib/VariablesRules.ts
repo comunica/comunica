@@ -6,6 +6,7 @@ import { algebraUtils } from '@comunica/utils-algebra';
 import { forEachTermsNested } from 'rdf-terms';
 import { expressionCertainlyEvaluates, expressionScope, termTypesOfExpression } from './ExpressionAnalysis';
 import { termTypesOfPatternPosition } from './PositionTermTypes';
+import { termTypeOfTerm } from './TermTypes';
 import {
   joinedVariables,
   narrowVariable,
@@ -114,7 +115,7 @@ export async function variablesOfValues(operation: Algebra.Values): Promise<Meta
       // Unlike `in`, this ignores keys a row inherits from Object.prototype, such as `constructor`.
       if (Object.hasOwn(binding, variable.value)) {
         boundRows++;
-        termTypes |= TermTypeBit[binding[variable.value].termType];
+        termTypes |= termTypeOfTerm(binding[variable.value]);
       }
     }
     return withTermTypes({ variable, canBeUndef: boundRows < operation.bindings.length }, termTypes);

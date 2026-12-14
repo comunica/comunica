@@ -86,7 +86,7 @@ export type MetadataBindings = IMetadata<RDF.Variable> & {
 };
 
 /**
- * The bit of each term type a variable can be bound to, any but a variable or the default graph, in a `TermTypeSet`.
+ * The bit of each term type a variable can be bound to in a `TermTypeSet`; variables and the default graph have none.
  */
 export enum TermTypeBit {
   NamedNode = 1,
@@ -96,14 +96,15 @@ export enum TermTypeBit {
 }
 
 /**
- * The type of a term a variable can be bound to.
- */
-export type BoundTermType = keyof typeof TermTypeBit;
-
-/**
  * A set of term types: the bitwise OR of their `TermTypeBit`s, 0 for none.
  */
 export type TermTypeSet = number;
+
+/**
+ * The set of every term type a variable can be bound to.
+ */
+export const ANY_TERM_TYPES: TermTypeSet =
+  TermTypeBit.NamedNode | TermTypeBit.BlankNode | TermTypeBit.Literal | TermTypeBit.Quad;
 
 export type MetadataVariable = {
   /**

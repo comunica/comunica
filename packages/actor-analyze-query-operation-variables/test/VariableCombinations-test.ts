@@ -1,7 +1,6 @@
-import { TermTypeBit } from '@comunica/types';
+import { ANY_TERM_TYPES, TermTypeBit } from '@comunica/types';
 import type { MetadataVariable } from '@comunica/types';
 import { DataFactory } from 'rdf-data-factory';
-import { ANY_TERM_TYPES } from '../lib/TermTypes';
 import {
   indexVariables,
   joinedVariables,

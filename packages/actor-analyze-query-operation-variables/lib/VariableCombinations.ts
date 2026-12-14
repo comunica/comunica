@@ -1,7 +1,8 @@
 import type { MetadataVariable, TermTypeSet } from '@comunica/types';
+import { ANY_TERM_TYPES } from '@comunica/types';
 import type * as RDF from '@rdfjs/types';
 import { uniqTerms } from 'rdf-terms';
-import { ANY_TERM_TYPES, termTypesOfVariable } from './TermTypes';
+import { intersectTermTypes, termTypesOfVariable, uniteTermTypes } from './TermTypes';
 
 /**
  * Indexes variables on their name.
@@ -65,7 +66,9 @@ export function withTermTypes(variable: MetadataVariable, termTypes: TermTypeSet
  * @return The variable with only the term types both admit.
  */
 export function narrowVariable(variable: MetadataVariable, termTypes: TermTypeSet): MetadataVariable {
-  return withTermTypes(variable, termTypesOfVariable(variable) & termTypes);
+  const currentTermTypes = termTypesOfVariable(variable);
+  const narrowedTermTypes = currentTermTypes & termTypes;
+  return narrowedTermTypes === currentTermTypes ? variable : withTermTypes(variable, narrowedTermTypes);
 }
 
 /**
@@ -112,8 +115,8 @@ export function joinedVariables(inputs: MetadataVariable[][]): MetadataVariable[
   return combineVariables(inputs, (entries) => {
     const certainEntries = entries.filter(entry => !entry.canBeUndef);
     return certainEntries.length > 0 ?
-        { canBeUndef: false, termTypes: intersectTermTypesOf(certainEntries) } :
-        { canBeUndef: true, termTypes: uniteTermTypesOf(entries) };
+        { canBeUndef: false, termTypes: intersectTermTypes(certainEntries, termTypesOfVariable) } :
+        { canBeUndef: true, termTypes: uniteTermTypes(entries, termTypesOfVariable) };
   });
 }
 
@@ -126,24 +129,6 @@ export function joinedVariables(inputs: MetadataVariable[][]): MetadataVariable[
 export function unitedVariables(inputs: MetadataVariable[][]): MetadataVariable[] {
   return combineVariables(inputs, (entries, inEveryInput) => ({
     canBeUndef: !inEveryInput || entries.some(entry => entry.canBeUndef),
-    termTypes: uniteTermTypesOf(entries),
+    termTypes: uniteTermTypes(entries, termTypesOfVariable),
   }));
-}
-
-/**
- * The term types all of the given variables can be bound to.
- * @param variables The variables.
- * @return The intersection of their term types.
- */
-function intersectTermTypesOf(variables: MetadataVariable[]): TermTypeSet {
-  return variables.reduce((termTypes, variable) => termTypes & termTypesOfVariable(variable), ANY_TERM_TYPES);
-}
-
-/**
- * The term types any of the given variables can be bound to.
- * @param variables The variables.
- * @return The union of their term types.
- */
-function uniteTermTypesOf(variables: MetadataVariable[]): TermTypeSet {
-  return variables.reduce((termTypes, variable) => termTypes | termTypesOfVariable(variable), 0);
 }

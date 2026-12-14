@@ -1,8 +1,7 @@
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
-import { TermTypeBit } from '@comunica/types';
+import { ANY_TERM_TYPES, TermTypeBit } from '@comunica/types';
 import { termTypesOfPatternPosition, termTypesOfPosition } from '../lib/PositionTermTypes';
-import { ANY_TERM_TYPES } from '../lib/TermTypes';
 
 const { NamedNode, BlankNode } = TermTypeBit;
 

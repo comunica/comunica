@@ -1,10 +1,10 @@
 import { KeysInitQuery } from '@comunica/context-entries';
-import type { BoundTermType, IActionContext, MetadataVariable, RdfVariant, TermTypeSet } from '@comunica/types';
-import { TermTypeBit } from '@comunica/types';
+import type { IActionContext, MetadataVariable, RdfVariant, TermTypeSet } from '@comunica/types';
+import { ANY_TERM_TYPES, TermTypeBit } from '@comunica/types';
 import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
 import { termTypesOfPosition, TRIPLE_POSITIONS } from './PositionTermTypes';
-import { admitsOnly, ANY_TERM_TYPES, termTypesOfVariable } from './TermTypes';
+import { admitsOnly, termTypeOfTerm, termTypesOfVariable, uniteTermTypes } from './TermTypes';
 import { indexVariables } from './VariableCombinations';
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
@@ -217,7 +217,7 @@ export function expressionCertainlyEvaluates(expression: Algebra.Expression, sco
 function termTypesOfTerm(term: RDF.Term, scope: IExpressionScope): TermTypeSet {
   return term.termType === 'Variable' ?
     termTypesOfVariable(scope.variables.get(term.value)) :
-    TermTypeBit[<BoundTermType> term.termType];
+    termTypeOfTerm(term);
 }
 
 /**
@@ -234,7 +234,7 @@ function termTypesOfOperator(
   // COALESCE gives one of its arguments, IF one of its branches.
   if (operator === 'coalesce' || operator === 'if') {
     const choices = operator === 'if' ? args.slice(1) : args;
-    return choices.reduce((termTypes, choice) => termTypes | termTypesOfExpression(choice, scope), 0);
+    return uniteTermTypes(choices, choice => termTypesOfExpression(choice, scope));
   }
   if (isTripleAccessor(operator, args)) {
     return termTypesOfPosition(operator, scope.rdfVariant);

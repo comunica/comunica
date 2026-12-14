@@ -1,12 +1,11 @@
 import { KeysInitQuery } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
-import { TermTypeBit } from '@comunica/types';
+import { ANY_TERM_TYPES, TermTypeBit } from '@comunica/types';
 import type { MetadataVariable } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
 import { DataFactory } from 'rdf-data-factory';
 import { expressionCertainlyEvaluates, expressionScope, termTypesOfExpression } from '../lib/ExpressionAnalysis';
-import { ANY_TERM_TYPES } from '../lib/TermTypes';
 
 const { NamedNode, BlankNode, Literal, Quad } = TermTypeBit;
 

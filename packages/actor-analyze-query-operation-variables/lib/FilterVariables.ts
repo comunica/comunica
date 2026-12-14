@@ -1,9 +1,9 @@
 import type { MetadataVariable, TermTypeSet } from '@comunica/types';
-import { TermTypeBit } from '@comunica/types';
+import { ANY_TERM_TYPES, TermTypeBit } from '@comunica/types';
 import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
 import type { IExpressionScope } from './ExpressionAnalysis';
 import { expressionScope, termTypesOfExpression } from './ExpressionAnalysis';
-import { ANY_TERM_TYPES } from './TermTypes';
+import { uniteTermTypes } from './TermTypes';
 import { narrowVariable, neverBoundVariable } from './VariableCombinations';
 import type { IVariablesRuleArgs } from './VariablesRules';
 
@@ -61,7 +61,7 @@ function variablesRequiredBoundBy(
     const disjuncts = args.map(arg => variablesRequiredBoundBy(arg, scope));
     return new Map([ ...disjuncts[0].keys() ]
       .filter(name => disjuncts.every(disjunct => disjunct.has(name)))
-      .map(name => [ name, disjuncts.reduce((termTypes, disjunct) => termTypes | disjunct.get(name)!, 0) ]));
+      .map(name => [ name, uniteTermTypes(disjuncts, disjunct => disjunct.get(name)!) ]));
   }
   // Every conjunct holds, as does a condition on each of its arguments.
   const requirements: [string, TermTypeSet][] = operator === '&&' ?
