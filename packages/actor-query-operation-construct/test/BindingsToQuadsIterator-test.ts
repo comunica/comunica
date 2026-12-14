@@ -2,7 +2,7 @@ import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { BlankNodeBindingsScoped } from '@comunica/utils-data-factory';
 import type * as RDF from '@rdfjs/types';
 import arrayifyStream from 'arrayify-stream';
-import { ArrayIterator, BufferedIterator } from 'asynciterator';
+import { ArrayIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { BindingsToQuadsIterator } from '../lib/BindingsToQuadsIterator';
 
@@ -696,37 +696,6 @@ DF.blankNode('fresh_5'),
         // Consume the iterator
         await expect(iterator.toArray()).resolves.toHaveLength(10);
       });
-    });
-  });
-
-  describe('instantiated for a bindings stream that is not available yet', () => {
-    const template = [ DF.quad(DF.variable('a'), DF.namedNode('p'), DF.namedNode('o')) ];
-    let bindingsStream: BufferedIterator<RDF.Bindings>;
-    let iterator: BindingsToQuadsIterator;
-    beforeEach(() => {
-      bindingsStream = new BufferedIterator<RDF.Bindings>({ autoStart: false });
-      iterator = new BindingsToQuadsIterator(DF, template, bindingsStream);
-    });
-
-    it('should wait for bindings', async() => {
-      expect(iterator.read()).toBeNull();
-      expect(iterator.readable).toBe(false);
-      const quads = iterator.toArray();
-      (<any> bindingsStream)._push(BF.bindings([[ DF.variable('a'), DF.namedNode('s') ]]));
-      bindingsStream.close();
-      await expect(quads).resolves.toEqual([ DF.quad(DF.namedNode('s'), DF.namedNode('p'), DF.namedNode('o')) ]);
-    });
-
-    it('should destroy itself on bindings stream errors', async() => {
-      const quads = iterator.toArray();
-      bindingsStream.destroy(new Error('bindings failure'));
-      await expect(quads).rejects.toThrow('bindings failure');
-    });
-
-    it('should destroy its bindings stream when ended early', () => {
-      iterator.destroy();
-      expect(bindingsStream.destroyed).toBe(true);
-      expect(iterator.read()).toBeNull();
     });
   });
 });

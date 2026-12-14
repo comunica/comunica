@@ -1,22 +1,18 @@
 import type { Bindings, BindingsStream, ComunicaDataFactory } from '@comunica/types';
 import { BlankNodeLocalizer } from '@comunica/utils-data-factory';
+import { FlatMappingIterator } from '@comunica/utils-iterator';
 import type * as RDF from '@rdfjs/types';
-import { AsyncIterator } from 'asynciterator';
 import { mapTermsNested } from 'rdf-terms';
 
 /**
- * Synchronously transforms a bindings stream into a quad stream given a quad template,
- * by instantiating the template for each bindings when its quads are read.
+ * Transforms a bindings stream into a quad stream by synchronously instantiating a quad template for each bindings.
  *
  * This conforms to the SPARQL 1.1 spec on constructing triples:
  * https://www.w3.org/TR/sparql11-query/#rConstructTriples
  */
-export class BindingsToQuadsIterator extends AsyncIterator<RDF.Quad> {
+export class BindingsToQuadsIterator extends FlatMappingIterator<Bindings, RDF.Quad> {
   protected readonly dataFactory: ComunicaDataFactory;
   protected readonly template: RDF.BaseQuad[];
-  protected readonly bindingsStream: BindingsStream;
-  private instantiatedQuads: RDF.Quad[] = [];
-  private instantiatedQuadsIndex = 0;
   /**
    * @deprecated Blank nodes are localized with fresh blank nodes of the data factory instead of a counter.
    * TODO(next major): remove.
@@ -24,40 +20,11 @@ export class BindingsToQuadsIterator extends AsyncIterator<RDF.Quad> {
   protected blankNodeCounter: number;
 
   public constructor(dataFactory: ComunicaDataFactory, template: RDF.BaseQuad[], bindingsStream: BindingsStream) {
-    super();
+    // TODO(next major): stop passing the counter, which is only kept for subclasses overriding bindTemplate.
+    super(bindingsStream, bindings => this.bindTemplate(bindings, this.template, this.blankNodeCounter++));
     this.dataFactory = dataFactory;
     this.template = template;
-    this.bindingsStream = bindingsStream;
     this.blankNodeCounter = 0;
-    bindingsStream.on('error', error => this.destroy(error));
-    bindingsStream.on('readable', () => {
-      this.readable = true;
-    });
-    bindingsStream.on('end', () => {
-      this.readable = true;
-    });
-    this.readable = true;
-  }
-
-  public override read(): RDF.Quad | null {
-    while (!this.done) {
-      if (this.instantiatedQuadsIndex < this.instantiatedQuads.length) {
-        return this.instantiatedQuads[this.instantiatedQuadsIndex++];
-      }
-      const bindings = this.bindingsStream.read();
-      if (bindings === null) {
-        if (this.bindingsStream.done) {
-          this.close();
-        } else {
-          this.readable = false;
-        }
-        return null;
-      }
-      // TODO(next major): stop passing the counter, which is only kept for subclasses overriding bindTemplate.
-      this.instantiatedQuads = this.bindTemplate(bindings, this.template, this.blankNodeCounter++);
-      this.instantiatedQuadsIndex = 0;
-    }
-    return null;
   }
 
   /**
@@ -217,10 +184,5 @@ export class BindingsToQuadsIterator extends AsyncIterator<RDF.Quad> {
       return blankNodeLocalizer.localize(term);
     }
     return BindingsToQuadsIterator.bindTerm(bindings, term);
-  }
-
-  protected override _end(destroy?: boolean): void {
-    super._end(destroy);
-    this.bindingsStream.destroy();
   }
 }
