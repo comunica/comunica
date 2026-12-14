@@ -7,6 +7,7 @@ import {
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
 import { MediatorRanked } from '@comunica/mediator-ranked';
+import { TermTypeBit } from '@comunica/types';
 import type { IActionContext, IQuerySourceWrapper, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { AlgebraFactory } from '@comunica/utils-algebra';
@@ -16,9 +17,11 @@ import { DataFactory } from 'rdf-data-factory';
 import { ActorAnalyzeQueryOperationVariables } from '../lib/ActorAnalyzeQueryOperationVariables';
 import '@comunica/utils-jest';
 
+const { NamedNode, BlankNode, Literal } = TermTypeBit;
+
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);
-const RESOURCE = [ 'NamedNode', 'BlankNode' ];
+const RESOURCE = NamedNode | BlankNode;
 
 describe('ActorAnalyzeQueryOperationVariables', () => {
   const context = new ActionContext();
@@ -26,8 +29,8 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
     { x: DF.namedNode('ex:a'), y: DF.literal('b') },
     { x: DF.literal('a') },
   ]);
-  const x = { variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'NamedNode', 'Literal' ]};
-  const y = { variable: DF.variable('y'), canBeUndef: true, termTypes: [ 'Literal' ]};
+  const x = { variable: DF.variable('x'), canBeUndef: false, termTypes: NamedNode | Literal };
+  const y = { variable: DF.variable('y'), canBeUndef: true, termTypes: Literal };
   const variable = (name: string): Algebra.TermExpression => AF.createTermExpression(DF.variable(name));
   const term = (value: RDF.Term): Algebra.TermExpression => AF.createTermExpression(value);
   const operator = (name: string, ...args: Algebra.Expression[]): Algebra.OperatorExpression =>
@@ -90,7 +93,7 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
       const operation = AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'), DF.variable('g'));
       await expect(variablesOf(operation)).resolves.toEqual([
         { variable: DF.variable('s'), canBeUndef: false, termTypes: RESOURCE },
-        { variable: DF.variable('p'), canBeUndef: false, termTypes: [ 'NamedNode' ]},
+        { variable: DF.variable('p'), canBeUndef: false, termTypes: NamedNode },
         { variable: DF.variable('o'), canBeUndef: false },
         { variable: DF.variable('g'), canBeUndef: false, termTypes: RESOURCE },
       ]);
@@ -160,21 +163,21 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
 
     it('should bind the variables of its input for a named graph', async() => {
       await expect(variablesOf(AF.createGraph(graphInput, DF.namedNode('ex:g')))).resolves.toEqual([
-        { variable: DF.variable('g'), canBeUndef: false, termTypes: [ 'NamedNode', 'Literal' ]},
-        { variable: DF.variable('h'), canBeUndef: true, termTypes: [ 'NamedNode' ]},
+        { variable: DF.variable('g'), canBeUndef: false, termTypes: NamedNode | Literal },
+        { variable: DF.variable('h'), canBeUndef: true, termTypes: NamedNode },
       ]);
     });
 
     it('should narrow a graph variable its input binds certainly to the term types of graph names', async() => {
       await expect(variablesOf(AF.createGraph(graphInput, DF.variable('g')))).resolves.toEqual([
-        { variable: DF.variable('g'), canBeUndef: false, termTypes: [ 'NamedNode' ]},
-        { variable: DF.variable('h'), canBeUndef: true, termTypes: [ 'NamedNode' ]},
+        { variable: DF.variable('g'), canBeUndef: false, termTypes: NamedNode },
+        { variable: DF.variable('h'), canBeUndef: true, termTypes: NamedNode },
       ]);
     });
 
     it('should certainly bind a graph variable its input may leave unbound to any graph name', async() => {
       await expect(variablesOf(AF.createGraph(graphInput, DF.variable('h')))).resolves.toEqual([
-        { variable: DF.variable('g'), canBeUndef: false, termTypes: [ 'NamedNode', 'Literal' ]},
+        { variable: DF.variable('g'), canBeUndef: false, termTypes: NamedNode | Literal },
         { variable: DF.variable('h'), canBeUndef: false, termTypes: RESOURCE },
       ]);
     });
@@ -182,16 +185,16 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
     it('should certainly bind a graph variable to graph names in union default graph mode too', async() => {
       const unionDefaultGraph = new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true });
       await expect(variablesOf(AF.createGraph(graphInput, DF.variable('x')), unionDefaultGraph)).resolves.toEqual([
-        { variable: DF.variable('g'), canBeUndef: false, termTypes: [ 'NamedNode', 'Literal' ]},
-        { variable: DF.variable('h'), canBeUndef: true, termTypes: [ 'NamedNode' ]},
+        { variable: DF.variable('g'), canBeUndef: false, termTypes: NamedNode | Literal },
+        { variable: DF.variable('h'), canBeUndef: true, termTypes: NamedNode },
         { variable: DF.variable('x'), canBeUndef: false, termTypes: RESOURCE },
       ]);
     });
 
     it('should certainly bind a graph variable its input does not bind to any graph name', async() => {
       await expect(variablesOf(AF.createGraph(graphInput, DF.variable('x')))).resolves.toEqual([
-        { variable: DF.variable('g'), canBeUndef: false, termTypes: [ 'NamedNode', 'Literal' ]},
-        { variable: DF.variable('h'), canBeUndef: true, termTypes: [ 'NamedNode' ]},
+        { variable: DF.variable('g'), canBeUndef: false, termTypes: NamedNode | Literal },
+        { variable: DF.variable('h'), canBeUndef: true, termTypes: NamedNode },
         { variable: DF.variable('x'), canBeUndef: false, termTypes: RESOURCE },
       ]);
     });
@@ -204,14 +207,14 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
         { x: DF.literal('b'), y: DF.namedNode('ex:c') },
       ]);
       await expect(variablesOf(operation)).resolves.toEqual([
-        { variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'NamedNode', 'Literal' ]},
-        { variable: DF.variable('y'), canBeUndef: true, termTypes: [ 'NamedNode' ]},
+        { variable: DF.variable('x'), canBeUndef: false, termTypes: NamedNode | Literal },
+        { variable: DF.variable('y'), canBeUndef: true, termTypes: NamedNode },
       ]);
     });
 
     it('should bind a variable without values to no term types', async() => {
       await expect(variablesOf(AF.createValues([ DF.variable('x') ], [{}]))).resolves.toEqual([
-        { variable: DF.variable('x'), canBeUndef: true, termTypes: []},
+        { variable: DF.variable('x'), canBeUndef: true, termTypes: 0 },
       ]);
     });
 
@@ -221,8 +224,8 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
         { x: DF.namedNode('ex:b') },
       ]);
       await expect(variablesOf(operation)).resolves.toEqual([
-        { variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'NamedNode' ]},
-        { variable: DF.variable('constructor'), canBeUndef: true, termTypes: []},
+        { variable: DF.variable('x'), canBeUndef: false, termTypes: NamedNode },
+        { variable: DF.variable('constructor'), canBeUndef: true, termTypes: 0 },
       ]);
     });
   });
@@ -234,8 +237,8 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
         { x: DF.namedNode('ex:b') },
       ]);
       await expect(variablesOf(AF.createJoin([ input, right ]))).resolves.toEqual([
-        { variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'NamedNode' ]},
-        { variable: DF.variable('y'), canBeUndef: true, termTypes: [ 'Literal' ]},
+        { variable: DF.variable('x'), canBeUndef: false, termTypes: NamedNode },
+        { variable: DF.variable('y'), canBeUndef: true, termTypes: Literal },
       ]);
     });
 
@@ -250,8 +253,8 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
       AF.createValues([ DF.variable('x') ], [{ x: DF.literal('a') }]),
     ]);
     await expect(variablesOf(operation)).resolves.toEqual([
-      { variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'NamedNode', 'Literal' ]},
-      { variable: DF.variable('y'), canBeUndef: true, termTypes: [ 'NamedNode' ]},
+      { variable: DF.variable('x'), canBeUndef: false, termTypes: NamedNode | Literal },
+      { variable: DF.variable('y'), canBeUndef: true, termTypes: NamedNode },
     ]);
   });
 
@@ -261,7 +264,7 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
       AF.createValues([ DF.variable('x'), DF.variable('y') ], [{ x: DF.literal('a'), y: DF.literal('b') }]),
     );
     await expect(variablesOf(operation)).resolves.toEqual([
-      { variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'NamedNode' ]},
+      { variable: DF.variable('x'), canBeUndef: false, termTypes: NamedNode },
     ]);
   });
 
@@ -276,16 +279,16 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
       ]),
     );
     await expect(variablesOf(operation)).resolves.toEqual([
-      { variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'NamedNode' ]},
-      { variable: DF.variable('y'), canBeUndef: true, termTypes: [ 'NamedNode', 'Literal' ]},
-      { variable: DF.variable('z'), canBeUndef: true, termTypes: [ 'NamedNode' ]},
+      { variable: DF.variable('x'), canBeUndef: false, termTypes: NamedNode },
+      { variable: DF.variable('y'), canBeUndef: true, termTypes: NamedNode | Literal },
+      { variable: DF.variable('z'), canBeUndef: true, termTypes: NamedNode },
     ]);
   });
 
   it('should keep the projected variables of its input, and never bind the others', async() => {
     await expect(variablesOf(AF.createProject(input, [ DF.variable('y'), DF.variable('z') ]))).resolves.toEqual([
       y,
-      { variable: DF.variable('z'), canBeUndef: true, termTypes: []},
+      { variable: DF.variable('z'), canBeUndef: true, termTypes: 0 },
     ]);
   });
 
@@ -306,7 +309,7 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
     it('should bind its keys as its input does, and never the keys its input does not bind', async() => {
       await expect(variablesOf(AF.createGroup(input, [ DF.variable('x'), DF.variable('z') ], []))).resolves.toEqual([
         x,
-        { variable: DF.variable('z'), canBeUndef: true, termTypes: []},
+        { variable: DF.variable('z'), canBeUndef: true, termTypes: 0 },
       ]);
     });
 
@@ -318,16 +321,16 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
         AF.createBoundNamedAggregate(DF.variable('named'), DF.namedNode('ex:aggregate'), [ variable('y') ], false),
       ]);
       await expect(variablesOf(operation)).resolves.toEqual([
-        { variable: DF.variable('count'), canBeUndef: false, termTypes: [ 'Literal' ]},
-        { variable: DF.variable('countError'), canBeUndef: false, termTypes: [ 'Literal' ]},
-        { variable: DF.variable('max'), canBeUndef: true, termTypes: [ 'Literal' ]},
+        { variable: DF.variable('count'), canBeUndef: false, termTypes: Literal },
+        { variable: DF.variable('countError'), canBeUndef: false, termTypes: Literal },
+        { variable: DF.variable('max'), canBeUndef: true, termTypes: Literal },
         { variable: DF.variable('named'), canBeUndef: true },
       ]);
     });
 
     it('should let an aggregate override the key it writes', async() => {
       await expect(variablesOf(AF.createGroup(input, [ DF.variable('x') ], [ aggregate('x', 'count') ]))).resolves
-        .toEqual([{ variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'Literal' ]}]);
+        .toEqual([{ variable: DF.variable('x'), canBeUndef: false, termTypes: Literal }]);
     });
   });
 
@@ -342,12 +345,12 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
 
     it('should possibly bind its target to an expression that may fail', async() => {
       await expect(variablesOf(AF.createExtend(input, DF.variable('z'), operator('str', variable('x'))))).resolves
-        .toEqual([ x, y, { variable: DF.variable('z'), canBeUndef: true, termTypes: [ 'Literal' ]}]);
+        .toEqual([ x, y, { variable: DF.variable('z'), canBeUndef: true, termTypes: Literal }]);
     });
 
     it('should replace a target its input binds already', async() => {
       await expect(variablesOf(AF.createExtend(input, DF.variable('x'), term(DF.namedNode('ex:a'))))).resolves
-        .toEqual([{ variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'NamedNode' ]}, y ]);
+        .toEqual([{ variable: DF.variable('x'), canBeUndef: false, termTypes: NamedNode }, y ]);
     });
   });
 
@@ -356,8 +359,8 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
       { x: DF.namedNode('ex:a'), service: DF.namedNode('ex:s') },
       { x: DF.namedNode('ex:a'), service: DF.literal('s') },
     ]);
-    const serviceX = { variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'NamedNode' ]};
-    const service = { variable: DF.variable('service'), canBeUndef: false, termTypes: [ 'NamedNode', 'Literal' ]};
+    const serviceX = { variable: DF.variable('x'), canBeUndef: false, termTypes: NamedNode };
+    const service = { variable: DF.variable('service'), canBeUndef: false, termTypes: NamedNode | Literal };
 
     it('should bind the variables of its input', async() => {
       await expect(variablesOf(AF.createService(serviceInput, DF.namedNode('ex:s')))).resolves
@@ -366,14 +369,14 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
 
     it('should bind a variable target to IRIs', async() => {
       await expect(variablesOf(AF.createService(serviceInput, DF.variable('service')))).resolves
-        .toEqual([ serviceX, { ...service, termTypes: [ 'NamedNode' ]}]);
+        .toEqual([ serviceX, { ...service, termTypes: NamedNode }]);
     });
 
     it('should possibly bind a variable target its input does not bind', async() => {
       await expect(variablesOf(AF.createService(serviceInput, DF.variable('target')))).resolves.toEqual([
         serviceX,
         service,
-        { variable: DF.variable('target'), canBeUndef: true, termTypes: [ 'NamedNode' ]},
+        { variable: DF.variable('target'), canBeUndef: true, termTypes: NamedNode },
       ]);
     });
 
@@ -418,12 +421,12 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
 
     it('should certainly bind a variable to the term type a test confines it to', async() => {
       await expect(filter(operator('isiri', variable('x')))).resolves
-        .toEqual([{ ...x, termTypes: [ 'NamedNode' ]}, y ]);
+        .toEqual([{ ...x, termTypes: NamedNode }, y ]);
     });
 
     it('should certainly bind a variable to the term types of the term it is the same term as', async() => {
       await expect(filter(operator('sameterm', term(DF.namedNode('ex:a')), variable('x')))).resolves
-        .toEqual([{ ...x, termTypes: [ 'NamedNode' ]}, y ]);
+        .toEqual([{ ...x, termTypes: NamedNode }, y ]);
     });
 
     it('should certainly bind the variables of any conjunct to the term types all of them confine them to', async() => {
@@ -434,7 +437,7 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
         operator('isliteral', variable('y')),
       );
       await expect(filter(expression)).resolves.toEqual([
-        { ...x, termTypes: [ 'Literal' ]},
+        { ...x, termTypes: Literal },
         { ...y, canBeUndef: false },
       ]);
     });
@@ -445,12 +448,12 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
         operator('sameterm', variable('x'), term(DF.namedNode('ex:a'))),
         operator('bound', variable('y')),
       ));
-      await expect(filter(expression)).resolves.toEqual([{ ...x, termTypes: [ 'NamedNode' ]}, y ]);
+      await expect(filter(expression)).resolves.toEqual([{ ...x, termTypes: NamedNode }, y ]);
     });
 
     it('should never bind a variable it requires to be unbound', async() => {
       const expression = operator('&&', operator('!', operator('bound', variable('y'))), variable('x'));
-      await expect(filter(expression)).resolves.toEqual([ x, { ...y, termTypes: []}]);
+      await expect(filter(expression)).resolves.toEqual([ x, { ...y, termTypes: 0 }]);
     });
   });
 });

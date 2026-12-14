@@ -1,11 +1,11 @@
 import { silencedVariables } from '@comunica/bus-analyze-query-operation';
-import type { IActionContext, MetadataVariable } from '@comunica/types';
+import type { IActionContext, MetadataVariable, TermTypeSet } from '@comunica/types';
+import { TermTypeBit } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { algebraUtils } from '@comunica/utils-algebra';
 import { forEachTermsNested } from 'rdf-terms';
 import { expressionCertainlyEvaluates, expressionScope, termTypesOfExpression } from './ExpressionAnalysis';
 import { termTypesOfPatternPosition } from './PositionTermTypes';
-import { ANY_TERM_TYPES } from './TermTypes';
 import {
   joinedVariables,
   narrowVariable,
@@ -109,18 +109,15 @@ Promise<MetadataVariable[]> {
 export async function variablesOfValues(operation: Algebra.Values): Promise<MetadataVariable[]> {
   return operation.variables.map((variable) => {
     let boundRows = 0;
-    const termTypes = new Set<string>();
+    let termTypes: TermTypeSet = 0;
     for (const binding of operation.bindings) {
       // Unlike `in`, this ignores keys a row inherits from Object.prototype, such as `constructor`.
       if (Object.hasOwn(binding, variable.value)) {
         boundRows++;
-        termTypes.add(binding[variable.value].termType);
+        termTypes |= TermTypeBit[binding[variable.value].termType];
       }
     }
-    return withTermTypes(
-      { variable, canBeUndef: boundRows < operation.bindings.length },
-      ANY_TERM_TYPES.filter(termType => termTypes.has(termType)),
-    );
+    return withTermTypes({ variable, canBeUndef: boundRows < operation.bindings.length }, termTypes);
   });
 }
 
@@ -230,7 +227,7 @@ Promise<MetadataVariable[]> {
   if (operation.name.termType === 'Variable') {
     const serviceNameVariable = variables.find(variable => variable.variable.equals(operation.name)) ??
       { variable: operation.name, canBeUndef: true };
-    variables = overrideVariable(variables, narrowVariable(serviceNameVariable, [ 'NamedNode' ]));
+    variables = overrideVariable(variables, narrowVariable(serviceNameVariable, TermTypeBit.NamedNode));
   }
   return operation.silent ? silencedVariables(variables) : variables;
 }

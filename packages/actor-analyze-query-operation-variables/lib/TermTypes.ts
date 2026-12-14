@@ -1,42 +1,27 @@
-import type { BoundTermType, MetadataVariable } from '@comunica/types';
+import type { MetadataVariable, TermTypeSet } from '@comunica/types';
+import { TermTypeBit } from '@comunica/types';
 
 /**
  * The term types any variable can be bound to: the top of the lattice, what nothing is known about.
  */
-export const ANY_TERM_TYPES: readonly BoundTermType[] = [ 'NamedNode', 'BlankNode', 'Literal', 'Quad' ];
+export const ANY_TERM_TYPES: TermTypeSet =
+  TermTypeBit.NamedNode | TermTypeBit.BlankNode | TermTypeBit.Literal | TermTypeBit.Quad;
 
 /**
  * The term types a variable can be bound to.
  * @param variable The variable, undefined if it is not in scope.
  * @return Its term types, none if it is not in scope, as it is then never bound.
  */
-export function termTypesOfVariable(variable: MetadataVariable | undefined): readonly BoundTermType[] {
-  return variable ? variable.termTypes ?? ANY_TERM_TYPES : [];
+export function termTypesOfVariable(variable: MetadataVariable | undefined): TermTypeSet {
+  return variable ? variable.termTypes ?? ANY_TERM_TYPES : 0;
 }
 
 /**
- * Whether the given term types include every term type.
+ * Whether some term types are a non-empty subset of the admitted ones.
  * @param termTypes The term types.
- * @return Whether they leave the term type unrestricted.
+ * @param admitted The admitted term types.
+ * @return Whether there is at least one term type, and every one is admitted.
  */
-export function admitsAnyTermType(termTypes: readonly BoundTermType[]): boolean {
-  return ANY_TERM_TYPES.every(termType => termTypes.includes(termType));
-}
-
-/**
- * The term types all of the given ranges admit.
- * @param ranges The term types of each range.
- * @return Their intersection.
- */
-export function intersectTermTypes(ranges: (readonly BoundTermType[])[]): BoundTermType[] {
-  return ANY_TERM_TYPES.filter(termType => ranges.every(range => range.includes(termType)));
-}
-
-/**
- * The term types any of the given ranges admits.
- * @param ranges The term types of each range.
- * @return Their union.
- */
-export function uniteTermTypes(ranges: (readonly BoundTermType[])[]): BoundTermType[] {
-  return ANY_TERM_TYPES.filter(termType => ranges.some(range => range.includes(termType)));
+export function admitsOnly(termTypes: TermTypeSet, admitted: TermTypeSet): boolean {
+  return termTypes !== 0 && (termTypes & ~admitted) === 0;
 }

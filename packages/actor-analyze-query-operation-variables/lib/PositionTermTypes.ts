@@ -1,12 +1,13 @@
 import { KeysInitQuery } from '@comunica/context-entries';
-import type { BoundTermType, IActionContext, RdfVariant } from '@comunica/types';
+import type { IActionContext, RdfVariant, TermTypeSet } from '@comunica/types';
+import { TermTypeBit } from '@comunica/types';
 import type { QuadTermName } from 'rdf-terms';
 import { ANY_TERM_TYPES } from './TermTypes';
 
 /**
  * The term types a resource, such as a graph name, can be.
  */
-const RESOURCE_TERM_TYPES: readonly BoundTermType[] = [ 'NamedNode', 'BlankNode' ];
+const RESOURCE_TERM_TYPES: TermTypeSet = TermTypeBit.NamedNode | TermTypeBit.BlankNode;
 
 /**
  * The positions of a triple, in the order a triple term holds its components.
@@ -22,12 +23,12 @@ export const TRIPLE_POSITIONS = <const> [ 'subject', 'predicate', 'object' ];
 export function termTypesOfPosition(
   position: QuadTermName,
   rdfVariant: RdfVariant | undefined,
-): readonly BoundTermType[] {
+): TermTypeSet {
   if (rdfVariant === 'generalizedRdf' || position === 'object') {
     return ANY_TERM_TYPES;
   }
   if (position === 'predicate') {
-    return [ 'NamedNode' ];
+    return TermTypeBit.NamedNode;
   }
   return position === 'subject' && rdfVariant === 'symmetricRdf' ? ANY_TERM_TYPES : RESOURCE_TERM_TYPES;
 }
@@ -42,6 +43,6 @@ export function termTypesOfPosition(
 export function termTypesOfPatternPosition(
   position: QuadTermName,
   context: IActionContext,
-): readonly BoundTermType[] {
+): TermTypeSet {
   return termTypesOfPosition(position, context.get(KeysInitQuery.rdfVariant));
 }

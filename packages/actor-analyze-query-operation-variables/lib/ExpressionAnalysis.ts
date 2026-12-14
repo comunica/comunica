@@ -1,9 +1,10 @@
 import { KeysInitQuery } from '@comunica/context-entries';
-import type { BoundTermType, IActionContext, MetadataVariable, RdfVariant } from '@comunica/types';
+import type { BoundTermType, IActionContext, MetadataVariable, RdfVariant, TermTypeSet } from '@comunica/types';
+import { TermTypeBit } from '@comunica/types';
 import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
 import { termTypesOfPosition, TRIPLE_POSITIONS } from './PositionTermTypes';
-import { ANY_TERM_TYPES, termTypesOfVariable, uniteTermTypes } from './TermTypes';
+import { admitsOnly, ANY_TERM_TYPES, termTypesOfVariable } from './TermTypes';
 import { indexVariables } from './VariableCombinations';
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
@@ -113,14 +114,14 @@ const LITERAL_OPERATORS = [
  * The term types of the value of each operator whose arguments do not decide it.
  * An operator missing here can evaluate to any term.
  */
-const OPERATOR_TERM_TYPES = new Map<string, readonly BoundTermType[]>([
-  ...LITERAL_OPERATORS.map(operator => <const> [ operator, [ 'Literal' ]]),
-  [ 'datatype', [ 'NamedNode' ]],
-  [ 'iri', [ 'NamedNode' ]],
-  [ 'uri', [ 'NamedNode' ]],
-  [ 'uuid', [ 'NamedNode' ]],
-  [ 'bnode', [ 'BlankNode' ]],
-  [ 'triple', [ 'Quad' ]],
+const OPERATOR_TERM_TYPES = new Map<string, TermTypeSet>([
+  ...LITERAL_OPERATORS.map(operator => <const> [ operator, TermTypeBit.Literal ]),
+  [ 'datatype', TermTypeBit.NamedNode ],
+  [ 'iri', TermTypeBit.NamedNode ],
+  [ 'uri', TermTypeBit.NamedNode ],
+  [ 'uuid', TermTypeBit.NamedNode ],
+  [ 'bnode', TermTypeBit.BlankNode ],
+  [ 'triple', TermTypeBit.Quad ],
 ]);
 
 /**
@@ -156,7 +157,7 @@ export function expressionScope(inputVariables: MetadataVariable[], context: IAc
 export function termTypesOfExpression(
   expression: Algebra.Expression,
   scope: IExpressionScope,
-): readonly BoundTermType[] {
+): TermTypeSet {
   if (isKnownSubType(expression, Algebra.ExpressionTypes.TERM)) {
     return termTypesOfTerm(expression.term, scope);
   }
@@ -166,14 +167,14 @@ export function termTypesOfExpression(
   if (isKnownSubType(expression, Algebra.ExpressionTypes.AGGREGATE)) {
     // MIN, MAX and SAMPLE give one of the values they aggregate, the others compute a literal.
     const { aggregator, expression: aggregated } = expression;
-    return SELECTING_AGGREGATORS.has(aggregator) ? termTypesOfExpression(aggregated, scope) : [ 'Literal' ];
+    return SELECTING_AGGREGATORS.has(aggregator) ? termTypesOfExpression(aggregated, scope) : TermTypeBit.Literal;
   }
   if (isKnownSubType(expression, Algebra.ExpressionTypes.EXISTENCE)) {
-    return [ 'Literal' ];
+    return TermTypeBit.Literal;
   }
   if (isKnownSubType(expression, Algebra.ExpressionTypes.NAMED)) {
     // A cast evaluates to a literal, unlike an extension function or aggregate.
-    return !expression.aggregate && XSD_CASTS.has(expression.name.value) ? [ 'Literal' ] : ANY_TERM_TYPES;
+    return !expression.aggregate && XSD_CASTS.has(expression.name.value) ? TermTypeBit.Literal : ANY_TERM_TYPES;
   }
   return ANY_TERM_TYPES;
 }
@@ -204,7 +205,7 @@ export function expressionCertainlyEvaluates(expression: Algebra.Expression, sco
   // SUBJECT, PREDICATE and OBJECT evaluate if their argument evaluates to a triple term.
   return isTripleAccessor(operator, args) &&
     expressionCertainlyEvaluates(args[0], scope) &&
-    admitsOnly(termTypesOfExpression(args[0], scope), [ 'Quad' ]);
+    admitsOnly(termTypesOfExpression(args[0], scope), TermTypeBit.Quad);
 }
 
 /**
@@ -213,10 +214,10 @@ export function expressionCertainlyEvaluates(expression: Algebra.Expression, sco
  * @param scope What it is evaluated over.
  * @return Those of the input variable for a variable, none where the input does not have it in scope.
  */
-function termTypesOfTerm(term: RDF.Term, scope: IExpressionScope): readonly BoundTermType[] {
+function termTypesOfTerm(term: RDF.Term, scope: IExpressionScope): TermTypeSet {
   return term.termType === 'Variable' ?
     termTypesOfVariable(scope.variables.get(term.value)) :
-      [ <BoundTermType> term.termType ];
+    TermTypeBit[<BoundTermType> term.termType];
 }
 
 /**
@@ -228,12 +229,12 @@ function termTypesOfTerm(term: RDF.Term, scope: IExpressionScope): readonly Boun
 function termTypesOfOperator(
   expression: Algebra.OperatorExpression,
   scope: IExpressionScope,
-): readonly BoundTermType[] {
+): TermTypeSet {
   const { operator, args } = expression;
   // COALESCE gives one of its arguments, IF one of its branches.
   if (operator === 'coalesce' || operator === 'if') {
     const choices = operator === 'if' ? args.slice(1) : args;
-    return uniteTermTypes(choices.map(choice => termTypesOfExpression(choice, scope)));
+    return choices.reduce((termTypes, choice) => termTypes | termTypesOfExpression(choice, scope), 0);
   }
   if (isTripleAccessor(operator, args)) {
     return termTypesOfPosition(operator, scope.rdfVariant);
@@ -275,7 +276,7 @@ function termCertainlyEvaluates(term: RDF.Term, scope: IExpressionScope): boolea
 function componentsCertainlyEvaluate<C>(
   components: C[],
   evaluates: (component: C) => boolean,
-  termTypesOf: (component: C) => readonly BoundTermType[],
+  termTypesOf: (component: C) => TermTypeSet,
   scope: IExpressionScope,
 ): boolean {
   return TRIPLE_POSITIONS.every((position, index) => evaluates(components[index]) &&
@@ -290,14 +291,4 @@ function componentsCertainlyEvaluate<C>(
  */
 function isTripleAccessor(operator: string, args: Algebra.Expression[]): operator is typeof TRIPLE_POSITIONS[number] {
   return args.length === 1 && (<readonly string[]> TRIPLE_POSITIONS).includes(operator);
-}
-
-/**
- * Whether the given term types are some of the admitted ones.
- * @param termTypes The term types.
- * @param admitted The admitted term types.
- * @return Whether there is at least one term type, and every one is admitted.
- */
-function admitsOnly(termTypes: readonly BoundTermType[], admitted: readonly BoundTermType[]): boolean {
-  return termTypes.length > 0 && termTypes.every(termType => admitted.includes(termType));
 }

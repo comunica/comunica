@@ -1,18 +1,15 @@
+import { TermTypeBit } from '@comunica/types';
 import { DataFactory } from 'rdf-data-factory';
-import {
-  admitsAnyTermType,
-  ANY_TERM_TYPES,
-  intersectTermTypes,
-  termTypesOfVariable,
-  uniteTermTypes,
-} from '../lib/TermTypes';
+import { admitsOnly, ANY_TERM_TYPES, termTypesOfVariable } from '../lib/TermTypes';
+
+const { NamedNode, BlankNode, Literal } = TermTypeBit;
 
 const DF = new DataFactory();
 
 describe('TermTypes', () => {
   describe('termTypesOfVariable', () => {
     it('should give no term types for a variable out of scope', () => {
-      expect(termTypesOfVariable(undefined)).toEqual([]);
+      expect(termTypesOfVariable(undefined)).toBe(0);
     });
 
     it('should give any term type for a variable without term types', () => {
@@ -20,39 +17,26 @@ describe('TermTypes', () => {
     });
 
     it('should give the term types of a variable', () => {
-      expect(termTypesOfVariable({ variable: DF.variable('x'), canBeUndef: false, termTypes: [ 'Literal' ]}))
-        .toEqual([ 'Literal' ]);
+      expect(termTypesOfVariable({ variable: DF.variable('x'), canBeUndef: false, termTypes: Literal }))
+        .toBe(Literal);
+    });
+
+    it('should give no term types for a variable that is never bound', () => {
+      expect(termTypesOfVariable({ variable: DF.variable('x'), canBeUndef: true, termTypes: 0 })).toBe(0);
     });
   });
 
-  describe('admitsAnyTermType', () => {
-    it('should hold for every term type in any order', () => {
-      expect(admitsAnyTermType([ 'Quad', 'Literal', 'BlankNode', 'NamedNode' ])).toBe(true);
+  describe('admitsOnly', () => {
+    it('should hold for a subset of the admitted term types', () => {
+      expect(admitsOnly(NamedNode, NamedNode | BlankNode)).toBe(true);
     });
 
-    it('should not hold for some term types', () => {
-      expect(admitsAnyTermType([ 'NamedNode', 'BlankNode' ])).toBe(false);
-    });
-  });
-
-  describe('intersectTermTypes', () => {
-    it('should give any term type for no ranges', () => {
-      expect(intersectTermTypes([])).toEqual(ANY_TERM_TYPES);
+    it('should not hold for term types outside the admitted ones', () => {
+      expect(admitsOnly(NamedNode | Literal, NamedNode)).toBe(false);
     });
 
-    it('should give the term types all ranges admit in canonical order', () => {
-      expect(intersectTermTypes([[ 'Literal', 'BlankNode', 'NamedNode' ], [ 'Literal', 'NamedNode' ]]))
-        .toEqual([ 'NamedNode', 'Literal' ]);
-    });
-  });
-
-  describe('uniteTermTypes', () => {
-    it('should give no term types for no ranges', () => {
-      expect(uniteTermTypes([])).toEqual([]);
-    });
-
-    it('should give the term types any range admits in canonical order', () => {
-      expect(uniteTermTypes([[ 'Quad' ], [ 'Literal', 'NamedNode' ]])).toEqual([ 'NamedNode', 'Literal', 'Quad' ]);
+    it('should not hold for no term types', () => {
+      expect(admitsOnly(0, ANY_TERM_TYPES)).toBe(false);
     });
   });
 });

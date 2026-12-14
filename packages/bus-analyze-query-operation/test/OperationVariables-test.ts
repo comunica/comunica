@@ -1,8 +1,11 @@
+import { TermTypeBit } from '@comunica/types';
 import type { MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
 import { PROPERTY_VARIABLES, silencedVariables } from '../lib/OperationVariables';
+
+const { Literal } = TermTypeBit;
 
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);
@@ -15,8 +18,8 @@ function variable(name: string, canBeUndef: boolean, termTypes?: MetadataVariabl
 describe('OperationVariables', () => {
   describe('silencedVariables', () => {
     it('should make every variable possibly undefined', () => {
-      expect(silencedVariables([ variable('x', false, [ 'Literal' ]), variable('y', true) ]))
-        .toStrictEqual([ variable('x', true, [ 'Literal' ]), variable('y', true) ]);
+      expect(silencedVariables([ variable('x', false, Literal), variable('y', true) ]))
+        .toStrictEqual([ variable('x', true, Literal), variable('y', true) ]);
     });
   });
 

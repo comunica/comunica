@@ -86,9 +86,24 @@ export type MetadataBindings = IMetadata<RDF.Variable> & {
 };
 
 /**
- * The type of a term a variable can be bound to: any but a variable or the default graph.
+ * The bit of each term type a variable can be bound to, any but a variable or the default graph, in a `TermTypeSet`.
  */
-export type BoundTermType = Exclude<RDF.Term['termType'], RDF.Variable['termType'] | RDF.DefaultGraph['termType']>;
+export enum TermTypeBit {
+  NamedNode = 1,
+  BlankNode = 2,
+  Literal = 4,
+  Quad = 8,
+}
+
+/**
+ * The type of a term a variable can be bound to.
+ */
+export type BoundTermType = keyof typeof TermTypeBit;
+
+/**
+ * A set of term types: the bitwise OR of their `TermTypeBit`s, 0 for none.
+ */
+export type TermTypeSet = number;
 
 export type MetadataVariable = {
   /**
@@ -102,10 +117,10 @@ export type MetadataVariable = {
   canBeUndef: boolean;
   /**
    * The term types this variable can be bound to, where undefined means any term type.
-   * An empty array means that the variable is never bound.
+   * The empty set means that the variable is never bound.
    * With `canBeUndef` false as well, both hold because there are no solutions, as for VALUES without rows.
    */
-  termTypes?: BoundTermType[];
+  termTypes?: TermTypeSet;
   /**
    * The number of distinct values this variable takes in the bindings stream.
    * Only set by sources that can determine it cheaply; the cardinality is the fallback upper bound.

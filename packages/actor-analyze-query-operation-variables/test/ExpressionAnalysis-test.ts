@@ -1,5 +1,6 @@
 import { KeysInitQuery } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
+import { TermTypeBit } from '@comunica/types';
 import type { MetadataVariable } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
@@ -7,15 +8,17 @@ import { DataFactory } from 'rdf-data-factory';
 import { expressionCertainlyEvaluates, expressionScope, termTypesOfExpression } from '../lib/ExpressionAnalysis';
 import { ANY_TERM_TYPES } from '../lib/TermTypes';
 
+const { NamedNode, BlankNode, Literal, Quad } = TermTypeBit;
+
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);
 
 describe('ExpressionAnalysis', () => {
   const inputVariables: MetadataVariable[] = [
-    { variable: DF.variable('iri'), canBeUndef: false, termTypes: [ 'NamedNode' ]},
-    { variable: DF.variable('literal'), canBeUndef: false, termTypes: [ 'Literal' ]},
-    { variable: DF.variable('triple'), canBeUndef: false, termTypes: [ 'Quad' ]},
-    { variable: DF.variable('optionalTriple'), canBeUndef: true, termTypes: [ 'Quad' ]},
+    { variable: DF.variable('iri'), canBeUndef: false, termTypes: NamedNode },
+    { variable: DF.variable('literal'), canBeUndef: false, termTypes: Literal },
+    { variable: DF.variable('triple'), canBeUndef: false, termTypes: Quad },
+    { variable: DF.variable('optionalTriple'), canBeUndef: true, termTypes: Quad },
     { variable: DF.variable('any'), canBeUndef: false },
   ];
   const scope = expressionScope(inputVariables, new ActionContext());
@@ -25,23 +28,23 @@ describe('ExpressionAnalysis', () => {
 
   describe('termTypesOfExpression', () => {
     it.each([
-      [ 'a variable', variable('iri'), [ 'NamedNode' ]],
-      [ 'a variable out of scope', variable('unknown'), []],
-      [ 'a constant', term(DF.literal('a')), [ 'Literal' ]],
-      [ 'a string function', operator('str', variable('iri')), [ 'Literal' ]],
-      [ 'an IRI constructor', operator('iri', variable('literal')), [ 'NamedNode' ]],
-      [ 'a blank node constructor', operator('bnode'), [ 'BlankNode' ]],
-      [ 'a triple constructor', operator('triple', variable('iri'), variable('iri'), variable('iri')), [ 'Quad' ]],
+      [ 'a variable', variable('iri'), NamedNode ],
+      [ 'a variable out of scope', variable('unknown'), 0 ],
+      [ 'a constant', term(DF.literal('a')), Literal ],
+      [ 'a string function', operator('str', variable('iri')), Literal ],
+      [ 'an IRI constructor', operator('iri', variable('literal')), NamedNode ],
+      [ 'a blank node constructor', operator('bnode'), BlankNode ],
+      [ 'a triple constructor', operator('triple', variable('iri'), variable('iri'), variable('iri')), Quad ],
       [ 'an unknown operator', operator('unknown'), ANY_TERM_TYPES ],
-      [ 'a coalesce', operator('coalesce', variable('iri'), variable('literal')), [ 'NamedNode', 'Literal' ]],
-      [ 'an if', operator('if', variable('triple'), variable('iri'), variable('literal')), [ 'NamedNode', 'Literal' ]],
-      [ 'a subject accessor', operator('subject', variable('triple')), [ 'NamedNode', 'BlankNode' ]],
-      [ 'a predicate accessor', operator('predicate', variable('triple')), [ 'NamedNode' ]],
+      [ 'a coalesce', operator('coalesce', variable('iri'), variable('literal')), NamedNode | Literal ],
+      [ 'an if', operator('if', variable('triple'), variable('iri'), variable('literal')), NamedNode | Literal ],
+      [ 'a subject accessor', operator('subject', variable('triple')), NamedNode | BlankNode ],
+      [ 'a predicate accessor', operator('predicate', variable('triple')), NamedNode ],
       [ 'an object accessor', operator('object', variable('triple')), ANY_TERM_TYPES ],
-      [ 'a count', AF.createAggregateExpression('count', variable('iri'), false), [ 'Literal' ]],
-      [ 'a min', AF.createAggregateExpression('min', variable('iri'), false), [ 'NamedNode' ]],
-      [ 'an existence', AF.createExistenceExpression(false, AF.createNop()), [ 'Literal' ]],
-      [ 'a cast', AF.createNamedExpression(DF.namedNode('http://www.w3.org/2001/XMLSchema#integer'), []), [ 'Literal' ]],
+      [ 'a count', AF.createAggregateExpression('count', variable('iri'), false), Literal ],
+      [ 'a min', AF.createAggregateExpression('min', variable('iri'), false), NamedNode ],
+      [ 'an existence', AF.createExistenceExpression(false, AF.createNop()), Literal ],
+      [ 'a cast', AF.createNamedExpression(DF.namedNode('http://www.w3.org/2001/XMLSchema#integer'), []), Literal ],
       [ 'an extension function', AF.createNamedExpression(DF.namedNode('ex:f'), []), ANY_TERM_TYPES ],
       [
         'an extension function of the XSD namespace',

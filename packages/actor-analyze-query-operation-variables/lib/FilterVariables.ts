@@ -1,21 +1,22 @@
-import type { BoundTermType, MetadataVariable } from '@comunica/types';
+import type { MetadataVariable, TermTypeSet } from '@comunica/types';
+import { TermTypeBit } from '@comunica/types';
 import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
 import type { IExpressionScope } from './ExpressionAnalysis';
 import { expressionScope, termTypesOfExpression } from './ExpressionAnalysis';
-import { ANY_TERM_TYPES, intersectTermTypes, uniteTermTypes } from './TermTypes';
+import { ANY_TERM_TYPES } from './TermTypes';
 import { narrowVariable, neverBoundVariable } from './VariableCombinations';
 import type { IVariablesRuleArgs } from './VariablesRules';
 
 /**
  * The term types each test of a single term requires it to have, any for BOUND.
  */
-const TERM_TYPE_TESTS = new Map<string, readonly BoundTermType[]>([
+const TERM_TYPE_TESTS = new Map<string, TermTypeSet>([
   [ 'bound', ANY_TERM_TYPES ],
-  [ 'isiri', [ 'NamedNode' ]],
-  [ 'isuri', [ 'NamedNode' ]],
-  [ 'isblank', [ 'BlankNode' ]],
-  [ 'isliteral', [ 'Literal' ]],
-  [ 'istriple', [ 'Quad' ]],
+  [ 'isiri', TermTypeBit.NamedNode ],
+  [ 'isuri', TermTypeBit.NamedNode ],
+  [ 'isblank', TermTypeBit.BlankNode ],
+  [ 'isliteral', TermTypeBit.Literal ],
+  [ 'istriple', TermTypeBit.Quad ],
 ]);
 
 /**
@@ -36,7 +37,7 @@ Promise<MetadataVariable[]> {
       return neverBoundVariable(variable.variable);
     }
     const termTypes = requiredBound.get(name);
-    return termTypes ? { ...narrowVariable(variable, termTypes), canBeUndef: false } : variable;
+    return termTypes === undefined ? variable : { ...narrowVariable(variable, termTypes), canBeUndef: false };
   });
 }
 
@@ -49,7 +50,7 @@ Promise<MetadataVariable[]> {
 function variablesRequiredBoundBy(
   expression: Algebra.Expression,
   scope: IExpressionScope,
-): Map<string, readonly BoundTermType[]> {
+): Map<string, TermTypeSet> {
   if (!isKnownSubType(expression, Algebra.ExpressionTypes.OPERATOR)) {
     return new Map();
   }
@@ -60,10 +61,10 @@ function variablesRequiredBoundBy(
     const disjuncts = args.map(arg => variablesRequiredBoundBy(arg, scope));
     return new Map([ ...disjuncts[0].keys() ]
       .filter(name => disjuncts.every(disjunct => disjunct.has(name)))
-      .map(name => [ name, uniteTermTypes(disjuncts.map(disjunct => disjunct.get(name)!)) ]));
+      .map(name => [ name, disjuncts.reduce((termTypes, disjunct) => termTypes | disjunct.get(name)!, 0) ]));
   }
   // Every conjunct holds, as does a condition on each of its arguments.
-  const requirements: [string, readonly BoundTermType[]][] = operator === '&&' ?
+  const requirements: [string, TermTypeSet][] = operator === '&&' ?
     args.flatMap(arg => [ ...variablesRequiredBoundBy(arg, scope) ]) :
     args.flatMap((arg, index) => {
       const name = variableNameOf(arg);
@@ -71,11 +72,11 @@ function variablesRequiredBoundBy(
       const termTypes = operator === 'sameterm' && args.length === 2 ?
         termTypesOfExpression(args[1 - index], scope) :
         TERM_TYPE_TESTS.get(operator);
-      return name && termTypes ? [[ name, termTypes ]] : [];
+      return name && termTypes !== undefined ? [[ name, termTypes ]] : [];
     });
-  const requiredBound = new Map<string, readonly BoundTermType[]>();
+  const requiredBound = new Map<string, TermTypeSet>();
   for (const [ name, termTypes ] of requirements) {
-    requiredBound.set(name, intersectTermTypes([ termTypes, requiredBound.get(name) ?? ANY_TERM_TYPES ]));
+    requiredBound.set(name, termTypes & (requiredBound.get(name) ?? ANY_TERM_TYPES));
   }
   return requiredBound;
 }

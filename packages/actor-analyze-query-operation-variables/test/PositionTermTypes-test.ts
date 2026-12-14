@@ -1,9 +1,12 @@
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
+import { TermTypeBit } from '@comunica/types';
 import { termTypesOfPatternPosition, termTypesOfPosition } from '../lib/PositionTermTypes';
 import { ANY_TERM_TYPES } from '../lib/TermTypes';
 
-const RESOURCE_TERM_TYPES = [ 'NamedNode', 'BlankNode' ];
+const { NamedNode, BlankNode } = TermTypeBit;
+
+const RESOURCE_TERM_TYPES = NamedNode | BlankNode;
 
 describe('PositionTermTypes', () => {
   describe('termTypesOfPosition', () => {
@@ -12,7 +15,7 @@ describe('PositionTermTypes', () => {
       [ 'subject', 'rdf', RESOURCE_TERM_TYPES ],
       [ 'subject', 'symmetricRdf', ANY_TERM_TYPES ],
       [ 'subject', 'generalizedRdf', ANY_TERM_TYPES ],
-      [ 'predicate', 'symmetricRdf', [ 'NamedNode' ]],
+      [ 'predicate', 'symmetricRdf', NamedNode ],
       [ 'predicate', 'generalizedRdf', ANY_TERM_TYPES ],
       [ 'object', undefined, ANY_TERM_TYPES ],
       [ 'graph', undefined, RESOURCE_TERM_TYPES ],
