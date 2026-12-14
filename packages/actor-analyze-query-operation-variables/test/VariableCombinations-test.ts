@@ -68,6 +68,15 @@ describe('VariableCombinations', () => {
   });
 
   describe('narrowVariable', () => {
+    it('should keep a variable the term types do not narrow', () => {
+      const typedVariable = variable('x', false, Literal);
+      expect(narrowVariable(typedVariable, ANY_TERM_TYPES)).toBe(typedVariable);
+    });
+
+    it('should leave out term types spelling out any term type', () => {
+      expect(narrowVariable(variable('x', false, ANY_TERM_TYPES), ANY_TERM_TYPES)).toStrictEqual(variable('x', false));
+    });
+
     it('should keep the term types both admit', () => {
       expect(narrowVariable(variable('x', true, NamedNode | Literal), Literal | Quad))
         .toStrictEqual(variable('x', true, Literal));

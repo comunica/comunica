@@ -68,7 +68,10 @@ export function withTermTypes(variable: MetadataVariable, termTypes: TermTypeSet
 export function narrowVariable(variable: MetadataVariable, termTypes: TermTypeSet): MetadataVariable {
   const currentTermTypes = termTypesOfVariable(variable);
   const narrowedTermTypes = currentTermTypes & termTypes;
-  return narrowedTermTypes === currentTermTypes ? variable : withTermTypes(variable, narrowedTermTypes);
+  // An unchanged variable is kept, unless it spells any term type out, which withTermTypes leaves out.
+  return narrowedTermTypes === currentTermTypes && variable.termTypes !== ANY_TERM_TYPES ?
+    variable :
+    withTermTypes(variable, narrowedTermTypes);
 }
 
 /**

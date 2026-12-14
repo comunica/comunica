@@ -34,13 +34,13 @@ describe('TermTypes', () => {
 
   describe('termTypeOfTerm', () => {
     it.each([
-      [ DF.namedNode('ex:a'), NamedNode ],
-      [ DF.blankNode('b'), BlankNode ],
-      [ DF.literal('a'), Literal ],
-      [ DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o')), Quad ],
-      [ DF.variable('x'), 0 ],
-      [ DF.defaultGraph(), 0 ],
-    ])('should give the term type of %s', (term, termTypes) => {
+      [ 'a named node', DF.namedNode('ex:a'), NamedNode ],
+      [ 'a blank node', DF.blankNode('b'), BlankNode ],
+      [ 'a literal', DF.literal('a'), Literal ],
+      [ 'a triple term', DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o')), Quad ],
+      [ 'a variable', DF.variable('x'), 0 ],
+      [ 'the default graph', DF.defaultGraph(), 0 ],
+    ])('should give the term type of %s', (_, term, termTypes) => {
       expect(termTypeOfTerm(term)).toBe(termTypes);
     });
   });
