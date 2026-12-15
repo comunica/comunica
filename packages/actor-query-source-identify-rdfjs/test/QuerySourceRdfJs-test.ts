@@ -1308,8 +1308,9 @@ describe('QuerySourceRdfJs', () => {
     let resultOrder: string[] | undefined;
 
     function sliceSource(offsetLimit: boolean): void {
-      (<any> store.features).offsetLimit = offsetLimit;
-      const original = store.matchBindings.bind(store);
+      const rdfStore = <RdfStore> store;
+      (<any> rdfStore.features).offsetLimit = offsetLimit;
+      const original = rdfStore.matchBindings.bind(rdfStore);
       matchBindings = jest.fn((...args: any[]) => {
         const options = args[5];
         let it: any = original(args[0], args[1], args[2], args[3], args[4]);
