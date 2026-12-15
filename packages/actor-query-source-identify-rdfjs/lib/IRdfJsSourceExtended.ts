@@ -3,6 +3,22 @@ import type { EventEmitter } from 'node:events';
 import type * as RDF from '@rdfjs/types';
 import type { QuadTermName } from 'rdf-terms';
 
+/**
+ * Options for producing bindings, which sources only receive if they declare the corresponding feature.
+ */
+export interface IRdfJsBindingsOptions {
+  /**
+   * The number of bindings to skip.
+   * Only passed if the source declares the `offsetLimit` feature.
+   */
+  offset?: number;
+  /**
+   * The maximum number of bindings to produce.
+   * Only passed if the source declares the `offsetLimit` feature.
+   */
+  limit?: number;
+}
+
 export interface IRdfJsSourceExtended extends RDF.Source {
   /**
    * If false, this source certainly contains no blank nodes.
@@ -32,6 +48,13 @@ export interface IRdfJsSourceExtended extends RDF.Source {
      * Sources that would need to iterate over all quads of the predicate should not set this.
      */
     indexDistinctObjectCounts?: boolean;
+    /**
+     * If this is true, `matchBindings` accepts the `offset` and `limit` options,
+     * with which it skips that many bindings and produces at most that many others,
+     * of all bindings of the pattern in some order that does not change between calls.
+     * Sources that would need to produce the skipped bindings should not set this.
+     */
+    offsetLimit?: boolean;
   };
 
   /**
@@ -58,6 +81,7 @@ export interface IRdfJsSourceExtended extends RDF.Source {
    * @param predicate The predicate, which can be a variable.
    * @param object The object, which can be a variable.
    * @param graph The graph, which can be a variable.
+   * @param options Options, which are only passed if the source declares the corresponding feature.
    */
   matchBindings?: (
     bindingsFactory: RDF.BindingsFactory,
@@ -65,6 +89,7 @@ export interface IRdfJsSourceExtended extends RDF.Source {
     predicate: RDF.Term,
     object: RDF.Term,
     graph: RDF.Term,
+    options?: IRdfJsBindingsOptions,
   ) => EventEmitter;
 
   /**
