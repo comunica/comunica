@@ -5,7 +5,7 @@
 
 import type * as RDF from '@rdfjs/types';
 import type { Algebra } from '@traqula/algebra-transformations-1-2';
-import type { Patch } from '@traqula/core';
+import type { Patch } from '@traqula/core-ast';
 import type { QuadTermName } from 'rdf-terms';
 import type { TypesComunica } from './TypesComunica';
 

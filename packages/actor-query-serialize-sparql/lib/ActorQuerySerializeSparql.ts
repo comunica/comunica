@@ -9,7 +9,7 @@ import { passTestVoid, failTest } from '@comunica/core';
 import { algebraUtils } from '@comunica/utils-algebra';
 import { toAst } from '@traqula/algebra-sparql-1-2';
 import type { Algebra as TraqualAlgebra } from '@traqula/algebra-transformations-1-2';
-import { traqulaIndentation } from '@traqula/core';
+import { traqulaIndentation } from '@traqula/core-ast';
 import { Generator } from '@traqula/generator-sparql-1-2';
 
 /**

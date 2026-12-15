@@ -38,7 +38,7 @@
   "dependencies": {
     "@rdfjs/types": "*",
     "@traqula/algebra-transformations-1-2": "^1.5.0",
-    "@traqula/core": "^1.5.0",
+    "@traqula/core-ast": "^1.6.0",
     "rdf-terms": "^2.0.0"
   }
 }

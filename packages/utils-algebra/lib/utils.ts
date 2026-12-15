@@ -10,8 +10,8 @@ import type {
   Safeness,
   TransformContext,
   VisitContext,
-} from '@traqula/core';
-import { forEveryNodeType, TransformerSubTyped, visitOnlyKnownKeys } from '@traqula/core';
+} from '@traqula/core-ast';
+import { forEveryNodeType, TransformerSubTyped, visitOnlyKnownKeys } from '@traqula/core-ast';
 import { uniqTerms } from 'rdf-terms';
 import type {
   Construct,
