@@ -774,7 +774,7 @@ jobs:
           cache: yarn
       - name: Install dependencies
         # Only needed for running the HTTP requests script with ts-node, so the monorepo is not built
-        run: yarn install --frozen-lockfile --ignore-scripts
+        run: yarn run preinstall && yarn install --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@v8
         with:
           name: performance-benchmark-watdiv-file
@@ -954,7 +954,7 @@ jobs:
           cache: yarn
       - name: Install dependencies
         # Only needed for running the comparison script with ts-node, so the monorepo is not built
-        run: yarn install --frozen-lockfile --ignore-scripts
+        run: yarn run preinstall && yarn install --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@v8
         with:
           name: performance-benchmark-watdiv-file
