@@ -12,8 +12,10 @@ import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-
 import type { Bindings, BindingsStream, IJoinEntry } from '@comunica/types';
 import type { IBindingsIndex } from '@comunica/utils-bindings-index';
 import { BindingsIndexUndef } from '@comunica/utils-bindings-index';
-import { ClosableTransformIterator, FlatMappingIterator } from '@comunica/utils-iterator';
+import { ClosableTransformIterator } from '@comunica/utils-iterator';
 import type * as RDF from '@rdfjs/types';
+import type { AsyncIterator } from 'asynciterator';
+import { ArrayIterator, MultiTransformIterator } from 'asynciterator';
 import { HashJoin } from 'asyncjoin';
 import { termToString } from 'rdf-string';
 
@@ -62,9 +64,18 @@ export class ActorRdfJoinHash extends ActorRdfJoin<IActorRdfJoinHashTestSideData
         });
 
         // Start our left-hand iterator and try to join with the index
-        return new FlatMappingIterator(output.bindingsStream, bindings => index.get(bindings).flat()
-          .map(indexBindings => ActorRdfJoin.joinBindings(bindings, indexBindings))
-          .filter(b => b !== null));
+        return new MultiTransformIterator(
+          output.bindingsStream,
+          {
+            multiTransform: (bindings: RDF.Bindings): AsyncIterator<RDF.Bindings> => new ArrayIterator<RDF.Bindings>(
+              index.get(bindings).flat()
+                .map(indexBindings => ActorRdfJoin.joinBindings(bindings, indexBindings))
+                .filter(b => b !== null),
+              { autoStart: false },
+            ),
+            autoStart: false,
+          },
+        );
       }, {
         autoStart: false,
         onClose() {
