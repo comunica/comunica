@@ -929,6 +929,15 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
           ]) ]);
         });
 
+        it('is pushed down into an entry that appears twice', async() => {
+          const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.namedNode('o'));
+          const expression = AF.createTermExpression(DF.variable('s'));
+          expect(filterPushdown(expression, AF.createJoin([ pattern, pattern ]))).toEqual([ true, AF.createJoin([
+            AF.createFilter(pattern, expression),
+            AF.createFilter(pattern, expression),
+          ]) ]);
+        });
+
         it('is pushed down for fully-overlapping variables', async() => {
           expect(filterPushdown(
             AF.createTermExpression(DF.variable('s')),

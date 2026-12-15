@@ -1,7 +1,9 @@
+import { KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
-import type { MetadataVariable } from '@comunica/types';
+import type { IQuerySourceWrapper, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { AlgebraFactory } from '@comunica/utils-algebra';
+import { assignOperationSource } from '@comunica/utils-query-operation';
 import { DataFactory } from 'rdf-data-factory';
 import {
   analyzeVariableNamesOf,
@@ -40,6 +42,15 @@ describe('OperationVariableNames', () => {
     it('should give the in-scope and bound variable names', () => {
       expect(createSyntacticVariableNamesLookup()(optional))
         .toEqual({ possible: new Set([ 's', 'o', 'l' ]), certain: new Set([ 's', 'o' ]) });
+    });
+
+    it('should give no certain variable names for an operation delegated to a SERVICE SILENT target in part', () => {
+      const silentPattern = assignOperationSource(pattern, <IQuerySourceWrapper> <unknown> {
+        source: { referenceValue: 'ex:service' },
+        context: new ActionContext({ [KeysQueryOperation.silent.name]: true }),
+      });
+      expect(createSyntacticVariableNamesLookup()(AF.createLeftJoin(silentPattern, optional.input[1])))
+        .toEqual({ possible: new Set([ 's', 'o', 'l' ]), certain: new Set() });
     });
 
     it('should look up each operation once', () => {

@@ -444,7 +444,7 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       if (pushable.size > 0) {
         // The pushed filters already apply to the whole join, so other entries are kept as-is
         isModified = true;
-        joins.push(factory.createJoin([ ...pushable ].map(pushdownInto)));
+        joins.push(factory.createJoin(operation.input.filter(input => pushable.has(input)).map(pushdownInto)));
         joins.push(...operation.input.filter(input => !pushable.has(input)));
       } else {
         const notOverlappingEntries = new Set(notOverlapping);

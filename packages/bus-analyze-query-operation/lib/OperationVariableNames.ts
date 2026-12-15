@@ -1,6 +1,7 @@
 import type { IActionContext, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { algebraUtils } from '@comunica/utils-algebra';
+import { isDelegatedToSilentSource } from '@comunica/utils-query-operation';
 import type { MediatorAnalyzeQueryOperation } from './ActorAnalyzeQueryOperation';
 import { analyzeQueryOperation } from './AnalyzeQueryOperation';
 import { certainVariableNames, PROPERTY_VARIABLES } from './OperationVariables';
@@ -36,6 +37,7 @@ export function operationVariableNames(variables: MetadataVariable[]): IOperatio
 
 /**
  * Looks up variable names from the syntax of each operation: its in-scope variables, and the bound variable names.
+ * None are certain for an operation delegated to a SERVICE SILENT target in part, as that may yield an empty solution.
  * Each operation is looked up once, so repeated lookups are cheap.
  * TODO(next major): remove, as the analysis mediator becomes required.
  * @return The lookup.
@@ -47,12 +49,21 @@ export function createSyntacticVariableNamesLookup(): OperationVariableNamesLook
     if (!names) {
       names = {
         possible: new Set(algebraUtils.inScopeVariables(operation).map(variable => variable.value)),
-        certain: algebraUtils.getBoundVariableNames(operation),
+        certain: containsSilentSource(operation) ? new Set() : algebraUtils.getBoundVariableNames(operation),
       };
       namesPerOperation.set(operation, names);
     }
     return names;
   };
+}
+
+/**
+ * Checks if an operation, or an operation within it, is delegated to the target of a SERVICE SILENT clause.
+ * @param operation The operation.
+ * @return If it is delegated to such a target in part.
+ */
+function containsSilentSource(operation: Algebra.Operation): boolean {
+  return isDelegatedToSilentSource(operation) || algebraUtils.getSubOperations(operation).some(containsSilentSource);
 }
 
 /**

@@ -236,6 +236,14 @@ describe('ActorOptimizeQueryOperationLeftjoinExpressionPushdown', () => {
           .toEqual(AF.createFilter(AF.createJoin([ left, right ], false), needsX));
       });
 
+      it('turns a filter hoisted out of the left join expression into a plain filter', async() => {
+        const hoisted = algebraUtils.withMetadata(AF.createFilter(right, needsX));
+        hoisted.metadata.isHoistedLeftJoinFilter = true;
+        const filter = AF.createFilter(AF.createLeftJoin(left, hoisted), needsX);
+        await expect(runOnFilter(filter)).resolves
+          .toEqual(AF.createFilter(AF.createJoin([ left, AF.createFilter(right, needsX) ], false), needsX));
+      });
+
       it('keeps the left join if the left may bind the variable the filter needs', async() => {
         const leftJoin = AF.createLeftJoin(left, right);
         const filter = AF.createFilter(leftJoin, needsX);

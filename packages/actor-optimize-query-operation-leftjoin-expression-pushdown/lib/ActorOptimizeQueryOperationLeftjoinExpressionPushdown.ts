@@ -89,7 +89,14 @@ export class ActorOptimizeQueryOperationLeftjoinExpressionPushdown extends Actor
             return filter;
           }
           self.logDebug(action.context, `Rewrote optional to inner join, as a filter needs a right-hand variable`);
-          const join = algebraFactory.createJoin(leftJoin.input, false);
+          // A filter hoisted out of the left join expression is no longer one, as the right-hand side is now joined
+          const [ left, right ] = leftJoin.input;
+          const join = algebraFactory.createJoin([
+            left,
+            algebraUtils.isKnownOperation(right, Algebra.Types.FILTER) && right.metadata?.isHoistedLeftJoinFilter ?
+              algebraFactory.createFilter(right.input, right.expression) :
+              right,
+          ], false);
           return algebraUtils.copyMetadata(algebraFactory.createFilter(
             leftJoin.expression ? algebraFactory.createFilter(join, leftJoin.expression) : join,
             filter.expression,
