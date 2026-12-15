@@ -83,8 +83,15 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
     let iterations = 0;
     while (repeat && iterations < this.maxIterations) {
       repeat = false;
+      const filtersOnGraphVariables = ActorOptimizeQueryOperationFilterPushdown.getFiltersOnGraphVariables(operation);
       operation = algebraUtils.mapOperation(operation, {
-        [Algebra.Types.FILTER]: { transform: (filterOp) => {
+        [Algebra.Types.FILTER]: { transform: (filterOp, origFilterOp) => {
+          // A graph variable is unbound within its GRAPH operation, so the filter must stay where it is evaluated.
+          // TODO: remove once filters on variables that their input does not bind are no longer voided.
+          if (filtersOnGraphVariables.has(origFilterOp)) {
+            return filterOp;
+          }
+
           // Check if the filter must be pushed down
           const extensionFunctions = action.context.get(KeysInitQuery.extensionFunctions);
           const extensionFunctionsAlwaysPushdown = action.context.get(KeysInitQuery.extensionFunctionsAlwaysPushdown);
@@ -270,6 +277,29 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       partiallyOverlapping,
       notOverlapping,
     };
+  }
+
+  /**
+   * Collect the filters within GRAPH operations that refer to the graph variable of such an operation.
+   * @param operation An operation.
+   * @return The filter operations.
+   */
+  public static getFiltersOnGraphVariables(operation: Algebra.Operation): Set<Algebra.Operation> {
+    const filters = new Set<Algebra.Operation>();
+    algebraUtils.visitOperation(operation, {
+      [Algebra.Types.GRAPH]: { visitor: (graphOp) => {
+        if (graphOp.name.termType === 'Variable') {
+          algebraUtils.visitOperation(graphOp.input, {
+            [Algebra.Types.FILTER]: { visitor: (filterOp) => {
+              if (getExpressionVariables(filterOp.expression).some(variable => variable.equals(graphOp.name))) {
+                filters.add(filterOp);
+              }
+            } },
+          });
+        }
+      } },
+    });
+    return filters;
   }
 
   /**
