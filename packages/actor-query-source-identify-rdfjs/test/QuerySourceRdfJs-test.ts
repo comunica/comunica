@@ -690,6 +690,48 @@ describe('QuerySourceRdfJs', () => {
         });
     });
 
+    it('should use countQuadsCardinality instead of countQuads if available', async() => {
+      const countQuads = jest.fn(() => 123);
+      (<any> store).countQuads = countQuads;
+      (<any> store).countQuadsCardinality = () => ({ type: 'estimate', value: 5 });
+      store.addQuad(DF.quad(DF.namedNode('s1'), DF.namedNode('p'), DF.namedNode('o1')));
+
+      const data = source.queryBindings(
+        AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o')),
+        ctx,
+      );
+      await expect(data).toEqualBindingsStream([
+        BF.fromRecord({ s: DF.namedNode('s1'), o: DF.namedNode('o1') }),
+      ]);
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'estimate', value: 5 }});
+      expect(countQuads).not.toHaveBeenCalled();
+    });
+
+    it('should keep exact counts of countQuadsCardinality exact', async() => {
+      (<any> store).countQuads = undefined;
+      (<any> store).countQuadsCardinality = async() => ({ type: 'exact', value: 1 });
+      store.addQuad(DF.quad(DF.namedNode('s1'), DF.namedNode('p'), DF.namedNode('o1')));
+
+      const data = source.queryBindings(
+        AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o')),
+        ctx,
+      );
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 1 }});
+    });
+
+    it('should not make exact counts of countQuadsCardinality exact for repeated variables', async() => {
+      (<any> store).countQuadsCardinality = () => ({ type: 'exact', value: 3 });
+
+      const data = source.queryBindings(
+        AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('s')),
+        ctx,
+      );
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'estimate', value: 3 }});
+    });
+
     it('should fallback to match if countQuads is not available', async() => {
       store = new Store();
       (<any> store).countQuads = undefined;
@@ -1363,6 +1405,19 @@ describe('QuerySourceRdfJs', () => {
       await expect(cardinalityOf(source.queryBindings(pattern, scoped))).resolves.toBe(2);
 
       expect(countQuads).toHaveBeenCalledTimes(1);
+    });
+
+    it('should keep whether cached counts are estimates', async() => {
+      const countQuadsCardinality = jest.fn(() => ({ type: 'estimate', value: 7 }));
+      (<any> store).countQuadsCardinality = countQuadsCardinality;
+      const scoped = new ActionContext({ [KeysInitQuery.queryExecutionScope.name]: {}});
+
+      for (let i = 0; i < 2; i++) {
+        const data = source.queryBindings(pattern, scoped);
+        await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+          .toMatchObject({ cardinality: { type: 'estimate', value: 7 }});
+      }
+      expect(countQuadsCardinality).toHaveBeenCalledTimes(1);
     });
 
     it('should not reuse counts across query executions', async() => {

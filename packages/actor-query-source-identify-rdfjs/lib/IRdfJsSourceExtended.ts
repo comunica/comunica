@@ -35,9 +35,10 @@ export interface IRdfJsSourceExtended extends RDF.Source {
   };
 
   /**
-   * Return an estimated count of the number of quads matching the given pattern.
+   * Return the number of quads matching the given pattern.
    *
-   * The better the estimate, the better the query engine will be able to optimize the query.
+   * This count is taken to be exact, and may be used as the result of COUNT queries.
+   * Sources of which counts may be estimates must implement `countQuadsCardinality` instead.
    *
    * @param subject   An optional subject.
    * @param predicate An optional predicate.
@@ -50,6 +51,25 @@ export interface IRdfJsSourceExtended extends RDF.Source {
     object?: RDF.Term,
     graph?: RDF.Term,
   ) => Promise<number> | number;
+
+  /**
+   * Return the number of quads matching the given pattern, and whether that number is exact or an estimate.
+   * If available, this is used instead of `countQuads`.
+   *
+   * Exact counts may be used as the result of COUNT queries.
+   * For estimates, the better the estimate, the better the query engine will be able to optimize the query.
+   *
+   * @param subject   An optional subject.
+   * @param predicate An optional predicate.
+   * @param object    An optional object.
+   * @param graph     An optional graph.
+   */
+  countQuadsCardinality?: (
+    subject?: RDF.Term,
+    predicate?: RDF.Term,
+    object?: RDF.Term,
+    graph?: RDF.Term,
+  ) => Promise<RDF.QueryResultCardinality> | RDF.QueryResultCardinality;
 
   /**
    * Returns a stream that produces all bindings matching the pattern.
