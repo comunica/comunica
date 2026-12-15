@@ -192,6 +192,28 @@ describe('ActorQueryOperationUnionOrdered', () => {
       expect((await output.metadata()).termOrder).toBeUndefined();
     });
 
+    it('emits the inputs in their shared order on variables the analysis shows to be always bound', async() => {
+      const mediatorAnalyzeQueryOperation: any = {
+        mediate: async() => ({ value: [{ variable: a, canBeUndef: false }]}),
+      };
+      actor = new ActorQueryOperationUnionOrdered({
+        name: 'actor',
+        bus,
+        mediatorQueryOperation,
+        mediatorRdfMetadataAccumulate,
+        mediatorAnalyzeQueryOperation,
+      });
+      const variables = [{ variable: a, canBeUndef: true }];
+      const output = getSafeBindings(await actor.run({
+        operation: union([
+          input([ '1' ], metadata(ascA, undefined, variables)),
+          input([ '2' ], metadata(ascA, undefined, variables)),
+        ], [ 'a' ]),
+        context,
+      }, undefined));
+      expect((await output.metadata()).termOrder).toEqual(ascA);
+    });
+
     it('rejects inputs that do not produce bindings', async() => {
       mediatorQueryOperation.mediate = async() => ({ type: 'boolean' });
       await expect(actor.run({ operation: union([{}], [ 'a' ]), context }, undefined)).rejects

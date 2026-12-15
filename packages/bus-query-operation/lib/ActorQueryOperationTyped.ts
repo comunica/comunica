@@ -1,5 +1,3 @@
-import type { MediatorAnalyzeQueryOperation } from '@comunica/bus-analyze-query-operation';
-import { tightenOutputVariables } from '@comunica/bus-analyze-query-operation';
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { failTest } from '@comunica/core';
@@ -24,13 +22,11 @@ export abstract class ActorQueryOperationTyped<
 TS = undefined,
 > extends ActorQueryOperation<TS> {
   public readonly operationName: string;
-  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 
-  protected constructor(args: IActorQueryOperationTypedArgs<TS>, operationName: string) {
+  protected constructor(args: IActorQueryOperationArgs<TS>, operationName: string) {
     // Pass via args so the bus can index on it during subscription in Actor's constructor.
     super(<IActorQueryOperationArgs<TS>>{ ...args, operationName });
     this.operationName = operationName;
-    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
     if (!this.operationName) {
       throw new Error('A valid "operationName" argument must be provided.');
     }
@@ -66,7 +62,6 @@ TS = undefined,
     const operation: O = <O> action.operation;
     const subContext = action.context.set(KeysQueryOperation.operation, operation);
     const output: IQueryOperationResult = await this.runOperation(operation, subContext, sideData);
-    tightenOutputVariables(this.mediatorAnalyzeQueryOperation, output, operation, action.context);
     if ('metadata' in output) {
       output.metadata = <any>
         cachifyMetadata<IMetadata<RDF.QuadTermName | RDF.Variable>, RDF.QuadTermName | RDF.Variable>(output.metadata);
@@ -80,12 +75,4 @@ TS = undefined,
 
   protected abstract runOperation(operation: O, context: IActionContext, sideData: TS):
   Promise<IQueryOperationResult>;
-}
-
-export interface IActorQueryOperationTypedArgs<TS = undefined> extends IActorQueryOperationArgs<TS> {
-  /**
-   * The mediator over the analyze query operation bus, to tighten the variables of results with.
-   * TODO(next major): make required.
-   */
-  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

@@ -89,6 +89,34 @@ describe('ActorQueryOperationJoin', () => {
       await expect(actor.test(op)).resolves.toFailTest(`Actor actor only supports join operations, but got some-other-type`);
     });
 
+    it('should tighten the variables of its inputs with the analysis', async() => {
+      const mediateQueryOperation = mediatorQueryOperation.mediate;
+      mediatorQueryOperation.mediate = async(arg: any) => ({
+        ...await mediateQueryOperation(arg),
+        metadata: async() => ({
+          cardinality: { type: 'exact', value: 3 },
+          variables: [{ variable: DF.variable('a'), canBeUndef: true }],
+        }),
+      });
+      const mediatorAnalyzeQueryOperation: any = {
+        mediate: async() => ({ value: [{ variable: DF.variable('a'), canBeUndef: false }]}),
+      };
+      jest.spyOn(mediatorJoin, 'mediate');
+      actor = new ActorQueryOperationJoin({
+        name: 'actor',
+        bus,
+        mediatorQueryOperation,
+        mediatorJoin,
+        mediatorAnalyzeQueryOperation,
+      });
+      const op: any = { operation: { type: 'join', input: [{}, {}]}, context: new ActionContext() };
+      await actor.run(op, undefined);
+      const { entries } = mediatorJoin.mediate.mock.calls[0][0];
+      await expect(entries[0].output.metadata()).resolves.toMatchObject({
+        variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+      });
+    });
+
     it('should run', async() => {
       const op: any = { operation: { type: 'join', input: [{}, {}, {}]}, context: new ActionContext() };
       const output = getSafeBindings(await actor.run(op, undefined));

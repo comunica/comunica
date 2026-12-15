@@ -58,7 +58,6 @@ export function createSyntacticVariableNamesLookup(): OperationVariableNamesLook
 /**
  * Analyzes the variable names of the given operations, for synchronous lookups.
  * Without an analysis mediator, the lookup falls back to the syntax of each operation.
- * TODO(next major): make `mediator` required.
  * @param mediator The mediator over the analyze query operation bus, if any.
  * @param operations The operations.
  * @param context The action context.
@@ -82,7 +81,6 @@ export async function analyzeVariableNamesOf(
 /**
  * Analyzes the variable names of every operation within the given one, itself included, for synchronous lookups.
  * Without an analysis mediator, the lookup falls back to the syntax of each operation.
- * TODO(next major): make `mediator` required.
  * @param mediator The mediator over the analyze query operation bus, if any.
  * @param operation The operation.
  * @param context The action context.

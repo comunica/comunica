@@ -144,11 +144,10 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     metadata: IJoinEntryWithMetadata['metadata'],
     context: IActionContext,
     dataFactory: ComunicaDataFactory,
-    variableNamesOf?: OperationVariableNamesLookup,
+    variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
   ): AsyncIterator<RDF.Bindings> {
     return new TransformIterator<RDF.Bindings>(async() => {
-      const { possible: variables, certain: certainVariables } =
-        (variableNamesOf ?? createSyntacticVariableNamesLookup())(target.operation);
+      const { possible: variables, certain: certainVariables } = variableNamesOf(target.operation);
       const sendableBindings = (await bindings.toArray()).filter(binding => ![ ...binding ]
         .some(([ variable, term ]) => term.termType === 'BlankNode' && certainVariables.has(variable.value)));
       if (sendableBindings.length === 0) {

@@ -316,7 +316,6 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
   /**
    * Check if bindings of the given variables can be bound into the given operation,
    * first by the syntax of the operation, then by the variables analysis if there is a mediator for it.
-   * TODO(next major): make `mediator` required.
    * @param mediator The mediator over the analyze query operation bus, if any.
    * @param operation The operation to bind into.
    * @param boundVariables The variables of the bindings.

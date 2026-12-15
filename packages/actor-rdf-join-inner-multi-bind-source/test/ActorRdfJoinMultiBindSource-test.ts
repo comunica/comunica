@@ -1,5 +1,5 @@
 import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
-import { analyzeVariableNamesOf } from '@comunica/bus-analyze-query-operation';
+import { operationVariableNames } from '@comunica/bus-analyze-query-operation';
 import type { IActionRdfJoin } from '@comunica/bus-rdf-join';
 import type { IActionRdfJoinEntriesSort, MediatorRdfJoinEntriesSort } from '@comunica/bus-rdf-join-entries-sort';
 import type { MediatorRdfJoinSelectivity } from '@comunica/bus-rdf-join-selectivity';
@@ -998,10 +998,7 @@ describe('ActorRdfJoinMultiBindSource', () => {
       });
 
       it('takes the variables of the operation from the analysis', async() => {
-        const mediator: any = {
-          mediate: async() => ({ value: [{ variable: DF.variable('a'), canBeUndef: false }]}),
-        };
-        const variableNamesOf = await analyzeVariableNamesOf(mediator, [ operation ], context);
+        const variableNamesOf = () => operationVariableNames([{ variable: DF.variable('a'), canBeUndef: false }]);
         const bindings = [
           BF.bindings([
             [ DF.variable('a'), DF.namedNode('ex:a1') ],
@@ -1013,13 +1010,10 @@ describe('ActorRdfJoinMultiBindSource', () => {
       });
 
       it('passes blank nodes of variables the operation may leave unbound as IRIs', async() => {
-        const mediator: any = {
-          mediate: async() => ({ value: [
-            { variable: DF.variable('a'), canBeUndef: false },
-            { variable: DF.variable('c'), canBeUndef: true },
-          ]}),
-        };
-        const variableNamesOf = await analyzeVariableNamesOf(mediator, [ operation ], context);
+        const variableNamesOf = () => operationVariableNames([
+          { variable: DF.variable('a'), canBeUndef: false },
+          { variable: DF.variable('c'), canBeUndef: true },
+        ]);
         const bindings = [
           BF.bindings([
             [ DF.variable('a'), DF.namedNode('ex:a1') ],

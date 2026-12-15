@@ -23,7 +23,7 @@ export async function analyzeQueryOperation<T extends NonNullable<unknown> | nul
     operation,
     property,
     // The source evaluates the operation in its own context
-    context: sourceContext ? context.merge(sourceContext) : context,
+    context: sourceContext && sourceContext.keys().length > 0 ? context.merge(sourceContext) : context,
   });
   return value === undefined ? property.unknown(operation) : <T> value;
 }

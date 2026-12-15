@@ -37,4 +37,6 @@ After installing, this package can be added to your engine's configuration as fo
 
 ### Config Parameters
 
-* `mediatorAnalyzeQueryOperation`: An optional mediator over the [Analyze Query Operation bus](https://github.com/comunica/comunica/tree/master/packages/bus-analyze-query-operation), to tighten the variables of its results with.
+TODO: fill in parameters (this section can be removed if there are none)
+
+* `someParam`: Description of the param

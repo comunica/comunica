@@ -78,26 +78,6 @@ describe('ActorQueryOperationTyped', () => {
       await expect(actor.run({ operation: { type: 'op' }, context: new ActionContext() })).resolves.toBeTruthy();
     });
 
-    it('should run and tighten the variables with the analysis mediator', async() => {
-      const variable = { termType: 'Variable', value: 'x' };
-      const mediator: any = {
-        mediate: async(action: object) => ({ ...action, value: [{ variable, canBeUndef: false }]}),
-      };
-      const typedActor = new (<any> ActorQueryOperationTyped)(
-        { name: 'actor', bus, mediatorAnalyzeQueryOperation: mediator },
-        'op',
-      );
-      typedActor.runOperation = async() => ({
-        type: 'bindings',
-        metadata: async() => ({ state: { valid: true }, variables: [{ variable, canBeUndef: true }]}),
-      });
-      const output = await typedActor.run({ operation: { type: 'op' }, context: new ActionContext() });
-      await expect(output.metadata()).resolves.toEqual({
-        state: { valid: true },
-        variables: [{ variable, canBeUndef: false }],
-      });
-    });
-
     it('should run and invoke the physicalQueryPlanLogger', async() => {
       const parentNode: IPhysicalQueryPlanNode = <any> { id: 'parent' };
       const planNode: IPhysicalQueryPlanNode = {

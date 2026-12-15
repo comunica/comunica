@@ -1,3 +1,5 @@
+import type { MediatorAnalyzeQueryOperation } from '@comunica/bus-analyze-query-operation';
+import { tightenOutputVariables } from '@comunica/bus-analyze-query-operation';
 import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-operation';
 import {
   ActorQueryOperationTypedMediated,
@@ -24,11 +26,13 @@ import { DataFactory } from 'rdf-data-factory';
  * A comunica Join Query Operation Actor.
  */
 export class ActorQueryOperationJoin extends ActorQueryOperationTypedMediated<Algebra.Join> {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
   public readonly mediatorJoin: MediatorRdfJoin;
 
   public constructor(args: IActorQueryOperationJoinArgs) {
     super(args, Algebra.Types.JOIN);
     this.mediatorJoin = args.mediatorJoin;
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   public async testOperation(_operation: Algebra.Join, _context: IActionContext): Promise<TestResult<IActorTest>> {
@@ -44,10 +48,10 @@ export class ActorQueryOperationJoin extends ActorQueryOperationTypedMediated<Al
         output: await this.mediatorQueryOperation.mediate({ operation: subOperation, context }),
         operation: subOperation,
       }))))
-      .map(({ output, operation }) => ({
-        output: getSafeBindings(output),
-        operation,
-      }));
+      .map(({ output, operation }) => {
+        tightenOutputVariables(this.mediatorAnalyzeQueryOperation, output, operation, context);
+        return { output: getSafeBindings(output), operation };
+      });
 
     // Return immediately if one of the join entries has cardinality zero, to avoid actor testing overhead.
     if ((await Promise.all(entries.map(entry => entry.output.metadata())))
@@ -94,4 +98,10 @@ export interface IActorQueryOperationJoinArgs extends IActorQueryOperationTypedM
    * A mediator for joining Bindings streams
    */
   mediatorJoin: MediatorRdfJoin;
+  /**
+   * The mediator over the analyze query operation bus, to tighten the variables of the inputs with.
+   * Without it, the inputs keep the variables their results report.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

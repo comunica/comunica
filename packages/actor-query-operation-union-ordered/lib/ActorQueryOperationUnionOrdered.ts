@@ -1,4 +1,6 @@
 import { ActorQueryOperationUnion } from '@comunica/actor-query-operation-union';
+import type { MediatorAnalyzeQueryOperation } from '@comunica/bus-analyze-query-operation';
+import { tightenOutputVariables } from '@comunica/bus-analyze-query-operation';
 import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-operation';
 import { ActorQueryOperationTypedMediated } from '@comunica/bus-query-operation';
 import type { MediatorRdfMetadataAccumulate } from '@comunica/bus-rdf-metadata-accumulate';
@@ -20,11 +22,13 @@ import { OrderedUnionIterator } from './OrderedUnionIterator';
  * A union actor that keeps term orders of its inputs.
  */
 export class ActorQueryOperationUnionOrdered extends ActorQueryOperationTypedMediated<Algebra.Union> {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
   public readonly mediatorRdfMetadataAccumulate: MediatorRdfMetadataAccumulate;
 
   public constructor(args: IActorQueryOperationUnionOrderedArgs) {
     super(args, Algebra.Types.UNION);
     this.mediatorRdfMetadataAccumulate = args.mediatorRdfMetadataAccumulate;
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   /**
@@ -60,9 +64,12 @@ export class ActorQueryOperationUnionOrdered extends ActorQueryOperationTypedMed
 
   public async runOperation(operation: Algebra.Union, context: IActionContext): Promise<IQueryOperationResult> {
     const variables = <string[]> operation.metadata!.orderUseful;
-    const outputs: IQueryOperationResultBindings[] = (await Promise.all(operation.input
-      .map(subOperation => this.mediatorQueryOperation.mediate({ operation: subOperation, context }))))
-      .map(getSafeBindings);
+    const outputs: IQueryOperationResultBindings[] = await Promise.all(operation.input
+      .map(async(subOperation) => {
+        const output = await this.mediatorQueryOperation.mediate({ operation: subOperation, context });
+        tightenOutputVariables(this.mediatorAnalyzeQueryOperation, output, subOperation, context);
+        return getSafeBindings(output);
+      }));
 
     const bindingsStream = new OrderedUnionIterator(outputs.map(output => output.bindingsStream));
     const metadata = async(): Promise<MetadataBindings> => {
@@ -84,4 +91,10 @@ export interface IActorQueryOperationUnionOrderedArgs extends IActorQueryOperati
    * A mediator for accumulating metadata.
    */
   mediatorRdfMetadataAccumulate: MediatorRdfMetadataAccumulate;
+  /**
+   * The mediator over the analyze query operation bus, to tighten the variables of the inputs with.
+   * Without it, the inputs keep the variables their results report.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

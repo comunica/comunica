@@ -49,12 +49,6 @@ describe('AnalyzeQueryOperation', () => {
         .toBe('unknown pattern');
     });
 
-    it('should compute the value on each call', async() => {
-      await analyzeQueryOperation(mediator, property, operation, context);
-      await analyzeQueryOperation(mediator, property, operation, context);
-      expect(mediator.mediate).toHaveBeenCalledTimes(2);
-    });
-
     it('should compute the value of an operation delegated to a source in the context of that source', async() => {
       const delegatedOperation = delegated(new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true }));
       await analyzeQueryOperation(mediator, property, delegatedOperation, context);

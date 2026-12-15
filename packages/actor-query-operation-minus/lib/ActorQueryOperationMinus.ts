@@ -1,3 +1,5 @@
+import type { MediatorAnalyzeQueryOperation } from '@comunica/bus-analyze-query-operation';
+import { tightenOutputVariables } from '@comunica/bus-analyze-query-operation';
 import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-operation';
 import {
   ActorQueryOperationTypedMediated,
@@ -13,11 +15,13 @@ import { getSafeBindings } from '@comunica/utils-query-operation';
  * A comunica Minus Query Operation Actor.
  */
 export class ActorQueryOperationMinus extends ActorQueryOperationTypedMediated<Algebra.Minus> {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
   public readonly mediatorJoin: MediatorRdfJoin;
 
   public constructor(args: IActorQueryOperationMinusArgs) {
     super(args, Algebra.Types.MINUS);
     this.mediatorJoin = args.mediatorJoin;
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   public async testOperation(_operation: Algebra.Minus, _context: IActionContext): Promise<TestResult<IActorTest>> {
@@ -36,10 +40,10 @@ export class ActorQueryOperationMinus extends ActorQueryOperationTypedMediated<A
         output: await this.mediatorQueryOperation.mediate({ operation: subOperation, context }),
         operation: subOperation,
       }))))
-      .map(({ output, operation }) => ({
-        output: getSafeBindings(output),
-        operation,
-      }));
+      .map(({ output, operation }) => {
+        tightenOutputVariables(this.mediatorAnalyzeQueryOperation, output, operation, context);
+        return { output: getSafeBindings(output), operation };
+      });
 
     return this.mediatorJoin.mediate({ type: 'minus', entries, context, graphVariableFromParentScope });
   }
@@ -50,4 +54,10 @@ export interface IActorQueryOperationMinusArgs extends IActorQueryOperationTyped
    * A mediator for joining Bindings streams
    */
   mediatorJoin: MediatorRdfJoin;
+  /**
+   * The mediator over the analyze query operation bus, to tighten the variables of the inputs with.
+   * Without it, the inputs keep the variables their results report.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

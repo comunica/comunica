@@ -68,7 +68,6 @@ export function tightenVariables(
 /**
  * Lets the metadata of a bindings result tighten its variables with the analysis of its operation,
  * if there is a mediator to analyze it with, caching the tightened metadata.
- * TODO(next major): make `mediator` required.
  * @param mediator The mediator over the analyze query operation bus, if any.
  * @param output The result of the operation, of which the metadata is replaced.
  * @param operation The operation.
