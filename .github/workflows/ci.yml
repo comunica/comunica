@@ -154,7 +154,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - name: Install dependencies and build
-        run: node packages/utils-monorepo/bin/install-traqula-main.cjs && bun install --ignore-scripts && bun --bun run postinstall
+        run: bun run preinstall && bun install --ignore-scripts && bun --bun run postinstall
       - name: Build TypeScript with esModuleInterop flag
         run: bun --bun run build:ts --esModuleInterop true
       - name: Run linter
@@ -182,7 +182,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - name: Install dependencies and build
-        run: node packages/utils-monorepo/bin/install-traqula-main.cjs && bun install --ignore-scripts && bun --bun run postinstall
+        run: bun run preinstall && bun install --ignore-scripts && bun --bun run postinstall
       - name: Run tests
         run: bun --bun run test:ci
 
@@ -200,7 +200,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - name: Install dependencies and build
-        run: node packages/utils-monorepo/bin/install-traqula-main.cjs && bun install --ignore-scripts && bun --bun run postinstall
+        run: bun run preinstall && bun install --ignore-scripts && bun --bun run postinstall
       - name: Load RDF test suite cache
         uses: actions/cache@v6
         with:
@@ -1126,7 +1126,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION_LOWEST }}
           cache: yarn
       - name: Install dependencies
-        run: node packages/utils-monorepo/bin/install-traqula-main.cjs && yarn install --ignore-scripts --frozen-lockfile
+        run: yarn run preinstall && yarn install --ignore-scripts --frozen-lockfile
       - name: Build documentation
         run: yarn run doc
       - name: Prepare artifact
