@@ -25,7 +25,7 @@ import type {
   IJoinEntryWithMetadata,
   IQueryOperationResultBindings,
 } from '@comunica/types';
-import { AlgebraFactory, Algebra, algebraUtils, inScopeVariables } from '@comunica/utils-algebra';
+import { AlgebraFactory, Algebra, algebraUtils } from '@comunica/utils-algebra';
 import { BindingsFactory, bindingsToString } from '@comunica/utils-bindings-factory';
 import {
   getExpressionVariables,
@@ -371,10 +371,9 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
           }
 
           // Binding a variable the left side does not bind in every solution changes which right solutions match
-          const rightVariables = ActorRdfJoinMultiBind.getLeftJoinRightVariables(op);
+          const rightNames = ActorRdfJoinMultiBind.getLeftJoinRightVariableNames(op, variableNamesOf);
           const leftCertainNames = variableNamesOf(op.input[0]).certain;
-          if (!rightVariables || rightVariables
-            .some(({ value }) => !leftCertainNames.has(value) && boundVarNames.includes(value))) {
+          if (!rightNames || boundVarNames.some(name => !leftCertainNames.has(name) && rightNames.has(name))) {
             valid = false;
             return { shortcut: true };
           }
@@ -388,10 +387,9 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
             return { shortcut: false };
           }
 
-          const rightOp = op.input[1];
-          const rightVars = inScopeVariables(rightOp).map(v => v.value);
-
-          const conflict = rightVars.some(v => boundVarNames.includes(v));
+          // Binding a variable the right side may bind changes which left solutions it removes
+          const rightNames = variableNamesOf(op.input[1]).possible;
+          const conflict = boundVarNames.some(name => rightNames.has(name));
           if (conflict) {
             valid = false;
             return { shortcut: true };
@@ -430,22 +428,26 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
   }
 
   /**
-   * The variables the right side of a left join uses: its in-scope variables, those of the expression,
+   * The names of the variables the right side of a left join uses: those it may bind, those of the expression,
    * and those of a hoisted filter.
    * @param leftJoin A left join.
-   * @return The variables, or undefined if an expression is of an unknown type.
+   * @param variableNamesOf Gives the variable names of the right side.
+   * @return The names, or undefined if an expression is of an unknown type.
    */
-  private static getLeftJoinRightVariables(leftJoin: Algebra.LeftJoin): RDF.Variable[] | undefined {
+  private static getLeftJoinRightVariableNames(
+    leftJoin: Algebra.LeftJoin,
+    variableNamesOf: OperationVariableNamesLookup,
+  ): Set<string> | undefined {
     const rightOperation = leftJoin.input[1];
     try {
-      return [
-        ...inScopeVariables(rightOperation),
+      const expressionVariables = [
         ...leftJoin.expression ? getExpressionVariables(leftJoin.expression) : [],
         ...algebraUtils.isKnownOperation(rightOperation, Algebra.Types.FILTER) &&
           rightOperation.metadata?.isHoistedLeftJoinFilter ?
           getExpressionVariables(rightOperation.expression) :
             [],
       ];
+      return new Set([ ...variableNamesOf(rightOperation).possible, ...expressionVariables.map(({ value }) => value) ]);
     } catch {
       return undefined;
     }
@@ -516,7 +518,8 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     remainingRequestInitialTimes.splice(0, 1);
     remainingRequestItemTimes.splice(0, 1);
 
-    // Reject binding on some operation types
+    // Reject binding into operations whose results change when the variables are bound beforehand:
+    // extends, groups, and left joins, minuses or filters that may see them unbound, e.g. from a UNION branch
     const boundVariables = metadatas[0].variables.map(variable => variable.variable);
     const canBindEntries = await Promise.all(remainingEntries.map(entry => ActorRdfJoinMultiBind
       .canBindWithAnalyzedOperation(

@@ -123,7 +123,8 @@ export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
     const requestInitialTimes = ActorRdfJoin.getRequestInitialTimes(metadatas);
     const requestItemTimes = ActorRdfJoin.getRequestItemTimes(metadatas);
 
-    // Reject binding on some operation types (including when reachable through e.g. a Project or Filter wrapper)
+    // Reject binding into operations whose results change when the variables are bound beforehand:
+    // extends, groups, and left joins, minuses or filters that may see them unbound, e.g. from a UNION branch
     const boundVariables = metadatas[0].variables.map(({ variable }) => variable);
     const bindOperation = ActorRdfJoinOptionalBind.getBindOperation(action);
     if (!await ActorRdfJoinMultiBind.canBindWithAnalyzedOperation(

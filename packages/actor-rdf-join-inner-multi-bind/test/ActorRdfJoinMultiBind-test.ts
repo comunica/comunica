@@ -1,3 +1,4 @@
+import { operationVariableNames } from '@comunica/bus-analyze-query-operation';
 import type { IActionQueryOperation } from '@comunica/bus-query-operation';
 import type { IActionRdfJoin } from '@comunica/bus-rdf-join';
 import { ActorRdfJoin } from '@comunica/bus-rdf-join';
@@ -324,6 +325,18 @@ IQueryOperationResultBindings
             const boundVariables = [ DF.variable('a') ];
 
             expect(ActorRdfJoinMultiBind.canBindWithOperation(minusOp, boundVariables)).toBe(false);
+          });
+
+          it('should allow binding on a MINUS whose right side never binds the variable', () => {
+            const leftPattern = FACTORY.createPattern(DF.variable('x'), DF.namedNode('p'), DF.namedNode('o'));
+            const rightPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p2'), DF.namedNode('o2'));
+            const minusOp = FACTORY.createMinus(leftPattern, rightPattern);
+            const variableNamesOf = () => operationVariableNames([
+              { variable: DF.variable('a'), canBeUndef: true, termTypes: []},
+            ]);
+
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(minusOp, [ DF.variable('a') ], variableNamesOf))
+              .toBe(true);
           });
 
           it('should allow binding on a source FILTER that only uses bound variables in scope of its input', () => {

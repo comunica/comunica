@@ -834,7 +834,8 @@ export class QuerySourceSparql implements IQuerySource {
 
   /**
    * Move filters out of the entries of a join, so that they apply to the whole join.
-   * TODO(next major): take the variable names of the entries from the variables analysis instead of their syntax.
+   * TODO(next major): decide through `seeJoinValues` on analyzed variable names, as filter pushdown does,
+   * so that filters move out of entries that certainly bind a variable the syntax can not show as bound.
    * @param algebraFactory The algebra factory.
    * @param join The join.
    * @param variables Variables that the moved filters may not use.
