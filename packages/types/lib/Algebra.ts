@@ -4,13 +4,12 @@
  */
 
 import type * as RDF from '@rdfjs/types';
-import { Sparql12 as Algebra } from '@traqula/algebra-types-sparql';
+import type * as Algebra from '@traqula/algebra-types-sparql/sparql-1-2';
 import type { Patch } from '@traqula/core-ast';
 import type { QuadTermName } from 'rdf-terms';
 import type { TypesComunica } from './TypesComunica';
 
-export import Types = Algebra.Types;
-export import ExpressionTypes = Algebra.ExpressionTypes;
+export { Types, ExpressionTypes } from '@traqula/algebra-types-sparql/sparql-1-2';
 
 type withMeta = { metadata?: Record<string, unknown> };
 
