@@ -1,10 +1,11 @@
-import type { Algebra, TypesComunica } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
+import type * as Algebra from './Algebra';
 import type { Bindings, BindingsStream } from './Bindings';
 import type { IActionContext } from './IActionContext';
 import type { ILink } from './ILink';
 import type { MetadataBindings } from './IMetadata';
+import type { TypesComunica } from './TypesComunica';
 
 export interface IQuerySourceSerialized extends IQuerySourceUnidentifiedExpanded {
   type?: 'serialized';
