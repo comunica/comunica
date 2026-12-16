@@ -15,9 +15,8 @@ import type {
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import type { AsyncIterator } from 'asynciterator';
 import { getTermsNested, getVariables, uniqTerms } from 'rdf-terms';
-import { BindingsToQuadsIterator } from './BindingsToQuadsIterator';
+import { QuadTemplateInstantiator } from './QuadTemplateInstantiator';
 
 /**
  * A comunica Construct Query Operation Actor.
@@ -56,12 +55,8 @@ export class ActorQueryOperationConstruct extends ActorQueryOperationTypedMediat
     );
 
     // Construct triples using the result based on the pattern.
-    // If it's a DESCRIBE query don't apply the blank node localisation.
-    const quadStream: AsyncIterator<RDF.Quad> = new BindingsToQuadsIterator(
-      dataFactory,
-      operationOriginal.template,
-      output.bindingsStream,
-    );
+    const quadStream = new QuadTemplateInstantiator(dataFactory, operationOriginal.template)
+      .instantiateStream(output.bindingsStream);
 
     // Let the final metadata contain the estimated number of triples
     const metadata: (() => Promise<MetadataQuads>) = () => output.metadata().then(meta => ({
