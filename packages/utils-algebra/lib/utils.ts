@@ -1,3 +1,5 @@
+import type { Algebra } from '@comunica/types';
+import { TypesComunica } from '@comunica/types';
 import type * as RDF from '@rdfjs/types';
 import type { Algebra as TraqulaAlgebra } from '@traqula/algebra-transformations-1-2';
 import { algebraUtils, Types } from '@traqula/algebra-transformations-1-2';
@@ -13,18 +15,16 @@ import type {
 } from '@traqula/core-ast';
 import { forEveryNodeType, TransformerSubTyped, visitOnlyKnownKeys } from '@traqula/core-ast';
 import { uniqTerms } from 'rdf-terms';
-import type {
-  Construct,
-  DeleteInsert,
-  DistinctTerms,
-  Expression,
-  KnownOperation,
-  Nodes,
-  Operation,
-  Path,
-  Values,
-} from './Algebra';
-import { TypesComunica } from './TypesComunica';
+
+type Construct = Algebra.Construct;
+type DeleteInsert = Algebra.DeleteInsert;
+type DistinctTerms = Algebra.DistinctTerms;
+type Expression = Algebra.Expression;
+type KnownOperation = Algebra.KnownOperation;
+type Nodes = Algebra.Nodes;
+type Operation = Algebra.Operation;
+type Path = Algebra.Path;
+type Values = Algebra.Values;
 
 export const resolveIRI = algebraUtils.resolveIRI;
 export const objectify = algebraUtils.objectify;

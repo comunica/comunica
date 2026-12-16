@@ -1,5 +1,4 @@
-export * as Algebra from './Algebra';
+export { Algebra, TypesComunica } from '@comunica/types';
 export * from './utils';
-export * from './TypesComunica';
 export * as algebraUtils from './utils';
 export { AlgebraFactory } from './AlgebraFactory';

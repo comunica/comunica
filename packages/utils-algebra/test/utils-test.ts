@@ -1,7 +1,6 @@
 import type * as RDF from '@rdfjs/types';
 import { DataFactory } from 'rdf-data-factory';
-import type { Operation } from '../lib/Algebra';
-import { Types } from '../lib/Algebra';
+import { Algebra } from '../lib';
 import { AlgebraFactory } from '../lib/AlgebraFactory';
 import type { AlgebraTransformer } from '../lib/utils';
 import {
@@ -18,6 +17,9 @@ import {
   transformer,
   visitOperationMembers,
 } from '../lib/utils';
+
+type Operation = Algebra.Operation;
+const { Types } = Algebra;
 
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);
