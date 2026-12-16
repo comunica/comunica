@@ -183,6 +183,52 @@ describe('QuerySourceRdfJs', () => {
       expect(countDistinctTerms).not.toHaveBeenCalled();
     });
 
+    it('should count distinct subjects for sources that can count them cheaply', async() => {
+      (<any> (<RdfStore> store).features).indexDistinctSubjectCounts = true;
+      store.addQuad(DF.quad(DF.namedNode('s1'), DF.namedNode('p'), DF.namedNode('o1')));
+      store.addQuad(DF.quad(DF.namedNode('s1'), DF.namedNode('p'), DF.namedNode('o2')));
+      store.addQuad(DF.quad(DF.namedNode('s2'), DF.namedNode('p'), DF.namedNode('o2')));
+      store.addQuad(DF.quad(DF.namedNode('s3'), DF.namedNode('px'), DF.namedNode('o3')));
+
+      const data = source.queryBindings(
+        AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o')),
+        ctx,
+      );
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toEqual({
+          cardinality: { type: 'exact', value: 3 },
+          state: expect.any(MetadataValidationState),
+          variables: [
+            { variable: DF.variable('s'), canBeUndef: false, distinctValues: 2 },
+            { variable: DF.variable('o'), canBeUndef: false, distinctValues: 2 },
+          ],
+          requestTime: 0,
+        });
+    });
+
+    it('should not count distinct predicates', async() => {
+      (<any> (<RdfStore> store).features).indexDistinctSubjectCounts = true;
+      const countDistinctTerms = jest.spyOn(<RdfStore> store, 'countDistinctTerms');
+      store.addQuad(DF.quad(DF.namedNode('s1'), DF.namedNode('p'), DF.namedNode('o1')));
+      store.addQuad(DF.quad(DF.namedNode('s1'), DF.namedNode('px'), DF.namedNode('o1')));
+
+      const data = source.queryBindings(
+        AF.createPattern(DF.namedNode('s1'), DF.variable('p'), DF.variable('o')),
+        ctx,
+      );
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toEqual({
+          cardinality: { type: 'exact', value: 2 },
+          state: expect.any(MetadataValidationState),
+          variables: [
+            { variable: DF.variable('p'), canBeUndef: false },
+            { variable: DF.variable('o'), canBeUndef: false },
+          ],
+          requestTime: 0,
+        });
+      expect(countDistinctTerms).not.toHaveBeenCalled();
+    });
+
     it('should not count distinct values of a variable that occurs multiple times', async() => {
       store.addQuad(DF.quad(DF.namedNode('s1'), DF.namedNode('p'), DF.namedNode('s1')));
       store.addQuad(DF.quad(DF.namedNode('s2'), DF.namedNode('p'), DF.namedNode('o2')));
