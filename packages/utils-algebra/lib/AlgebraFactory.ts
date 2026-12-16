@@ -4,11 +4,8 @@ import type * as RDF from '@rdfjs/types';
 import { AlgebraFactory as AlgebraFactoryBase } from '@traqula/algebra-transformations-1-2';
 import type { QuadTermName } from 'rdf-terms';
 
-type DistinctTerms = Algebra.DistinctTerms;
-type Nodes = Algebra.Nodes;
-
 export class AlgebraFactory extends AlgebraFactoryBase {
-  public createNodes(graph: RDF.Term, variable: RDF.Variable): Nodes {
+  public createNodes(graph: RDF.Term, variable: RDF.Variable): Algebra.Nodes {
     return {
       type: TypesComunica.NODES,
       graph,
@@ -20,7 +17,7 @@ export class AlgebraFactory extends AlgebraFactoryBase {
     variables: RDF.Variable[],
     terms: Record<string, QuadTermName>,
     filters?: Partial<Record<QuadTermName, RDF.Term>>,
-  ): DistinctTerms {
+  ): Algebra.DistinctTerms {
     return {
       type: TypesComunica.DISTINCT_TERMS,
       variables,

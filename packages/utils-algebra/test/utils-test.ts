@@ -18,9 +18,6 @@ import {
   visitOperationMembers,
 } from '../lib/utils';
 
-type Operation = Algebra.Operation;
-const { Types } = Algebra;
-
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);
 
@@ -50,7 +47,7 @@ describe('algebraTransformer', () => {
   function countNops(transformerInstance: AlgebraTransformer<'unsafe', any>, operation: any): number {
     let nops = 0;
     transformerInstance.transformNode(operation, {
-      [Types.NOP]: { transform: (nop) => {
+      [Algebra.Types.NOP]: { transform: (nop) => {
         nops++;
         return nop;
       } },
@@ -75,7 +72,7 @@ describe('algebraTransformer', () => {
 
   it('should apply the default object context when only node pre-visitors are given.', () => {
     const operation = createOperation();
-    const custom = algebraTransformer(undefined, { [Types.DISTINCT]: { copy: false }});
+    const custom = algebraTransformer(undefined, { [Algebra.Types.DISTINCT]: { copy: false }});
     // The operation inside the metadata is still left alone, and the requested pre-visitor is applied
     expect(countNops(custom, operation)).toBe(1);
     expect(custom.transformNode(operation, {})).toBe(operation);
@@ -127,8 +124,8 @@ describe('visitOperationMembers', () => {
   /**
    * The members of the given operation, in the order they are visited.
    */
-  function getMembers(operation: Operation, membersTransformer?: typeof transformer): Operation[] {
-    const members: Operation[] = [];
+  function getMembers(operation: Algebra.Operation, membersTransformer?: typeof transformer): Algebra.Operation[] {
+    const members: Algebra.Operation[] = [];
     visitOperationMembers(operation, member => members.push(member), membersTransformer);
     return members;
   }
@@ -163,7 +160,7 @@ describe('visitOperationMembers', () => {
     const pattern = AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'));
     const filter = AF.createFilter(pattern, AF.createTermExpression(DF.literal('true')));
     const membersTransformer = transformer.clone({}, {
-      [Types.FILTER]: { ignoreKeys: new Set([ 'expression', 'metadata' ]) },
+      [Algebra.Types.FILTER]: { ignoreKeys: new Set([ 'expression', 'metadata' ]) },
     });
 
     expect(getMembers(filter, membersTransformer)).toEqual([ pattern ]);
@@ -179,7 +176,7 @@ describe('visitOperationMembers', () => {
   it('visits the operations of every key but the metadata of an operation type Comunica does not know', () => {
     const input = AF.createNop();
     const wrapped = AF.createNop();
-    const members = getMembers(<Operation> {
+    const members = getMembers(<Algebra.Operation> {
       type: 'unknown',
       input,
       name: 'unknown',
@@ -436,7 +433,7 @@ describe('inScopeVariables', () => {
    * @param operation An operation.
    * @return The copy with the hidden pattern.
    */
-  function hidePatternInMetadata<O extends Operation>(operation: O): O {
+  function hidePatternInMetadata<O extends Algebra.Operation>(operation: O): O {
     const hidden = AF.createPattern(DF.variable('hidden'), DF.namedNode('ex:p'), DF.namedNode('ex:o'));
     return { ...operation, metadata: { hidden }};
   }
@@ -501,7 +498,7 @@ describe('hasOperationType', () => {
   const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'));
 
   it('should find the type of the operation itself', () => {
-    expect(hasOperationType(pattern, [ Types.PATTERN ])).toBe(true);
+    expect(hasOperationType(pattern, [ Algebra.Types.PATTERN ])).toBe(true);
   });
 
   it('should find the types of nested operations', () => {
@@ -509,38 +506,38 @@ describe('hasOperationType', () => {
       pattern,
       AF.createTermExpression(DF.variable('s')),
     ) ]), [ DF.variable('s') ]);
-    expect(hasOperationType(operation, [ Types.FILTER ])).toBe(true);
-    expect(hasOperationType(operation, [ Types.UNION, Types.JOIN ])).toBe(true);
-    expect(hasOperationType(operation, [ Types.UNION ])).toBe(false);
+    expect(hasOperationType(operation, [ Algebra.Types.FILTER ])).toBe(true);
+    expect(hasOperationType(operation, [ Algebra.Types.UNION, Algebra.Types.JOIN ])).toBe(true);
+    expect(hasOperationType(operation, [ Algebra.Types.UNION ])).toBe(false);
   });
 
   it('should find operations within expressions', () => {
     const union = AF.createUnion([ pattern, pattern ]);
     const operation = AF.createFilter(pattern, AF.createExistenceExpression(false, union));
-    expect(hasOperationType(operation, [ Types.UNION ])).toBe(true);
-    expect(hasOperationType(operation, [ Types.EXPRESSION ])).toBe(true);
+    expect(hasOperationType(operation, [ Algebra.Types.UNION ])).toBe(true);
+    expect(hasOperationType(operation, [ Algebra.Types.EXPRESSION ])).toBe(true);
   });
 
   it('should not look into metadata', () => {
-    const operation: Operation = AF.createJoin([ pattern ]);
+    const operation: Algebra.Operation = AF.createJoin([ pattern ]);
     operation.metadata = { union: AF.createUnion([ pattern ]) };
-    expect(hasOperationType(operation, [ Types.UNION ])).toBe(false);
+    expect(hasOperationType(operation, [ Algebra.Types.UNION ])).toBe(false);
   });
 
   it('should not look into terms', () => {
     const operation = AF.createPattern(
-      <any> { ...DF.quad(DF.variable('s'), DF.namedNode('p'), DF.variable('o')), type: Types.UNION },
+      <any> { ...DF.quad(DF.variable('s'), DF.namedNode('p'), DF.variable('o')), type: Algebra.Types.UNION },
       DF.namedNode('p'),
       DF.variable('o'),
     );
-    expect(hasOperationType(operation, [ Types.UNION ])).toBe(false);
+    expect(hasOperationType(operation, [ Algebra.Types.UNION ])).toBe(false);
   });
 });
 
 describe('copyMetadata', () => {
   it('copies the metadata of the original operation', () => {
     const original = Object.assign(AF.createNop(), { metadata: { a: 'b' }});
-    const op: Operation = AF.createNop();
+    const op: Algebra.Operation = AF.createNop();
     expect(copyMetadata(op, original)).toBe(op);
     expect(op.metadata).toBe(original.metadata);
   });
@@ -633,7 +630,10 @@ describe('areOperationsEqual', () => {
       Object.assign(AF.createJoin([ Object.assign(pattern('a'), { metadata: { s: 'y' }}) ]), { metadata: { b: 2 }}),
     )).toBe(true);
     expect(areOperationsEqual(
-      Object.assign(AF.createJoin([ <Operation> { ...pattern('a'), metadata: { s: 'x' }} ]), { metadata: { a: 1 }}),
+      Object.assign(
+        AF.createJoin([ <Algebra.Operation> { ...pattern('a'), metadata: { s: 'x' }} ]),
+        { metadata: { a: 1 }},
+      ),
       AF.createJoin([{ ...pattern('a') }]),
     )).toBe(true);
   });
