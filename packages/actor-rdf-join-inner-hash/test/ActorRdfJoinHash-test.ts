@@ -1281,7 +1281,7 @@ IActorRdfJoinSelectivityOutput
             state: expect.any(MetadataValidationState),
             cardinality: { type: 'estimate', value: 4 },
             variables: [
-              { variable: DF.variable('a'), canBeUndef: true },
+              { variable: DF.variable('a'), canBeUndef: false },
               { variable: DF.variable('b'), canBeUndef: false },
               { variable: DF.variable('c'), canBeUndef: true },
             ],
@@ -1449,7 +1449,7 @@ IActorRdfJoinSelectivityOutput
           state: expect.any(MetadataValidationState),
           cardinality: { type: 'estimate', value: 4 },
           variables: [
-            { variable: DF.variable('a'), canBeUndef: true },
+            { variable: DF.variable('a'), canBeUndef: false },
             { variable: DF.variable('b'), canBeUndef: false },
             { variable: DF.variable('c'), canBeUndef: false },
           ],

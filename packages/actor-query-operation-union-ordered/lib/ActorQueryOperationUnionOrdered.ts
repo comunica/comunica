@@ -64,9 +64,11 @@ export class ActorQueryOperationUnionOrdered extends ActorQueryOperationTypedMed
 
   public async runOperation(operation: Algebra.Union, context: IActionContext): Promise<IQueryOperationResult> {
     const variables = <string[]> operation.metadata!.orderUseful;
-    const outputs: IQueryOperationResultBindings[] = (await Promise.all(operation.input
-      .map(subOperation => this.mediatorQueryOperation.mediate({ operation: subOperation, context }))))
-      .map(getSafeBindings);
+    const entries = await Promise.all(operation.input.map(async subOperation => ({
+      operation: subOperation,
+      output: getSafeBindings(await this.mediatorQueryOperation.mediate({ operation: subOperation, context })),
+    })));
+    const outputs = entries.map(({ output }) => output);
 
     const bindingsStream = new OrderedUnionIterator(outputs.map(output => output.bindingsStream));
     const metadata = async(): Promise<MetadataBindings> => {
@@ -80,13 +82,7 @@ export class ActorQueryOperationUnionOrdered extends ActorQueryOperationTypedMed
       return { ...unionMetadata, termOrder, canSeek: metadatas.every(entry => entry.canSeek) || undefined };
     };
     const output: IQueryOperationResultBindings = { type: 'bindings', bindingsStream, metadata };
-    tightenOutputVariables(
-      this.mediatorAnalyzeQueryOperation,
-      output,
-      operation,
-      context,
-      outputs.map((input, index) => ({ operation: operation.input[index], output: input })),
-    );
+    tightenOutputVariables(this.mediatorAnalyzeQueryOperation, output, operation, context, entries);
     return output;
   }
 }

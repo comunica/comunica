@@ -40,10 +40,11 @@ export abstract class ActorAnalyzeQueryOperationTyped<
    * @param action The action analyzing the operation.
    * @return Its value.
    */
-  protected analyzeInput(input: Algebra.Operation, action: IActionAnalyzeQueryOperation): Promise<T> {
-    return action.inputValues?.has(input) ?
-      Promise.resolve(<T> action.inputValues.get(input)) :
-      analyzeQueryOperation(this.mediatorAnalyzeQueryOperation, this.property, input, action.context);
+  protected async analyzeInput(input: Algebra.Operation, action: IActionAnalyzeQueryOperation): Promise<T> {
+    if (action.inputValues?.has(input)) {
+      return <T> action.inputValues.get(input);
+    }
+    return analyzeQueryOperation(this.mediatorAnalyzeQueryOperation, this.property, input, action.context);
   }
 
   /**

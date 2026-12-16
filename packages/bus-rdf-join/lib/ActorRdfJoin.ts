@@ -187,12 +187,16 @@ TS
     metadatas: MetadataBindings[],
     optional = false,
   ): MetadataVariable[] {
+    // A variable certainly bound by any entry of an inner join is certainly bound in the result,
+    // while that of an optional join takes it from the left entry, or can be undefined if only the right one has it.
     const variablesIndexed: Record<string, boolean> = {};
     let first = true;
     for (const metadata of metadatas) {
       for (const variable of metadata.variables) {
-        variablesIndexed[variable.variable.value] = variablesIndexed[variable.variable.value] || variable.canBeUndef ||
-          (!first && optional && !(variable.variable.value in variablesIndexed));
+        const name = variable.variable.value;
+        variablesIndexed[name] = name in variablesIndexed ?
+          variablesIndexed[name] && (optional || variable.canBeUndef) :
+          variable.canBeUndef || (!first && optional);
       }
       first = false;
     }

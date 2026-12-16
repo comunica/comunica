@@ -479,7 +479,7 @@ IActorRdfJoinSelectivityOutput
       ]);
     });
 
-    it('should deduplicate the result even if canBeUndef is unequal', () => {
+    it('should deduplicate the result, certainly binding variables any entry certainly binds', () => {
       expect(ActorRdfJoin.joinVariables(DF, [
         {
           state: new MetadataValidationState(),
@@ -501,7 +501,7 @@ IActorRdfJoinSelectivityOutput
         },
       ])).toEqual([
         { variable: DF.variable('a'), canBeUndef: false },
-        { variable: DF.variable('b'), canBeUndef: true },
+        { variable: DF.variable('b'), canBeUndef: false },
         { variable: DF.variable('d'), canBeUndef: false },
       ]);
 
@@ -526,7 +526,7 @@ IActorRdfJoinSelectivityOutput
         },
       ])).toEqual([
         { variable: DF.variable('a'), canBeUndef: false },
-        { variable: DF.variable('b'), canBeUndef: true },
+        { variable: DF.variable('b'), canBeUndef: false },
         { variable: DF.variable('d'), canBeUndef: false },
       ]);
 
@@ -550,8 +550,8 @@ IActorRdfJoinSelectivityOutput
           ],
         },
       ])).toEqual([
-        { variable: DF.variable('a'), canBeUndef: true },
-        { variable: DF.variable('b'), canBeUndef: true },
+        { variable: DF.variable('a'), canBeUndef: false },
+        { variable: DF.variable('b'), canBeUndef: false },
       ]);
     });
 
@@ -594,6 +594,30 @@ IActorRdfJoinSelectivityOutput
         { variable: DF.variable('a'), canBeUndef: false },
         { variable: DF.variable('b'), canBeUndef: false },
         { variable: DF.variable('c'), canBeUndef: true },
+      ]);
+    });
+
+    it('should join as optional, taking whether shared variables can be undefined from the left entry', () => {
+      expect(ActorRdfJoin.joinVariables(DF, [
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 10 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: false },
+            { variable: DF.variable('b'), canBeUndef: true },
+          ],
+        },
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 10 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: true },
+            { variable: DF.variable('b'), canBeUndef: false },
+          ],
+        },
+      ], true)).toEqual([
+        { variable: DF.variable('a'), canBeUndef: false },
+        { variable: DF.variable('b'), canBeUndef: true },
       ]);
     });
   });
@@ -926,7 +950,7 @@ IActorRdfJoinSelectivityOutput
       ], action.context, {})).resolves.toEqual({
         state: expect.any(MetadataValidationState),
         cardinality: { type: 'estimate', value: 2 },
-        variables: [{ variable: DF.variable('a'), canBeUndef: true }],
+        variables: [{ variable: DF.variable('a'), canBeUndef: false }],
       });
       await expect(instance.constructResultMetadata([], [
         {

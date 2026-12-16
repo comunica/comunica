@@ -2,6 +2,7 @@ import { ActionContext } from '@comunica/core';
 import type { IQueryOperationResult, IQueryOperationResultBindings, MetadataVariable } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { AlgebraFactory } from '@comunica/utils-algebra';
+import { MetadataValidationState } from '@comunica/utils-metadata';
 import { DataFactory } from 'rdf-data-factory';
 import {
   certainVariableNames,
@@ -105,14 +106,12 @@ describe('OperationVariables', () => {
         .toEqual({ cardinality: 1, variables: [ variable('s', false), variable('o', true) ]});
     });
 
-    it('should analyze the operation from the variables of the given bindings inputs', async() => {
+    it('should analyze the operation from the variables of the given inputs', async() => {
       const analyzingMediator: any = { mediate: jest.fn(mediator.mediate) };
       const input = AF.createNop();
-      const quadsInput = AF.createBgp([]);
       const output = bindingsOutput();
       tightenOutputVariables(analyzingMediator, output, operation, new ActionContext(), [
         { operation: input, output: bindingsOutput() },
-        { operation: quadsInput, output: <IQueryOperationResult> { type: 'void', execute: async() => {} }},
       ]);
       await output.metadata();
       expect(analyzingMediator.mediate.mock.calls[0][0].inputValues)
@@ -135,6 +134,20 @@ describe('OperationVariables', () => {
       tightenOutputVariables(analyzingMediator, output, operation, new ActionContext());
       await expect(output.metadata()).resolves.toBe(bindingsMetadata);
       expect(analyzingMediator.mediate).not.toHaveBeenCalled();
+    });
+
+    it('should analyze the operation without inputs once over invalidations of the metadata', async() => {
+      const analyzingMediator: any = { mediate: jest.fn(mediator.mediate) };
+      const state = new MetadataValidationState();
+      const output = <IQueryOperationResultBindings> <unknown> {
+        type: 'bindings',
+        metadata: async() => ({ state, cardinality: 1, variables: [ variable('s', true) ]}),
+      };
+      tightenOutputVariables(analyzingMediator, output, operation, new ActionContext());
+      await output.metadata();
+      state.invalidate();
+      await output.metadata();
+      expect(analyzingMediator.mediate).toHaveBeenCalledTimes(1);
     });
 
     it('should keep the metadata without a mediator', () => {
