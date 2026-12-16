@@ -48,10 +48,10 @@ export class ActorQueryOperationJoin extends ActorQueryOperationTypedMediated<Al
         output: await this.mediatorQueryOperation.mediate({ operation: subOperation, context }),
         operation: subOperation,
       }))))
-      .map(({ output, operation }) => {
-        tightenOutputVariables(this.mediatorAnalyzeQueryOperation, output, operation, context);
-        return { output: getSafeBindings(output), operation };
-      });
+      .map(({ output, operation }) => ({
+        output: getSafeBindings(output),
+        operation,
+      }));
 
     // Return immediately if one of the join entries has cardinality zero, to avoid actor testing overhead.
     if ((await Promise.all(entries.map(entry => entry.output.metadata())))
@@ -89,7 +89,9 @@ export class ActorQueryOperationJoin extends ActorQueryOperationTypedMediated<Al
       };
     }
 
-    return this.mediatorJoin.mediate({ type: 'inner', entries, context });
+    const output = await this.mediatorJoin.mediate({ type: 'inner', entries, context });
+    tightenOutputVariables(this.mediatorAnalyzeQueryOperation, output, operationOriginal, context, entries);
+    return output;
   }
 }
 
@@ -99,8 +101,8 @@ export interface IActorQueryOperationJoinArgs extends IActorQueryOperationTypedM
    */
   mediatorJoin: MediatorRdfJoin;
   /**
-   * The mediator over the analyze query operation bus, to tighten the variables of the inputs with.
-   * Without it, the inputs keep the variables their results report.
+   * The mediator over the analyze query operation bus, to tighten the variables of the output with,
+   * analyzing the operation from the variables of its inputs. Without it, the output keeps its runtime variables.
    * TODO(next major): make required.
    */
   mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;

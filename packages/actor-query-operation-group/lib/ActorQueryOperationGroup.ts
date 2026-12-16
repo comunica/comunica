@@ -1,3 +1,5 @@
+import type { MediatorAnalyzeQueryOperation } from '@comunica/bus-analyze-query-operation';
+import { tightenOutputVariables } from '@comunica/bus-analyze-query-operation';
 import type { MediatorBindingsAggregatorFactory } from '@comunica/bus-bindings-aggregator-factory';
 import type { MediatorMergeBindingsContext } from '@comunica/bus-merge-bindings-context';
 import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-operation';
@@ -10,6 +12,7 @@ import type {
   ComunicaDataFactory,
   IActionContext,
   IQueryOperationResult,
+  IQueryOperationResultBindings,
   MetadataVariable,
 } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
@@ -24,6 +27,7 @@ import { GroupsState } from './GroupsState';
  * A comunica Group Query Operation Actor.
  */
 export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<Algebra.Group> {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
   private readonly mediatorBindingsAggregatorFactory: MediatorBindingsAggregatorFactory;
 
@@ -31,6 +35,7 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
     super(args, Algebra.Types.GROUP);
     this.mediatorMergeBindingsContext = args.mediatorMergeBindingsContext;
     this.mediatorBindingsAggregatorFactory = args.mediatorBindingsAggregatorFactory;
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   public async testOperation(): Promise<TestResult<IActorTest>> {
@@ -137,13 +142,14 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
       onClose: () => output.bindingsStream.destroy(),
     });
 
-    return {
+    const result: IQueryOperationResultBindings = {
       type: 'bindings',
       bindingsStream,
       // Groups are not emitted in the term order of the input, and aggregates may reuse its variable names
       metadata: async() => {
         const inputMetadata = await output.metadata();
         // Grouping variables keep the undef-ness of the input.
+        // TODO(next major): leave the variables to the analysis, as its mediator becomes required.
         const variables: MetadataVariable[] = [
           ...operation.variables.map(variable => ({
             variable,
@@ -161,6 +167,14 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
         };
       },
     };
+    tightenOutputVariables(
+      this.mediatorAnalyzeQueryOperation,
+      result,
+      operation,
+      context,
+      [{ operation: input, output }],
+    );
+    return result;
   }
 
   /**
@@ -185,4 +199,10 @@ export interface IActorQueryOperationGroupArgs extends IActorQueryOperationTyped
    */
   mediatorMergeBindingsContext: MediatorMergeBindingsContext;
   mediatorBindingsAggregatorFactory: MediatorBindingsAggregatorFactory;
+  /**
+   * The mediator over the analyze query operation bus, to tighten the variables of the output with,
+   * analyzing the operation from the variables of its inputs. Without it, the output keeps its runtime variables.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

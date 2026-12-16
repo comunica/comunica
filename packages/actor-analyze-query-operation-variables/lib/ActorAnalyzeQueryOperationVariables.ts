@@ -1,11 +1,13 @@
-import type { IActorAnalyzeQueryOperationTypedArgs } from '@comunica/bus-analyze-query-operation';
+import type {
+  IActionAnalyzeQueryOperation,
+  IActorAnalyzeQueryOperationTypedArgs,
+} from '@comunica/bus-analyze-query-operation';
 import {
   ActorAnalyzeQueryOperationTyped,
-  analyzeQueryOperation,
   PROPERTY_VARIABLES,
   silencedVariables,
 } from '@comunica/bus-analyze-query-operation';
-import type { IActionContext, MetadataVariable } from '@comunica/types';
+import type { MetadataVariable } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 import { isDelegatedToSilentSource, isDelegatedToUnconstrainedSource } from '@comunica/utils-query-operation';
 import { variablesOfFilter } from './FilterVariables';
@@ -61,15 +63,17 @@ export class ActorAnalyzeQueryOperationVariables extends ActorAnalyzeQueryOperat
     super(args, PROPERTY_VARIABLES, [ ...VARIABLES_RULES.keys() ]);
   }
 
-  protected async analyze(operation: Algebra.Operation, context: IActionContext): Promise<MetadataVariable[]> {
+  protected async analyze(
+    operation: Algebra.Operation,
+    action: IActionAnalyzeQueryOperation,
+  ): Promise<MetadataVariable[]> {
     if (isDelegatedToUnconstrainedSource(operation)) {
       return PROPERTY_VARIABLES.unknown(operation);
     }
-    const mediator = this.mediatorAnalyzeQueryOperation;
     const resolver = VARIABLES_RULES.get(operation.type)!;
     const variables = await resolver(operation, {
-      context,
-      variablesOf: input => analyzeQueryOperation(mediator, PROPERTY_VARIABLES, input, context),
+      context: action.context,
+      variablesOf: input => this.analyzeInput(input, action),
     });
     // The target of a SERVICE SILENT clause yields a single empty solution instead of failing.
     return isDelegatedToSilentSource(operation) ? silencedVariables(variables) : variables;

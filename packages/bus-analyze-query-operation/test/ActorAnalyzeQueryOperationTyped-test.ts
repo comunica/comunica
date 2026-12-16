@@ -1,9 +1,9 @@
 import { ActionContext } from '@comunica/core';
 import { MediatorRanked } from '@comunica/mediator-ranked';
-import type { IActionContext } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
 import type {
+  IActionAnalyzeQueryOperation,
   IActorAnalyzeQueryOperationTypedArgs,
   IQueryOperationProperty,
   MediatorAnalyzeQueryOperation,
@@ -45,8 +45,8 @@ class ActorPatternConstantSubject extends ActorAnalyzeQueryOperationTyped<number
     super(args, PROPERTY_MAX_SOLUTIONS, [ Algebra.Types.PATTERN ]);
   }
 
-  protected async analyze(operation: Algebra.Pattern, context: IActionContext): Promise<number> {
-    const below = await this.next(operation, context);
+  protected async analyze(operation: Algebra.Pattern, action: IActionAnalyzeQueryOperation): Promise<number> {
+    const below = await this.next(action);
     return operation.subject.termType === 'Variable' ? below : Math.min(below, 1);
   }
 }
@@ -56,8 +56,8 @@ class ActorDistinct extends ActorAnalyzeQueryOperationTyped<number, Algebra.Dist
     super(args, PROPERTY_MAX_SOLUTIONS, [ Algebra.Types.DISTINCT ]);
   }
 
-  protected analyze(operation: Algebra.Distinct, context: IActionContext): Promise<number> {
-    return analyzeQueryOperation(this.mediatorAnalyzeQueryOperation, PROPERTY_MAX_SOLUTIONS, operation.input, context);
+  protected analyze(operation: Algebra.Distinct, action: IActionAnalyzeQueryOperation): Promise<number> {
+    return this.analyzeInput(operation.input, action);
   }
 }
 
@@ -107,6 +107,20 @@ describe('ActorAnalyzeQueryOperationTyped', () => {
   it('should compute the property of inputs through the bus', async() => {
     await expect(analyzeQueryOperation(mediator, PROPERTY_MAX_SOLUTIONS, AF.createDistinct(pattern), context))
       .resolves.toBe(2);
+  });
+
+  it('should take the values the action gives for inputs instead of computing them', async() => {
+    const distinct = AF.createDistinct(pattern);
+    await expect(analyzeQueryOperation(mediator, PROPERTY_MAX_SOLUTIONS, distinct, context, new Map([[ pattern, 7 ]])))
+      .resolves.toBe(7);
+  });
+
+  it('should pass the values given for inputs on to the actors ranked below', async() => {
+    const distinct = AF.createDistinct(pattern);
+    const higher = new ActorDistinct({ name: 'higher', bus, mediatorAnalyzeQueryOperation: mediator, priority: 1 });
+    jest.spyOn(<any> higher, 'analyze').mockImplementation((_operation, action) => (<any> higher).next(action));
+    await expect(analyzeQueryOperation(mediator, PROPERTY_MAX_SOLUTIONS, distinct, context, new Map([[ pattern, 7 ]])))
+      .resolves.toBe(7);
   });
 
   it('should be overridden by an actor of a higher priority', async() => {

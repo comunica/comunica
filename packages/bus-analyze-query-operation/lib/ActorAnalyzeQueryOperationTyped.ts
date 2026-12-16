@@ -1,4 +1,3 @@
-import type { IActionContext } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import type {
   IActionAnalyzeQueryOperation,
@@ -6,6 +5,7 @@ import type {
   MediatorAnalyzeQueryOperation,
 } from './ActorAnalyzeQueryOperation';
 import { ActorAnalyzeQueryOperation } from './ActorAnalyzeQueryOperation';
+import { analyzeQueryOperation } from './AnalyzeQueryOperation';
 import type { IQueryOperationProperty } from './QueryOperationProperty';
 
 /**
@@ -30,29 +30,40 @@ export abstract class ActorAnalyzeQueryOperationTyped<
   }
 
   public async run(action: IActionAnalyzeQueryOperation): Promise<IActionAnalyzeQueryOperation> {
-    return { ...action, value: await this.analyze(<O> action.operation, action.context) };
+    return { ...action, value: await this.analyze(<O> action.operation, action) };
   }
 
   /**
-   * Computes the property of an operation as the actors ranked below this one do,
-   * for an actor overriding them to defer to where it computes nothing else.
-   * @param operation The operation.
-   * @param context The action context.
-   * @return Its value, or that of an unknown operation where no actor is ranked below this one.
-   */
-  protected async next(operation: O, context: IActionContext): Promise<T> {
-    const { value } = await this.mediatorAnalyzeQueryOperation
-      .mediate({ operation, property: this.property, context, after: this });
-    return value === undefined ? this.property.unknown(operation) : <T> value;
-  }
-
-  /**
-   * Computes the property of an operation this actor handles.
-   * @param operation The operation.
-   * @param context The action context.
+   * Computes the property of an input of the analyzed operation: the value the action gives for it, if any,
+   * and otherwise through the bus.
+   * @param input The input.
+   * @param action The action analyzing the operation.
    * @return Its value.
    */
-  protected abstract analyze(operation: O, context: IActionContext): Promise<T>;
+  protected analyzeInput(input: Algebra.Operation, action: IActionAnalyzeQueryOperation): Promise<T> {
+    return action.inputValues?.has(input) ?
+      Promise.resolve(<T> action.inputValues.get(input)) :
+      analyzeQueryOperation(this.mediatorAnalyzeQueryOperation, this.property, input, action.context);
+  }
+
+  /**
+   * Computes the property of the analyzed operation as the actors ranked below this one do,
+   * for an actor overriding them to defer to where it computes nothing else.
+   * @param action The action analyzing the operation.
+   * @return Its value, or that of an unknown operation where no actor is ranked below this one.
+   */
+  protected async next(action: IActionAnalyzeQueryOperation): Promise<T> {
+    const { value } = await this.mediatorAnalyzeQueryOperation.mediate({ ...action, after: this });
+    return value === undefined ? this.property.unknown(action.operation) : <T> value;
+  }
+
+  /**
+   * Computes the property of an operation this actor handles, taking those of its inputs through `analyzeInput`.
+   * @param operation The operation.
+   * @param action The action analyzing it.
+   * @return Its value.
+   */
+  protected abstract analyze(operation: O, action: IActionAnalyzeQueryOperation): Promise<T>;
 }
 
 export interface IActorAnalyzeQueryOperationTypedArgs extends IActorAnalyzeQueryOperationArgs {

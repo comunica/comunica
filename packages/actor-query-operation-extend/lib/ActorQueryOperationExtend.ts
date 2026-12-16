@@ -1,3 +1,5 @@
+import type { MediatorAnalyzeQueryOperation } from '@comunica/bus-analyze-query-operation';
+import { tightenOutputVariables } from '@comunica/bus-analyze-query-operation';
 import type { MediatorExpressionEvaluatorFactory } from '@comunica/bus-expression-evaluator-factory';
 import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-operation';
 import { ActorQueryOperationTypedMediated } from '@comunica/bus-query-operation';
@@ -21,11 +23,13 @@ import { canExpressionBeUndef, getSafeBindings } from '@comunica/utils-query-ope
  * See https://www.w3.org/TR/sparql11-query/#sparqlAlgebra;
  */
 export class ActorQueryOperationExtend extends ActorQueryOperationTypedMediated<Algebra.Extend> {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
   private readonly mediatorExpressionEvaluatorFactory: MediatorExpressionEvaluatorFactory;
 
   public constructor(args: IActorQueryOperationExtendArgs) {
     super(args, Algebra.Types.EXTEND);
     this.mediatorExpressionEvaluatorFactory = args.mediatorExpressionEvaluatorFactory;
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   public async testOperation(): Promise<TestResult<IActorTest>> {
@@ -75,18 +79,33 @@ export class ActorQueryOperationExtend extends ActorQueryOperationTypedMediated<
 
     // eslint-disable-next-line ts/no-misused-promises
     const bindingsStream = output.bindingsStream.transform<Bindings>({ autoStart: false, transform });
-    return {
+    const result: IQueryOperationResultBindings = {
       type: 'bindings',
       bindingsStream,
       async metadata() {
         const outputMetadata = await output.metadata();
+        // TODO(next major): leave the variables to the analysis, as its mediator becomes required.
         const canBeUndef = canExpressionBeUndef(expression, () => outputMetadata.variables);
         return { ...outputMetadata, variables: [ ...outputMetadata.variables, { variable, canBeUndef }]};
       },
     };
+    tightenOutputVariables(
+      this.mediatorAnalyzeQueryOperation,
+      result,
+      operation,
+      context,
+      [{ operation: input, output }],
+    );
+    return result;
   }
 }
 
 export interface IActorQueryOperationExtendArgs extends IActorQueryOperationTypedMediatedArgs {
   mediatorExpressionEvaluatorFactory: MediatorExpressionEvaluatorFactory;
+  /**
+   * The mediator over the analyze query operation bus, to tighten the variables of the output with,
+   * analyzing the operation from the variables of its inputs. Without it, the output keeps its runtime variables.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

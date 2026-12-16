@@ -24,8 +24,14 @@ a name and the value of an operation nothing is known about.
 Compute it via `analyzeQueryOperation`, which falls back to that unknown value where no actor computes the property.
 An operation delegated to a source is analyzed in the context of that source.
 
+Given `inputValues`, the values of the property for inputs of the operation,
+the actors take those instead of analyzing the inputs.
+Static consumers leave them out, so the analysis recurses;
+a runtime actor passes the metadata variables of its input results (`tightenOutputVariables`),
+so it analyzes its own operation only.
+
 Actors that use the analysis take the mediator over this bus as an optional `mediatorAnalyzeQueryOperation`,
-and fall back to the syntax of operations without it.
+and fall back to the syntax of operations, or their runtime variables, without it.
 
 ## Why a bus
 

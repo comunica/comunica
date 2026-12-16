@@ -1,3 +1,5 @@
+import type { MediatorAnalyzeQueryOperation } from '@comunica/bus-analyze-query-operation';
+import { tightenOutputVariables } from '@comunica/bus-analyze-query-operation';
 import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-operation';
 import { ActorQueryOperationTypedMediated } from '@comunica/bus-query-operation';
 import { KeysInitQuery } from '@comunica/context-entries';
@@ -23,8 +25,11 @@ import { mapTermsNested, someTermsNested } from 'rdf-terms';
  * A comunica Project Query Operation Actor.
  */
 export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated<Algebra.Project> {
-  public constructor(args: IActorQueryOperationTypedMediatedArgs) {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
+
+  public constructor(args: IActorQueryOperationProjectArgs) {
     super(args, Algebra.Types.PROJECT);
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   public async testOperation(_operation: Algebra.Project, _context: IActionContext): Promise<TestResult<IActorTest>> {
@@ -53,6 +58,7 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
       .filter(variable => !(variable.variable.value in variablesOperationIndexed));
 
     // Determine if variables can be undef
+    // TODO(next major): leave the variables to the analysis, as its mediator becomes required.
     const variablesOutput: MetadataVariable[] = variablesOperation.map(variable => ({
       variable: variable.variable,
       canBeUndef: !(variable.variable.value in variablesOutputIndexed) ||
@@ -80,7 +86,7 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
         localizeScopedBlankNode(term));
     });
 
-    return {
+    const result: IQueryOperationResultBindings = {
       type: 'bindings',
       bindingsStream,
       metadata: async() => ({
@@ -89,6 +95,14 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
         termOrder: ActorQueryOperationProject.projectTermOrder(outputMetadata.termOrder, variablesOperationIndexed),
       }),
     };
+    tightenOutputVariables(
+      this.mediatorAnalyzeQueryOperation,
+      result,
+      operation,
+      context,
+      [{ operation: operation.input, output }],
+    );
+    return result;
   }
 
   /**
@@ -124,4 +138,13 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
     }
     return end < 0 ? termOrder : termOrder.slice(0, end);
   }
+}
+
+export interface IActorQueryOperationProjectArgs extends IActorQueryOperationTypedMediatedArgs {
+  /**
+   * The mediator over the analyze query operation bus, to tighten the variables of the output with,
+   * analyzing the operation from the variables of its inputs. Without it, the output keeps its runtime variables.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

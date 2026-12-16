@@ -105,6 +105,20 @@ describe('OperationVariables', () => {
         .toEqual({ cardinality: 1, variables: [ variable('s', false), variable('o', true) ]});
     });
 
+    it('should analyze the operation from the variables of the given bindings inputs', async() => {
+      const analyzingMediator: any = { mediate: jest.fn(mediator.mediate) };
+      const input = AF.createNop();
+      const quadsInput = AF.createBgp([]);
+      const output = bindingsOutput();
+      tightenOutputVariables(analyzingMediator, output, operation, new ActionContext(), [
+        { operation: input, output: bindingsOutput() },
+        { operation: quadsInput, output: <IQueryOperationResult> { type: 'void', execute: async() => {} }},
+      ]);
+      await output.metadata();
+      expect(analyzingMediator.mediate.mock.calls[0][0].inputValues)
+        .toEqual(new Map([[ input, [ variable('s', true), variable('o', true) ]]]));
+    });
+
     it('should cache the tightened metadata', async() => {
       const output = bindingsOutput();
       tightenOutputVariables(mediator, output, operation, new ActionContext());

@@ -1,4 +1,9 @@
-import type { IActionContext, IQueryOperationResult, MetadataVariable } from '@comunica/types';
+import type {
+  IActionContext,
+  IQueryOperationResult,
+  IQueryOperationResultBindings,
+  MetadataVariable,
+} from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { transformer } from '@comunica/utils-algebra';
 import { cachifyMetadata } from '@comunica/utils-metadata';
@@ -66,18 +71,36 @@ export function tightenVariables(
 }
 
 /**
+ * The result of an input of an operation, as evaluated at runtime.
+ */
+export interface IOperationInputResult {
+  /**
+   * The input.
+   */
+  operation: Algebra.Operation;
+  /**
+   * Its result.
+   */
+  output: IQueryOperationResult;
+}
+
+/**
  * Lets the metadata of a bindings result tighten its variables with the analysis of its operation,
  * if there is a mediator to analyze it with, caching the tightened metadata.
+ * The analysis takes the metadata variables of the given input results instead of analyzing those inputs,
+ * so an actor passing the results of all its inputs analyzes its own operation only.
  * @param mediator The mediator over the analyze query operation bus, if any.
  * @param output The result of the operation, of which the metadata is replaced.
  * @param operation The operation.
  * @param context The action context.
+ * @param inputs The results of inputs of the operation.
  */
 export function tightenOutputVariables(
   mediator: MediatorAnalyzeQueryOperation | undefined,
   output: IQueryOperationResult,
   operation: Algebra.Operation,
   context: IActionContext,
+  inputs: IOperationInputResult[] = [],
 ): void {
   if (output.type !== 'bindings' || !mediator) {
     return;
@@ -89,7 +112,17 @@ export function tightenOutputVariables(
     if (bindingsMetadata.variables.every(({ canBeUndef }) => !canBeUndef)) {
       return bindingsMetadata;
     }
-    const analyzedVariables = await analyzeQueryOperation(mediator, PROPERTY_VARIABLES, operation, context);
+    const inputValues = new Map(await Promise.all(inputs
+      .filter((input): input is { operation: Algebra.Operation; output: IQueryOperationResultBindings } =>
+        input.output.type === 'bindings')
+      .map(async input => <const> [ input.operation, (await input.output.metadata()).variables ])));
+    const analyzedVariables = await analyzeQueryOperation(
+      mediator,
+      PROPERTY_VARIABLES,
+      operation,
+      context,
+      inputValues,
+    );
     return { ...bindingsMetadata, variables: tightenVariables(bindingsMetadata.variables, analyzedVariables) };
   });
 }

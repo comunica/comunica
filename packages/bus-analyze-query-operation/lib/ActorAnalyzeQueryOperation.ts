@@ -78,6 +78,11 @@ export interface IActionAnalyzeQueryOperation extends IAction {
    */
   after?: ActorAnalyzeQueryOperation;
   /**
+   * The values of the property for inputs of the operation, such as those known at runtime,
+   * which the actors take instead of analyzing those inputs. Leave it out to analyze the inputs recursively.
+   */
+  inputValues?: Map<Algebra.Operation, unknown>;
+  /**
    * The value of the property, set by the actor that computes it.
    */
   value?: unknown;

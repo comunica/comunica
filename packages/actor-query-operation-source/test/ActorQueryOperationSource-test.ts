@@ -1,6 +1,7 @@
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
 import type {
+  Bindings,
   IActionContext,
   IQueryOperationResultBindings,
   IQueryOperationResultBoolean,
@@ -343,6 +344,27 @@ describe('ActorQueryOperationSource', () => {
           variables: [],
         });
         await expect(result.bindingsStream).toEqualBindingsStream([]);
+      });
+
+      it('should tighten the variables of bindings operations with the analysis mediator', async() => {
+        jest.spyOn(source1.source, 'queryBindings').mockImplementation(() => {
+          const bindingsStream = new ArrayIterator<Bindings>([], { autoStart: false });
+          bindingsStream.setProperty('metadata', {
+            cardinality: { value: 10 },
+            variables: [{ variable: DF.variable('x'), canBeUndef: true }],
+          });
+          return bindingsStream;
+        });
+        const mediator: any = {
+          mediate: async(action: object) => ({ ...action, value: [{ variable: DF.variable('x'), canBeUndef: false }]}),
+        };
+        actor = new ActorQueryOperationSource({ name: 'actor', bus, mediatorAnalyzeQueryOperation: mediator });
+        const opIn = assignOperationSource(AF.createNop(), source1);
+        const result: IQueryOperationResultBindings = <any> await actor.run({ operation: opIn, context: ctx });
+        await expect(result.metadata()).resolves.toEqual({
+          cardinality: { value: 10 },
+          variables: [{ variable: DF.variable('x'), canBeUndef: false }],
+        });
       });
 
       it('should handle sliced bindings operations', async() => {

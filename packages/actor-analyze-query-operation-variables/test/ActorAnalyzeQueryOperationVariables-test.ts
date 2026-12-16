@@ -51,6 +51,13 @@ describe('ActorAnalyzeQueryOperationVariables', () => {
     return analyzeQueryOperation(mediator, PROPERTY_VARIABLES, operation, actionContext);
   }
 
+  it('should take the variables given for inputs instead of analyzing them', async() => {
+    const given = [{ variable: DF.variable('x'), canBeUndef: false }];
+    await expect(analyzeQueryOperation(mediator, PROPERTY_VARIABLES, AF.createDistinct(input), context, new Map([
+      [ input, given ],
+    ]))).resolves.toBe(given);
+  });
+
   it('should be ranked for the SPARQL operation types', () => {
     expect(actor.property).toBe(PROPERTY_VARIABLES);
     expect([ ...actor.operationTypes! ].sort()).toEqual([
