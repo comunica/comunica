@@ -50,6 +50,11 @@ export interface IRdfJsSourceExtended extends RDF.Source {
      * and do not bind those variables.
      */
     unusedVariables?: boolean;
+    /**
+     * If this is true, `matchBgp` and `countBgp` must be available,
+     * and joins of patterns are passed to them instead of their patterns separately.
+     */
+    bgp?: boolean;
   };
 
   /**
@@ -112,6 +117,27 @@ export interface IRdfJsSourceExtended extends RDF.Source {
   ) => RDF.Bindings[];
 
   matchNodes?: (graph: RDF.Term) => EventEmitter;
+  /**
+   * Returns a stream that produces the solutions of a basic graph pattern,
+   * as arrays of the terms of the given variables, with undefined for unbound variables.
+   * Returns undefined if the source can not evaluate the patterns,
+   * in which case they are evaluated as separate patterns.
+   *
+   * This will only be used if `features.bgp` is true.
+   *
+   * @param patterns The quad patterns, of which variables are joined.
+   * @param variables The variables to produce, which may be fewer than those of the patterns.
+   */
+  matchBgp?: (patterns: RDF.BaseQuad[], variables: RDF.Variable[]) => EventEmitter | undefined;
+  /**
+   * Returns an estimate of the number of solutions of a basic graph pattern that `matchBgp` can evaluate.
+   *
+   * This will only be used if `features.bgp` is true.
+   *
+   * @param patterns The quad patterns, of which variables are joined.
+   * @param variables The variables that will be produced.
+   */
+  countBgp?: (patterns: RDF.BaseQuad[], variables: RDF.Variable[]) => Promise<number> | number;
 
   /**
    * Returns the number of nodes in the given graph.

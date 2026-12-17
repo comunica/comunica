@@ -148,6 +148,47 @@ describe('ActorOptimizeQueryOperationAnnotateUnusedVariables', () => {
     expect(update.insert[0].metadata).toBeUndefined();
   });
 
+  describe('for joins with a source', () => {
+    const scoped = (input: Algebra.Operation[]): Algebra.Join =>
+      <Algebra.Join> { ...AF.createJoin(input, false), metadata: { scopedSource: true }};
+
+    it('should annotate the variables that only occur within them', async() => {
+      const operation = await run(AF.createProject(scoped([
+        pattern(v('s'), p('p'), v('o')),
+        AF.createJoin([ pattern(v('o'), p('q'), v('x')) ], false),
+      ]), [ v('s') ]));
+      expect(operation.input.metadata).toEqual({ scopedSource: true, unusedVariables: [ 'o', 'x' ]});
+      expect(operation.input.input[0].metadata).toBeUndefined();
+      expect(operation.input.input[1].input[0].metadata).toEqual({ unusedVariables: [ 'x' ]});
+    });
+
+    it('should not annotate them if all their variables are used elsewhere', async() => {
+      const join = scoped([ pattern(v('s'), p('p'), v('o')), pattern(v('o'), p('q'), v('s')) ]);
+      const operation = await run(AF.createProject(join, [ v('s'), v('o') ]));
+      expect(operation.input).toEqual(join);
+    });
+
+    it('should annotate them within other operations of joins', async() => {
+      const operation = await run(AF.createProject(AF.createJoin([
+        AF.createFilter(
+          scoped([ pattern(v('s'), p('p'), v('o')), pattern(v('o'), p('q'), v('y')) ]),
+          AF.createOperatorExpression('bound', [ AF.createTermExpression(v('s')) ]),
+        ),
+        AF.createDistinct(pattern(v('s'), p('r'), v('w'))),
+      ], false), [ v('s') ]));
+      expect(operation.input.input[0].input.metadata).toEqual({ scopedSource: true, unusedVariables: [ 'o', 'y' ]});
+      expect(operation.input.input[1].input.metadata).toEqual({ unusedVariables: [ 'w' ]});
+    });
+
+    it('should not annotate them if a wildcard occurs', async() => {
+      const operation = AF.createProject(AF.createGroup(scoped([
+        pattern(v('s'), p('p'), v('o')),
+        pattern(v('o'), p('q'), v('x')),
+      ]), [], [ AF.createBoundAggregate(v('c'), 'count', AF.createWildcardExpression(), true) ]), [ v('c') ]);
+      await expect(run(operation)).resolves.toBe(operation);
+    });
+  });
+
   it('should not descend into metadata', async() => {
     const cyclic: any = { other: true };
     cyclic.self = cyclic;

@@ -8,7 +8,7 @@ import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
 import arrayifyStream from 'arrayify-stream';
-import { ArrayIterator } from 'asynciterator';
+import { ArrayIterator, BufferedIterator } from 'asynciterator';
 import { Store } from 'n3';
 import { DataFactory } from 'rdf-data-factory';
 import { RdfStore } from 'rdf-stores';
@@ -1181,6 +1181,152 @@ describe('QuerySourceRdfJs', () => {
               requestTime: 0,
             });
         });
+      });
+    });
+
+    describe('for joins of sources that evaluate basic graph patterns', () => {
+      const [ s, o, x ] = [ 's', 'o', 'x' ].map(name => DF.variable(name));
+      const [ s1, o1, x1, x2 ] = [ 's1', 'o1', 'x1', 'x2' ].map(name => DF.namedNode(name));
+      const [ p, q ] = [ 'p', 'q' ].map(name => DF.namedNode(name));
+      let matchBgp: jest.Mock;
+      let countBgp: jest.Mock;
+
+      function metadataOf(data: any): Promise<any> {
+        return new Promise(resolve => data.getProperty('metadata', resolve));
+      }
+
+      beforeEach(() => {
+        store.addQuad(DF.quad(s1, p, o1));
+        store.addQuad(DF.quad(DF.namedNode('s2'), p, DF.namedNode('o2')));
+        store.addQuad(DF.quad(o1, q, x1));
+        store.addQuad(DF.quad(o1, q, x2));
+        matchBgp = jest.fn(() => new ArrayIterator([[ s1, undefined ]], { autoStart: false }));
+        countBgp = jest.fn(async() => 7);
+        Object.assign(store, { matchBgp, countBgp });
+        (<any> store).features.bgp = true;
+        source = new QuerySourceRdfJs(store, DF, BF);
+      });
+
+      it('should accept joins in the selector shape', async() => {
+        const shape: any = await source.getSelectorShape();
+        expect(shape.children).toContainEqual({ type: 'operation', operation: { operationType: 'type', type: 'join' }});
+      });
+
+      it('should pass nested joins of patterns at once, without the variables only used within them', async() => {
+        const patterns = [ AF.createPattern(s, p, o), AF.createPattern(o, q, x) ];
+        const join = <Algebra.Join> {
+          ...AF.createJoin([ patterns[0], AF.createJoin([ patterns[1] ], false) ], false),
+          metadata: { unusedVariables: [ 'o' ]},
+        };
+        const data = source.queryBindings(join, ctx);
+        await expect(data).toEqualBindingsStream([ BF.fromRecord({ s: s1 }) ]);
+        expect(matchBgp).toHaveBeenCalledWith(patterns, [ s, x ]);
+        expect(countBgp).toHaveBeenCalledWith(patterns, [ s, x ]);
+        await expect(metadataOf(data)).resolves.toEqual({
+          state: expect.any(MetadataValidationState),
+          cardinality: { type: 'estimate', value: 7 },
+          requestTime: 0,
+          variables: [{ variable: s, canBeUndef: false }, { variable: x, canBeUndef: false }],
+        });
+      });
+
+      it('should accept streams and synchronous counts', async() => {
+        matchBgp.mockReturnValue(Readable.from([[ s1, o1, x1 ]]));
+        countBgp.mockReturnValue(3);
+        const data = source.queryBindings(<Algebra.Join> {
+          ...AF.createJoin([ AF.createPattern(s, p, o), AF.createPattern(o, q, x) ]),
+          metadata: { other: true },
+        }, ctx);
+        await expect(data).toEqualBindingsStream([ BF.fromRecord({ s: s1, o: o1, x: x1 }) ]);
+        expect(matchBgp.mock.calls[0][1]).toEqual([ s, o, x ]);
+        await expect(metadataOf(data)).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 3 }});
+      });
+
+      it('should estimate an infinite cardinality if the source can not count', async() => {
+        Object.assign(store, { countBgp: undefined });
+        const data = source.queryBindings(AF.createJoin([ AF.createPattern(s, p, o) ]), ctx);
+        await expect(metadataOf(data)).resolves
+          .toMatchObject({ cardinality: { type: 'estimate', value: Number.POSITIVE_INFINITY }});
+      });
+
+      it('should emit errors of counting', async() => {
+        matchBgp.mockReturnValue(new BufferedIterator({ autoStart: false }));
+        countBgp.mockRejectedValue(new Error('count'));
+        const data = source.queryBindings(AF.createJoin([ AF.createPattern(s, p, o) ]), ctx);
+        await expect(arrayifyStream(data)).rejects.toThrow('count');
+      });
+
+      describe('evaluating patterns separately', () => {
+        const join = AF.createJoin([ AF.createPattern(s, p, o), AF.createPattern(o, q, x) ]);
+        const expected = [
+          BF.fromRecord({ s: s1, o: o1, x: x1 }),
+          BF.fromRecord({ s: s1, o: o1, x: x2 }),
+        ];
+
+        it('if the source can not evaluate them at once', async() => {
+          matchBgp.mockReturnValue(undefined);
+          const data = source.queryBindings(join, ctx);
+          await expect(data).toEqualBindingsStream(expected);
+          await expect(metadataOf(data)).resolves.toEqual({
+            state: expect.any(MetadataValidationState),
+            // That of the first pattern
+            cardinality: { type: 'estimate', value: 2 },
+            requestTime: 0,
+            variables: [ s, o, x ].map(variable => ({ variable, canBeUndef: false })),
+          });
+        });
+
+        it('if the source has no matchBgp', async() => {
+          Object.assign(store, { matchBgp: undefined });
+          await expect(source.queryBindings(join, ctx)).toEqualBindingsStream(expected);
+        });
+
+        it('in union default graph mode', async() => {
+          ctx = new ActionContext({ [KeysQueryOperation.unionDefaultGraph.name]: true });
+          await expect(source.queryBindings(join, ctx)).toEqualBindingsStream(expected);
+          expect(matchBgp).not.toHaveBeenCalled();
+        });
+      });
+
+      it('should evaluate other operations first, and bind the patterns to their solutions', async() => {
+        matchBgp.mockImplementation((patterns: Algebra.Pattern[]) =>
+          new ArrayIterator(patterns[0].subject.equals(s1) ? [[ o1, x1 ]] : [], { autoStart: false }));
+        const data = source.queryBindings(AF.createJoin([
+          AF.createPattern(s, p, o),
+          AF.createNodes(DF.defaultGraph(), s),
+          AF.createPattern(o, q, x),
+        ]), ctx);
+        await expect(data).toEqualBindingsStream([ BF.fromRecord({ s: s1, o: o1, x: x1 }) ]);
+        // Once per node
+        expect(matchBgp).toHaveBeenCalledTimes(6);
+        expect(matchBgp).toHaveBeenCalledWith([ AF.createPattern(s1, p, o), AF.createPattern(o, q, x) ], [ o, x ]);
+        await expect(metadataOf(data)).resolves.toEqual({
+          state: expect.any(MetadataValidationState),
+          cardinality: { type: 'estimate', value: 6 },
+          requestTime: 0,
+          variables: [ s, o, x ].map(variable => ({ variable, canBeUndef: false })),
+        });
+      });
+
+      it('should bind variables in quoted triples', async() => {
+        matchBgp.mockImplementation(() => new ArrayIterator([], { autoStart: false }));
+        const data = source.queryBindings(AF.createJoin([
+          AF.createNodes(DF.defaultGraph(), s),
+          AF.createPattern(x, q, DF.quad(s, p, o)),
+        ]), ctx);
+        await expect(data).toEqualBindingsStream([]);
+        expect(matchBgp).toHaveBeenCalledWith([ AF.createPattern(x, q, DF.quad(s1, p, o)) ], [ x, o ]);
+      });
+
+      it('should join operations that are not patterns', async() => {
+        const data = source.queryBindings(AF.createJoin([
+          AF.createNodes(DF.defaultGraph(), s),
+          AF.createNodes(DF.defaultGraph(), s),
+        ]), ctx);
+        // Bindings with different values of the same variable do not join
+        const values = (await arrayifyStream(data)).map(bindings => bindings.get('s')!.value);
+        expect(values.sort((a, b) => a.localeCompare(b))).toEqual([ 'o1', 'o2', 's1', 's2', 'x1', 'x2' ]);
+        expect(matchBgp).not.toHaveBeenCalled();
       });
     });
 
