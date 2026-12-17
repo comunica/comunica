@@ -139,7 +139,7 @@ export class Literal<T extends ISerializable> extends Term {
 
   public toRDF(dataFactory: ComunicaDataFactory): RDF.Literal {
     return dataFactory.literal(
-      this.strValue ?? this.str(),
+      this.str(),
       this.direction && this.language ?
           { language: this.language, direction: this.direction } :
         this.language ?? dataFactory.namedNode(this.dataType),
@@ -478,13 +478,6 @@ export class NonLexicalLiteral extends Literal<{ toString: () => 'undefined' }> 
     // Always throws in [SPARQL 1.2](https://www.w3.org/TR/sparql12-query/#ebv),
     // and sometimes throws in [1.1](https://www.w3.org/TR/sparql11-query/#ebv)
     return super.coerceEBV();
-  }
-
-  public override toRDF(dataFactory: ComunicaDataFactory): RDF.Literal {
-    return dataFactory.literal(
-      this.str(),
-      this.language ?? dataFactory.namedNode(this.dataType),
-    );
   }
 
   protected override serializeTypedValue(): string {
