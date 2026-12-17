@@ -151,10 +151,10 @@ export class Literal<T extends ISerializable> extends Term {
   }
 
   /**
-   * Serializes the typed value, used by {@link str} when no lexical form was received.
-   * @returns the lexical form of the typed value.
+   * Serializes the typed value to its canonical form, which {@link str} falls back to without a lexical form.
+   * @returns the canonical form of the typed value.
    */
-  protected serializeTypedValue(): string {
+  public serializeTypedValue(): string {
     return this.typedValue.toString();
   }
 }
@@ -183,7 +183,7 @@ export abstract class NumericLiteral extends Literal<number> {
     return term;
   }
 
-  protected override serializeTypedValue(): string {
+  public override serializeTypedValue(): string {
     return this.specificFormatter(this.typedValue);
   }
 }
@@ -375,7 +375,7 @@ export class DateTimeLiteral extends Literal<IDateTimeRepresentation> {
     super(typedValue, dataType ?? TypeURL.XSD_DATE_TIME, strValue);
   }
 
-  protected override serializeTypedValue(): string {
+  public override serializeTypedValue(): string {
     return serializeDateTime(this.typedValue);
   }
 }
@@ -389,7 +389,7 @@ export class TimeLiteral extends Literal<ITimeRepresentation> {
     super(typedValue, dataType ?? TypeURL.XSD_TIME, strValue);
   }
 
-  protected override serializeTypedValue(): string {
+  public override serializeTypedValue(): string {
     return serializeTime(this.typedValue);
   }
 }
@@ -403,7 +403,7 @@ export class DateLiteral extends Literal<IDateRepresentation> {
     super(typedValue, dataType ?? TypeURL.XSD_DATE, strValue);
   }
 
-  protected override serializeTypedValue(): string {
+  public override serializeTypedValue(): string {
     return serializeDate(this.typedValue);
   }
 }
@@ -417,7 +417,7 @@ export class DurationLiteral extends Literal<Partial<IDurationRepresentation>> {
     super(typedValue, dataType ?? TypeURL.XSD_DURATION, strValue);
   }
 
-  protected override serializeTypedValue(): string {
+  public override serializeTypedValue(): string {
     return serializeDuration(this.typedValue);
   }
 }
@@ -441,7 +441,7 @@ export class YearMonthDurationLiteral extends Literal<Partial<IYearMonthDuration
     super(typedValue, dataType ?? TypeURL.XSD_YEAR_MONTH_DURATION, strValue);
   }
 
-  protected override serializeTypedValue(): string {
+  public override serializeTypedValue(): string {
     return serializeDuration(this.typedValue, 'P0M');
   }
 }
@@ -480,8 +480,12 @@ export class NonLexicalLiteral extends Literal<{ toString: () => 'undefined' }> 
     return super.coerceEBV();
   }
 
-  protected override serializeTypedValue(): string {
-    return '';
+  /**
+   * Serializes this literal to its lexical form, as it has no typed value.
+   * @returns the lexical form, or the empty string if none was received.
+   */
+  public override serializeTypedValue(): string {
+    return this.strValue ?? '';
   }
 }
 
