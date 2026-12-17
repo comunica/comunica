@@ -30,6 +30,7 @@ interface IVariableOccurrences {
  * An optimize actor that annotates triple patterns with `unusedVariables`.
  * This is a metadata entry with the names of the variables in the subject, predicate, or object of a pattern
  * that occur nowhere else in the query, so that sources do not have to bind them.
+ * Joins that a source evaluates at once are annotated with the variables that occur nowhere else in the query as well.
  */
 export class ActorOptimizeQueryOperationAnnotateUnusedVariables extends ActorOptimizeQueryOperation {
   public async test(_action: IActionOptimizeQueryOperation): Promise<TestResult<IActorTest>> {
@@ -40,21 +41,77 @@ export class ActorOptimizeQueryOperationAnnotateUnusedVariables extends ActorOpt
     if (!algebraUtils.hasOperationType(action.operation, [ Algebra.Types.PATTERN ])) {
       return { operation: action.operation, context: action.context };
     }
-    const unused = ActorOptimizeQueryOperationAnnotateUnusedVariables.getUnusedVariables(action.operation);
-    if (unused.size === 0) {
+    const occurrences = ActorOptimizeQueryOperationAnnotateUnusedVariables.getOccurrences(action.operation);
+    const unused = ActorOptimizeQueryOperationAnnotateUnusedVariables.getUnusedVariables(occurrences);
+    // Joins that a source evaluates at once are annotated with the variables that only occur within them
+    const hasJoins = !occurrences.wildcard && algebraUtils.hasOperationType(action.operation, [ Algebra.Types.JOIN ]);
+    if (unused.size === 0 && !hasJoins) {
       return { operation: action.operation, context: action.context };
     }
+    const operation = ActorOptimizeQueryOperationAnnotateUnusedVariables
+      .annotateOperation(action.operation, occurrences, unused);
+    return { operation, context: action.context };
+  }
+
+  /**
+   * Count the occurrences of the variables in an operation.
+   * @param operation An operation.
+   */
+  public static getOccurrences(operation: Algebra.Operation): IVariableOccurrences {
+    const occurrences: IVariableOccurrences = { counts: new Map(), inPatterns: new Set(), wildcard: false };
+    ActorOptimizeQueryOperationAnnotateUnusedVariables.countVariables(operation, occurrences);
+    return occurrences;
+  }
+
+  /**
+   * Annotate a join that is evaluated by a source with the variables that only occur within it,
+   * and annotate its patterns with the variables that only occur once.
+   * Joins without a source are only searched for patterns and for joins with a source.
+   * @param join A join.
+   * @param occurrences The occurrences of variables in the whole query, which has no wildcards.
+   * @param unused The variables that occur once in the whole query.
+   */
+  public static annotateJoin(join: Algebra.Join, occurrences: IVariableOccurrences, unused: Set<string>): Algebra.Join {
+    const annotated = { ...join, input: join.input.map(child => ActorOptimizeQueryOperationAnnotateUnusedVariables
+      .annotateOperation(child, occurrences, unused)) };
+    if (!annotated.metadata?.scopedSource) {
+      return annotated;
+    }
+    const inner = ActorOptimizeQueryOperationAnnotateUnusedVariables.getOccurrences(join);
+    const unusedVariables = [ ...inner.inPatterns ]
+      .filter(variable => inner.counts.get(variable) === occurrences.counts.get(variable));
+    if (unusedVariables.length === 0) {
+      return annotated;
+    }
+    return { ...annotated, metadata: { ...annotated.metadata, unusedVariables }};
+  }
+
+  /**
+   * Annotate the patterns and the joins with a source in an operation.
+   * @param operation An operation.
+   * @param occurrences The occurrences of variables in the whole query.
+   * @param unused The variables that occur once in the whole query.
+   */
+  protected static annotateOperation(
+    operation: Algebra.Operation,
+    occurrences: IVariableOccurrences,
+    unused: Set<string>,
+  ): Algebra.Operation {
     // Patterns of templates are not matched against sources
     const templates = { preVisitor: () => ({ ignoreKeys: new Set([ 'template', 'delete', 'insert' ]) }) };
-    const operation = algebraUtils.mapOperation(action.operation, {
+    return algebraUtils.mapOperation(operation, {
       [Algebra.Types.CONSTRUCT]: templates,
       [Algebra.Types.DELETE_INSERT]: templates,
       [Algebra.Types.PATTERN]: {
         transform: (pattern: Algebra.Pattern) => ActorOptimizeQueryOperationAnnotateUnusedVariables
           .annotate(pattern, unused),
       },
+      [Algebra.Types.JOIN]: {
+        preVisitor: () => ({ continue: false }),
+        transform: (join: Algebra.Join) => ActorOptimizeQueryOperationAnnotateUnusedVariables
+          .annotateJoin(join, occurrences, unused),
+      },
     });
-    return { operation, context: action.context };
   }
 
   /**
@@ -62,12 +119,10 @@ export class ActorOptimizeQueryOperationAnnotateUnusedVariables extends ActorOpt
    * in the subject, predicate, or object of a triple pattern.
    * Any other occurrence counts, such as in a projection, an expression, or another pattern.
    * If the operation contains a wildcard, none are returned, since a wildcard refers to all variables.
-   * @param operation An operation.
+   * @param occurrences The occurrences of variables in an operation, as `getOccurrences` determines them.
    * @return The names of the unused variables.
    */
-  public static getUnusedVariables(operation: Algebra.Operation): Set<string> {
-    const occurrences: IVariableOccurrences = { counts: new Map(), inPatterns: new Set(), wildcard: false };
-    ActorOptimizeQueryOperationAnnotateUnusedVariables.countVariables(operation, occurrences);
+  public static getUnusedVariables(occurrences: IVariableOccurrences): Set<string> {
     const unused = new Set<string>();
     if (!occurrences.wildcard) {
       for (const variable of occurrences.inPatterns) {

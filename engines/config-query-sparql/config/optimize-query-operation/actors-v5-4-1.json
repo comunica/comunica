@@ -140,7 +140,8 @@
       "@id": "urn:comunica:default:optimize-query-operation/actors#group-sources",
       "@type": "ActorOptimizeQueryOperationGroupSources",
       "beforeActors": [
-        { "@id": "urn:comunica:default:optimize-query-operation/actors#annotate-union-order" }
+        { "@id": "urn:comunica:default:optimize-query-operation/actors#annotate-union-order" },
+        { "@id": "urn:comunica:default:optimize-query-operation/actors#annotate-unused-variables" }
       ]
     },
     {
