@@ -38,7 +38,7 @@ export class ActorQuerySourceIdentifyHypermedia extends ActorQuerySourceIdentify
     this.mediatorMergeBindingsContext = args.mediatorMergeBindingsContext;
     this.cacheSize = args.cacheSize;
     this.maxIterators = args.maxIterators;
-    this.acceptedSourceTypes = args.acceptedSourceTypes;
+    this.acceptedSourceTypes = args.acceptedSourceTypes ?? [ 'file', 'sparql', 'qpf', 'brtpf' ];
   }
 
   public async test(action: IActionQuerySourceIdentify): Promise<TestResult<IActorTest>> {
@@ -101,7 +101,7 @@ export interface IActorQuerySourceIdentifyHypermediaArgs extends IActorQuerySour
    * @default {qpf}
    * @default {brtpf}
    */
-  acceptedSourceTypes: string[];
+  acceptedSourceTypes?: string[];
   /**
    * The metadata accumulate mediator
    */

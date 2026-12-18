@@ -97,6 +97,24 @@ describe('ActorQuerySourceIdentifyHypermedia', () => {
           })).resolves.toFailTest(`Actor actor is not able to handle source type logicalSource.`);
         });
 
+        it('should test on a default type when constructed without accepted types', async() => {
+          actor = new ActorQuerySourceIdentifyHypermedia({
+            bus,
+            cacheSize: 10,
+            maxIterators: 64,
+            mediatorMetadataAccumulate,
+            mediatorQuerySourceDereferenceLink,
+            mediatorRdfResolveHypermediaLinks,
+            mediatorRdfResolveHypermediaLinksQueue,
+            mediatorMergeBindingsContext,
+            name: 'actor',
+          });
+          await expect(actor.test({
+            querySourceUnidentified: { type: 'brtpf', value: 'abc' },
+            context,
+          })).resolves.toPassTestVoid();
+        });
+
         it('should not test on a null value', async() => {
           await expect(actor.test({
             querySourceUnidentified: { value: <any> null },
