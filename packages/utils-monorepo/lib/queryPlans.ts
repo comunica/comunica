@@ -1,0 +1,459 @@
+// eslint-disable-next-line import/no-nodejs-modules
+import { readdirSync, readFileSync } from 'node:fs';
+
+// eslint-disable-next-line import/no-nodejs-modules
+import { join } from 'node:path';
+
+// eslint-disable-next-line import/no-nodejs-modules
+import { isDeepStrictEqual } from 'node:util';
+
+import { cell, commitLink, MAX_REPORT_LENGTH, renderTable } from './architectureImpact';
+
+/**
+ * The outcome of explaining one query.
+ */
+export interface IQueryPlanResult {
+  /**
+   * The time in ms to explain the query, which includes executing it.
+   */
+  ms: number;
+  plan?: unknown;
+  timeout?: true;
+  error?: string;
+}
+
+/**
+ * The output of `query-plans explain`: per query id, its result.
+ */
+export interface IQueryPlanRun {
+  results: Record<string, IQueryPlanResult>;
+}
+
+export interface IQuery {
+  id: string;
+  query: string;
+}
+
+/**
+ * The parts of a Comunica query engine that explaining queries needs.
+ */
+export interface IExplainingEngine {
+  queryBoolean: (query: string, context: Record<string, unknown>) => Promise<boolean>;
+  explain: (query: string, context: Record<string, unknown>, mode: string) => Promise<{ data: unknown }>;
+  invalidateHttpCache: () => Promise<unknown>;
+}
+
+/**
+ * How the plan of a query changed: its operators, only its estimates, its outcome (a plan, timeout or error),
+ * or whether the query exists.
+ */
+export type QueryPlanChange = 'operators' | 'estimates' | 'outcome' | 'added' | 'removed';
+
+export interface IQueryPlanChange {
+  id: string;
+  change: QueryPlanChange;
+  head?: IQueryPlanResult;
+  base?: IQueryPlanResult;
+}
+
+export interface IQueryPlanComparison {
+  /**
+   * The name of the compared benchmark combination, such as `COUNT`.
+   */
+  name: string;
+  changes: IQueryPlanChange[];
+}
+
+export interface IQueryPlanReportOptions {
+  headSha: string;
+  baseSha: string;
+  maxLength?: number;
+}
+
+/**
+ * Fields that differ between identical runs, so they never mark a plan as changed.
+ * Besides timings, they depend on the order in which the SPARQL endpoints answer, or on when the plan is logged.
+ */
+export const MEASURED_FIELDS = new Set([
+  'timeSelf',
+  'timeLife',
+  'timeSelfSum',
+  'timeLifeSum',
+  'sourceQuery',
+  'httpRequests',
+  'cardinalityReal',
+  'cardinalityRealSum',
+  'occurrences',
+  'streamState',
+]);
+
+/**
+ * Fields of the cost model, which change without the operators changing.
+ */
+export const ESTIMATE_FIELDS = new Set([ 'cardinality', 'cardinalities', 'joinCoefficients' ]);
+
+export const EXPLAIN_MODE = 'physical-json';
+const TIMEOUT = Symbol('timeout');
+const TREE_FIELDS = [ 'pattern', 'bindIndex', 'bindOrder', 'lookupOrder' ];
+
+/**
+ * Read the queries of a benchmark, which are separated by blank lines in their files, as jbr reads them.
+ * A query is identified by its file name without extension,
+ * followed by its index if the file holds more than one query.
+ * @param directory The directory of the query files.
+ */
+export function readQueries(directory: string): IQuery[] {
+  return readdirSync(directory).sort(compareIds).flatMap((file) => {
+    const name = file.replace(/\.[^.]+$/u, '');
+    const queries = readFileSync(join(directory, file), 'utf8').split(/\r?\n\r?\n/u)
+      .map(query => query.trim())
+      .filter(Boolean);
+    return queries.map((query, index) => ({ id: queries.length === 1 ? name : `${name}#${index}`, query }));
+  });
+}
+
+/**
+ * Order query ids by their numbers, so that C2 comes before C10.
+ * @param a A query id.
+ * @param b Another query id.
+ */
+export function compareIds(a: string, b: string): number {
+  return a.localeCompare(b, 'en', { numeric: true });
+}
+
+/**
+ * Turn a logged plan into JSON, with each scoped source as the text of its source.
+ * @param plan A plan of the explain mode `physical-json`.
+ */
+export function serializePlan(plan: unknown): unknown {
+  return JSON.parse(JSON.stringify(plan, (key, value) =>
+    key === 'scopedSource' ? String((<{ source: unknown }> value).source) : value));
+}
+
+/**
+ * Copy a JSON value without the given fields at any depth.
+ * @param value A JSON value.
+ * @param fields The names of the fields to leave out.
+ */
+export function withoutFields(value: unknown, fields: Set<string>): unknown {
+  if (Array.isArray(value)) {
+    return value.map(item => withoutFields(item, fields));
+  }
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(Object.entries(value)
+      .filter(([ key ]) => !fields.has(key))
+      .map(([ key, item ]) => [ key, withoutFields(item, fields) ]));
+  }
+  return value;
+}
+
+/**
+ * Wait for a promise, or for a timeout, whichever comes first.
+ * @param promise A promise.
+ * @param timeout The timeout in ms.
+ */
+export async function withTimeout<T>(promise: Promise<T>, timeout: number): Promise<T | typeof TIMEOUT> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<typeof TIMEOUT>((resolve) => {
+        timer = setTimeout(() => resolve(TIMEOUT), timeout);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Explain each query over SPARQL endpoints that the run has no result for yet, saving the run after each query.
+ * Stops at the first timeout, as the query keeps running in the background and would slow down the next ones.
+ * @param engine A query engine.
+ * @param queries The queries.
+ * @param endpoints The URLs of the SPARQL endpoints.
+ * @param run The results so far, to which the new results are added.
+ * @param timeout The timeout per query in ms.
+ * @param save Called after each query.
+ * @return If a query timed out.
+ */
+export async function explainQueries(
+  engine: IExplainingEngine,
+  queries: IQuery[],
+  endpoints: string[],
+  run: IQueryPlanRun,
+  timeout: number,
+  save: (run: IQueryPlanRun) => void,
+): Promise<boolean> {
+  const context = { sources: endpoints.map(value => ({ type: 'sparql', value })) };
+  // Lets the engine identify the sources before the first query
+  await engine.queryBoolean('ASK { ?s ?p ?o }', context);
+  for (const { id, query } of queries) {
+    if (id in run.results) {
+      continue;
+    }
+    // The benchmark runs its federator with -i, which invalidates the HTTP cache before each query
+    await engine.invalidateHttpCache();
+    const start = performance.now();
+    let result: IQueryPlanResult;
+    try {
+      const explained = await withTimeout(engine.explain(query, context, EXPLAIN_MODE), timeout);
+      result = explained === TIMEOUT ?
+          { ms: performance.now() - start, timeout: true } :
+          { ms: performance.now() - start, plan: serializePlan(explained.data) };
+    } catch (error: unknown) {
+      result = { ms: performance.now() - start, error: (<Error> error).message };
+    }
+    run.results[id] = result;
+    save(run);
+    if (result.timeout) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Determine the outcome of explaining a query.
+ * @param result The result of explaining a query.
+ */
+export function getOutcome(result: IQueryPlanResult): 'plan' | 'timeout' | 'error' {
+  if ('plan' in result) {
+    return 'plan';
+  }
+  return result.timeout ? 'timeout' : 'error';
+}
+
+/**
+ * Determine how the plan of a query changed.
+ * @param head The result at the head.
+ * @param base The result at the base.
+ * @return The change, or undefined if nothing changed.
+ */
+export function getChange(head: IQueryPlanResult, base: IQueryPlanResult): QueryPlanChange | undefined {
+  const outcome = getOutcome(head);
+  if (outcome !== getOutcome(base)) {
+    return 'outcome';
+  }
+  if (outcome !== 'plan') {
+    return undefined;
+  }
+  const headPlan = withoutFields(head.plan, MEASURED_FIELDS);
+  const basePlan = withoutFields(base.plan, MEASURED_FIELDS);
+  if (isDeepStrictEqual(headPlan, basePlan)) {
+    return undefined;
+  }
+  return isDeepStrictEqual(withoutFields(headPlan, ESTIMATE_FIELDS), withoutFields(basePlan, ESTIMATE_FIELDS)) ?
+    'estimates' :
+    'operators';
+}
+
+/**
+ * Compare the query plans of a pull request with those of its base.
+ * @param name The name of the compared benchmark combination.
+ * @param head The run at the head.
+ * @param base The run at the base.
+ */
+export function compareQueryPlans(name: string, head: IQueryPlanRun, base: IQueryPlanRun): IQueryPlanComparison {
+  const ids = [ ...new Set([ ...Object.keys(head.results), ...Object.keys(base.results) ]) ].sort(compareIds);
+  const changes = ids.flatMap((id): IQueryPlanChange[] => {
+    const headResult = head.results[id];
+    const baseResult = base.results[id];
+    if (!baseResult) {
+      return [{ id, change: 'added', head: headResult }];
+    }
+    if (!headResult) {
+      return [{ id, change: 'removed', base: baseResult }];
+    }
+    const change = getChange(headResult, baseResult);
+    return change ? [{ id, change, head: headResult, base: baseResult }] : [];
+  });
+  return { name, changes };
+}
+
+/**
+ * Check if any query plan changed.
+ * @param comparisons The comparisons per benchmark combination.
+ */
+export function isQueryPlanChanged(comparisons: IQueryPlanComparison[]): boolean {
+  return comparisons.some(comparison => comparison.changes.length > 0);
+}
+
+/**
+ * Render a physical plan as an indented tree of operators, without measurements, estimates, sources and variables.
+ * @param plan A plan of the explain mode `physical-json`, or a part of it.
+ * @param indent The indentation of the root.
+ */
+export function renderPlanTree(plan: unknown, indent = ''): string[] {
+  if (typeof plan === 'string') {
+    return plan.split('\n').map(line => `${indent}${line}`);
+  }
+  const node = <Record<string, unknown>> plan;
+  if (typeof node !== 'object' || node === null || typeof node.logical !== 'string') {
+    return [ `${indent}${JSON.stringify(withoutFields(plan, MEASURED_FIELDS))}` ];
+  }
+  const label = typeof node.physical === 'string' ? `${node.logical} (${node.physical})` : node.logical;
+  const fields = TREE_FIELDS.filter(field => field in node).map(field => `${field}=${JSON.stringify(node[field])}`);
+  const children = <unknown[]> (node.children ?? []);
+  const compact = <{ occurrences: number; firstOccurrence: unknown }[]> (node.childrenCompact ?? []);
+  return [
+    `${indent}${[ label, ...fields ].join(' ')}`,
+    ...children.flatMap(child => renderPlanTree(child, `${indent}  `)),
+    ...compact.flatMap(group => [
+      `${indent}  ${group.occurrences}x`,
+      ...renderPlanTree(group.firstOccurrence, `${indent}    `),
+    ]),
+  ];
+}
+
+/**
+ * Diff two texts by line, showing a number of unchanged lines around each change and `...` for the others.
+ * @param base The lines of the base.
+ * @param head The lines of the head.
+ * @param context The number of unchanged lines to show before and after each change.
+ */
+export function diffLines(base: string[], head: string[], context = 3): string[] {
+  // The lengths of the longest common subsequences of all pairs of suffixes
+  const lengths = Array.from({ length: base.length + 1 }, () =>
+    Array.from<number>({ length: head.length + 1 }).fill(0));
+  for (let i = base.length - 1; i >= 0; i--) {
+    for (let j = head.length - 1; j >= 0; j--) {
+      lengths[i][j] = base[i] === head[j] ? lengths[i + 1][j + 1] + 1 : Math.max(lengths[i + 1][j], lengths[i][j + 1]);
+    }
+  }
+  const lines: [string, string][] = [];
+  let i = 0;
+  let j = 0;
+  while (i < base.length || j < head.length) {
+    if (i < base.length && j < head.length && base[i] === head[j]) {
+      lines.push([ ' ', base[i++] ]);
+      j++;
+    } else if (i < base.length && (j === head.length || lengths[i + 1][j] >= lengths[i][j + 1])) {
+      lines.push([ '-', base[i++] ]);
+    } else {
+      lines.push([ '+', head[j++] ]);
+    }
+  }
+  const shown = lines.map((_, index) => lines
+    .slice(Math.max(0, index - context), index + context + 1)
+    .some(([ sign ]) => sign !== ' '));
+  return lines.flatMap(([ sign, line ], index) => {
+    if (shown[index]) {
+      return [ `${sign}${line}` ];
+    }
+    return index === 0 || shown[index - 1] ? [ ' ...' ] : [];
+  });
+}
+
+/**
+ * Wrap a text in a fenced code block that is longer than any run of backticks in it.
+ * @param text A text.
+ * @param language The language of the code block.
+ */
+export function fence(text: string, language: string): string {
+  const longestRun = Math.max(0, ...[ ...text.matchAll(/`+/gu) ].map(match => match[0].length));
+  const marker = '`'.repeat(Math.max(3, longestRun + 1));
+  return `${marker}${language}\n${text}\n${marker}`;
+}
+
+/**
+ * Describe how the outcome of a query changed, such as `Plan at the base, timeout at the head`.
+ * @param change A change of a query.
+ */
+export function describeChange(change: IQueryPlanChange): string {
+  switch (change.change) {
+    case 'operators':
+      return 'Operators';
+    case 'estimates':
+      return 'Estimates';
+    case 'added':
+      return 'Only at the head';
+    case 'removed':
+      return 'Only at the base';
+    case 'outcome': {
+      const base = getOutcome(change.base!);
+      return `${base[0].toUpperCase()}${base.slice(1)} at the base, ${getOutcome(change.head!)} at the head`;
+    }
+  }
+}
+
+/**
+ * Render the operator diff of a query.
+ * @param change An operator change of a query.
+ */
+export function renderOperatorDiff(change: IQueryPlanChange): string {
+  const base = renderPlanTree(change.base!.plan);
+  const head = renderPlanTree(change.head!.plan);
+  const body = isDeepStrictEqual(base, head) ?
+    'The change is in fields that the tree leaves out, such as sources or variables.' :
+    fence(diffLines(base, head).join('\n'), 'diff');
+  const summary = change.id.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  return `<details>\n<summary>${summary}</summary>\n\n${body}\n\n</details>`;
+}
+
+/**
+ * Render the changes of one benchmark combination.
+ * @param comparison The comparison of one combination.
+ * @param limit The maximum number of operator diffs to show.
+ */
+export function renderComparison(comparison: IQueryPlanComparison, limit: number): string[] {
+  const listed = comparison.changes.filter(change => change.change !== 'estimates');
+  const estimates = comparison.changes.filter(change => change.change === 'estimates');
+  const diffs = listed.filter(change => change.change === 'operators');
+  const omitted = diffs.length - limit;
+  const rows = listed.map(change => [ cell(change.id), describeChange(change) ]);
+  const estimateIds = estimates.map(change => cell(change.id)).join(', ');
+  return [
+    `## ${comparison.name}`,
+    ...comparison.changes.length === 0 ? [ 'No query plan changed.' ] : [],
+    ...rows.length > 0 ? [ renderTable([ 'Query', 'Change' ], rows, Number.POSITIVE_INFINITY) ] : [],
+    ...diffs.slice(0, limit).map(renderOperatorDiff),
+    ...omitted > 0 ?
+        [ `${omitted} more operator diff${omitted === 1 ? ' was' : 's were'} left out to keep this report short.` ] :
+        [],
+    ...estimates.length > 0 ?
+        [ `Only estimates changed in ${estimates.length} quer${estimates.length === 1 ? 'y' : 'ies'}: ${estimateIds}.` ] :
+        [],
+  ];
+}
+
+/**
+ * Render the query plan report of a pull request as Markdown.
+ * Operator diffs are left out until the report fits in the maximum length.
+ * @param comparisons The comparisons per benchmark combination.
+ * @param options The compared commits.
+ */
+export function renderQueryPlanReport(comparisons: IQueryPlanComparison[], options: IQueryPlanReportOptions): string {
+  const intro = [
+    `Base ${commitLink(options.baseSha)}, head ${commitLink(options.headSha)}.`,
+    'Physical plans of the LargeRDFBench queries, as `explain` logs them in the mode `physical-json`.',
+    'Operators cover the join actors, bind orders and the shape of the plan.',
+    'Estimates cover cardinalities and join coefficients.',
+  ];
+  const footer = [
+    'Fields that differ between identical runs never mark a plan as changed:',
+    `${[ ...MEASURED_FIELDS ].map(field => `\`${field}\``).join(', ')}.`,
+    'LargeRDFBench-File-VoID is not compared, as its join costs include measured request times,',
+    'which can change the chosen operators between identical runs.',
+  ].join(' ');
+
+  // The marker identifies the comment of the report
+  const render = (limit: number): string => `${[
+    '<!-- query-plans -->',
+    '# Query plans',
+    intro.join(' '),
+    ...isQueryPlanChanged(comparisons) ?
+        comparisons.flatMap(comparison => renderComparison(comparison, limit)) :
+        [ 'No query plan changed in any benchmark combination.' ],
+    footer,
+  ].join('\n\n')}\n`;
+
+  const maxLength = options.maxLength ?? MAX_REPORT_LENGTH;
+  let limit = Math.max(0, ...comparisons.map(comparison => comparison.changes.length));
+  let markdown = render(limit);
+  while (markdown.length > maxLength && limit > 0) {
+    limit = Math.floor(limit / 2);
+    markdown = render(limit);
+  }
+  return markdown;
+}

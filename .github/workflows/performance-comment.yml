@@ -1,7 +1,7 @@
 name: Performance comment
 
-# CI runs of pull requests from forks receive a read-only GITHUB_TOKEN, so they upload their performance,
-# bundle size and architecture impact comparisons as artifacts, which this workflow posts from the base repository.
+# CI runs of pull requests from forks receive a read-only GITHUB_TOKEN, so they upload their performance, bundle size,
+# architecture impact and query plan comparisons as artifacts, which this workflow posts from the base repository.
 on:
   workflow_run:
     workflows:
@@ -26,6 +26,7 @@ jobs:
           - performance-comparison
           - bundle-size-comparison
           - architecture-impact
+          - query-plans
     runs-on: ubuntu-latest
     permissions:
       actions: read

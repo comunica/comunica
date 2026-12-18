@@ -721,6 +721,121 @@ jobs:
             comparison-pull-request.txt
             comparison-changed.txt
 
+  query-plans:
+    name: Query plans
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      LARGERDFBENCH: performance/benchmark-largerdfbench-file
+    steps:
+      - name: Ensure line endings are consistent
+        run: git config --global core.autocrlf input
+      # As in the architecture job, later commits of the base branch are left out of the comparison
+      - name: Find the commit the pull request branched from
+        id: merge-base
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE_REF}...${HEAD_SHA}?per_page=1" --jq '.merge_base_commit.sha')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Check out the pull request
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+      - name: Check out the commit the pull request branched from
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.merge-base.outputs.sha }}
+          path: base
+      - name: Use Node.js ${{ env.NODE_VERSION_HIGHEST }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION_HIGHEST }}
+          cache: yarn
+          cache-dependency-path: head/yarn.lock
+      - name: Install dependencies and build monorepo
+        run: yarn install --frozen-lockfile
+        working-directory: head
+      - name: Install dependencies and build monorepo of the commit the pull request branched from
+        run: yarn install --frozen-lockfile
+        working-directory: base
+      - name: Download the LargeRDFBench datasets and queries
+        run: yarn run fetch-assets
+        working-directory: head/${{ env.LARGERDFBENCH }}
+      - name: Explain the LargeRDFBench queries
+        # Each commit serves the datasets from its own SPARQL endpoints, as in the benchmark.
+        # Both are explained by the script of the pull request, as the base commit may not have it yet.
+        # LargeRDFBench-File-VoID is left out, as its join costs include measured request times,
+        # which can change the chosen operators between identical runs.
+        run: |
+          set -eu
+          datasets=(ChEBI DBPedia-Subset DrugBank GeoNames Jamendo KEGG LMDB NYT SWDFood)
+          endpoints=()
+          for index in "${!datasets[@]}"; do
+            endpoints+=("http://localhost:$((4001 + index))/sparql")
+          done
+          explain() {
+            node --max-old-space-size=4096 head/packages/utils-monorepo/bin/query-plans.js explain \
+              "$1/engines/query-sparql" "head/$LARGERDFBENCH/generated/queries" "$2" 120 "${endpoints[@]}"
+          }
+          for side in base head; do
+            mkdir -p "plans/$side"
+            pids=()
+            for index in "${!datasets[@]}"; do
+              node --max-old-space-size=1536 "$side/engines/query-sparql-file/bin/http.js" \
+                "file@head/$LARGERDFBENCH/generated/datasets/${datasets[$index]}.nt" \
+                -p $((4001 + index)) -t 300 --warmup 2000 > "plans/$side/endpoint-${datasets[$index]}.log" 2>&1 &
+              pids+=($!)
+            done
+            for endpoint in "${endpoints[@]}"; do
+              for attempt in $(seq 60); do
+                curl -s -o /dev/null "$endpoint?query=ASK%7B%3Fs%20%3Fp%20%3Fo%7D" && break
+                [ "$attempt" -lt 60 ] || { echo "No answer from $endpoint"; exit 1; }
+                sleep 5
+              done
+            done
+            explain "$side" "plans/$side/count.json"
+            COMUNICA_CONFIG="$PWD/$side/$LARGERDFBENCH/config/federator-ask.json" explain "$side" "plans/$side/ask.json"
+            kill "${pids[@]}"
+            wait "${pids[@]}" || true
+          done
+      - name: Assemble the query plan report
+        # Posted by the performance-comment workflow, as this job
+        # receives a read-only GITHUB_TOKEN on pull requests from forks.
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ steps.merge-base.outputs.sha }}
+          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          node head/packages/utils-monorepo/bin/query-plans.js compare "$HEAD_SHA" "$BASE_SHA" comparison-comment.md \
+            LargeRDFBench-File plans/head/count.json plans/base/count.json \
+            LargeRDFBench-File-ASK plans/head/ask.json plans/base/ask.json > comparison-changed.txt
+          echo "$PULL_REQUEST_NUMBER" > comparison-pull-request.txt
+          if [ "$(cat comparison-changed.txt)" = changed ]; then
+            cat comparison-comment.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # Also uploaded when unchanged, so that a pull request that undoes its changes replaces its earlier comment
+      - uses: actions/upload-artifact@v7
+        with:
+          name: query-plans
+          path: |
+            comparison-comment.md
+            comparison-pull-request.txt
+            comparison-changed.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: query-plans-data
+          path: plans/
+
   performance:
     name: Performance benchmarks
     if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/master') || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/feature') || startsWith(github.ref, 'refs/heads/next')

@@ -1,0 +1,401 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import * as Path from 'node:path';
+import type { IExplainingEngine, IQueryPlanChange, IQueryPlanResult, IQueryPlanRun } from '../lib/queryPlans';
+import {
+  compareIds,
+  compareQueryPlans,
+  describeChange,
+  diffLines,
+  explainQueries,
+  fence,
+  getChange,
+  getOutcome,
+  isQueryPlanChanged,
+  readQueries,
+  renderComparison,
+  renderOperatorDiff,
+  renderPlanTree,
+  renderQueryPlanReport,
+  serializePlan,
+  withoutFields,
+  withTimeout,
+} from '../lib/queryPlans';
+
+const OPTIONS = { headSha: 'headsha', baseSha: 'basesha' };
+
+function join(physical: string, patterns: string[], extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    logical: 'join-inner',
+    physical,
+    cardinality: { type: 'estimate', value: 10 },
+    timeSelf: 1,
+    ...extra,
+    children: patterns.map(pattern => ({ logical: 'pattern', pattern, cardinalityReal: 3 })),
+  };
+}
+
+function plan(value: unknown, ms = 1): IQueryPlanResult {
+  return { ms, plan: value };
+}
+
+function change(id: string, kind: IQueryPlanChange['change'], head?: unknown, base?: unknown): IQueryPlanChange {
+  return {
+    id,
+    change: kind,
+    ...head === undefined ? {} : { head: plan(head) },
+    ...base === undefined ? {} : { base: plan(base) },
+  };
+}
+
+describe('queryPlans', () => {
+  describe('readQueries', () => {
+    let directory: string;
+
+    beforeEach(() => {
+      directory = mkdtempSync(Path.join(tmpdir(), 'query-plans-'));
+    });
+
+    afterEach(() => {
+      rmSync(directory, { recursive: true, force: true });
+    });
+
+    it('reads the queries of all files, numbering files with several queries', () => {
+      writeFileSync(Path.join(directory, 'C10.sparql'), 'SELECT * { ?s ?p ?o }\n');
+      writeFileSync(Path.join(directory, 'C2.sparql'), 'ASK { ?s ?p ?o }\r\n\r\nSELECT * {\n  ?s ?p ?o\n}\n\n\n');
+      expect(readQueries(directory)).toEqual([
+        { id: 'C2#0', query: 'ASK { ?s ?p ?o }' },
+        { id: 'C2#1', query: 'SELECT * {\n  ?s ?p ?o\n}' },
+        { id: 'C10', query: 'SELECT * { ?s ?p ?o }' },
+      ]);
+    });
+  });
+
+  describe('compareIds', () => {
+    it('orders ids by their numbers', () => {
+      expect([ 'S1', 'C10', 'C2', 'C1' ].sort(compareIds)).toEqual([ 'C1', 'C2', 'C10', 'S1' ]);
+    });
+  });
+
+  describe('serializePlan', () => {
+    it('replaces scoped sources by the text of their source', () => {
+      const source = { toString: () => 'QuerySourceSparql(http://example.org/sparql)' };
+      expect(serializePlan({ logical: 'pattern', children: [{ scopedSource: { source }, value: 1 }]})).toEqual({
+        logical: 'pattern',
+        children: [{ scopedSource: 'QuerySourceSparql(http://example.org/sparql)', value: 1 }],
+      });
+    });
+  });
+
+  describe('withoutFields', () => {
+    it('leaves out fields at any depth', () => {
+      expect(withoutFields(
+        { a: 1, timeSelf: 2, b: [{ timeSelf: 3, c: 'x' }, 4, null ]},
+        new Set([ 'timeSelf' ]),
+      )).toEqual({ a: 1, b: [{ c: 'x' }, 4, null ]});
+    });
+  });
+
+  describe('withTimeout', () => {
+    it('returns the value of a promise that resolves in time', async() => {
+      await expect(withTimeout(Promise.resolve('value'), 1_000)).resolves.toBe('value');
+    });
+
+    it('returns a symbol after a timeout', async() => {
+      await expect(withTimeout(new Promise(() => {}), 1)).resolves.toEqual(expect.any(Symbol));
+    });
+  });
+
+  describe('explainQueries', () => {
+    let engine: IExplainingEngine;
+    let saved: IQueryPlanRun[];
+    const save = (run: IQueryPlanRun): void => {
+      saved.push(structuredClone(run));
+    };
+
+    beforeEach(() => {
+      saved = [];
+      engine = {
+        queryBoolean: jest.fn(async() => true),
+        invalidateHttpCache: jest.fn(async() => undefined),
+        explain: jest.fn(async(query: string) => {
+          if (query === 'slow') {
+            return new Promise(() => {});
+          }
+          if (query === 'fail') {
+            throw new Error('Query failed');
+          }
+          return { data: { logical: query }};
+        }),
+      };
+    });
+
+    it('explains queries without a result until one times out', async() => {
+      const run: IQueryPlanRun = { results: { Q1: { ms: 1, plan: 'earlier' }}};
+      const queries = [ 'Q1', 'Q2', 'Q3', 'Q4', 'Q5' ].map((id, index) =>
+        ({ id, query: [ 'skipped', 'join', 'fail', 'slow', 'never' ][index] }));
+      await expect(explainQueries(engine, queries, [ 'http://a/sparql', 'http://b/sparql' ], run, 10, save))
+        .resolves.toBe(true);
+      const context = { sources: [{ type: 'sparql', value: 'http://a/sparql' }, { type: 'sparql', value: 'http://b/sparql' }]};
+      expect(engine.queryBoolean).toHaveBeenCalledWith('ASK { ?s ?p ?o }', context);
+      expect(engine.invalidateHttpCache).toHaveBeenCalledTimes(3);
+      expect(engine.explain).toHaveBeenCalledTimes(3);
+      expect(engine.explain).toHaveBeenNthCalledWith(1, 'join', context, 'physical-json');
+      expect(saved).toHaveLength(3);
+      expect(run.results).toEqual({
+        Q1: { ms: 1, plan: 'earlier' },
+        Q2: { ms: expect.any(Number), plan: { logical: 'join' }},
+        Q3: { ms: expect.any(Number), error: 'Query failed' },
+        Q4: { ms: expect.any(Number), timeout: true },
+      });
+      expect(saved[2]).toEqual(run);
+    });
+
+    it('explains all queries if none times out', async() => {
+      const run: IQueryPlanRun = { results: {}};
+      await expect(explainQueries(engine, [{ id: 'Q1', query: 'join' }], [ 'http://a/sparql' ], run, 1_000, save))
+        .resolves.toBe(false);
+      expect(saved).toEqual([{ results: { Q1: { ms: expect.any(Number), plan: { logical: 'join' }}}}]);
+    });
+  });
+
+  describe('getOutcome', () => {
+    it('distinguishes plans, timeouts and errors', () => {
+      expect(getOutcome({ ms: 1, plan: {}})).toBe('plan');
+      expect(getOutcome({ ms: 1, timeout: true })).toBe('timeout');
+      expect(getOutcome({ ms: 1, error: 'failed' })).toBe('error');
+    });
+  });
+
+  describe('getChange', () => {
+    it('detects a changed outcome', () => {
+      expect(getChange({ ms: 1, timeout: true }, plan({}))).toBe('outcome');
+    });
+
+    it('ignores timeouts and errors on both sides', () => {
+      expect(getChange({ ms: 1, timeout: true }, { ms: 2, timeout: true })).toBeUndefined();
+      expect(getChange({ ms: 1, error: 'a' }, { ms: 2, error: 'b' })).toBeUndefined();
+    });
+
+    it('ignores measured fields', () => {
+      expect(getChange(
+        plan({ ...join('hash', [ 'a' ]), timeLife: 5, sourceQuery: 'x', streamState: 'ended' }),
+        plan(join('hash', [ 'a' ]), 2),
+      )).toBeUndefined();
+    });
+
+    it('detects changed estimates', () => {
+      expect(getChange(
+        plan(join('hash', [ 'a' ], { joinCoefficients: { iterations: 2 }})),
+        plan(join('hash', [ 'a' ], { joinCoefficients: { iterations: 1 }})),
+      )).toBe('estimates');
+    });
+
+    it('detects changed operators', () => {
+      expect(getChange(plan(join('bind', [ 'a' ])), plan(join('hash', [ 'a' ])))).toBe('operators');
+    });
+  });
+
+  describe('compareQueryPlans', () => {
+    it('lists the changed queries in order', () => {
+      const head: IQueryPlanRun = { results: {
+        C10: plan(join('bind', [ 'a' ])),
+        C2: plan(join('hash', [ 'a' ])),
+        S1: plan(join('hash', [ 'a' ])),
+      }};
+      const base: IQueryPlanRun = { results: {
+        C10: plan(join('hash', [ 'a' ])),
+        C2: plan(join('hash', [ 'a' ])),
+        C3: plan(join('hash', [ 'a' ])),
+      }};
+      expect(compareQueryPlans('COUNT', head, base)).toEqual({
+        name: 'COUNT',
+        changes: [
+          { id: 'C3', change: 'removed', base: base.results.C3 },
+          { id: 'C10', change: 'operators', head: head.results.C10, base: base.results.C10 },
+          { id: 'S1', change: 'added', head: head.results.S1 },
+        ],
+      });
+    });
+  });
+
+  describe('isQueryPlanChanged', () => {
+    it('is true if any comparison has a change', () => {
+      expect(isQueryPlanChanged([{ name: 'COUNT', changes: []}])).toBe(false);
+      expect(isQueryPlanChanged([{ name: 'COUNT', changes: []}, { name: 'ASK', changes: [ change('C1', 'added') ]}]))
+        .toBe(true);
+    });
+  });
+
+  describe('renderPlanTree', () => {
+    it('renders operators, their fields and repeated children', () => {
+      expect(renderPlanTree({
+        logical: 'project',
+        cardinality: { type: 'estimate', value: 1 },
+        children: [
+          join('bind-source', [ '?s ?p ?o' ], { bindIndex: 1, bindOrder: 'depth-first' }),
+          {
+            logical: 'join',
+            childrenCompact: [{ occurrences: 8, firstOccurrence: { logical: 'pattern', pattern: '?a ?b "c"' }}],
+          },
+        ],
+      })).toEqual([
+        'project',
+        '  join-inner (bind-source) bindIndex=1 bindOrder="depth-first"',
+        '    pattern pattern="?s ?p ?o"',
+        '  join',
+        '    8x',
+        '      pattern pattern="?a ?b \\"c\\""',
+      ]);
+    });
+
+    it('renders text plans by line and other values as JSON', () => {
+      expect(renderPlanTree('a\nb', '  ')).toEqual([ '  a', '  b' ]);
+      expect(renderPlanTree({ type: 'x', timeSelf: 1 })).toEqual([ '{"type":"x"}' ]);
+      expect(renderPlanTree(null)).toEqual([ 'null' ]);
+    });
+  });
+
+  describe('diffLines', () => {
+    it('shows changes with unchanged lines around them', () => {
+      expect(diffLines([ 'a', 'b', 'c', 'd', 'e', 'f', 'g' ], [ 'a', 'b', 'c', 'x', 'e', 'f', 'g' ], 1)).toEqual([
+        ' ...',
+        ' c',
+        '-d',
+        '+x',
+        ' e',
+        ' ...',
+      ]);
+    });
+
+    it('shows lines that are only on one side', () => {
+      expect(diffLines([ 'a', 'b' ], [ 'b', 'c' ])).toEqual([ '-a', ' b', '+c' ]);
+      expect(diffLines([], [ 'a' ])).toEqual([ '+a' ]);
+      expect(diffLines([ 'a' ], [])).toEqual([ '-a' ]);
+    });
+
+    it('collapses texts without changes', () => {
+      expect(diffLines([ 'a', 'b' ], [ 'a', 'b' ])).toEqual([ ' ...' ]);
+    });
+  });
+
+  describe('fence', () => {
+    it('uses a fence longer than any backticks in the text', () => {
+      expect(fence('a', 'diff')).toBe('```diff\na\n```');
+      expect(fence('a ```` b', 'diff')).toBe('`````diff\na ```` b\n`````');
+    });
+  });
+
+  describe('describeChange', () => {
+    it('describes each kind of change', () => {
+      expect(describeChange(change('C1', 'operators'))).toBe('Operators');
+      expect(describeChange(change('C1', 'estimates'))).toBe('Estimates');
+      expect(describeChange(change('C1', 'added'))).toBe('Only at the head');
+      expect(describeChange(change('C1', 'removed'))).toBe('Only at the base');
+      expect(describeChange({ id: 'C1', change: 'outcome', head: { ms: 1, timeout: true }, base: plan({}) }))
+        .toBe('Plan at the base, timeout at the head');
+    });
+  });
+
+  describe('renderOperatorDiff', () => {
+    it('renders the diff of the operator trees', () => {
+      expect(renderOperatorDiff(change('C<1>', 'operators', join('bind', [ 'a' ]), join('hash', [ 'a' ]))))
+        .toBe([
+          '<details>',
+          '<summary>C&lt;1&gt;</summary>',
+          '',
+          '```diff',
+          '-join-inner (hash)',
+          '+join-inner (bind)',
+          '   pattern pattern="a"',
+          '```',
+          '',
+          '</details>',
+        ].join('\n'));
+    });
+
+    it('explains a change that the trees do not show', () => {
+      const variables = change('C1', 'operators', { logical: 'project', variables: [ 'a' ]}, { logical: 'project' });
+      expect(renderOperatorDiff(variables))
+        .toContain('The change is in fields that the tree leaves out, such as sources or variables.');
+    });
+  });
+
+  describe('renderComparison', () => {
+    it('states that no plan changed', () => {
+      expect(renderComparison({ name: 'ASK', changes: []}, 10)).toEqual([ '## ASK', 'No query plan changed.' ]);
+    });
+
+    it('lists the changes, the operator diffs within the limit and the queries with changed estimates', () => {
+      const lines = renderComparison({ name: 'COUNT', changes: [
+        change('C1', 'operators', join('bind', [ 'a' ]), join('hash', [ 'a' ])),
+        change('C2', 'operators', join('bind', [ 'b' ]), join('hash', [ 'b' ])),
+        change('C3', 'operators', join('bind', [ 'c' ]), join('hash', [ 'c' ])),
+        { id: 'C4', change: 'outcome', head: plan({}), base: { ms: 1, error: 'failed' }},
+        change('S1', 'estimates'),
+        change('S2', 'estimates'),
+      ]}, 1);
+      expect(lines[0]).toBe('## COUNT');
+      expect(lines[1]).toBe([
+        '| Query | Change |',
+        '|-|-|',
+        '| C1 | Operators |',
+        '| C2 | Operators |',
+        '| C3 | Operators |',
+        '| C4 | Error at the base, plan at the head |',
+      ].join('\n'));
+      expect(lines[2]).toContain('<summary>C1</summary>');
+      expect(lines.slice(3)).toEqual([
+        '2 more operator diffs were left out to keep this report short.',
+        'Only estimates changed in 2 queries: S1, S2.',
+      ]);
+    });
+
+    it('uses the singular for one omitted diff and one query with changed estimates', () => {
+      expect(renderComparison({ name: 'COUNT', changes: [
+        change('C1', 'operators', join('bind', [ 'a' ]), join('hash', [ 'a' ])),
+        change('S1', 'estimates'),
+      ]}, 0).slice(2)).toEqual([
+        '1 more operator diff was left out to keep this report short.',
+        'Only estimates changed in 1 query: S1.',
+      ]);
+    });
+  });
+
+  describe('renderQueryPlanReport', () => {
+    const comparisons = [
+      { name: 'COUNT', changes: [
+        change('C1', 'operators', join('bind', [ 'a' ]), join('hash', [ 'a' ])),
+        change('C2', 'operators', join('bind', [ 'b' ]), join('hash', [ 'b' ])),
+      ]},
+      { name: 'ASK', changes: []},
+    ];
+
+    it('renders a report without changes', () => {
+      const report = renderQueryPlanReport([{ name: 'COUNT', changes: []}], OPTIONS);
+      expect(report.startsWith('<!-- query-plans -->\n\n# Query plans\n\nBase [basesha]')).toBe(true);
+      expect(report).toContain('No query plan changed in any benchmark combination.');
+      expect(report).not.toContain('## COUNT');
+      expect(report).toContain('`timeSelf`, `timeLife`');
+      expect(report.endsWith('between identical runs.\n')).toBe(true);
+    });
+
+    it('renders the changes of each combination', () => {
+      const report = renderQueryPlanReport(comparisons, OPTIONS);
+      expect(report).toContain('## COUNT');
+      expect(report).toContain('<summary>C2</summary>');
+      expect(report).toContain('## ASK\n\nNo query plan changed.');
+      expect(report).not.toContain('No query plan changed in any benchmark combination.');
+    });
+
+    it('leaves out operator diffs until the report is short enough', () => {
+      const full = renderQueryPlanReport(comparisons, OPTIONS);
+      const shorter = renderQueryPlanReport(comparisons, { ...OPTIONS, maxLength: full.length - 1 });
+      expect(shorter).toContain('<summary>C1</summary>');
+      expect(shorter).toContain('1 more operator diff was left out');
+      const shortest = renderQueryPlanReport(comparisons, { ...OPTIONS, maxLength: 1 });
+      expect(shortest).not.toContain('<summary>');
+      expect(shortest).toContain('2 more operator diffs were left out');
+    });
+  });
+});
