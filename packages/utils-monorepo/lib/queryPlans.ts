@@ -61,10 +61,10 @@ export interface IExplainingEngine {
 }
 
 /**
- * How the plan of a query changed: its operators, only its estimates, its outcome (a plan, timeout or error),
- * or whether the query exists.
+ * How the plan of a query changed: its operators, only its patterns and variables, only its estimates,
+ * its outcome (a plan, timeout or error), or whether the query exists.
  */
-export type QueryPlanChange = 'operators' | 'estimates' | 'outcome' | 'added' | 'removed';
+export type QueryPlanChange = 'operators' | 'patterns' | 'estimates' | 'outcome' | 'added' | 'removed';
 
 export interface IQueryPlanChange {
   id: string;
@@ -108,6 +108,11 @@ export const MEASURED_FIELDS = new Set([
  * Fields of the cost model, which change without the operators changing.
  */
 export const ESTIMATE_FIELDS = new Set([ 'cardinality', 'cardinalities', 'joinCoefficients' ]);
+
+/**
+ * Fields that come from the parsed query, such as the names of the variables that the parser generates.
+ */
+export const PATTERN_FIELDS = new Set([ 'pattern', 'variables' ]);
 
 /**
  * Logical operators of the nodes that group repeated evaluations of one operation,
@@ -321,8 +326,13 @@ export function getChange(head: IQueryPlanResult, base: IQueryPlanResult): Query
   if (isDeepStrictEqual(headPlan, basePlan)) {
     return undefined;
   }
-  return isDeepStrictEqual(withoutFields(headPlan, ESTIMATE_FIELDS), withoutFields(basePlan, ESTIMATE_FIELDS)) ?
-    'estimates' :
+  const headOperators = withoutFields(headPlan, ESTIMATE_FIELDS);
+  const baseOperators = withoutFields(basePlan, ESTIMATE_FIELDS);
+  if (isDeepStrictEqual(headOperators, baseOperators)) {
+    return 'estimates';
+  }
+  return isDeepStrictEqual(withoutFields(headOperators, PATTERN_FIELDS), withoutFields(baseOperators, PATTERN_FIELDS)) ?
+    'patterns' :
     'operators';
 }
 
@@ -359,6 +369,7 @@ export function isQueryPlanChanged(comparisons: IQueryPlanComparison[]): boolean
 
 /**
  * Render a normalized plan as an indented tree of operators, without estimates, sources and variables.
+ * A bind join over sources gets a line in place of the batches that `normalizePlan` leaves out.
  * @param plan A plan as `normalizePlan` returns it, or a part of it.
  * @param indent The indentation of the root.
  */
@@ -377,6 +388,7 @@ export function renderPlanTree(plan: unknown, indent = ''): string[] {
   return [
     `${indent}${[ label, ...fields ].join(' ')}`,
     ...children.flatMap(child => renderPlanTree(child, `${indent}  `)),
+    ...node.physical === 'bind-source' ? [ `${indent}  batches (not compared)` ] : [],
     ...repeated.length > 0 ? [ `${indent}  repeated` ] : [],
     ...repeated.flatMap(child => renderPlanTree(child, `${indent}    `)),
   ];
@@ -422,6 +434,17 @@ export function diffLines(base: string[], head: string[], context = 3): string[]
 }
 
 /**
+ * Remove the indentation that the shown lines of a diff share, so that changes deep in a plan fit on screen.
+ * @param lines The lines of a diff, as `diffLines` returns them.
+ */
+export function dedentDiff(lines: string[]): string[] {
+  const indents = lines.filter(line => line !== ' ...')
+    .map(line => line.length - 1 - line.slice(1).trimStart().length);
+  const indent = Math.min(...indents);
+  return lines.map(line => line === ' ...' ? line : `${line[0]}${line.slice(1 + indent)}`);
+}
+
+/**
  * Wrap a text in a fenced code block that is longer than any run of backticks in it.
  * @param text A text.
  * @param language The language of the code block.
@@ -440,6 +463,8 @@ export function describeChange(change: IQueryPlanChange): string {
   switch (change.change) {
     case 'operators':
       return 'Operators';
+    case 'patterns':
+      return 'Patterns';
     case 'estimates':
       return 'Estimates';
     case 'added':
@@ -454,15 +479,15 @@ export function describeChange(change: IQueryPlanChange): string {
 }
 
 /**
- * Render the operator diff of a query.
- * @param change An operator change of a query.
+ * Render the diff of the plan trees of a query.
+ * @param change An operator or pattern change of a query.
  */
-export function renderOperatorDiff(change: IQueryPlanChange): string {
+export function renderPlanDiff(change: IQueryPlanChange): string {
   const base = renderPlanTree(normalizePlan(change.base!.plan));
   const head = renderPlanTree(normalizePlan(change.head!.plan));
   const body = isDeepStrictEqual(base, head) ?
     'The change is in fields that the tree leaves out, such as sources or variables.' :
-    fence(diffLines(base, head).join('\n'), 'diff');
+    fence(dedentDiff(diffLines(base, head)).join('\n'), 'diff');
   const summary = change.id.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   return `<details>\n<summary>${summary}</summary>\n\n${body}\n\n</details>`;
 }
@@ -470,12 +495,12 @@ export function renderOperatorDiff(change: IQueryPlanChange): string {
 /**
  * Render the changes of one benchmark combination.
  * @param comparison The comparison of one combination.
- * @param limit The maximum number of operator diffs to show.
+ * @param limit The maximum number of plan diffs to show.
  */
 export function renderComparison(comparison: IQueryPlanComparison, limit: number): string[] {
   const listed = comparison.changes.filter(change => change.change !== 'estimates');
   const estimates = comparison.changes.filter(change => change.change === 'estimates');
-  const diffs = listed.filter(change => change.change === 'operators');
+  const diffs = listed.filter(change => change.change === 'operators' || change.change === 'patterns');
   const omitted = diffs.length - limit;
   const rows = listed.map(change => [ cell(change.id), describeChange(change) ]);
   const estimateIds = estimates.map(change => cell(change.id)).join(', ');
@@ -483,9 +508,9 @@ export function renderComparison(comparison: IQueryPlanComparison, limit: number
     `## ${comparison.name}`,
     ...comparison.changes.length === 0 ? [ 'No query plan changed.' ] : [],
     ...rows.length > 0 ? [ renderTable([ 'Query', 'Change' ], rows, Number.POSITIVE_INFINITY) ] : [],
-    ...diffs.slice(0, limit).map(renderOperatorDiff),
+    ...diffs.slice(0, limit).map(renderPlanDiff),
     ...omitted > 0 ?
-        [ `${omitted} more operator diff${omitted === 1 ? ' was' : 's were'} left out to keep this report short.` ] :
+        [ `${omitted} more plan diff${omitted === 1 ? ' was' : 's were'} left out to keep this report short.` ] :
         [],
     ...estimates.length > 0 ?
         [ `Only estimates changed in ${estimates.length} quer${estimates.length === 1 ? 'y' : 'ies'}: ${estimateIds}.` ] :
@@ -495,7 +520,7 @@ export function renderComparison(comparison: IQueryPlanComparison, limit: number
 
 /**
  * Render the query plan report of a pull request as Markdown.
- * Operator diffs are left out until the report fits in the maximum length.
+ * Plan diffs are left out until the report fits in the maximum length.
  * @param comparisons The comparisons per benchmark combination.
  * @param options The compared commits.
  */
@@ -504,7 +529,8 @@ export function renderQueryPlanReport(comparisons: IQueryPlanComparison[], optio
     `Base ${commitLink(options.baseSha)}, head ${commitLink(options.headSha)}.`,
     `Physical plans of the queries of ${new Intl.ListFormat('en').format(comparisons.map(({ name }) => name))},`,
     'as `explain` logs them in the mode `physical-json`.',
-    'Operators cover the join actors, bind orders and the shape of the plan.',
+    'Operators cover the join actors, bind orders, sources and the shape of the plan.',
+    'Patterns cover the triple patterns and variables of the operations.',
     'Estimates cover cardinalities and join coefficients.',
   ];
   const footer = [

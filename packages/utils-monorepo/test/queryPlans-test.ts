@@ -5,6 +5,7 @@ import type { IExplainingEngine, IQueryPlanChange, IQueryPlanResult, IQueryPlanR
 import {
   compareIds,
   compareQueryPlans,
+  dedentDiff,
   describeChange,
   diffLines,
   explainQueries,
@@ -16,7 +17,7 @@ import {
   parseSource,
   readQueries,
   renderComparison,
-  renderOperatorDiff,
+  renderPlanDiff,
   renderPlanTree,
   renderQueryPlanReport,
   serializePlan,
@@ -275,8 +276,17 @@ describe('queryPlans', () => {
       )).toBe('estimates');
     });
 
+    it('detects changed patterns and variables', () => {
+      expect(getChange(plan(join('hash', [ '?var1' ])), plan(join('hash', [ '?var0' ])))).toBe('patterns');
+      expect(getChange(
+        plan({ logical: 'project', variables: [ 'b' ], cardinality: 2 }),
+        plan({ logical: 'project', variables: [ 'a' ], cardinality: 1 }),
+      )).toBe('patterns');
+    });
+
     it('detects changed operators', () => {
       expect(getChange(plan(join('bind', [ 'a' ])), plan(join('hash', [ 'a' ])))).toBe('operators');
+      expect(getChange(plan(join('bind', [ 'b' ])), plan(join('hash', [ 'a' ])))).toBe('operators');
     });
   });
 
@@ -324,6 +334,7 @@ describe('queryPlans', () => {
         'project',
         '  join-inner (bind-source) bindIndex=1 bindOrder="depth-first"',
         '    pattern pattern="?s ?p ?o"',
+        '    batches (not compared)',
         '  bindings',
         '    repeated',
         '      pattern pattern="?a ?b \\"c\\""',
@@ -360,6 +371,14 @@ describe('queryPlans', () => {
     });
   });
 
+  describe('dedentDiff', () => {
+    it('removes the indentation that the shown lines share', () => {
+      expect(dedentDiff([ ' ...', '     a', '-    b', '+      c', ' ...' ]))
+        .toEqual([ ' ...', ' a', '-b', '+  c', ' ...' ]);
+      expect(dedentDiff([ ' a', '-  b' ])).toEqual([ ' a', '-  b' ]);
+    });
+  });
+
   describe('fence', () => {
     it('uses a fence longer than any backticks in the text', () => {
       expect(fence('a', 'diff')).toBe('```diff\na\n```');
@@ -370,6 +389,7 @@ describe('queryPlans', () => {
   describe('describeChange', () => {
     it('describes each kind of change', () => {
       expect(describeChange(change('C1', 'operators'))).toBe('Operators');
+      expect(describeChange(change('C1', 'patterns'))).toBe('Patterns');
       expect(describeChange(change('C1', 'estimates'))).toBe('Estimates');
       expect(describeChange(change('C1', 'added'))).toBe('Only at the head');
       expect(describeChange(change('C1', 'removed'))).toBe('Only at the base');
@@ -378,9 +398,9 @@ describe('queryPlans', () => {
     });
   });
 
-  describe('renderOperatorDiff', () => {
-    it('renders the diff of the operator trees', () => {
-      expect(renderOperatorDiff(change('C<1>', 'operators', join('bind', [ 'a' ]), join('hash', [ 'a' ]))))
+  describe('renderPlanDiff', () => {
+    it('renders the diff of the plan trees', () => {
+      expect(renderPlanDiff(change('C<1>', 'operators', join('bind', [ 'a' ]), join('hash', [ 'a' ]))))
         .toBe([
           '<details>',
           '<summary>C&lt;1&gt;</summary>',
@@ -395,9 +415,24 @@ describe('queryPlans', () => {
         ].join('\n'));
     });
 
+    it('renders changes deep in a plan without their shared indentation', () => {
+      const deep = (pattern: string): unknown => Array.from({ length: 5 })
+        .reduce(child => ({ logical: 'join', children: [ child ]}), { logical: 'pattern', pattern });
+      expect(renderPlanDiff(change('C1', 'patterns', deep('?var1'), deep('?var0')))).toContain([
+        '```diff',
+        ' ...',
+        ' join',
+        '   join',
+        '     join',
+        '-      pattern pattern="?var0"',
+        '+      pattern pattern="?var1"',
+        '```',
+      ].join('\n'));
+    });
+
     it('explains a change that the trees do not show', () => {
-      const variables = change('C1', 'operators', { logical: 'project', variables: [ 'a' ]}, { logical: 'project' });
-      expect(renderOperatorDiff(variables))
+      const variables = change('C1', 'patterns', { logical: 'project', variables: [ 'a' ]}, { logical: 'project' });
+      expect(renderPlanDiff(variables))
         .toContain('The change is in fields that the tree leaves out, such as sources or variables.');
     });
   });
@@ -407,11 +442,11 @@ describe('queryPlans', () => {
       expect(renderComparison({ name: 'ASK', changes: []}, 10)).toEqual([ '## ASK', 'No query plan changed.' ]);
     });
 
-    it('lists the changes, the operator diffs within the limit and the queries with changed estimates', () => {
+    it('lists the changes, the plan diffs within the limit and the queries with changed estimates', () => {
       const lines = renderComparison({ name: 'COUNT', changes: [
         change('C1', 'operators', join('bind', [ 'a' ]), join('hash', [ 'a' ])),
         change('C2', 'operators', join('bind', [ 'b' ]), join('hash', [ 'b' ])),
-        change('C3', 'operators', join('bind', [ 'c' ]), join('hash', [ 'c' ])),
+        change('C3', 'patterns', join('hash', [ 'd' ]), join('hash', [ 'c' ])),
         { id: 'C4', change: 'outcome', head: plan({}), base: { ms: 1, error: 'failed' }},
         change('S1', 'estimates'),
         change('S2', 'estimates'),
@@ -422,12 +457,12 @@ describe('queryPlans', () => {
         '|-|-|',
         '| C1 | Operators |',
         '| C2 | Operators |',
-        '| C3 | Operators |',
+        '| C3 | Patterns |',
         '| C4 | Error at the base, plan at the head |',
       ].join('\n'));
       expect(lines[2]).toContain('<summary>C1</summary>');
       expect(lines.slice(3)).toEqual([
-        '2 more operator diffs were left out to keep this report short.',
+        '2 more plan diffs were left out to keep this report short.',
         'Only estimates changed in 2 queries: S1, S2.',
       ]);
     });
@@ -437,7 +472,7 @@ describe('queryPlans', () => {
         change('C1', 'operators', join('bind', [ 'a' ]), join('hash', [ 'a' ])),
         change('S1', 'estimates'),
       ]}, 0).slice(2)).toEqual([
-        '1 more operator diff was left out to keep this report short.',
+        '1 more plan diff was left out to keep this report short.',
         'Only estimates changed in 1 query: S1.',
       ]);
     });
@@ -470,14 +505,14 @@ describe('queryPlans', () => {
       expect(report).toContain('Physical plans of the queries of COUNT and ASK, as `explain` logs them');
     });
 
-    it('leaves out operator diffs until the report is short enough', () => {
+    it('leaves out plan diffs until the report is short enough', () => {
       const full = renderQueryPlanReport(comparisons, OPTIONS);
       const shorter = renderQueryPlanReport(comparisons, { ...OPTIONS, maxLength: full.length - 1 });
       expect(shorter).toContain('<summary>C1</summary>');
-      expect(shorter).toContain('1 more operator diff was left out');
+      expect(shorter).toContain('1 more plan diff was left out');
       const shortest = renderQueryPlanReport(comparisons, { ...OPTIONS, maxLength: 1 });
       expect(shortest).not.toContain('<summary>');
-      expect(shortest).toContain('2 more operator diffs were left out');
+      expect(shortest).toContain('2 more plan diffs were left out');
     });
   });
 });
