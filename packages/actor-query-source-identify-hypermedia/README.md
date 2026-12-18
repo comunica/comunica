@@ -43,6 +43,7 @@ After installing, this package can be added to your engine's configuration as fo
 
 * `cacheSize`: The maximum number of entries in the LRU cache, set to 0 to disable, defaults to 100.
 * `maxIterators`: The maximum number of links that can be followed in parallel, defaults to 64.
+* `acceptedSourceTypes`: The source types to accept, defaults to `file`, `sparql`, `qpf` and `brtpf`. Untyped sources are always accepted.
 * `mediatorMetadataAccumulate`: A mediator over the [RDF Metadata Accumulate bus](https://github.com/comunica/comunica/tree/master/packages/bus-rdf-metadata-accumulate).
 * `mediatorQuerySourceDereferenceLink`: A mediator over the [Query Source Hypermedia Resolve bus](https://github.com/comunica/comunica/tree/master/packages/bus-query-source-dereference-link).
 * `mediatorRdfResolveHypermediaLinks`: A mediator over the [RDF Resolve Hypermedia Links bus](https://github.com/comunica/comunica/tree/master/packages/bus-rdf-resolve-hypermedia-links).
