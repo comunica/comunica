@@ -62,6 +62,7 @@ describe('ActorQuerySourceIdentifyHypermedia', () => {
           bus,
           cacheSize: 10,
           maxIterators: 64,
+          acceptedSourceTypes: [ 'file', 'sparql' ],
           mediatorMetadataAccumulate,
           mediatorQuerySourceDereferenceLink,
           mediatorRdfResolveHypermediaLinks,
@@ -80,6 +81,20 @@ describe('ActorQuerySourceIdentifyHypermedia', () => {
             querySourceUnidentified: { value: 'abc' },
             context,
           })).resolves.toPassTestVoid();
+        });
+
+        it('should test on an accepted type', async() => {
+          await expect(actor.test({
+            querySourceUnidentified: { type: 'sparql', value: 'abc' },
+            context,
+          })).resolves.toPassTestVoid();
+        });
+
+        it('should not test on a type that is not accepted', async() => {
+          await expect(actor.test({
+            querySourceUnidentified: { type: 'logicalSource', value: 'abc' },
+            context,
+          })).resolves.toFailTest(`actor requires an untyped query source or one of type file, sparql, but got logicalSource.`);
         });
 
         it('should not test on a null value', async() => {
