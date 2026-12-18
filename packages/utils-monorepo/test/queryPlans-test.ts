@@ -12,12 +12,14 @@ import {
   getChange,
   getOutcome,
   isQueryPlanChanged,
+  normalizePlan,
   readQueries,
   renderComparison,
   renderOperatorDiff,
   renderPlanTree,
   renderQueryPlanReport,
   serializePlan,
+  stableStringify,
   withoutFields,
   withTimeout,
 } from '../lib/queryPlans';
@@ -32,6 +34,19 @@ function join(physical: string, patterns: string[], extra: Record<string, unknow
     timeSelf: 1,
     ...extra,
     children: patterns.map(pattern => ({ logical: 'pattern', pattern, cardinalityReal: 3 })),
+  };
+}
+
+function optionalBind(batches: number): Record<string, unknown> {
+  return {
+    logical: 'join-optional',
+    physical: 'bind-source',
+    cardinalities: [ 1, 2 ],
+    children: [
+      { logical: 'pattern', pattern: 'a' },
+      { logical: 'pattern', pattern: 'b' },
+      ...Array.from({ length: batches }, (_, index) => join('bind-source', [ 'b' ], { cardinality: index })),
+    ],
   };
 }
 
@@ -93,6 +108,51 @@ describe('queryPlans', () => {
         { a: 1, timeSelf: 2, b: [{ timeSelf: 3, c: 'x' }, 4, null ]},
         new Set([ 'timeSelf' ]),
       )).toEqual({ a: 1, b: [{ c: 'x' }, 4, null ]});
+    });
+  });
+
+  describe('stableStringify', () => {
+    it('orders the fields of objects', () => {
+      expect(stableStringify({ b: [{ d: 1, c: 2 }], a: null })).toBe('{"a":null,"b":[{"c":2,"d":1}]}');
+    });
+  });
+
+  describe('normalizePlan', () => {
+    it('leaves out measured fields at any depth', () => {
+      expect(normalizePlan(join('hash', [ 'a' ]))).toEqual({
+        logical: 'join-inner',
+        physical: 'hash',
+        cardinality: { type: 'estimate', value: 10 },
+        children: [{ logical: 'pattern', pattern: 'a' }],
+      });
+      expect(normalizePlan([{ timeSelf: 1 }])).toEqual([{}]);
+      expect(normalizePlan('a')).toBe('a');
+    });
+
+    it('leaves out the batches of a bind join over sources', () => {
+      expect(normalizePlan(optionalBind(3))).toEqual({
+        logical: 'join-optional',
+        physical: 'bind-source',
+        cardinalities: [ 1, 2 ],
+        children: [{ logical: 'pattern', pattern: 'a' }, { logical: 'pattern', pattern: 'b' }],
+      });
+      expect(normalizePlan({ ...optionalBind(1), cardinalities: undefined }))
+        .toHaveProperty('children', expect.arrayContaining([ expect.objectContaining({ physical: 'bind-source' }) ]));
+    });
+
+    it('replaces repeated evaluations by their distinct shapes without estimates', () => {
+      const shapes = [{ logical: 'pattern', pattern: 'a' }, { logical: 'pattern', pattern: 'b' }];
+      expect(normalizePlan({
+        logical: 'bindings',
+        children: [{ pattern: 'b', logical: 'pattern', cardinality: 1 }],
+        childrenCompact: [
+          { occurrences: 2, firstOccurrence: { logical: 'pattern', pattern: 'b', cardinality: 2 }},
+          { occurrences: 3, firstOccurrence: { logical: 'pattern', pattern: 'a' }},
+        ],
+      })).toEqual({ logical: 'bindings', repeated: shapes });
+      expect(normalizePlan({ logical: 'alp', children: [ shapes[0] ]}))
+        .toEqual({ logical: 'alp', repeated: [ shapes[0] ]});
+      expect(normalizePlan({ logical: 'exists' })).toEqual({ logical: 'exists', repeated: []});
     });
   });
 
@@ -184,6 +244,15 @@ describe('queryPlans', () => {
       )).toBeUndefined();
     });
 
+    it('ignores how bindings are split into batches', () => {
+      expect(getChange(plan(optionalBind(3)), plan(optionalBind(1)))).toBeUndefined();
+      const pattern = { logical: 'pattern', pattern: 'a' };
+      expect(getChange(
+        plan({ logical: 'bindings', children: [ pattern ]}),
+        plan({ logical: 'bindings', childrenCompact: [{ occurrences: 2, firstOccurrence: pattern }]}),
+      )).toBeUndefined();
+    });
+
     it('detects changed estimates', () => {
       expect(getChange(
         plan(join('hash', [ 'a' ], { joinCoefficients: { iterations: 2 }})),
@@ -234,24 +303,21 @@ describe('queryPlans', () => {
         cardinality: { type: 'estimate', value: 1 },
         children: [
           join('bind-source', [ '?s ?p ?o' ], { bindIndex: 1, bindOrder: 'depth-first' }),
-          {
-            logical: 'join',
-            childrenCompact: [{ occurrences: 8, firstOccurrence: { logical: 'pattern', pattern: '?a ?b "c"' }}],
-          },
+          { logical: 'bindings', repeated: [{ logical: 'pattern', pattern: '?a ?b "c"' }]},
         ],
       })).toEqual([
         'project',
         '  join-inner (bind-source) bindIndex=1 bindOrder="depth-first"',
         '    pattern pattern="?s ?p ?o"',
-        '  join',
-        '    8x',
+        '  bindings',
+        '    repeated',
         '      pattern pattern="?a ?b \\"c\\""',
       ]);
     });
 
     it('renders text plans by line and other values as JSON', () => {
       expect(renderPlanTree('a\nb', '  ')).toEqual([ '  a', '  b' ]);
-      expect(renderPlanTree({ type: 'x', timeSelf: 1 })).toEqual([ '{"type":"x"}' ]);
+      expect(renderPlanTree({ type: 'x' })).toEqual([ '{"type":"x"}' ]);
       expect(renderPlanTree(null)).toEqual([ 'null' ]);
     });
   });

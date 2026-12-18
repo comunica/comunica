@@ -92,9 +92,21 @@ export const MEASURED_FIELDS = new Set([
  */
 export const ESTIMATE_FIELDS = new Set([ 'cardinality', 'cardinalities', 'joinCoefficients' ]);
 
+/**
+ * Logical operators of the nodes that group repeated evaluations of one operation,
+ * as `groupRepeatedSubOperations` of `@comunica/utils-query-operation` logs them.
+ */
+export const REPEATED_OPERATORS = new Set([ 'alp', 'bindings', 'exists' ]);
+
 export const EXPLAIN_MODE = 'physical-json';
 const TIMEOUT = Symbol('timeout');
 const TREE_FIELDS = [ 'pattern', 'bindIndex', 'bindOrder', 'lookupOrder' ];
+
+interface IPlanNode {
+  [key: string]: unknown;
+  children?: unknown[];
+  childrenCompact?: { firstOccurrence: unknown }[];
+}
 
 /**
  * Read the queries of a benchmark, which are separated by blank lines in their files, as jbr reads them.
@@ -145,6 +157,44 @@ export function withoutFields(value: unknown, fields: Set<string>): unknown {
       .map(([ key, item ]) => [ key, withoutFields(item, fields) ]));
   }
   return value;
+}
+
+/**
+ * Serialize a JSON value with the fields of each object in order, so that equal values serialize equally.
+ * @param value A JSON value.
+ */
+export function stableStringify(value: unknown): string {
+  return JSON.stringify(value, (_, item: unknown) => typeof item === 'object' && item !== null && !Array.isArray(item) ?
+    Object.fromEntries(Object.entries(item).sort(([ a ], [ b ]) => a.localeCompare(b))) :
+    item);
+}
+
+/**
+ * Copy a plan without what depends on when bindings arrive, so that identical runs share it:
+ * measured fields, the operations that a bind join over sources runs per batch of bindings,
+ * and how often an operation is repeated and the estimates of its repetitions.
+ * @param plan A plan of the explain mode `physical-json`, or a part of it.
+ */
+export function normalizePlan(plan: unknown): unknown {
+  if (typeof plan !== 'object' || plan === null || Array.isArray(plan)) {
+    return withoutFields(plan, MEASURED_FIELDS);
+  }
+  const { children = [], childrenCompact, ...fields } = <IPlanNode> plan;
+  const node = <Record<string, unknown>> withoutFields(fields, MEASURED_FIELDS);
+  if (childrenCompact !== undefined || REPEATED_OPERATORS.has(<string> fields.logical)) {
+    const shapes = [ ...children, ...(childrenCompact ?? []).map(group => group.firstOccurrence) ]
+      .map(child => stableStringify(withoutFields(normalizePlan(child), ESTIMATE_FIELDS)));
+    node.repeated = [ ...new Set(shapes) ].sort((a, b) => a.localeCompare(b)).map(shape => JSON.parse(shape));
+    return node;
+  }
+  // The children of a bind join over sources after its entries are the operations of its batches
+  const entries = fields.physical === 'bind-source' && Array.isArray(fields.cardinalities) ?
+    fields.cardinalities.length :
+    children.length;
+  if (entries > 0) {
+    node.children = children.slice(0, entries).map(normalizePlan);
+  }
+  return node;
 }
 
 /**
@@ -238,8 +288,8 @@ export function getChange(head: IQueryPlanResult, base: IQueryPlanResult): Query
   if (outcome !== 'plan') {
     return undefined;
   }
-  const headPlan = withoutFields(head.plan, MEASURED_FIELDS);
-  const basePlan = withoutFields(base.plan, MEASURED_FIELDS);
+  const headPlan = normalizePlan(head.plan);
+  const basePlan = normalizePlan(base.plan);
   if (isDeepStrictEqual(headPlan, basePlan)) {
     return undefined;
   }
@@ -280,8 +330,8 @@ export function isQueryPlanChanged(comparisons: IQueryPlanComparison[]): boolean
 }
 
 /**
- * Render a physical plan as an indented tree of operators, without measurements, estimates, sources and variables.
- * @param plan A plan of the explain mode `physical-json`, or a part of it.
+ * Render a normalized plan as an indented tree of operators, without estimates, sources and variables.
+ * @param plan A plan as `normalizePlan` returns it, or a part of it.
  * @param indent The indentation of the root.
  */
 export function renderPlanTree(plan: unknown, indent = ''): string[] {
@@ -290,19 +340,17 @@ export function renderPlanTree(plan: unknown, indent = ''): string[] {
   }
   const node = <Record<string, unknown>> plan;
   if (typeof node !== 'object' || node === null || typeof node.logical !== 'string') {
-    return [ `${indent}${JSON.stringify(withoutFields(plan, MEASURED_FIELDS))}` ];
+    return [ `${indent}${JSON.stringify(plan)}` ];
   }
   const label = typeof node.physical === 'string' ? `${node.logical} (${node.physical})` : node.logical;
   const fields = TREE_FIELDS.filter(field => field in node).map(field => `${field}=${JSON.stringify(node[field])}`);
   const children = <unknown[]> (node.children ?? []);
-  const compact = <{ occurrences: number; firstOccurrence: unknown }[]> (node.childrenCompact ?? []);
+  const repeated = <unknown[]> (node.repeated ?? []);
   return [
     `${indent}${[ label, ...fields ].join(' ')}`,
     ...children.flatMap(child => renderPlanTree(child, `${indent}  `)),
-    ...compact.flatMap(group => [
-      `${indent}  ${group.occurrences}x`,
-      ...renderPlanTree(group.firstOccurrence, `${indent}    `),
-    ]),
+    ...repeated.length > 0 ? [ `${indent}  repeated` ] : [],
+    ...repeated.flatMap(child => renderPlanTree(child, `${indent}    `)),
   ];
 }
 
@@ -382,8 +430,8 @@ export function describeChange(change: IQueryPlanChange): string {
  * @param change An operator change of a query.
  */
 export function renderOperatorDiff(change: IQueryPlanChange): string {
-  const base = renderPlanTree(change.base!.plan);
-  const head = renderPlanTree(change.head!.plan);
+  const base = renderPlanTree(normalizePlan(change.base!.plan));
+  const head = renderPlanTree(normalizePlan(change.head!.plan));
   const body = isDeepStrictEqual(base, head) ?
     'The change is in fields that the tree leaves out, such as sources or variables.' :
     fence(diffLines(base, head).join('\n'), 'diff');
@@ -433,6 +481,9 @@ export function renderQueryPlanReport(comparisons: IQueryPlanComparison[], optio
   const footer = [
     'Fields that differ between identical runs never mark a plan as changed:',
     `${[ ...MEASURED_FIELDS ].map(field => `\`${field}\``).join(', ')}.`,
+    'Neither do the operations that a bind join over sources runs per batch of bindings,',
+    'nor how often an operation is repeated and the estimates of its repetitions,',
+    'as these depend on when bindings arrive.',
     'LargeRDFBench-File-VoID is not compared, as its join costs include measured request times,',
     'which can change the chosen operators between identical runs.',
   ].join(' ');
