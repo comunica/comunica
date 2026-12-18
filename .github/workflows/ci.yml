@@ -652,6 +652,75 @@ jobs:
           gh-pages-branch: master
           benchmark-data-dir-path: ${{ env.BUNDLE_SIZE_DATA_DIR_PATH }}
 
+  architecture:
+    name: Architecture impact
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Ensure line endings are consistent
+        run: git config --global core.autocrlf input
+      # Later commits of the base branch are not part of the pull request, so they are left out of the comparison
+      - name: Find the commit the pull request branched from
+        id: merge-base
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE_REF}...${HEAD_SHA}?per_page=1" --jq '.merge_base_commit.sha')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Check out the pull request
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+      - name: Check out the commit the pull request branched from
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.merge-base.outputs.sha }}
+          path: base
+      - name: Use Node.js ${{ env.NODE_VERSION_HIGHEST }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION_HIGHEST }}
+          cache: yarn
+          cache-dependency-path: head/yarn.lock
+      - name: Install dependencies
+        # Only needed for running the architecture impact script with ts-node, so the monorepo is not built
+        run: yarn install --frozen-lockfile --ignore-scripts
+        working-directory: head
+      - name: Assemble the architecture impact report
+        # Posted by the performance-comment workflow, as this job
+        # receives a read-only GITHUB_TOKEN on pull requests from forks.
+        # The script of the pull request is used, as the base commit may not have it yet.
+        working-directory: head
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ steps.merge-base.outputs.sha }}
+          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          impact() { npx ts-node --transpile-only -O '{"rootDir":"."}' packages/utils-monorepo/bin/architecture-impact.ts "$@"; }
+          impact extract . > ../architecture.json
+          impact extract ../base > ../architecture-base.json
+          impact compare ../architecture.json ../architecture-base.json "$HEAD_SHA" "$BASE_SHA" \
+            ../comparison-comment.md > ../comparison-changed.txt
+          echo "$PULL_REQUEST_NUMBER" > ../comparison-pull-request.txt
+          if [ "$(cat ../comparison-changed.txt)" = changed ]; then
+            cat ../comparison-comment.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # Also uploaded when unchanged, so that a pull request that undoes its changes replaces its earlier comment
+      - uses: actions/upload-artifact@v7
+        with:
+          name: architecture-impact
+          path: |
+            comparison-comment.md
+            comparison-pull-request.txt
+            comparison-changed.txt
+
   performance:
     name: Performance benchmarks
     if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/master') || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/feature') || startsWith(github.ref, 'refs/heads/next')
