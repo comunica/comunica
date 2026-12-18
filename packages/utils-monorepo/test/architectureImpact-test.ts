@@ -8,6 +8,7 @@ import type {
 } from '../lib/architectureImpact';
 import {
   code,
+  commitLink,
   compareArchitectures,
   compareTexts,
   extractArchitecture,
@@ -227,6 +228,14 @@ describe('compareTexts', () => {
   });
 });
 
+describe('commitLink', () => {
+  it('shortens the SHA and links the full commit', () => {
+    expect(commitLink('d29801d0ba80ac6de62a19d7dbb127f9feede0b4')).toBe(
+      '[d29801d0ba](https://github.com/comunica/comunica/commit/d29801d0ba80ac6de62a19d7dbb127f9feede0b4)',
+    );
+  });
+});
+
 describe('code', () => {
   it('formats inline code that is safe in a table cell', () => {
     expect(code('a')).toBe('`a`');
@@ -286,7 +295,7 @@ describe('compareArchitectures', () => {
 
 # Architecture impact
 
-Base basesha, head headsha. The counts and graphs show the engine \`@comunica/query-sparql\`.
+Base [basesha](https://github.com/comunica/comunica/commit/basesha), head [headsha](https://github.com/comunica/comunica/commit/headsha). The counts and graphs show the engine \`@comunica/query-sparql\`.
 
 No buses, actors, mediators, bus dependencies or parameters changed in any engine.
 
@@ -434,7 +443,7 @@ describe('renderArchitectureReport', () => {
 
 # Architecture impact
 
-Base basesha, head headsha. The counts and graphs show the engine \`@comunica/query-sparql\`.
+Base [basesha](https://github.com/comunica/comunica/commit/basesha), head [headsha](https://github.com/comunica/comunica/commit/headsha). The counts and graphs show the engine \`@comunica/query-sparql\`.
 
 |  | Base | Head | Change |
 |-|-|-|-|
