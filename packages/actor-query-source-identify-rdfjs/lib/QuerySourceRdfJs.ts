@@ -209,7 +209,7 @@ export class QuerySourceRdfJs implements IQuerySource {
         state: new MetadataValidationState(),
         cardinality: {
           type: 'exact',
-          value: this.source.countDistinctTerms!(termNames),
+          value: this.source.countDistinctTerms!(termNames, filters),
         },
         // Force requestTime to zero, since this will be free for future calls, as we're fully indexed at this stage.
         requestTime: 0,
