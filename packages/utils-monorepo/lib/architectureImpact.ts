@@ -453,6 +453,14 @@ export function isArchitectureChanged(comparison: IArchitectureComparison): bool
 }
 
 /**
+ * Link a commit, showing its SHA shortened as git does in this repository.
+ * @param sha A full commit SHA.
+ */
+export function commitLink(sha: string): string {
+  return `[${sha.slice(0, 10)}](${REPOSITORY_URL}/commit/${encodeURIComponent(sha)})`;
+}
+
+/**
  * Format a text as inline code that is safe inside a table cell.
  * @param text A text.
  */
@@ -798,7 +806,7 @@ export function renderArchitectureReport(
   ];
   const onlyIn: [string, string[]][] = [[ 'head', comparison.enginesAdded ], [ 'base', comparison.enginesRemoved ]];
   const intro = [
-    `Base ${options.baseSha}, head ${options.headSha}.`,
+    `Base ${commitLink(options.baseSha)}, head ${commitLink(options.headSha)}.`,
     `The counts and graphs show the engine \`@comunica/${MAIN_ENGINE}\`.`,
     ...onlyIn
       .filter(([ , names ]) => names.length > 0)
