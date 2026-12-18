@@ -26,12 +26,6 @@
       "mediatorMergeBindingsContext": { "@id": "urn:comunica:default:merge-bindings-context/mediators#main" }
     },
     {
-      "@id": "urn:comunica:default:rdf-join/actors#inner-none-copy",
-      "@type": "ActorRdfJoinNone",
-      "mediatorJoinSelectivity": { "@id": "urn:comunica:default:rdf-join-selectivity/mediators#main" },
-      "mediatorMergeBindingsContext": { "@id": "urn:comunica:default:merge-bindings-context/mediators#main" }
-    },
-    {
       "@id": "urn:comunica:default:rdf-join/actors#inner-single",
       "@type": "ActorRdfJoinSingle",
       "mediatorJoinSelectivity": { "@id": "urn:comunica:default:rdf-join-selectivity/mediators#main" }
