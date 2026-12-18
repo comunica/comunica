@@ -88,3 +88,15 @@ jobs:
           comment-id: ${{ steps.previous-comment.outputs.comment-id }}
           body-path: comparison-comment.md
           edit-mode: replace
+      - name: Publish the ${{ matrix.artifact }} as a pull request artifact
+        if: steps.pull-request.outputs.number != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NUMBER: ${{ steps.pull-request.outputs.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          gh api --method PUT "repos/${GITHUB_REPOSITORY}/pulls/${NUMBER}/artifacts/${ARTIFACT}" \
+            -H "X-GitHub-Api-Version: 2026-03-10" \
+            -F body=@comparison-comment.md -f commit_oid="$HEAD_SHA"
