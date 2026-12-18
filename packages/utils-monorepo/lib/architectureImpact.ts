@@ -822,9 +822,14 @@ export function renderArchitectureReport(
     'and components of which the id does not start with `urn:comunica:default:`.',
   ].join(' ');
 
+  // The marker identifies the comment of the report
   const render = (limit: number): string => `${[
+    '<!-- architecture-impact -->',
     '# Architecture impact',
     intro.join(' '),
+    ...isArchitectureChanged(comparison) ?
+        [] :
+        [ 'No buses, actors, mediators, bus dependencies or parameters changed in any engine.' ],
     renderTable([ '', 'Base', 'Head', 'Change' ], getCountRows(main), Number.POSITIVE_INFINITY),
     ...focus,
     `<details>\n<summary>Show all ${main.head.buses.length} buses</summary>\n\n${renderMermaid(main)}\n\n</details>`,

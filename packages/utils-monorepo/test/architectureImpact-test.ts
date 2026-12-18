@@ -282,9 +282,13 @@ describe('compareArchitectures', () => {
     expect(isArchitectureChanged(comparison)).toBe(false);
     const report = renderArchitectureReport(comparison, OPTIONS);
     expect(report).not.toContain('## ');
-    expect(report).toBe(`# Architecture impact
+    expect(report).toBe(`<!-- architecture-impact -->
+
+# Architecture impact
 
 Base basesha, head headsha. The counts and graphs show the engine \`@comunica/query-sparql\`.
+
+No buses, actors, mediators, bus dependencies or parameters changed in any engine.
 
 |  | Base | Head | Change |
 |-|-|-|-|
@@ -426,7 +430,9 @@ describe('renderArchitectureReport', () => {
   it('renders every kind of change', () => {
     const report = renderArchitectureReport(comparison, OPTIONS);
     expect(isArchitectureChanged(comparison)).toBe(true);
-    expect(report).toBe(`# Architecture impact
+    expect(report).toBe(`<!-- architecture-impact -->
+
+# Architecture impact
 
 Base basesha, head headsha. The counts and graphs show the engine \`@comunica/query-sparql\`.
 
