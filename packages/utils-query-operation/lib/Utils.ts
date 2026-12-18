@@ -93,6 +93,16 @@ export function getOperationSource(operation: Algebra.Operation): IQuerySourceWr
 }
 
 /**
+ * Whether an operation is delegated to the target of a SERVICE SILENT clause,
+ * which yields a single empty solution instead of the solutions of the operation when it fails.
+ * @param operation An algebra operation.
+ * @return Whether its source is the target of a SERVICE SILENT clause.
+ */
+export function isDelegatedToSilentSource(operation: Algebra.Operation): boolean {
+  return Boolean(getOperationSource(operation)?.context?.get(KeysQueryOperation.silent));
+}
+
+/**
  * Assign a source wrapper to the given operation.
  * The operation is copied and returned.
  * @param operation An operation.
