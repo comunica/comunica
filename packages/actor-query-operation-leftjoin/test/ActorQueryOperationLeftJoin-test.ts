@@ -99,6 +99,32 @@ describe('ActorQueryOperationLeftJoin', () => {
       await expect(actor.test(op)).resolves.toFailTest(`Actor actor only supports leftjoin operations, but got some-other-type`);
     });
 
+    it('should tighten the variables of its output with the analysis of its inputs', async() => {
+      const mediateJoin = mediatorJoin.mediate;
+      mediatorJoin.mediate = async(arg: any) => ({
+        ...await mediateJoin(arg),
+        metadata: async() => ({ cardinality: 100, variables: [{ variable: DF.variable('a'), canBeUndef: true }]}),
+      });
+      const mediatorAnalyzeQueryOperation: any = {
+        mediate: jest.fn(async() => ({ value: [{ variable: DF.variable('a'), canBeUndef: false }]})),
+      };
+      actor = new ActorQueryOperationLeftJoin({
+        name: 'actor',
+        bus,
+        mediatorQueryOperation,
+        mediatorJoin,
+        mediatorAnalyzeQueryOperation,
+      });
+      const input = [{}, {}];
+      const op: any = { operation: { type: 'leftjoin', input }, context };
+      const output = getSafeBindings(await actor.run(op, undefined));
+      await expect(output.metadata()).resolves.toEqual({
+        cardinality: 100,
+        variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+      });
+      expect([ ...mediatorAnalyzeQueryOperation.mediate.mock.calls[0][0].inputValues.keys() ]).toEqual(input);
+    });
+
     it('should run', async() => {
       const op: any = { operation: { type: 'leftjoin', input: [{}, {}]}, context };
       const output = getSafeBindings(await actor.run(op, undefined));

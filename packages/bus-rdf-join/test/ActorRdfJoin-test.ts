@@ -151,9 +151,35 @@ IActorRdfJoinSelectivityOutput
     it('should be true for a variable of two of the entries', () => {
       expect(ActorRdfJoin.hasSharedVariable([ metadata('a'), metadata('b'), metadata('c', 'a') ])).toBe(true);
     });
+
+    it('should be false for a variable an entry never binds', () => {
+      const neverBound = { variables: [{ variable: DF.variable('a'), canBeUndef: true, termTypes: []}]};
+      expect(ActorRdfJoin.hasSharedVariable([ metadata('a'), <any> neverBound ])).toBe(false);
+    });
   });
 
   describe('overlappingVariables', () => {
+    it('should leave out variables that an entry never binds', () => {
+      expect(ActorRdfJoin.overlappingVariables([
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 10 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: true, termTypes: []},
+            { variable: DF.variable('b'), canBeUndef: false },
+          ],
+        },
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 10 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: false },
+            { variable: DF.variable('b'), canBeUndef: false },
+          ],
+        },
+      ])).toEqual([{ variable: DF.variable('b'), canBeUndef: false }]);
+    });
+
     it('should return an empty array if there is no overlap', () => {
       expect(ActorRdfJoin.overlappingVariables([
         {
@@ -453,7 +479,7 @@ IActorRdfJoinSelectivityOutput
       ]);
     });
 
-    it('should deduplicate the result even if canBeUndef is unequal', () => {
+    it('should deduplicate the result, certainly binding variables any entry certainly binds', () => {
       expect(ActorRdfJoin.joinVariables(DF, [
         {
           state: new MetadataValidationState(),
@@ -475,7 +501,7 @@ IActorRdfJoinSelectivityOutput
         },
       ])).toEqual([
         { variable: DF.variable('a'), canBeUndef: false },
-        { variable: DF.variable('b'), canBeUndef: true },
+        { variable: DF.variable('b'), canBeUndef: false },
         { variable: DF.variable('d'), canBeUndef: false },
       ]);
 
@@ -500,7 +526,7 @@ IActorRdfJoinSelectivityOutput
         },
       ])).toEqual([
         { variable: DF.variable('a'), canBeUndef: false },
-        { variable: DF.variable('b'), canBeUndef: true },
+        { variable: DF.variable('b'), canBeUndef: false },
         { variable: DF.variable('d'), canBeUndef: false },
       ]);
 
@@ -524,8 +550,8 @@ IActorRdfJoinSelectivityOutput
           ],
         },
       ])).toEqual([
-        { variable: DF.variable('a'), canBeUndef: true },
-        { variable: DF.variable('b'), canBeUndef: true },
+        { variable: DF.variable('a'), canBeUndef: false },
+        { variable: DF.variable('b'), canBeUndef: false },
       ]);
     });
 
@@ -568,6 +594,30 @@ IActorRdfJoinSelectivityOutput
         { variable: DF.variable('a'), canBeUndef: false },
         { variable: DF.variable('b'), canBeUndef: false },
         { variable: DF.variable('c'), canBeUndef: true },
+      ]);
+    });
+
+    it('should join as optional, taking whether shared variables can be undefined from the left entry', () => {
+      expect(ActorRdfJoin.joinVariables(DF, [
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 10 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: false },
+            { variable: DF.variable('b'), canBeUndef: true },
+          ],
+        },
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 10 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: true },
+            { variable: DF.variable('b'), canBeUndef: false },
+          ],
+        },
+      ], true)).toEqual([
+        { variable: DF.variable('a'), canBeUndef: false },
+        { variable: DF.variable('b'), canBeUndef: true },
       ]);
     });
   });
@@ -808,6 +858,13 @@ IActorRdfJoinSelectivityOutput
         .toBe(5);
     });
 
+    it('should be undefined for entries that only share a variable one never binds', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        meta(10, 'a'),
+        { ...meta(5, 'a'), variables: [{ variable: DF.variable('a'), canBeUndef: true, termTypes: []}]},
+      ])).toBeUndefined();
+    });
+
     it('should keep the cross product of entries that share nothing with the others', () => {
       expect(ActorRdfJoin.getSharedVariableJoinCardinality([ meta(10, 'a'), meta(5, 'a'), meta(3, 'b') ]))
         .toBe(15);
@@ -893,7 +950,7 @@ IActorRdfJoinSelectivityOutput
       ], action.context, {})).resolves.toEqual({
         state: expect.any(MetadataValidationState),
         cardinality: { type: 'estimate', value: 2 },
-        variables: [{ variable: DF.variable('a'), canBeUndef: true }],
+        variables: [{ variable: DF.variable('a'), canBeUndef: false }],
       });
       await expect(instance.constructResultMetadata([], [
         {

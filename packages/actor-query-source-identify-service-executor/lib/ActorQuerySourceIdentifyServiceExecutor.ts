@@ -4,7 +4,7 @@ import type {
   IActorQuerySourceIdentifyArgs,
 } from '@comunica/bus-query-source-identify';
 import { ActorQuerySourceIdentify } from '@comunica/bus-query-source-identify';
-import { KeysInitQuery } from '@comunica/context-entries';
+import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { ActionContext, failTest, passTestVoidWithSideData } from '@comunica/core';
 import type { ComunicaDataFactory, IServiceExecutor } from '@comunica/types';
@@ -47,7 +47,8 @@ export class ActorQuerySourceIdentifyServiceExecutor extends ActorQuerySourceIde
     return {
       querySource: {
         source: new QuerySourceServiceExecutor(value, serviceExecutor, dataFactory, new AlgebraFactory(dataFactory)),
-        context: action.querySourceUnidentified.context ?? new ActionContext(),
+        context: (action.querySourceUnidentified.context ?? new ActionContext())
+          .set(KeysQueryOperation.unconstrainedBindings, true),
       },
     };
   }

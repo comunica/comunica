@@ -84,6 +84,12 @@ export type MetadataBindings = IMetadata<RDF.Variable> & {
    */
   variables: MetadataVariable[];
 };
+
+/**
+ * The type of a term a variable can be bound to: any but a variable or the default graph.
+ */
+export type BoundTermType = Exclude<RDF.Term['termType'], RDF.Variable['termType'] | RDF.DefaultGraph['termType']>;
+
 export type MetadataVariable = {
   /**
    * The variable.
@@ -94,6 +100,12 @@ export type MetadataVariable = {
    * If this is false, then values for this variable are guaranteed to be defined in the bindingsStream.
    */
   canBeUndef: boolean;
+  /**
+   * The term types this variable can be bound to, where undefined means any term type.
+   * An empty array means that the variable is never bound.
+   * With `canBeUndef` false as well, both hold because there are no solutions, as for VALUES without rows.
+   */
+  termTypes?: BoundTermType[];
   /**
    * The number of distinct values this variable takes in the bindings stream.
    * Only set by sources that can determine it cheaply; the cardinality is the fallback upper bound.

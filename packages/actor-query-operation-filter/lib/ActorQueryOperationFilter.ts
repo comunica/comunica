@@ -1,9 +1,16 @@
+import type { MediatorAnalyzeQueryOperation } from '@comunica/bus-analyze-query-operation';
+import { tightenOutputVariables } from '@comunica/bus-analyze-query-operation';
 import type { MediatorExpressionEvaluatorFactory } from '@comunica/bus-expression-evaluator-factory';
 import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-operation';
 import { ActorQueryOperationTypedMediated } from '@comunica/bus-query-operation';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
-import type { Bindings, IActionContext, IQueryOperationResult } from '@comunica/types';
+import type {
+  Bindings,
+  IActionContext,
+  IQueryOperationResult,
+  IQueryOperationResultBindings,
+} from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 import { bindingsToString } from '@comunica/utils-bindings-factory';
 import { isExpressionError } from '@comunica/utils-expression-evaluator';
@@ -14,11 +21,13 @@ import { getExpressionBoundVariables, getSafeBindings, validateQueryOutput } fro
  * A comunica Filter Sparqlee Query Operation Actor.
  */
 export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<Algebra.Filter> {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
   private readonly mediatorExpressionEvaluatorFactory: MediatorExpressionEvaluatorFactory;
 
   public constructor(args: IActorQueryOperationFilterSparqleeArgs) {
     super(args, Algebra.Types.FILTER);
     this.mediatorExpressionEvaluatorFactory = args.mediatorExpressionEvaluatorFactory;
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   public async testOperation(): Promise<TestResult<IActorTest>> {
@@ -63,8 +72,9 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
 
     // eslint-disable-next-line ts/no-misused-promises
     const bindingsStream = output.bindingsStream.transform<Bindings>({ transform, autoStart: false });
+    // TODO(next major): leave the variables to the analysis, as its mediator becomes required.
     const boundVariables = getExpressionBoundVariables(operation.expression);
-    return {
+    const result: IQueryOperationResultBindings = {
       type: 'bindings',
       bindingsStream,
       metadata: async() => {
@@ -78,9 +88,23 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
         };
       },
     };
+    tightenOutputVariables(
+      this.mediatorAnalyzeQueryOperation,
+      result,
+      operation,
+      context,
+      [{ operation: operation.input, output }],
+    );
+    return result;
   }
 }
 
 export interface IActorQueryOperationFilterSparqleeArgs extends IActorQueryOperationTypedMediatedArgs {
   mediatorExpressionEvaluatorFactory: MediatorExpressionEvaluatorFactory;
+  /**
+   * The mediator over the analyze query operation bus, to tighten the variables of the output with,
+   * analyzing the operation from the variables of its inputs. Without it, the output keeps its runtime variables.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

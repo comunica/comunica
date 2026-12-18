@@ -466,7 +466,7 @@ IActorRdfJoinSelectivityOutput
           ]),
         ];
         expect((await output.metadata()).variables).toEqual([
-          { variable: DF.variable('a'), canBeUndef: true },
+          { variable: DF.variable('a'), canBeUndef: false },
           { variable: DF.variable('b'), canBeUndef: false },
           { variable: DF.variable('c'), canBeUndef: false },
         ]);

@@ -1,7 +1,7 @@
 import { ActionContext, Bus } from '@comunica/core';
 import type { IActionContext, IJoinEntryWithMetadata, IQuerySourceWrapper } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
-import { AlgebraFactory } from '@comunica/utils-algebra';
+import { AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
 import { assignOperationSource } from '@comunica/utils-query-operation';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorRdfJoinEntriesSortFreeVariables } from '../lib/ActorRdfJoinEntriesSortFreeVariables';
@@ -32,7 +32,14 @@ function entry(
   operationModified?: boolean,
   cardinality = Number.POSITIVE_INFINITY,
 ): IJoinEntryWithMetadata {
-  return <any> { operation, operationModified, metadata: { cardinality: { type: 'estimate', value: cardinality }}};
+  return <any> {
+    operation,
+    operationModified,
+    metadata: {
+      cardinality: { type: 'estimate', value: cardinality },
+      variables: algebraUtils.inScopeVariables(operation).map(variable => ({ variable, canBeUndef: false })),
+    },
+  };
 }
 
 function overSources(operation: Algebra.Operation): Algebra.Union {
@@ -105,6 +112,18 @@ describe('ActorRdfJoinEntriesSortFreeVariables', () => {
         .toEqual({ entries: [ evaluated, related, unrelated ]});
     });
 
+    it('should only consider certainly bound variables as constants in patterns', async() => {
+      const evaluated = entry(AF.createJoin([ pattern('?a', 'p', '?b') ]), true);
+      evaluated.metadata.variables = [
+        { variable: v('a'), canBeUndef: false },
+        { variable: v('b'), canBeUndef: true },
+      ];
+      const possiblyBound = entry(assignOperationSource(pattern('?b', '?q', '?d'), sourceA));
+      const certainlyBound = entry(assignOperationSource(pattern('?a', '?q', '?e'), sourceA));
+      await expect(actor.run({ entries: [ possiblyBound, certainlyBound, evaluated ], context })).resolves
+        .toEqual({ entries: [ evaluated, certainlyBound, possiblyBound ]});
+    });
+
     it('should prefer stars over other groups with equally selective patterns', async() => {
       const chain = entry(assignOperationSource(AF.createJoin([
         pattern('?enzyme', 'type', 'Enzyme'),
@@ -167,6 +186,14 @@ describe('ActorRdfJoinEntriesSortFreeVariables', () => {
       expect(A.compareCosts([ 0, 1 ], [ 0, 1 ])).toBe(0);
       expect(A.compareCosts([ 0, 1 ], [ 0, 2 ])).toBeLessThan(0);
       expect(A.compareCosts([ 1, 0 ], [ 0, 2 ])).toBeGreaterThan(0);
+    });
+  });
+
+  describe('addVariables', () => {
+    it('should add the in-scope variables of an operation', () => {
+      const variables = new Set([ 'x' ]);
+      A.addVariables(pattern('?s', 'p', '?o'), variables);
+      expect(variables).toEqual(new Set([ 'x', 's', 'o' ]));
     });
   });
 

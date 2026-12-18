@@ -14,6 +14,7 @@ import {
   getMockEEActionContext,
   getMockMediatorExpressionEvaluatorFactory,
 } from '@comunica/utils-jest';
+import { getSafeBindings } from '@comunica/utils-query-operation';
 import arrayifyStream from 'arrayify-stream';
 import { ArrayIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
@@ -126,6 +127,34 @@ describe('ActorQueryOperationExtend', () => {
       await expect(actor.run(op, undefined)).rejects.toThrow(
         `No actors are able to reply to a message`,
       );
+    });
+
+    it('should tighten the variables of its output with the analysis of its inputs', async() => {
+      const mediatorQueryOperationUndef: any = {
+        mediate: async() => ({
+          type: 'bindings',
+          bindingsStream: new ArrayIterator([], { autoStart: false }),
+          metadata: async() => ({
+            cardinality: { type: 'exact', value: 0 },
+            variables: [{ variable: DF.variable('a'), canBeUndef: true }],
+          }),
+        }),
+      };
+      const mediatorAnalyzeQueryOperation: any = {
+        mediate: jest.fn(async() => ({ value: [{ variable: DF.variable('a'), canBeUndef: false }]})),
+      };
+      actor = new ActorQueryOperationExtend({
+        name: 'actor',
+        bus,
+        mediatorQueryOperation: mediatorQueryOperationUndef,
+        mediatorExpressionEvaluatorFactory,
+        mediatorAnalyzeQueryOperation,
+      });
+      const operation = example(defaultExpression);
+      const output = getSafeBindings(await actor.run(<any> { operation, context }, undefined));
+      expect((await output.metadata()).variables[0]).toEqual({ variable: DF.variable('a'), canBeUndef: false });
+      expect([ ...mediatorAnalyzeQueryOperation.mediate.mock.calls[0][0].inputValues.keys() ])
+        .toEqual([ operation.input ]);
     });
 
     it('should run', async() => {

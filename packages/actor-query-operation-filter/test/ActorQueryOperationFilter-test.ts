@@ -21,6 +21,7 @@ import {
   getMockEEActionContext,
   getMockMediatorExpressionEvaluatorFactory,
 } from '@comunica/utils-jest';
+import { getSafeBindings } from '@comunica/utils-query-operation';
 import { toAlgebra } from '@traqula/algebra-sparql-1-2';
 import { Parser } from '@traqula/parser-sparql-1-2';
 import { ArrayIterator } from 'asynciterator';
@@ -139,6 +140,36 @@ describe('ActorQueryOperationFilter', () => {
     it('should not test on non-filter', async() => {
       const op: any = { operation: { type: 'some-other-type' }};
       await expect(actor.test(op)).resolves.toFailTest(`Actor actor only supports filter operations, but got some-other-type`);
+    });
+
+    it('should tighten the variables of its output with the analysis of its inputs', async() => {
+      const mediatorQueryOperationUndef: any = {
+        mediate: async() => ({
+          type: 'bindings',
+          bindingsStream: new ArrayIterator([], { autoStart: false }),
+          metadata: async() => ({
+            cardinality: { type: 'exact', value: 0 },
+            variables: [{ variable: DF.variable('a'), canBeUndef: true }],
+          }),
+        }),
+      };
+      const mediatorAnalyzeQueryOperation: any = {
+        mediate: jest.fn(async() => ({ value: [{ variable: DF.variable('a'), canBeUndef: false }]})),
+      };
+      actor = new ActorQueryOperationFilter({
+        name: 'actor',
+        bus,
+        mediatorQueryOperation: mediatorQueryOperationUndef,
+        mediatorExpressionEvaluatorFactory,
+        mediatorAnalyzeQueryOperation,
+      });
+      const operation = AF.createFilter(AF.createBgp([]), truthyExpression);
+      const output = getSafeBindings(await actor.run({ operation, context }, undefined));
+      await expect(output.metadata()).resolves.toMatchObject({
+        variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+      });
+      expect([ ...mediatorAnalyzeQueryOperation.mediate.mock.calls[0][0].inputValues.keys() ])
+        .toEqual([ operation.input ]);
     });
 
     it('should return the full stream for a truthy filter', async() => {

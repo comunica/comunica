@@ -49,6 +49,7 @@ After installing, this package can be added to your engine's configuration as fo
 * `mediatorJoinEntriesSort`: A mediator over the [RDF Join Entries Sort bus](https://github.com/comunica/comunica/tree/master/packages/bus-rdf-join-entries-sort).
 * `mediatorQueryOperation`: A mediator over the [Query Operation bus](https://github.com/comunica/comunica/tree/master/packages/bus-query-operation).
 * `mediatorMergeBindingsContext`: A mediator over the [Merge Bindings Context bus](https://github.com/comunica/comunica/tree/master/packages/bus-merge-bindings-context).
+* `mediatorAnalyzeQueryOperation`: An optional mediator over the [Analyze Query Operation bus](https://github.com/comunica/comunica/tree/master/packages/bus-analyze-query-operation), to analyze the variables of operations with, instead of their syntax.
 * `bindOrder`: The order in which elements should be bound. _(defaults to `depth-first`, but can also be `breadth-first`)_
 * `selectivityModifier`: Multiplier for selectivity values. _(defaults to `0.0001`)_
 * `reuseBindingsMax`: The max bindings of a bound operation to keep. 0 disables reuse. _(defaults to `1000`)_

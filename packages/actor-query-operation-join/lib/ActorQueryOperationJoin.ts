@@ -1,3 +1,5 @@
+import type { MediatorAnalyzeQueryOperation } from '@comunica/bus-analyze-query-operation';
+import { tightenOutputVariables } from '@comunica/bus-analyze-query-operation';
 import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-operation';
 import {
   ActorQueryOperationTypedMediated,
@@ -24,11 +26,13 @@ import { DataFactory } from 'rdf-data-factory';
  * A comunica Join Query Operation Actor.
  */
 export class ActorQueryOperationJoin extends ActorQueryOperationTypedMediated<Algebra.Join> {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
   public readonly mediatorJoin: MediatorRdfJoin;
 
   public constructor(args: IActorQueryOperationJoinArgs) {
     super(args, Algebra.Types.JOIN);
     this.mediatorJoin = args.mediatorJoin;
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   public async testOperation(_operation: Algebra.Join, _context: IActionContext): Promise<TestResult<IActorTest>> {
@@ -85,7 +89,9 @@ export class ActorQueryOperationJoin extends ActorQueryOperationTypedMediated<Al
       };
     }
 
-    return this.mediatorJoin.mediate({ type: 'inner', entries, context });
+    const output = await this.mediatorJoin.mediate({ type: 'inner', entries, context });
+    tightenOutputVariables(this.mediatorAnalyzeQueryOperation, output, operationOriginal, context, entries);
+    return output;
   }
 }
 
@@ -94,4 +100,10 @@ export interface IActorQueryOperationJoinArgs extends IActorQueryOperationTypedM
    * A mediator for joining Bindings streams
    */
   mediatorJoin: MediatorRdfJoin;
+  /**
+   * The mediator over the analyze query operation bus, to tighten the variables of the output with,
+   * analyzing the operation from the variables of its inputs. Without it, the output keeps its runtime variables.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

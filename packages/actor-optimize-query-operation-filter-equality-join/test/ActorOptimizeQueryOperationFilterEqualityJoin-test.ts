@@ -2,7 +2,7 @@ import { KeysInitQuery } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
 import type { IActionContext } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
-import { AlgebraFactory } from '@comunica/utils-algebra';
+import { AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
 import { assignOperationSource } from '@comunica/utils-query-operation';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorOptimizeQueryOperationFilterEqualityJoin } from '../lib';
@@ -34,6 +34,16 @@ function bindKey(operation: Algebra.Operation, key: number, expression: Algebra.
 
 function strEquals(left: string, right: string): Algebra.Expression {
   return AF.createOperatorExpression('=', [ str(left), str(right) ]);
+}
+
+function analysisMediator(analyzed: Algebra.Operation, variableNames: string[]): any {
+  return {
+    mediate: async({ operation }: { operation: Algebra.Operation }) => ({
+      value: algebraUtils.areOperationsEqual(operation, analyzed) ?
+        variableNames.map(name => ({ variable: DF.variable(name), canBeUndef: false })) :
+        undefined,
+    }),
+  };
 }
 
 describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
@@ -240,5 +250,70 @@ describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
       );
       await expect(optimize(operation)).resolves.toEqual(operation);
     });
+  });
+
+  it('joins entries that share a variable the analysis mediator finds one of them not to bind', async() => {
+    const left = pattern('a', 'x');
+    const right = pattern('a', 'y');
+    const expression = strEquals('x', 'y');
+    actor = new ActorOptimizeQueryOperationFilterEqualityJoin({
+      name: 'actor',
+      bus,
+      mediatorAnalyzeQueryOperation: analysisMediator(right, [ 'y' ]),
+    });
+    await expect(optimize(AF.createFilter(AF.createJoin([ left, right ]), expression))).resolves.toEqual(
+      AF.createProject(
+        AF.createFilter(AF.createJoin([
+          bindKey(left, 0, str('x')),
+          bindKey(right, 0, str('y')),
+        ], false), expression),
+        [ DF.variable('a'), DF.variable('x'), DF.variable('y') ],
+      ),
+    );
+  });
+
+  it('joins on the in-scope variables when called without a lookup', () => {
+    const operation = AF.createFilter(AF.createJoin([ pattern('a', 'x'), pattern('a', 'y') ]), strEquals('x', 'y'));
+    expect(ActorOptimizeQueryOperationFilterEqualityJoin
+      .joinOnEqualities(operation, AF, () => DF.variable('key'))).toBe(operation);
+  });
+
+  it('keeps a filter that is not over a join when called directly', () => {
+    const operation = AF.createFilter(pattern('a', 'x'), strEquals('x', 'y'));
+    expect(ActorOptimizeQueryOperationFilterEqualityJoin
+      .joinOnEqualities(operation, AF, () => DF.variable('key'))).toBe(operation);
+  });
+
+  it('finds the first entry that may bind all variables of an expression with the deprecated method', () => {
+    expect(ActorOptimizeQueryOperationFilterEqualityJoin
+      .getEntryIndex([ new Set([ 'y' ]), new Set([ 'x' ]), new Set([ 'x' ]) ], str('x'))).toBe(1);
+    expect(ActorOptimizeQueryOperationFilterEqualityJoin
+      .getEntryIndex([ new Set([ 'x' ]) ], AF.createTermExpression(DF.literal('a')))).toBe(-1);
+  });
+
+  it('finds the entry for an expression only if it sees the values of the join', () => {
+    const expression = str('x');
+    expect(ActorOptimizeQueryOperationFilterEqualityJoin.getSeeingEntryIndex([
+      { possible: new Set([ 'x' ]), certain: new Set() },
+      { possible: new Set([ 'x' ]), certain: new Set() },
+    ], expression)).toBe(-1);
+    expect(ActorOptimizeQueryOperationFilterEqualityJoin.getSeeingEntryIndex([
+      { possible: new Set([ 'x' ]), certain: new Set() },
+      { possible: new Set([ 'x' ]), certain: new Set([ 'x' ]) },
+    ], expression)).toBe(1);
+  });
+
+  it('does not bind a key in an entry that may leave the variable unbound for other entries to bind', async() => {
+    const optional = AF.createLeftJoin(pattern('c', 'd'), pattern('d', 'x'));
+    const operation = AF
+      .createFilter(AF.createJoin([ optional, pattern('a', 'x'), pattern('b', 'y') ]), strEquals('x', 'y'));
+    await expect(optimize(operation)).resolves.toEqual(AF.createProject(
+      AF.createFilter(AF.createJoin([
+        optional,
+        bindKey(pattern('a', 'x'), 0, str('x')),
+        bindKey(pattern('b', 'y'), 0, str('y')),
+      ], false), strEquals('x', 'y')),
+      [ DF.variable('c'), DF.variable('d'), DF.variable('x'), DF.variable('a'), DF.variable('b'), DF.variable('y') ],
+    ));
   });
 });

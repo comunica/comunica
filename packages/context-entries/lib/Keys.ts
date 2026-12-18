@@ -440,6 +440,11 @@ export const KeysQueryOperation = {
    */
   silent: new ActionContextKey<boolean>('@comunica/bus-query-operation:silent'),
   /**
+   * Flag on a query source context indicating that this source can yield any bindings for an operation,
+   * regardless of its semantics, such as a custom SERVICE executor.
+   */
+  unconstrainedBindings: new ActionContextKey<boolean>('@comunica/bus-query-operation:unconstrainedBindings'),
+  /**
    * An internal context entry to mark that a property path with arbitrary length and a distinct key is being processed.
    */
   isPathArbitraryLengthDistinctKey: new ActionContextKey<boolean>(

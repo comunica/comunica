@@ -89,6 +89,7 @@
     "test:docker": "./test/docker.sh"
   },
   "dependencies": {
+    "@comunica/actor-analyze-query-operation-variables": "^5.6.0",
     "@comunica/actor-bindings-aggregator-factory-average": "^5.6.0",
     "@comunica/actor-bindings-aggregator-factory-count": "^5.6.0",
     "@comunica/actor-bindings-aggregator-factory-extensions": "^5.6.0",
@@ -350,6 +351,7 @@
     "@comunica/actor-rdf-update-quads-rdfjs-store": "^5.6.0",
     "@comunica/actor-term-comparator-factory-expression-evaluator": "^5.6.0",
     "@comunica/actor-warmup-queries-sampled": "^5.6.0",
+    "@comunica/bus-analyze-query-operation": "^5.6.0",
     "@comunica/bus-function-factory": "^5.6.0",
     "@comunica/bus-http-invalidate": "^5.6.0",
     "@comunica/bus-query-operation": "^5.6.0",
@@ -362,6 +364,7 @@
     "@comunica/mediator-join-coefficients-fixed": "^5.6.0",
     "@comunica/mediator-number": "^5.6.0",
     "@comunica/mediator-race": "^5.6.0",
+    "@comunica/mediator-ranked": "^5.6.0",
     "@comunica/runner": "^5.6.0",
     "@comunica/runner-cli": "^5.6.0",
     "@comunica/types": "^5.6.0",

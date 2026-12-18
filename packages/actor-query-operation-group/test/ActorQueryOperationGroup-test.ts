@@ -30,6 +30,7 @@ import {
   getMockEEActionContext,
   getMockEEFactory,
 } from '@comunica/utils-jest';
+import { getSafeBindings } from '@comunica/utils-query-operation';
 import arrayifyStream from 'arrayify-stream';
 import { ArrayIterator, BufferedIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
@@ -320,6 +321,37 @@ describe('ActorQueryOperationGroup', () => {
     it('should test on group', async() => {
       const { actor, op } = constructCase({});
       await expect(actor.test(op)).resolves.toPassTestVoid();
+    });
+
+    it('should tighten the variables of its output with the analysis of its inputs', async() => {
+      const mediatorQueryOperationUndef: any = {
+        mediate: async() => ({
+          type: 'bindings',
+          bindingsStream: new ArrayIterator([], { autoStart: false }),
+          metadata: async() => ({
+            cardinality: { type: 'exact', value: 0 },
+            variables: [{ variable: DF.variable('a'), canBeUndef: true }],
+          }),
+        }),
+      };
+      const mediatorAnalyzeQueryOperation: any = {
+        mediate: jest.fn(async() => ({ value: [{ variable: DF.variable('a'), canBeUndef: false }]})),
+      };
+      const actor = new ActorQueryOperationGroup({
+        name: 'actor',
+        bus,
+        mediatorQueryOperation: mediatorQueryOperationUndef,
+        mediatorMergeBindingsContext,
+        mediatorBindingsAggregatorFactory,
+        mediatorAnalyzeQueryOperation,
+      });
+      const operation = AF.createGroup(AF.createBgp([]), [ DF.variable('a') ], []);
+      const output = getSafeBindings(await actor.run({ operation, context }, undefined));
+      await expect(output.metadata()).resolves.toMatchObject({
+        variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+      });
+      expect([ ...mediatorAnalyzeQueryOperation.mediate.mock.calls[0][0].inputValues.keys() ])
+        .toEqual([ operation.input ]);
     });
 
     describe('for a count of all bindings without grouping', () => {

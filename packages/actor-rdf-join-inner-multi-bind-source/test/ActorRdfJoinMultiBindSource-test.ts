@@ -1,3 +1,5 @@
+import type { OperationVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import { operationVariableNames } from '@comunica/bus-analyze-query-operation';
 import type { IActionRdfJoin } from '@comunica/bus-rdf-join';
 import type { IActionRdfJoinEntriesSort, MediatorRdfJoinEntriesSort } from '@comunica/bus-rdf-join-entries-sort';
 import type { MediatorRdfJoinSelectivity } from '@comunica/bus-rdf-join-selectivity';
@@ -853,13 +855,18 @@ describe('ActorRdfJoinMultiBindSource', () => {
         };
       });
 
-      function queryTarget(bindings: RDF.Bindings[], metadataTarget: any): AsyncIterator<RDF.Bindings> {
+      function queryTarget(
+        bindings: RDF.Bindings[],
+        metadataTarget: any,
+        variableNamesOf?: OperationVariableNamesLookup,
+      ): AsyncIterator<RDF.Bindings> {
         return ActorRdfJoinMultiBindSource.queryTarget(
           { sourceWrapper: sourceRecording, operation },
           new ArrayIterator<RDF.Bindings>(bindings, { autoStart: false }),
           metadataTarget,
           context,
           DF,
+          variableNamesOf,
         );
       }
 
@@ -988,6 +995,42 @@ describe('ActorRdfJoinMultiBindSource', () => {
         ];
         await expect(queryTarget(bindings, metadata)).toEqualBindingsStream([]);
         expect(sourceRecording.source.queryBindings).not.toHaveBeenCalled();
+      });
+
+      it('takes the variables of the operation from the analysis', async() => {
+        const variableNamesOf = () => operationVariableNames([{ variable: DF.variable('a'), canBeUndef: false }]);
+        const bindings = [
+          BF.bindings([
+            [ DF.variable('a'), DF.namedNode('ex:a1') ],
+            [ DF.variable('c'), DF.blankNode('c') ],
+          ]),
+        ];
+        await expect(queryTarget(bindings, metadata, variableNamesOf).toArray()).resolves.toHaveLength(1);
+        expect(sourceRecording.source.queryBindings).toHaveBeenCalledTimes(1);
+      });
+
+      it('passes blank nodes of variables the operation may leave unbound as IRIs', async() => {
+        const variableNamesOf = () => operationVariableNames([
+          { variable: DF.variable('a'), canBeUndef: false },
+          { variable: DF.variable('c'), canBeUndef: true },
+        ]);
+        const bindings = [
+          BF.bindings([
+            [ DF.variable('a'), DF.namedNode('ex:a1') ],
+            [ DF.variable('c'), DF.blankNode('c') ],
+          ]),
+        ];
+        const metadataAc: any = { variables: [
+          { variable: DF.variable('a'), canBeUndef: false },
+          { variable: DF.variable('c'), canBeUndef: false },
+        ]};
+        await expect(queryTarget(bindings, metadataAc, variableNamesOf).toArray()).resolves.toHaveLength(1);
+        expect(calls).toEqual([[
+          BF.bindings([
+            [ DF.variable('a'), DF.namedNode('ex:a1') ],
+            [ DF.variable('c'), DF.namedNode(`${ActorRdfJoinMultiBindSource.BLANK_NODE_IRI_PREFIX}0`) ],
+          ]),
+        ]]);
       });
     });
 

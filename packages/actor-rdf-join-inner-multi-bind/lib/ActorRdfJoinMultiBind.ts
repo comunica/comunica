@@ -1,3 +1,8 @@
+import type {
+  MediatorAnalyzeQueryOperation,
+  OperationVariableNamesLookup,
+} from '@comunica/bus-analyze-query-operation';
+import { analyzeVariableNamesWithin, createSyntacticVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
 import type { MediatorMergeBindingsContext } from '@comunica/bus-merge-bindings-context';
 import type { MediatorQueryOperation } from '@comunica/bus-query-operation';
 import type {
@@ -16,10 +21,11 @@ import type {
   Bindings,
   BindingsStream,
   ComunicaDataFactory,
+  IActionContext,
   IJoinEntryWithMetadata,
   IQueryOperationResultBindings,
 } from '@comunica/types';
-import { AlgebraFactory, Algebra, algebraUtils, inScopeVariables } from '@comunica/utils-algebra';
+import { AlgebraFactory, Algebra, algebraUtils } from '@comunica/utils-algebra';
 import { BindingsFactory, bindingsToString } from '@comunica/utils-bindings-factory';
 import {
   getExpressionVariables,
@@ -54,6 +60,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
   public readonly mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
   public readonly mediatorQueryOperation: MediatorQueryOperation;
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 
   public constructor(args: IActorRdfJoinMultiBindArgs) {
     super(args, {
@@ -72,6 +79,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     this.mediatorJoinEntriesSort = args.mediatorJoinEntriesSort;
     this.mediatorQueryOperation = args.mediatorQueryOperation;
     this.mediatorMergeBindingsContext = args.mediatorMergeBindingsContext;
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   /**
@@ -305,7 +313,43 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     };
   }
 
-  public static canBindWithOperation(operation: Algebra.Operation, boundVariables?: RDF.Variable[]): boolean {
+  /**
+   * Check if bindings of the given variables can be bound into the given operation,
+   * first by the syntax of the operation, then by the variables analysis if there is a mediator for it.
+   * @param mediator The mediator over the analyze query operation bus, if any.
+   * @param operation The operation to bind into.
+   * @param boundVariables The variables of the bindings.
+   * @param context The action context.
+   * @return If either check allows binding.
+   */
+  public static async canBindWithAnalyzedOperation(
+    mediator: MediatorAnalyzeQueryOperation | undefined,
+    operation: Algebra.Operation,
+    boundVariables: RDF.Variable[],
+    context: IActionContext,
+  ): Promise<boolean> {
+    return ActorRdfJoinMultiBind.canBindWithOperation(operation, boundVariables) || (mediator !== undefined &&
+      ActorRdfJoinMultiBind.canBindWithOperation(
+        operation,
+        boundVariables,
+        await analyzeVariableNamesWithin(mediator, operation, context),
+      ));
+  }
+
+  /**
+   * Check if bindings of the given variables can be bound into the given operation:
+   * it may not contain extends or groups, nor left joins, minuses or filters whose results binding would change.
+   * TODO(next major): make `variableNamesOf` mandatory.
+   * @param operation The operation to bind into.
+   * @param boundVariables The variables of the bindings.
+   * @param variableNamesOf Gives the variable names of each operation within the given one.
+   * @return If binding is allowed.
+   */
+  public static canBindWithOperation(
+    operation: Algebra.Operation,
+    boundVariables?: RDF.Variable[],
+    variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
+  ): boolean {
     let valid = true;
     const boundVarNames = boundVariables ? boundVariables.map(v => v.value) : [];
 
@@ -326,14 +370,10 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
             return { shortcut: false };
           }
 
-          const leftOp = op.input[0];
-          const rightOp = op.input[1];
-
-          const leftVars = new Set(inScopeVariables(leftOp).map(v => v.value));
-          const rightVars = inScopeVariables(rightOp).map(v => v.value);
-
-          const conflict = rightVars.some(v => !leftVars.has(v) && boundVarNames.includes(v));
-          if (conflict) {
+          // Binding a variable the left side does not bind in every solution changes which right solutions match
+          const rightNames = ActorRdfJoinMultiBind.getLeftJoinRightVariableNames(op, variableNamesOf);
+          const leftCertainNames = variableNamesOf(op.input[0]).certain;
+          if (!rightNames || boundVarNames.some(name => !leftCertainNames.has(name) && rightNames.has(name))) {
             valid = false;
             return { shortcut: true };
           }
@@ -347,10 +387,9 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
             return { shortcut: false };
           }
 
-          const rightOp = op.input[1];
-          const rightVars = inScopeVariables(rightOp).map(v => v.value);
-
-          const conflict = rightVars.some(v => boundVarNames.includes(v));
+          // Binding a variable the right side may bind changes which left solutions it removes
+          const rightNames = variableNamesOf(op.input[1]).possible;
+          const conflict = boundVarNames.some(name => rightNames.has(name));
           if (conflict) {
             valid = false;
             return { shortcut: true };
@@ -366,7 +405,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
           }
           // Also bind if the source operation is wrapped with a local FILTER
           if (!boundVariables || !(getOperationSource(op) ?? getOperationSource(op.input)) ||
-            ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(op, boundVarNames)) {
+            ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(op, boundVarNames, variableNamesOf)) {
             valid = false;
             return { shortcut: true };
           }
@@ -389,12 +428,44 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
   }
 
   /**
+   * The names of the variables the right side of a left join uses: those it may bind, those of the expression,
+   * and those of a hoisted filter.
+   * @param leftJoin A left join.
+   * @param variableNamesOf Gives the variable names of the right side.
+   * @return The names, or undefined if an expression is of an unknown type.
+   */
+  private static getLeftJoinRightVariableNames(
+    leftJoin: Algebra.LeftJoin,
+    variableNamesOf: OperationVariableNamesLookup,
+  ): Set<string> | undefined {
+    const rightOperation = leftJoin.input[1];
+    try {
+      const expressionVariables = [
+        ...leftJoin.expression ? getExpressionVariables(leftJoin.expression) : [],
+        ...algebraUtils.isKnownOperation(rightOperation, Algebra.Types.FILTER) &&
+          rightOperation.metadata?.isHoistedLeftJoinFilter ?
+          getExpressionVariables(rightOperation.expression) :
+            [],
+      ];
+      return new Set([ ...variableNamesOf(rightOperation).possible, ...expressionVariables.map(({ value }) => value) ]);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
    * Check if the expression of the given FILTER uses any of the given variables
-   * that are not in scope of the FILTER's input.
+   * that the FILTER's input does not bind in every solution.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param filter A FILTER operation.
    * @param variableNames Variable names.
+   * @param variableNamesOf Gives the variable names of the FILTER's input.
    */
-  public static filterUsesOutOfScopeVariables(filter: Algebra.Filter, variableNames: string[]): boolean {
+  public static filterUsesOutOfScopeVariables(
+    filter: Algebra.Filter,
+    variableNames: string[],
+    variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
+  ): boolean {
     let expressionVariables: RDF.Variable[];
     try {
       expressionVariables = getExpressionVariables(filter.expression);
@@ -402,7 +473,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
       // Unknown expression types are considered unsafe
       return true;
     }
-    const inputVariableNames = new Set(inScopeVariables(filter.input).map(variable => variable.value));
+    const inputVariableNames = variableNamesOf(filter.input).certain;
     return expressionVariables
       .some(variable => variableNames.includes(variable.value) && !inputVariableNames.has(variable.value));
   }
@@ -447,10 +518,17 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     remainingRequestInitialTimes.splice(0, 1);
     remainingRequestItemTimes.splice(0, 1);
 
-    // Reject binding on some operation types
+    // Reject binding into operations whose results change when the variables are bound beforehand:
+    // extends, groups, and left joins, minuses or filters that may see them unbound, e.g. from a UNION branch
     const boundVariables = metadatas[0].variables.map(variable => variable.variable);
-    if (remainingEntries
-      .some(entry => !ActorRdfJoinMultiBind.canBindWithOperation(entry.operation, boundVariables))) {
+    const canBindEntries = await Promise.all(remainingEntries.map(entry => ActorRdfJoinMultiBind
+      .canBindWithAnalyzedOperation(
+        this.mediatorAnalyzeQueryOperation,
+        entry.operation,
+        boundVariables,
+        action.context,
+      )));
+    if (canBindEntries.includes(false)) {
       return failTest(`Actor ${this.name} can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations`);
     }
 
@@ -582,6 +660,12 @@ export interface IActorRdfJoinMultiBindArgs extends IActorRdfJoinArgs<IActorRdfJ
    * A mediator for creating binding context merge handlers
    */
   mediatorMergeBindingsContext: MediatorMergeBindingsContext;
+  /**
+   * The mediator over the analyze query operation bus, to analyze the variables of operations with.
+   * Without it, the variables are taken from the syntax of operations.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }
 
 export type BindOrder = 'depth-first' | 'breadth-first';

@@ -1,4 +1,14 @@
 import type {
+  IOperationVariableNames,
+  MediatorAnalyzeQueryOperation,
+  OperationVariableNamesLookup,
+} from '@comunica/bus-analyze-query-operation';
+import {
+  analyzeVariableNamesOf,
+  createSyntacticVariableNamesLookup,
+  seeJoinValues,
+} from '@comunica/bus-analyze-query-operation';
+import type {
   IActionOptimizeQueryOperation,
   IActorOptimizeQueryOperationOutput,
   IActorOptimizeQueryOperationArgs,
@@ -8,7 +18,14 @@ import { KeysInitQuery } from '@comunica/context-entries';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
 import type { ComunicaDataFactory } from '@comunica/types';
-import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, isKnownSubType } from '@comunica/utils-algebra';
+import {
+  Algebra,
+  AlgebraFactory,
+  algebraTransformer,
+  algebraUtils,
+  isKnownOperation,
+  isKnownSubType,
+} from '@comunica/utils-algebra';
 import { getExpressionVariables, getOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 
@@ -22,8 +39,11 @@ import type * as RDF from '@rdfjs/types';
 export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimizeQueryOperation {
   public static readonly KEY_VARIABLE_PREFIX = '__comunica_join_key_';
 
-  public constructor(args: IActorOptimizeQueryOperationArgs) {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
+
+  public constructor(args: IActorOptimizeQueryOperationFilterEqualityJoinArgs) {
     super(args);
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   public async test(_action: IActionOptimizeQueryOperation): Promise<TestResult<IActorTest>> {
@@ -48,10 +68,17 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
       return dataFactory.variable(name);
     };
 
-    const operation = algebraUtils.mapOperation(action.operation, {
+    const operation = await algebraTransformer().transformNodeAsync(action.operation, {
       [Algebra.Types.FILTER]: {
-        transform: (filter: Algebra.Filter) => ActorOptimizeQueryOperationFilterEqualityJoin
-          .joinOnEqualities(filter, algebraFactory, createKeyVariable),
+        transform: async(filter: Algebra.Filter) => ActorOptimizeQueryOperationFilterEqualityJoin
+          .isRewritable(filter) ?
+          ActorOptimizeQueryOperationFilterEqualityJoin.joinOnEqualities(
+            filter,
+            algebraFactory,
+            createKeyVariable,
+            await analyzeVariableNamesOf(this.mediatorAnalyzeQueryOperation, filter.input.input, action.context),
+          ) :
+          filter,
       },
     });
     return { operation, context: action.context };
@@ -60,25 +87,29 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
   /**
    * Rewrite a filter over a join, so that the join entries that are only related via equalities in the filter
    * are joined on these equalities.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param filter A filter operation.
    * @param algebraFactory An algebra factory.
    * @param createKeyVariable A function that returns a new variable.
+   * @param variableNamesOf Gives the variable names of each entry of the join below the filter.
    * @return The rewritten operation, or the given filter if it can not be rewritten.
    */
   public static joinOnEqualities(
     filter: Algebra.Filter,
     algebraFactory: AlgebraFactory,
     createKeyVariable: () => RDF.Variable,
+    variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
   ): Algebra.Operation {
-    // Bind joins can be applied on filters of a left join or of a source, but not on extends, so these are kept
-    if (!isKnownOperation(filter.input, Algebra.Types.JOIN) || filter.metadata?.isHoistedLeftJoinFilter ||
-      getOperationSource(filter)) {
+    if (!ActorOptimizeQueryOperationFilterEqualityJoin.isRewritable(filter)) {
       return filter;
     }
 
     const entries = [ ...filter.input.input ];
-    const entryVariables = entries.map(entry => new Set(algebraUtils.inScopeVariables(entry)
-      .map(variable => variable.value)));
+    // Copied, as bound keys are added
+    const entryNames = entries.map((entry) => {
+      const { possible, certain } = variableNamesOf(entry);
+      return { possible: new Set(possible), certain: new Set(certain) };
+    });
 
     // Group the entries that are joined with each other via shared variables
     const groups = entries.map((_, i) => i);
@@ -91,7 +122,7 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
     };
     for (let i = 0; i < entries.length; i++) {
       for (let j = i + 1; j < entries.length; j++) {
-        if ([ ...entryVariables[i] ].some(variable => entryVariables[j].has(variable))) {
+        if ([ ...entryNames[i].possible ].some(variable => entryNames[j].possible.has(variable))) {
           mergeGroups(groups[i], groups[j]);
         }
       }
@@ -100,16 +131,18 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
     // Join the groups that are only related via an equality on a key
     let modified = false;
     for (const [ left, right ] of ActorOptimizeQueryOperationFilterEqualityJoin.getKeyEqualities(filter.expression)) {
-      const leftIndex = ActorOptimizeQueryOperationFilterEqualityJoin.getEntryIndex(entryVariables, left);
-      const rightIndex = ActorOptimizeQueryOperationFilterEqualityJoin.getEntryIndex(entryVariables, right);
+      const leftIndex = ActorOptimizeQueryOperationFilterEqualityJoin.getSeeingEntryIndex(entryNames, left);
+      const rightIndex = ActorOptimizeQueryOperationFilterEqualityJoin.getSeeingEntryIndex(entryNames, right);
       if (leftIndex >= 0 && rightIndex >= 0 && groups[leftIndex] !== groups[rightIndex]) {
         const key = createKeyVariable();
         entries[leftIndex] = ActorOptimizeQueryOperationFilterEqualityJoin
           .bindKey(entries[leftIndex], key, left, algebraFactory);
         entries[rightIndex] = ActorOptimizeQueryOperationFilterEqualityJoin
           .bindKey(entries[rightIndex], key, right, algebraFactory);
-        entryVariables[leftIndex].add(key.value);
-        entryVariables[rightIndex].add(key.value);
+        for (const index of [ leftIndex, rightIndex ]) {
+          entryNames[index].possible.add(key.value);
+          entryNames[index].certain.add(key.value);
+        }
         mergeGroups(groups[leftIndex], groups[rightIndex]);
         modified = true;
       }
@@ -165,10 +198,13 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
   }
 
   /**
-   * Find the join entry that binds all variables of an expression.
-   * @param entryVariables The names of the variables of each join entry.
+   * Find the join entry that binds all variables of an expression to the same values as the join,
+   * so the expression can be bound within that entry.
+   * @param entryVariables The names of the variables each join entry may bind.
    * @param expression An expression.
    * @return The index of the entry, or -1 if no single entry binds all variables, or the expression has none.
+   * @deprecated Use `getSeeingEntryIndex`, which also checks that other entries can not change the values.
+   * TODO(next major): remove.
    */
   public static getEntryIndex(entryVariables: Set<string>[], expression: Algebra.Expression): number {
     const variables = getExpressionVariables(expression);
@@ -177,4 +213,42 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
     }
     return entryVariables.findIndex(names => variables.every(variable => names.has(variable.value)));
   }
+
+  /**
+   * Find the join entry that binds all variables of an expression to the same values as the join,
+   * so the expression can be bound within that entry.
+   * @param entryNames The variable names of each join entry.
+   * @param expression An expression.
+   * @return The index of the entry, or -1 if no single entry binds all variables, or the expression has none.
+   */
+  public static getSeeingEntryIndex(entryNames: IOperationVariableNames[], expression: Algebra.Expression): number {
+    const names = getExpressionVariables(expression).map(variable => variable.value);
+    if (names.length === 0) {
+      return -1;
+    }
+    const seesJoinValues = seeJoinValues(entryNames, names);
+    return entryNames
+      .findIndex(({ possible }, index) => seesJoinValues[index] && names.every(name => possible.has(name)));
+  }
+
+  /**
+   * Check if a filter is over a join it can bind keys in, with equalities to bind.
+   * Bind joins can be applied on filters of a left join or of a source, but not on extends, so these are kept.
+   * @param filter A filter operation.
+   * @return If the filter can be rewritten.
+   */
+  private static isRewritable(filter: Algebra.Filter): filter is Algebra.Filter & { input: Algebra.Join } {
+    return isKnownOperation(filter.input, Algebra.Types.JOIN) && !filter.metadata?.isHoistedLeftJoinFilter &&
+      !getOperationSource(filter) &&
+      ActorOptimizeQueryOperationFilterEqualityJoin.getKeyEqualities(filter.expression).length > 0;
+  }
+}
+
+export interface IActorOptimizeQueryOperationFilterEqualityJoinArgs extends IActorOptimizeQueryOperationArgs {
+  /**
+   * The mediator over the analyze query operation bus, to analyze the variables of operations with.
+   * Without it, the variables are taken from the syntax of operations.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

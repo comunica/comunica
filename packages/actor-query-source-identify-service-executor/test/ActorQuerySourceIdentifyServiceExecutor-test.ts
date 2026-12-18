@@ -1,5 +1,5 @@
 import { ActorQuerySourceIdentify } from '@comunica/bus-query-source-identify';
-import { KeysInitQuery } from '@comunica/context-entries';
+import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
 import type { IActionContext, IServiceExecutor } from '@comunica/types';
 import { DataFactory } from 'rdf-data-factory';
@@ -127,7 +127,8 @@ describe('ActorQuerySourceIdentifyServiceExecutor', () => {
         }, serviceExecutor);
         expect(ret.querySource.source).toBeInstanceOf(QuerySourceServiceExecutor);
         expect(ret.querySource.source.referenceValue).toBe('urn:service');
-        expect(ret.querySource.context).toEqual(new ActionContext());
+        expect(ret.querySource.context)
+          .toEqual(new ActionContext({ [KeysQueryOperation.unconstrainedBindings.name]: true }));
       });
 
       it('should throw when the creator did not return synchronously', async() => {
@@ -155,7 +156,8 @@ describe('ActorQuerySourceIdentifyServiceExecutor', () => {
           context: contextExecutors,
         }, serviceExecutor);
         expect(ret.querySource.source).toBeInstanceOf(QuerySourceServiceExecutor);
-        expect(ret.querySource.context).toBe(contextSource);
+        expect(ret.querySource.context)
+          .toEqual(contextSource.set(KeysQueryOperation.unconstrainedBindings, true));
       });
     });
   });

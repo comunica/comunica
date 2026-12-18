@@ -1,7 +1,8 @@
 import { KeysInitQuery } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
 import type { IActionContext } from '@comunica/types';
-import { AlgebraFactory } from '@comunica/utils-algebra';
+import type { Algebra } from '@comunica/utils-algebra';
+import { AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorOptimizeQueryOperationJoinConnected } from '../lib/ActorOptimizeQueryOperationJoinConnected';
 import '@comunica/utils-jest';
@@ -49,6 +50,27 @@ describe('ActorOptimizeQueryOperationJoinConnected', () => {
             factory.createPattern(DF.variable('s2x'), DF.namedNode('p2'), DF.variable('s3x')),
           ]),
         ], false),
+      });
+    });
+
+    it('should run with the variables the analysis mediator finds', async() => {
+      const pattern1 = factory.createPattern(DF.variable('s1'), DF.namedNode('p1'), DF.variable('s2'));
+      const pattern2 = factory.createPattern(DF.variable('s2'), DF.namedNode('p2'), DF.variable('s3'));
+      const mediator: any = {
+        mediate: async({ operation }: { operation: Algebra.Operation }) => ({
+          value: algebraUtils.areOperationsEqual(operation, pattern2) ?
+              [{ variable: DF.variable('s3'), canBeUndef: false }] :
+            undefined,
+        }),
+      };
+      actor = new ActorOptimizeQueryOperationJoinConnected({
+        name: 'actor',
+        bus,
+        mediatorAnalyzeQueryOperation: mediator,
+      });
+      await expect(actor.run({ operation: factory.createJoin([ pattern1, pattern2 ]), context })).resolves.toEqual({
+        context,
+        operation: factory.createJoin([ pattern1, pattern2 ], false),
       });
     });
 

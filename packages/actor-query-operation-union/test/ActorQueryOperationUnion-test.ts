@@ -533,6 +533,37 @@ describe('ActorQueryOperationUnion', () => {
       }
     });
 
+    it('should tighten the variables of its output with the analysis of its inputs', async() => {
+      const mediatorQueryOperationUndef: any = {
+        mediate: async() => ({
+          type: 'bindings',
+          bindingsStream: new ArrayIterator([], { autoStart: false }),
+          metadata: async() => ({
+            state: new MetadataValidationState(),
+            cardinality: { type: 'exact', value: 0 },
+            variables: [{ variable: DF.variable('a'), canBeUndef: true }],
+          }),
+        }),
+      };
+      const mediatorAnalyzeQueryOperation: any = {
+        mediate: jest.fn(async() => ({ value: [{ variable: DF.variable('a'), canBeUndef: false }]})),
+      };
+      const actorAnalyzing = new ActorQueryOperationUnion({
+        name: 'actor',
+        bus,
+        mediatorQueryOperation: mediatorQueryOperationUndef,
+        mediatorRdfMetadataAccumulate,
+        mediatorAnalyzeQueryOperation,
+      });
+      const input = [{}, {}];
+      const output = getSafeBindings(await actorAnalyzing
+        .run(<any> { operation: { type: 'union', input }, context: new ActionContext() }, undefined));
+      await expect(output.metadata()).resolves.toMatchObject({
+        variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+      });
+      expect([ ...mediatorAnalyzeQueryOperation.mediate.mock.calls[0][0].inputValues.keys() ]).toEqual(input);
+    });
+
     it('should run on zero bindings streams', async() => {
       const op: any = { operation: { type: 'union', input: []}, context: new ActionContext() };
       const output = getSafeBindings(await actor.run(op, undefined));

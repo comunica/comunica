@@ -192,6 +192,24 @@ describe('ActorQueryOperationUnionOrdered', () => {
       expect((await output.metadata()).termOrder).toBeUndefined();
     });
 
+    it('tightens the variables of its output with the analysis of its inputs', async() => {
+      const mediatorAnalyzeQueryOperation: any = {
+        mediate: jest.fn(async() => ({ value: [{ variable: a, canBeUndef: false }]})),
+      };
+      actor = new ActorQueryOperationUnionOrdered({
+        name: 'actor',
+        bus,
+        mediatorQueryOperation,
+        mediatorRdfMetadataAccumulate,
+        mediatorAnalyzeQueryOperation,
+      });
+      const variables = [{ variable: a, canBeUndef: true }];
+      const inputs = [ input([ '1' ], metadata(ascA, undefined, variables)), input([ '2' ], metadata(ascA)) ];
+      const output = getSafeBindings(await actor.run({ operation: union(inputs, [ 'a' ]), context }, undefined));
+      expect((await output.metadata()).variables).toEqual([{ variable: a, canBeUndef: false }]);
+      expect([ ...mediatorAnalyzeQueryOperation.mediate.mock.calls[0][0].inputValues.keys() ]).toEqual(inputs);
+    });
+
     it('rejects inputs that do not produce bindings', async() => {
       mediatorQueryOperation.mediate = async() => ({ type: 'boolean' });
       await expect(actor.run({ operation: union([{}], [ 'a' ]), context }, undefined)).rejects

@@ -43,3 +43,4 @@ After installing, this package can be added to your engine's configuration as fo
 * `mergeConjunctive`: If nested filters should be merged into conjunctive filters after applying filter pushdown. _(defaults to `true`)_
 * `pushIntoLeftJoins`: If filters should be pushed into left-joins. _(defaults to `false`)_
 * `pushEqualityIntoPatterns`: If simple equality filters should be pushed into patterns and paths. This only applies to equality filters with terms that are not literals that have no canonical lexical form. _(defaults to `true`)_
+* `mediatorAnalyzeQueryOperation`: An optional mediator over the [Analyze Query Operation bus](https://github.com/comunica/comunica/tree/master/packages/bus-analyze-query-operation), to analyze the variables of operations with, instead of their syntax.

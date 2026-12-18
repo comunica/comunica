@@ -1,3 +1,5 @@
+import type { MediatorAnalyzeQueryOperation } from '@comunica/bus-analyze-query-operation';
+import { tightenOutputVariables } from '@comunica/bus-analyze-query-operation';
 import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-operation';
 import {
   ActorQueryOperationTypedMediated,
@@ -25,11 +27,13 @@ import { UnionIterator } from 'asynciterator';
  * A comunica Union Query Operation Actor.
  */
 export class ActorQueryOperationUnion extends ActorQueryOperationTypedMediated<Algebra.Union> {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
   public readonly mediatorRdfMetadataAccumulate: MediatorRdfMetadataAccumulate;
 
   public constructor(args: IActorQueryOperationUnionArgs) {
     super(args, Algebra.Types.UNION);
     this.mediatorRdfMetadataAccumulate = args.mediatorRdfMetadataAccumulate;
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   /**
@@ -147,7 +151,15 @@ export class ActorQueryOperationUnion extends ActorQueryOperationTypedMediated<A
       const metadata: () => Promise<MetadataBindings> = () => Promise.all(outputs.map(output => output.metadata()))
         .then(subMeta => ActorQueryOperationUnion
           .unionMetadata(subMeta, true, context, this.mediatorRdfMetadataAccumulate));
-      return { type: 'bindings', bindingsStream, metadata };
+      const result: IQueryOperationResultBindings = { type: 'bindings', bindingsStream, metadata };
+      tightenOutputVariables(
+        this.mediatorAnalyzeQueryOperation,
+        result,
+        operation,
+        context,
+        outputs.map((output, index) => ({ operation: operation.input[index], output })),
+      );
+      return result;
     }
 
     // Handle quads
@@ -171,4 +183,10 @@ export class ActorQueryOperationUnion extends ActorQueryOperationTypedMediated<A
 
 export interface IActorQueryOperationUnionArgs extends IActorQueryOperationTypedMediatedArgs {
   mediatorRdfMetadataAccumulate: MediatorRdfMetadataAccumulate;
+  /**
+   * The mediator over the analyze query operation bus, to tighten the variables of the output with,
+   * analyzing the operation from the variables of its inputs. Without it, the output keeps its runtime variables.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }

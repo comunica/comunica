@@ -76,6 +76,37 @@ describe('ActorQueryOperationProject', () => {
       await expect(actor.test(op)).resolves.toFailTest(`Actor actor only supports project operations, but got bgp`);
     });
 
+    it('should tighten the variables of its output with the analysis of its inputs', async() => {
+      const mediatorQueryOperationUndef: any = {
+        mediate: async() => ({
+          type: 'bindings',
+          bindingsStream: new ArrayIterator([], { autoStart: false }),
+          metadata: async() => ({
+            cardinality: { type: 'exact', value: 0 },
+            variables: [{ variable: DF.variable('a'), canBeUndef: true }],
+          }),
+        }),
+      };
+      const mediatorAnalyzeQueryOperation: any = {
+        mediate: jest.fn(async() => ({ value: [{ variable: DF.variable('a'), canBeUndef: false }]})),
+      };
+      actor = new ActorQueryOperationProject({
+        name: 'actor',
+        bus,
+        mediatorQueryOperation: mediatorQueryOperationUndef,
+        mediatorAnalyzeQueryOperation,
+      });
+      const op: any = {
+        operation: { type: 'project', input: 'in', variables: [ DF.variable('a') ]},
+        context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }),
+      };
+      const output = getSafeBindings(await actor.run(op, undefined));
+      await expect(output.metadata()).resolves.toMatchObject({
+        variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+      });
+      expect([ ...mediatorAnalyzeQueryOperation.mediate.mock.calls[0][0].inputValues.keys() ]).toEqual([ 'in' ]);
+    });
+
     it('should run on a stream with variables that should not be deleted or are missing', async() => {
       const op: any = {
         operation: { type: 'project', input: 'in', variables: [ DF.variable('a'), DF.variable('delet') ]},

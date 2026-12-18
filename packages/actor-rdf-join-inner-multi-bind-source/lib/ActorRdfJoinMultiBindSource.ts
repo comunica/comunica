@@ -1,4 +1,9 @@
 import type {
+  MediatorAnalyzeQueryOperation,
+  OperationVariableNamesLookup,
+} from '@comunica/bus-analyze-query-operation';
+import { analyzeVariableNamesOf, createSyntacticVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import type {
   IActionRdfJoin,
   IActorRdfJoinArgs,
   IActorRdfJoinOutputInner,
@@ -19,7 +24,7 @@ import type {
   ComunicaDataFactory,
   MetadataBindings,
 } from '@comunica/types';
-import { Algebra, AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
+import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { KeyedChunkedIterator } from '@comunica/utils-iterator';
 import {
   doesShapeAcceptOperationInContext,
@@ -44,6 +49,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
   public readonly minMaxCardinalityRatio: number;
   public readonly mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
   public readonly mediatorJoin?: MediatorRdfJoin;
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 
   public constructor(args: IActorRdfJoinInnerMultiBindSourceArgs) {
     super(args, {
@@ -59,6 +65,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     this.minMaxCardinalityRatio = args.minMaxCardinalityRatio ?? 60;
     this.mediatorJoinEntriesSort = args.mediatorJoinEntriesSort;
     this.mediatorJoin = args.mediatorJoin;
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
   }
 
   /**
@@ -81,6 +88,14 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
 
   /**
    * Send a chunk of bindings to each target, and union the results.
+   * TODO(next major): make `variableNamesOf` mandatory.
+   * @param targets The targets.
+   * @param chunk The bindings.
+   * @param metadata The metadata of the bindings.
+   * @param context The action context.
+   * @param dataFactory The data factory.
+   * @param variableNamesOf Gives the variable names of each target operation, taken from their syntax if absent.
+   * @return The results of all targets.
    */
   public queryTargets(
     targets: IBindTarget[],
@@ -88,14 +103,16 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     metadata: IJoinEntryWithMetadata['metadata'],
     context: IActionContext,
     dataFactory: ComunicaDataFactory,
+    variableNamesOf?: OperationVariableNamesLookup,
   ): AsyncIterator<RDF.Bindings> {
     if (targets.length === 1) {
-      return ActorRdfJoinMultiBindSource.queryTarget(targets[0], chunk, metadata, context, dataFactory);
+      return ActorRdfJoinMultiBindSource
+        .queryTarget(targets[0], chunk, metadata, context, dataFactory, variableNamesOf);
     }
     // Each target reads all bindings of the chunk
     return new UnionIterator(
       targets.map(target => ActorRdfJoinMultiBindSource
-        .queryTarget(target, chunk.clone(), metadata, context, dataFactory)),
+        .queryTarget(target, chunk.clone(), metadata, context, dataFactory, variableNamesOf)),
       { autoStart: false },
     );
   }
@@ -103,17 +120,23 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
   /**
    * Send bindings to a target.
    *
-   * If all bindings bind the relevant variables of the target operation,
+   * If all bindings bind the relevant variables of the target operation to terms other than blank nodes,
    * this makes sure that only variables that are part of the bound operation
    * end up in the VALUES clauses.
    * Otherwise, the bindings are sent as a whole.
    *
    * Since blank nodes are scoped to sources,
-   * we don't send blank nodes bound to variables of the target operation.
-   * For blank nodes that are not bound to variables of the target operation,
-   * we will need to send them because we need to keep track of how they
-   * connect to the results on our end, even though the source won't need it,
-   * so we send dummy IRIs instead.
+   * we don't send bindings with blank nodes for variables the target operation binds in every solution.
+   * Other blank nodes are sent as dummy IRIs, as we need to keep track of how they connect to the results on our end:
+   * they match solutions that leave their variables unbound.
+   * TODO(next major): make `variableNamesOf` mandatory.
+   * @param target The target.
+   * @param bindings The bindings.
+   * @param metadata The metadata of the bindings.
+   * @param context The action context.
+   * @param dataFactory The data factory.
+   * @param variableNamesOf Gives the variable names of the target operation, taken from its syntax if absent.
+   * @return The results of the target, joined with the bindings.
    */
   public static queryTarget(
     target: IBindTarget,
@@ -121,12 +144,13 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     metadata: IJoinEntryWithMetadata['metadata'],
     context: IActionContext,
     dataFactory: ComunicaDataFactory,
+    variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
   ): AsyncIterator<RDF.Bindings> {
     return new TransformIterator<RDF.Bindings>(async() => {
-      const variables = new Set(algebraUtils.inScopeVariables(target.operation).map(variable => variable.value));
-      const bindingsWithoutBlankNodes = (await bindings.toArray()).filter(binding => ![ ...binding ]
-        .some(([ variable, term ]) => term.termType === 'BlankNode' && variables.has(variable.value)));
-      if (bindingsWithoutBlankNodes.length === 0) {
+      const { possible: variables, certain: certainVariables } = variableNamesOf(target.operation);
+      const sendableBindings = (await bindings.toArray()).filter(binding => ![ ...binding ]
+        .some(([ variable, term ]) => term.termType === 'BlankNode' && certainVariables.has(variable.value)));
+      if (sendableBindings.length === 0) {
         return new ArrayIterator<RDF.Bindings>([], { autoStart: false });
       }
       const targetContext = target.sourceWrapper.context ? context.merge(target.sourceWrapper.context) : context;
@@ -135,11 +159,15 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       const keyVariables = metadata.variables
         .map(({ variable }) => variable)
         .filter(variable => variables.has(variable.value));
-      const keys = bindingsWithoutBlankNodes.map(binding => ActorRdfJoinMultiBindSource.getKey(binding, keyVariables));
+      // Blank nodes are sent as dummy IRIs, so their bindings are sent as a whole
+      const keys = sendableBindings.map(binding => keyVariables
+        .some(variable => binding.get(variable)?.termType === 'BlankNode') ?
+        undefined :
+        ActorRdfJoinMultiBindSource.getKey(binding, keyVariables));
       if (keys.every(Boolean)) {
         const bindingsByKey = new Map<string, RDF.Bindings[]>();
         const keyBindings: RDF.Bindings[] = [];
-        for (const [ index, binding ] of bindingsWithoutBlankNodes.entries()) {
+        for (const [ index, binding ] of sendableBindings.entries()) {
           const bindingsOfKey = bindingsByKey.get(keys[index]!);
           if (bindingsOfKey) {
             bindingsOfKey.push(binding);
@@ -171,7 +199,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
 
       // Otherwise, send the bindings as a whole, with blank nodes replaced by dummy IRIs
       const blankNodes = new Map<string, RDF.Term>();
-      const joinBindings = bindingsWithoutBlankNodes.map(binding => binding.map((term) => {
+      const joinBindings = sendableBindings.map(binding => binding.map((term) => {
         if (term.termType !== 'BlankNode') {
           return term;
         }
@@ -208,11 +236,13 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
    * As the sources receive the distinct values of the variables of these operations,
    * a block holds the bindings of at most blockSize distinct values of these variables.
    * Bindings that do not bind all these variables count as distinct, as they are sent as a whole.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param bindings The bindings.
    * @param metadata The metadata of the bindings.
    * @param operations The operations to which the bindings will be sent.
    * @param blockSize The maximum number of distinct values per block.
    * @param maxBlockBindings The maximum number of bindings per block.
+   * @param variableNamesOf Gives the variable names of each of the operations.
    * @return The blocks of bindings.
    */
   public static createBlocks(
@@ -221,9 +251,9 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     operations: Algebra.Operation[],
     blockSize: number,
     maxBlockBindings: number,
+    variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
   ): AsyncIterator<AsyncIterator<RDF.Bindings>> {
-    const variables = new Set(operations
-      .flatMap(operation => algebraUtils.inScopeVariables(operation).map(variable => variable.value)));
+    const variables = new Set(operations.flatMap(operation => [ ...variableNamesOf(operation).possible ]));
     const keyVariables = metadata.variables
       .map(({ variable }) => variable)
       .filter(variable => variables.has(variable.value));
@@ -272,18 +302,26 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     }
 
     // Slice the smallest stream into blocks, so we avoid blocking too long.
+    const targetOperations = targets.map(({ operation }) => operation);
+    const variableNamesOf = await analyzeVariableNamesOf(
+      this.mediatorAnalyzeQueryOperation,
+      targetOperations,
+      action.context,
+    );
     const chunkedStreams = ActorRdfJoinMultiBindSource.createBlocks(
       smallestStream.bindingsStream,
       smallestMetadata,
-      targets.map(target => target.operation),
+      targetOperations,
       this.blockSize,
       this.maxBlockBindings,
+      variableNamesOf,
     );
 
     // For each chunk, pass the query and the bindings to the sources for execution.
     // Bounding the blocks that are read in parallel avoids sending all blocks before any results are needed.
     const bindingsStream = new UnionIterator(
-      chunkedStreams.map(chunk => this.queryTargets(targets, chunk, smallestMetadata, action.context, dataFactory)),
+      chunkedStreams.map(chunk => this
+        .queryTargets(targets, chunk, smallestMetadata, action.context, dataFactory, variableNamesOf)),
       { autoStart: false, maxActiveSources: this.maxActiveBlocks },
     );
 
@@ -499,6 +537,12 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    * @default {<urn:comunica:default:rdf-join/mediators#main>}
    */
   mediatorJoin?: MediatorRdfJoin;
+  /**
+   * The mediator over the analyze query operation bus, to analyze the variables of operations with.
+   * Without it, the variables are taken from the syntax of operations.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }
 
 export interface IBindTarget {

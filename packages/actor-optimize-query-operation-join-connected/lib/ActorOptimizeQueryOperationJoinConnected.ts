@@ -1,18 +1,31 @@
 import type {
+  MediatorAnalyzeQueryOperation,
+  OperationVariableNamesLookup,
+} from '@comunica/bus-analyze-query-operation';
+import { analyzeVariableNamesOf, createSyntacticVariableNamesLookup } from '@comunica/bus-analyze-query-operation';
+import type {
   IActionOptimizeQueryOperation,
   IActorOptimizeQueryOperationOutput,
+  IActorOptimizeQueryOperationArgs,
 } from '@comunica/bus-optimize-query-operation';
 import { ActorOptimizeQueryOperation } from '@comunica/bus-optimize-query-operation';
 import { KeysInitQuery } from '@comunica/context-entries';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
 import type { ComunicaDataFactory } from '@comunica/types';
-import { Algebra, algebraUtils, AlgebraFactory } from '@comunica/utils-algebra';
+import { Algebra, algebraTransformer, algebraUtils, AlgebraFactory } from '@comunica/utils-algebra';
 
 /**
  * A comunica Join Connected Optimize Query Operation Actor.
  */
 export class ActorOptimizeQueryOperationJoinConnected extends ActorOptimizeQueryOperation {
+  public readonly mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
+
+  public constructor(args: IActorOptimizeQueryOperationJoinConnectedArgs) {
+    super(args);
+    this.mediatorAnalyzeQueryOperation = args.mediatorAnalyzeQueryOperation;
+  }
+
   public async test(_action: IActionOptimizeQueryOperation): Promise<TestResult<IActorTest>> {
     return passTestVoid();
   }
@@ -21,9 +34,17 @@ export class ActorOptimizeQueryOperationJoinConnected extends ActorOptimizeQuery
     const dataFactory: ComunicaDataFactory = action.context.getSafe(KeysInitQuery.dataFactory);
     const factory = new AlgebraFactory(dataFactory);
 
-    const operation = algebraUtils.mapOperation(action.operation, {
+    const operation = await algebraTransformer().transformNodeAsync(action.operation, {
       [Algebra.Types.JOIN]: {
-        transform: op => ActorOptimizeQueryOperationJoinConnected.cluster(op, factory),
+        transform: async(op: Algebra.Join) => {
+          const entries = ActorOptimizeQueryOperationJoinConnected.getFlattenedEntries(op);
+          return ActorOptimizeQueryOperationJoinConnected
+            .cluster(op, factory, await analyzeVariableNamesOf(
+              this.mediatorAnalyzeQueryOperation,
+              entries,
+              action.context,
+            ));
+        },
       },
     });
     return { operation, context: action.context };
@@ -31,16 +52,20 @@ export class ActorOptimizeQueryOperationJoinConnected extends ActorOptimizeQuery
 
   /**
    * Iteratively cluster join entries based on their overlapping variables.
+   * TODO(next major): make `variableNamesOf` mandatory.
    * @param op A join operation.
    * @param factory An algebra factory.
+   * @param variableNamesOf Gives the variable names of each flattened entry of the join.
    */
-  public static cluster(op: Algebra.Join, factory: AlgebraFactory): Algebra.Operation {
+  public static cluster(
+    op: Algebra.Join,
+    factory: AlgebraFactory,
+    variableNamesOf: OperationVariableNamesLookup = createSyntacticVariableNamesLookup(),
+  ): Algebra.Operation {
     // Initialize each entry to be in a separate cluster, after flattening nested joins
-    const initialClusters: IJoinCluster[] = op.input
-      .flatMap(subOp => algebraUtils.isKnownOperation(subOp, Algebra.Types.JOIN) ? subOp.input : [ subOp ])
+    const initialClusters: IJoinCluster[] = ActorOptimizeQueryOperationJoinConnected.getFlattenedEntries(op)
       .map(subOp => ({
-        inScopeVariables: Object.fromEntries(algebraUtils.inScopeVariables(subOp)
-          .map(variable => [ variable.value, true ])),
+        inScopeVariables: Object.fromEntries([ ...variableNamesOf(subOp).possible ].map(name => [ name, true ])),
         entries: [ subOp ],
       }));
 
@@ -56,6 +81,16 @@ export class ActorOptimizeQueryOperationJoinConnected extends ActorOptimizeQuery
     const subJoins = newClusters
       .map(cluster => cluster.entries.length === 1 ? cluster.entries[0] : factory.createJoin(cluster.entries));
     return subJoins.length === 1 ? subJoins[0] : factory.createJoin(subJoins, false);
+  }
+
+  /**
+   * The entries of a join, with the entries of nested joins in place of those joins.
+   * @param op A join operation.
+   * @return The flattened entries.
+   */
+  public static getFlattenedEntries(op: Algebra.Join): Algebra.Operation[] {
+    return op.input
+      .flatMap(subOp => algebraUtils.isKnownOperation(subOp, Algebra.Types.JOIN) ? subOp.input : [ subOp ]);
   }
 
   /**
@@ -114,11 +149,20 @@ export class ActorOptimizeQueryOperationJoinConnected extends ActorOptimizeQuery
  */
 export interface IJoinCluster {
   /**
-   * Union of all variables in scope within the join entries.
+   * Union of the names of all variables the join entries may bind.
    */
   inScopeVariables: Record<string, boolean>;
   /**
    * Join entries
    */
   entries: Algebra.Operation[];
+}
+
+export interface IActorOptimizeQueryOperationJoinConnectedArgs extends IActorOptimizeQueryOperationArgs {
+  /**
+   * The mediator over the analyze query operation bus, to analyze the variables of operations with.
+   * Without it, the variables are taken from the syntax of operations.
+   * TODO(next major): make required.
+   */
+  mediatorAnalyzeQueryOperation?: MediatorAnalyzeQueryOperation;
 }
