@@ -13,6 +13,7 @@ import {
   getOutcome,
   isQueryPlanChanged,
   normalizePlan,
+  parseSource,
   readQueries,
   renderComparison,
   renderOperatorDiff,
@@ -194,9 +195,10 @@ describe('queryPlans', () => {
       const run: IQueryPlanRun = { results: { Q1: { ms: 1, plan: 'earlier' }}};
       const queries = [ 'Q1', 'Q2', 'Q3', 'Q4', 'Q5' ].map((id, index) =>
         ({ id, query: [ 'skipped', 'join', 'fail', 'slow', 'never' ][index] }));
-      await expect(explainQueries(engine, queries, [ 'http://a/sparql', 'http://b/sparql' ], run, 10, save))
+      const sources = [{ type: 'sparql', value: 'http://a/sparql' }, { type: 'sparql', value: 'http://b/sparql' }];
+      await expect(explainQueries(engine, queries, run, { sources, timeout: 10, invalidateCache: true }, save))
         .resolves.toBe(true);
-      const context = { sources: [{ type: 'sparql', value: 'http://a/sparql' }, { type: 'sparql', value: 'http://b/sparql' }]};
+      const context = { sources };
       expect(engine.queryBoolean).toHaveBeenCalledWith('ASK { ?s ?p ?o }', context);
       expect(engine.invalidateHttpCache).toHaveBeenCalledTimes(3);
       expect(engine.explain).toHaveBeenCalledTimes(3);
@@ -211,11 +213,24 @@ describe('queryPlans', () => {
       expect(saved[2]).toEqual(run);
     });
 
-    it('explains all queries if none times out', async() => {
+    it('explains all queries if none times out, without invalidating the cache if not asked', async() => {
       const run: IQueryPlanRun = { results: {}};
-      await expect(explainQueries(engine, [{ id: 'Q1', query: 'join' }], [ 'http://a/sparql' ], run, 1_000, save))
-        .resolves.toBe(false);
+      const options = { sources: [{ type: 'file', value: 'data.nt' }], timeout: 1_000, invalidateCache: false };
+      await expect(explainQueries(engine, [{ id: 'Q1', query: 'join' }], run, options, save)).resolves.toBe(false);
       expect(saved).toEqual([{ results: { Q1: { ms: expect.any(Number), plan: { logical: 'join' }}}}]);
+      expect(engine.invalidateHttpCache).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('parseSource', () => {
+    it('splits a source into its type and value', () => {
+      expect(parseSource('sparql@http://a/sparql')).toEqual({ type: 'sparql', value: 'http://a/sparql' });
+      expect(parseSource('file@/data/a@b.nt')).toEqual({ type: 'file', value: '/data/a@b.nt' });
+    });
+
+    it('rejects a source without a type', () => {
+      expect(() => parseSource('http://a/sparql')).toThrow('The source http://a/sparql does not start with its type');
+      expect(() => parseSource('@data.nt')).toThrow('does not start with its type');
     });
   });
 
@@ -452,6 +467,7 @@ describe('queryPlans', () => {
       expect(report).toContain('<summary>C2</summary>');
       expect(report).toContain('## ASK\n\nNo query plan changed.');
       expect(report).not.toContain('No query plan changed in any benchmark combination.');
+      expect(report).toContain('Physical plans of the queries of COUNT and ASK, as `explain` logs them');
     });
 
     it('leaves out operator diffs until the report is short enough', () => {

@@ -729,6 +729,8 @@ jobs:
     permissions:
       contents: read
     env:
+      WATDIV: performance/benchmark-watdiv-file
+      LDBC_SNB: performance/benchmark-ldbc-snb-file
       LARGERDFBENCH: performance/benchmark-largerdfbench-file
     steps:
       - name: Ensure line endings are consistent
@@ -766,12 +768,32 @@ jobs:
       - name: Install dependencies and build monorepo of the commit the pull request branched from
         run: yarn install --frozen-lockfile
         working-directory: base
-      - name: Download the LargeRDFBench datasets and queries
-        run: yarn run fetch-assets
-        working-directory: head/${{ env.LARGERDFBENCH }}
+      - name: Download the datasets and queries of the benchmarks
+        run: |
+          set -eu
+          for benchmark in "$WATDIV" "$LDBC_SNB" "$LARGERDFBENCH"; do
+            (cd "head/$benchmark" && yarn run fetch-assets)
+          done
+          # Left out of the benchmark's CI run as well
+          rm "head/$LDBC_SNB/generated/queries/interactive-complex-"{3,9,14}.sparql
+      - name: Explain the WatDiv and LDBC SNB queries
+        # Each commit queries the dataset file directly, as its SPARQL endpoint does in the benchmark,
+        # with the benchmark's timeouts. Both are explained by the script of the pull request,
+        # as the base commit may not have it yet.
+        run: |
+          set -eu
+          explain() {
+            node --max-old-space-size=8192 head/packages/utils-monorepo/bin/query-plans.js explain \
+              "$1/engines/query-sparql-file" "head/$2/generated/queries" "$3" "$4" \
+              "file@$PWD/head/$2/generated/dataset.nt"
+          }
+          for side in base head; do
+            explain "$side" "$WATDIV" "plans/$side/watdiv.json" 500
+            explain "$side" "$LDBC_SNB" "plans/$side/ldbc-snb.json" 120
+          done
       - name: Explain the LargeRDFBench queries
-        # Each commit serves the datasets from its own SPARQL endpoints, as in the benchmark.
-        # Both are explained by the script of the pull request, as the base commit may not have it yet.
+        # Each commit serves the datasets from its own SPARQL endpoints, as in the benchmark,
+        # whose federator invalidates its cache before each query.
         # LargeRDFBench-File-VoID is left out, as its join costs include measured request times,
         # which can change the chosen operators between identical runs.
         run: |
@@ -782,8 +804,8 @@ jobs:
             endpoints+=("http://localhost:$((4001 + index))/sparql")
           done
           explain() {
-            node --max-old-space-size=4096 head/packages/utils-monorepo/bin/query-plans.js explain \
-              "$1/engines/query-sparql" "head/$LARGERDFBENCH/generated/queries" "$2" 120 "${endpoints[@]}"
+            node --max-old-space-size=4096 head/packages/utils-monorepo/bin/query-plans.js explain --invalidate-cache \
+              "$1/engines/query-sparql" "head/$LARGERDFBENCH/generated/queries" "$2" 120 "${endpoints[@]/#/sparql@}"
           }
           for side in base head; do
             mkdir -p "plans/$side"
@@ -816,6 +838,8 @@ jobs:
         run: |
           set -eu
           node head/packages/utils-monorepo/bin/query-plans.js compare "$HEAD_SHA" "$BASE_SHA" comparison-comment.md \
+            WatDiv-File plans/head/watdiv.json plans/base/watdiv.json \
+            LDBC-SNB-File plans/head/ldbc-snb.json plans/base/ldbc-snb.json \
             LargeRDFBench-File plans/head/count.json plans/base/count.json \
             LargeRDFBench-File-ASK plans/head/ask.json plans/base/ask.json > comparison-changed.txt
           echo "$PULL_REQUEST_NUMBER" > comparison-pull-request.txt

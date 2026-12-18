@@ -34,6 +34,23 @@ export interface IQuery {
   query: string;
 }
 
+export interface IQuerySource {
+  type: string;
+  value: string;
+}
+
+export interface IExplainOptions {
+  sources: IQuerySource[];
+  /**
+   * The timeout per query in ms.
+   */
+  timeout: number;
+  /**
+   * If the HTTP cache is invalidated before each query, as the Comunica command line does with -i.
+   */
+  invalidateCache: boolean;
+}
+
 /**
  * The parts of a Comunica query engine that explaining queries needs.
  */
@@ -217,37 +234,48 @@ export async function withTimeout<T>(promise: Promise<T>, timeout: number): Prom
 }
 
 /**
- * Explain each query over SPARQL endpoints that the run has no result for yet, saving the run after each query.
+ * Parse a source as the Comunica command line takes it, such as `sparql@http://localhost:3000/sparql`.
+ * @param source A source type and value, separated by `@`.
+ */
+export function parseSource(source: string): IQuerySource {
+  const separator = source.indexOf('@');
+  if (separator < 1) {
+    throw new Error(`The source ${source} does not start with its type, such as file@ or sparql@`);
+  }
+  return { type: source.slice(0, separator), value: source.slice(separator + 1) };
+}
+
+/**
+ * Explain each query that the run has no result for yet, saving the run after each query.
  * Stops at the first timeout, as the query keeps running in the background and would slow down the next ones.
  * @param engine A query engine.
  * @param queries The queries.
- * @param endpoints The URLs of the SPARQL endpoints.
  * @param run The results so far, to which the new results are added.
- * @param timeout The timeout per query in ms.
+ * @param options The sources, the timeout and whether to invalidate the cache.
  * @param save Called after each query.
  * @return If a query timed out.
  */
 export async function explainQueries(
   engine: IExplainingEngine,
   queries: IQuery[],
-  endpoints: string[],
   run: IQueryPlanRun,
-  timeout: number,
+  options: IExplainOptions,
   save: (run: IQueryPlanRun) => void,
 ): Promise<boolean> {
-  const context = { sources: endpoints.map(value => ({ type: 'sparql', value })) };
-  // Lets the engine identify the sources before the first query
+  const context = { sources: options.sources };
+  // Lets the engine identify the sources, and load a file source, before the first query
   await engine.queryBoolean('ASK { ?s ?p ?o }', context);
   for (const { id, query } of queries) {
     if (id in run.results) {
       continue;
     }
-    // The benchmark runs its federator with -i, which invalidates the HTTP cache before each query
-    await engine.invalidateHttpCache();
+    if (options.invalidateCache) {
+      await engine.invalidateHttpCache();
+    }
     const start = performance.now();
     let result: IQueryPlanResult;
     try {
-      const explained = await withTimeout(engine.explain(query, context, EXPLAIN_MODE), timeout);
+      const explained = await withTimeout(engine.explain(query, context, EXPLAIN_MODE), options.timeout);
       result = explained === TIMEOUT ?
           { ms: performance.now() - start, timeout: true } :
           { ms: performance.now() - start, plan: serializePlan(explained.data) };
@@ -474,7 +502,8 @@ export function renderComparison(comparison: IQueryPlanComparison, limit: number
 export function renderQueryPlanReport(comparisons: IQueryPlanComparison[], options: IQueryPlanReportOptions): string {
   const intro = [
     `Base ${commitLink(options.baseSha)}, head ${commitLink(options.headSha)}.`,
-    'Physical plans of the LargeRDFBench queries, as `explain` logs them in the mode `physical-json`.',
+    `Physical plans of the queries of ${new Intl.ListFormat('en').format(comparisons.map(({ name }) => name))},`,
+    'as `explain` logs them in the mode `physical-json`.',
     'Operators cover the join actors, bind orders and the shape of the plan.',
     'Estimates cover cardinalities and join coefficients.',
   ];

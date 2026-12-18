@@ -9,22 +9,26 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 // eslint-disable-next-line import/no-nodejs-modules
 import { dirname, resolve } from 'node:path';
 
-import type { IExplainingEngine, IQueryPlanRun } from '../lib/queryPlans';
+import type { IExplainingEngine, IExplainOptions, IQueryPlanRun } from '../lib/queryPlans';
 import {
   compareQueryPlans,
   explainQueries,
   getOutcome,
   isQueryPlanChanged,
+  parseSource,
   readQueries,
   renderQueryPlanReport,
 } from '../lib/queryPlans';
 
 const USAGE = `Usage:
-  query-plans explain <engine dir> <queries dir> <output file> <timeout s> <SPARQL endpoint URL>...
+  query-plans explain [--invalidate-cache] <engine dir> <queries dir> <output file> <timeout s> <type@source>...
   query-plans compare <head sha> <base sha> <output file> [<name> <head file> <base file>]...
+A source has a type, as in file@data.nt or sparql@http://localhost:3000/sparql.
+--invalidate-cache invalidates the HTTP cache before each query, as the Comunica command line does with -i.
 The environment variable COMUNICA_CONFIG selects another config for the engine.
 `;
 const WORKER_FLAG = '--worker';
+const INVALIDATE_CACHE_FLAG = '--invalidate-cache';
 // A worker exits with this code after a timeout, so that a new worker continues with the next query
 const TIMEOUT_EXIT_CODE = 3;
 
@@ -42,8 +46,30 @@ function save(file: string, run: IQueryPlanRun): void {
   renameSync(`${file}.tmp`, file);
 }
 
-async function work(engineDir: string, queriesDir: string, outputFile: string, timeout: string, endpoints: string[]):
-Promise<void> {
+interface IExplainArgs extends IExplainOptions {
+  engineDir: string;
+  queriesDir: string;
+  outputFile: string;
+}
+
+function parseExplainArgs(args: string[]): IExplainArgs {
+  const invalidateCache = args[0] === INVALIDATE_CACHE_FLAG;
+  const [ engineDir, queriesDir, outputFile, timeout, ...sources ] = invalidateCache ? args.slice(1) : args;
+  if (!engineDir || !queriesDir || !outputFile || !(Number(timeout) > 0) || sources.length === 0) {
+    throw new Error(USAGE);
+  }
+  return {
+    engineDir,
+    queriesDir,
+    outputFile,
+    sources: sources.map(parseSource),
+    timeout: Number(timeout) * 1_000,
+    invalidateCache,
+  };
+}
+
+async function work(args: string[]): Promise<void> {
+  const { engineDir, queriesDir, outputFile, ...options } = parseExplainArgs(args);
   // eslint-disable-next-line ts/no-var-requires, ts/no-require-imports
   const { QueryEngine, QueryEngineFactory }: IEngineModule = require(resolve(engineDir));
   const configPath = process.env.COMUNICA_CONFIG;
@@ -52,9 +78,8 @@ Promise<void> {
   const timedOut = await explainQueries(
     engine,
     readQueries(queriesDir),
-    endpoints,
     run,
-    Number(timeout) * 1_000,
+    options,
     explained => save(outputFile, explained),
   );
   // Exits explicitly, as a query that timed out keeps the process alive
@@ -62,10 +87,7 @@ Promise<void> {
 }
 
 function explain(args: string[]): void {
-  const [ engineDir, queriesDir, outputFile, timeout, ...endpoints ] = args;
-  if (!engineDir || !queriesDir || !outputFile || !(Number(timeout) > 0) || endpoints.length === 0) {
-    throw new Error(USAGE);
-  }
+  const { outputFile } = parseExplainArgs(args);
   mkdirSync(dirname(outputFile), { recursive: true });
   let status: number | null;
   do {
@@ -105,8 +127,7 @@ function fail(error: Error): void {
 
 const [ command, ...args ] = process.argv.slice(2);
 if (command === WORKER_FLAG) {
-  const [ engineDir, queriesDir, outputFile, timeout, ...endpoints ] = args;
-  work(engineDir, queriesDir, outputFile, timeout, endpoints).then(undefined, (error: Error) => {
+  work(args).then(undefined, (error: Error) => {
     process.stderr.write(`${error.stack}\n`);
     process.exit(1);
   });
