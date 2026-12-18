@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
 import type { IActionContext } from '@comunica/types';
-import { AlgebraFactory, TypesComunica } from '@comunica/utils-algebra';
+import { Algebra, AlgebraFactory, TypesComunica } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
@@ -99,6 +99,49 @@ describe('QuerySourceRdfJs', () => {
           },
         ],
       });
+    });
+  });
+
+  describe('getSelectorShape for sources that skip to offsets', () => {
+    const patternShape = {
+      type: 'operation',
+      operation: {
+        operationType: 'pattern',
+        pattern: AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o')),
+      },
+      variablesOptional: [
+        DF.variable('s'),
+        DF.variable('p'),
+        DF.variable('o'),
+      ],
+      synchronous: true,
+    };
+
+    beforeEach(() => {
+      store = RdfStore.createDefault();
+      store.features.indexDistinctTerms = false;
+      (<any> store.features).offsetLimit = true;
+    });
+
+    it('should accept slices of patterns', async() => {
+      source = new QuerySourceRdfJs(store, DF, BF);
+      await expect(source.getSelectorShape()).resolves.toEqual({
+        type: 'disjunction',
+        children: [
+          patternShape,
+          {
+            type: 'operation',
+            operation: { operationType: 'type', type: Algebra.Types.SLICE },
+            children: [ patternShape ],
+          },
+        ],
+      });
+    });
+
+    it('should not accept slices without matchBindings', async() => {
+      (<any> store).matchBindings = undefined;
+      source = new QuerySourceRdfJs(store, DF, BF);
+      await expect(source.getSelectorShape()).resolves.toEqual(patternShape);
     });
   });
 
@@ -1257,6 +1300,166 @@ describe('QuerySourceRdfJs', () => {
             requestTime: 0,
           });
       });
+    });
+  });
+
+  describe('queryBindings for slices', () => {
+    let matchBindings: jest.Mock;
+    let resultOrder: string[] | undefined;
+
+    function sliceSource(offsetLimit: boolean): void {
+      const rdfStore = <RdfStore> store;
+      (<any> rdfStore.features).offsetLimit = offsetLimit;
+      const original = rdfStore.matchBindings.bind(rdfStore);
+      matchBindings = jest.fn((...args: any[]) => {
+        const options = args[5];
+        let it: any = original(args[0], args[1], args[2], args[3], args[4]);
+        if (options) {
+          it = it.transform({ offset: options.offset, limit: options.limit ?? Number.POSITIVE_INFINITY });
+        }
+        if (resultOrder) {
+          it.resultOrder = resultOrder;
+          it.seekTo = () => {
+            throw new Error('should not be sought');
+          };
+        }
+        return it;
+      });
+      (<any> store).matchBindings = matchBindings;
+      source = new QuerySourceRdfJs(store, DF, BF);
+    }
+
+    function bindings(...indexes: number[]): RDF.Bindings[] {
+      return indexes.map(i => BF.fromRecord({ s: DF.namedNode(`s${i}`), o: DF.namedNode(`o${i}`) }));
+    }
+
+    const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'));
+    const graphPattern = AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'), DF.variable('g'));
+
+    beforeEach(() => {
+      resultOrder = undefined;
+      for (let i = 1; i <= 5; i++) {
+        store.addQuad(DF.quad(DF.namedNode(`s${i}`), DF.namedNode('p'), DF.namedNode(`o${i}`)));
+      }
+      store.addQuad(DF.quad(DF.namedNode('s6'), DF.namedNode('p'), DF.namedNode('o6'), DF.namedNode('g')));
+      store.addQuad(DF.quad(DF.namedNode('s7'), DF.namedNode('p'), DF.namedNode('o7'), DF.namedNode('g')));
+    });
+
+    it('should pass the offset and limit to the source', async() => {
+      sliceSource(true);
+      const data = source.queryBindings(AF.createSlice(pattern, 1, 2), ctx);
+      await expect(data).toEqualBindingsStream(bindings(2, 3));
+      expect(matchBindings.mock.calls[0][5]).toStrictEqual({ offset: 1, limit: 2 });
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves.toEqual({
+        cardinality: { type: 'exact', value: 2 },
+        state: expect.any(MetadataValidationState),
+        variables: [
+          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('o'), canBeUndef: false, distinctValues: 2 },
+        ],
+        requestTime: 0,
+      });
+    });
+
+    it('should pass only the offset to the source for slices without a length', async() => {
+      sliceSource(true);
+      const data = source.queryBindings(AF.createSlice(pattern, 3), ctx);
+      await expect(data).toEqualBindingsStream(bindings(4, 5));
+      expect(matchBindings.mock.calls[0][5]).toStrictEqual({ offset: 3 });
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 2 }});
+    });
+
+    it('should not report an order for bindings that the source slices', async() => {
+      resultOrder = [ 'subject', 'object' ];
+      sliceSource(true);
+      const data: any = source.queryBindings(AF.createSlice(pattern, 1, 2), ctx);
+      const metadata: any = await new Promise(resolve => data.getProperty('metadata', resolve));
+      expect(metadata.termOrder).toBeUndefined();
+      expect(metadata.canSeek).toBeUndefined();
+      expect(data.seek).toBeUndefined();
+      await expect(data).toEqualBindingsStream(bindings(2, 3));
+    });
+
+    it('should slice the bindings itself for graph variables that are filtered', async() => {
+      sliceSource(true);
+      const data = source.queryBindings(
+        AF.createSlice(graphPattern, 1, 5),
+        ctx,
+      );
+      await expect(data).toEqualBindingsStream([
+        BF.fromRecord({ s: DF.namedNode('s7'), o: DF.namedNode('o7'), g: DF.namedNode('g') }),
+      ]);
+      expect(matchBindings.mock.calls[0]).toHaveLength(5);
+      // The count of the source includes the default graph, which is filtered out afterwards
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'estimate', value: 5 }});
+    });
+
+    it('should pass the offset and limit to the source for graph variables with union default graph', async() => {
+      sliceSource(true);
+      ctx = ctx.set(KeysQueryOperation.unionDefaultGraph, true);
+      const data = source.queryBindings(
+        AF.createSlice(graphPattern, 5, 10),
+        ctx,
+      );
+      await expect(arrayifyStream(data)).resolves.toHaveLength(2);
+      expect(matchBindings.mock.calls[0][5]).toStrictEqual({ offset: 5, limit: 10 });
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 2 }});
+    });
+
+    it('should slice the bindings itself for sources that do not skip to offsets', async() => {
+      resultOrder = [ 'subject', 'object' ];
+      sliceSource(false);
+      const data: any = source.queryBindings(AF.createSlice(pattern, 1, 2), ctx);
+      await expect(data).toEqualBindingsStream(bindings(2, 3));
+      expect(matchBindings.mock.calls[0]).toHaveLength(5);
+      // The slice keeps the order of the scan, but can not seek within it
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves.toEqual({
+        cardinality: { type: 'exact', value: 2 },
+        state: expect.any(MetadataValidationState),
+        variables: [
+          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('o'), canBeUndef: false, distinctValues: 2 },
+        ],
+        requestTime: 0,
+        termOrder: [
+          { term: DF.variable('s'), direction: 'asc' },
+          { term: DF.variable('o'), direction: 'asc' },
+        ],
+      });
+      expect(data.seek).toBeUndefined();
+    });
+
+    it('should slice the bindings itself for sources without matchBindings', async() => {
+      (<any> store).matchBindings = undefined;
+      source = new QuerySourceRdfJs(store, DF, BF);
+      const data = source.queryBindings(AF.createSlice(pattern, 4), ctx);
+      await expect(data).toEqualBindingsStream(bindings(5));
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 1 }});
+    });
+
+    it('should slice the bindings of other operations', async() => {
+      sliceSource(true);
+      const data = source.queryBindings(AF.createSlice(AF.createSlice(pattern, 1, 3), 1, 5), ctx);
+      await expect(data).toEqualBindingsStream(bindings(3, 4));
+      expect(matchBindings.mock.calls[0][5]).toStrictEqual({ offset: 1, limit: 3 });
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 2 }});
+    });
+  });
+
+  describe('sliceCount', () => {
+    it('should count the items after the offset', () => {
+      expect(QuerySourceRdfJs.sliceCount(10, AF.createSlice(AF.createNop(), 3))).toBe(7);
+      expect(QuerySourceRdfJs.sliceCount(10, AF.createSlice(AF.createNop(), 30))).toBe(0);
+    });
+
+    it('should count at most the length', () => {
+      expect(QuerySourceRdfJs.sliceCount(10, AF.createSlice(AF.createNop(), 3, 5))).toBe(5);
+      expect(QuerySourceRdfJs.sliceCount(10, AF.createSlice(AF.createNop(), 8, 5))).toBe(2);
     });
   });
 
