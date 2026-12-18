@@ -94,7 +94,7 @@ describe('ActorQuerySourceIdentifyHypermedia', () => {
           await expect(actor.test({
             querySourceUnidentified: { type: 'logicalSource', value: 'abc' },
             context,
-          })).resolves.toFailTest(`actor requires an untyped query source or one of type file, sparql, but got logicalSource.`);
+          })).resolves.toFailTest(`Actor actor is not able to handle source type logicalSource.`);
         });
 
         it('should not test on a null value', async() => {

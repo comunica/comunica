@@ -46,8 +46,8 @@ export class ActorQuerySourceIdentifyHypermedia extends ActorQuerySourceIdentify
     if (typeof value !== 'string') {
       return failTest(`${this.name} requires a single query source with a URL value to be present in the context.`);
     }
-    if (type !== undefined && !this.acceptedSourceTypes.includes(type)) {
-      return failTest(`${this.name} requires an untyped query source or one of type ${this.acceptedSourceTypes.join(', ')}, but got ${type}.`);
+    if (type && !this.acceptedSourceTypes.includes(type)) {
+      return failTest(`Actor ${this.name} is not able to handle source type ${type}.`);
     }
     return passTestVoid();
   }
@@ -95,7 +95,7 @@ export interface IActorQuerySourceIdentifyHypermediaArgs extends IActorQuerySour
    */
   maxIterators: number;
   /**
-   * The source types to accept, as the hypermedia identify bus can force them; untyped sources are always accepted.
+   * The source types to accept; untyped sources are always accepted.
    * @default {file}
    * @default {sparql}
    * @default {qpf}
