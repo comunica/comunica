@@ -413,6 +413,10 @@ jobs:
       - name: Test current configs in previous versions of Comunica from npm
         if: env.SKIP_CONFIG_COMPAT != 'true'
         run: yarn run test:config-compat
+      - name: Test previous versions of Comunica engines from npm with current packages
+        # Next branches may break compatibility with the engines of the previous major version
+        if: env.SKIP_CONFIG_COMPAT != 'true' && !startsWith(github.ref, 'refs/heads/next') && !startsWith(github.base_ref, 'next')
+        run: yarn run test:engine-compat
 
   coveralls:
     name: Coverage check
