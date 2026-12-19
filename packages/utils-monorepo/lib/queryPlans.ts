@@ -508,19 +508,12 @@ export function renderComparison(comparison: IQueryPlanComparison, limit: number
   const others = comparison.changes.filter(change => !diffs.includes(change) && !estimates.includes(change));
   const rows = others.map(change => [ cell(change.id), describeChange(change) ]);
   const omitted = diffs.slice(limit).map(change => `${cell(change.id)} (${describeChange(change)})`);
-  const estimateIds = estimates.map(change => cell(change.id)).join(', ');
   return [
     `## ${comparison.name}`,
-    ...comparison.changes.length === 0 ? [ 'No query plan changed.' ] : [],
     ...rows.length > 0 ? [ renderTable([ 'Query', 'Change' ], rows, Number.POSITIVE_INFINITY) ] : [],
     ...diffs.slice(0, limit).map(renderPlanDiff),
-    ...omitted.length > 0 ?
-        [ `${omitted.length} more plan diff${omitted.length === 1 ? ' was' : 's were'} left out to keep this report short: ${
-          omitted.join(', ')}.` ] :
-        [],
-    ...estimates.length > 0 ?
-        [ `Only estimates changed in ${estimates.length} quer${estimates.length === 1 ? 'y' : 'ies'}: ${estimateIds}.` ] :
-        [],
+    ...omitted.length > 0 ? [ `Diffs left out for length: ${omitted.join(', ')}.` ] : [],
+    ...estimates.length > 0 ? [ `Only estimates changed: ${estimates.map(change => cell(change.id)).join(', ')}.` ] : [],
   ];
 }
 
@@ -531,38 +524,17 @@ export function renderComparison(comparison: IQueryPlanComparison, limit: number
  * @param options The compared commits and the CI run.
  */
 export function renderQueryPlanReport(comparisons: IQueryPlanComparison[], options: IQueryPlanReportOptions): string {
-  const intro = [
-    `Base ${commitLink(options.baseSha)}, head ${commitLink(options.headSha)},`,
-    `explained by [this CI run](${options.runUrl}), whose artifacts hold the plans.`,
-    `Physical plans of the queries of ${new Intl.ListFormat('en-GB').format(comparisons.map(({ name }) => name))},`,
-    'as `explain` logs them in the mode `physical-json`.',
-    'Operators cover the join actors, bind orders, sources and the shape of the plan.',
-    'Patterns cover the triple patterns and variables of the operations.',
-    'Estimates cover cardinalities and join coefficients.',
-  ];
-  const footer = [
-    '<details>',
-    '<summary>What is left out</summary>',
-    '',
-    'These differ between identical runs, so they never mark a plan as changed:',
-    '',
-    `- The fields ${[ ...MEASURED_FIELDS ].map(field => `\`${field}\``).join(', ')}.`,
-    `- The operations that a bind join over sources runs per batch of bindings, shown as \`${BATCHES_LINE}\`.`,
-    '- How often an operation is repeated, and the estimates of its repetitions.',
-    '- The combination LargeRDFBench-File-VoID, as its join costs include measured request times.',
-    '',
-    '</details>',
-  ].join('\n');
+  const changed = comparisons.filter(comparison => comparison.changes.length > 0);
+  const unchanged = comparisons.filter(comparison => comparison.changes.length === 0).map(({ name }) => name);
 
   // The marker identifies the comment of the report
   const render = (limit: number): string => `${[
     '<!-- query-plans -->',
     '# Query plans',
-    intro.join(' '),
-    ...isQueryPlanChanged(comparisons) ?
-        comparisons.flatMap(comparison => renderComparison(comparison, limit)) :
-        [ 'No query plan changed in any benchmark combination.' ],
-    footer,
+    `Physical plans of base ${commitLink(options.baseSha)} and head ${commitLink(options.headSha)}, from [this CI run](${
+      options.runUrl}).`,
+    ...unchanged.length > 0 ? [ `No plan changed in ${new Intl.ListFormat('en-GB').format(unchanged)}.` ] : [],
+    ...changed.flatMap(comparison => renderComparison(comparison, limit)),
   ].join('\n\n')}\n`;
 
   const maxLength = options.maxLength ?? MAX_REPORT_LENGTH;

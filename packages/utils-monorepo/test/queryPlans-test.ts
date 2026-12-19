@@ -438,10 +438,6 @@ describe('queryPlans', () => {
   });
 
   describe('renderComparison', () => {
-    it('states that no plan changed', () => {
-      expect(renderComparison({ name: 'ASK', changes: []}, 10)).toEqual([ '## ASK', 'No query plan changed.' ]);
-    });
-
     it('lists the changes, the plan diffs within the limit and the queries with changed estimates', () => {
       const lines = renderComparison({ name: 'COUNT', changes: [
         change('C1', 'operators', join('bind', [ 'a' ]), join('hash', [ 'a' ])),
@@ -459,18 +455,8 @@ describe('queryPlans', () => {
       ].join('\n'));
       expect(lines[2]).toContain('<summary>C1: Operators</summary>');
       expect(lines.slice(3)).toEqual([
-        '2 more plan diffs were left out to keep this report short: C2 (Operators), C3 (Patterns).',
-        'Only estimates changed in 2 queries: S1, S2.',
-      ]);
-    });
-
-    it('uses the singular for one omitted diff and one query with changed estimates', () => {
-      expect(renderComparison({ name: 'COUNT', changes: [
-        change('C1', 'operators', join('bind', [ 'a' ]), join('hash', [ 'a' ])),
-        change('S1', 'estimates'),
-      ]}, 0).slice(1)).toEqual([
-        '1 more plan diff was left out to keep this report short: C1 (Operators).',
-        'Only estimates changed in 1 query: S1.',
+        'Diffs left out for length: C2 (Operators), C3 (Patterns).',
+        'Only estimates changed: S1, S2.',
       ]);
     });
   });
@@ -485,35 +471,31 @@ describe('queryPlans', () => {
     ];
 
     it('renders a report without changes', () => {
-      const report = renderQueryPlanReport([{ name: 'COUNT', changes: []}], OPTIONS);
-      expect(report.startsWith('<!-- query-plans -->\n\n# Query plans\n\nBase [basesha]')).toBe(true);
-      expect(report).toContain('explained by [this CI run](https://ci/run), whose artifacts hold the plans.');
-      expect(report).toContain('No query plan changed in any benchmark combination.');
-      expect(report).not.toContain('## COUNT');
-      expect(report).toContain('<summary>What is left out</summary>\n\n');
-      expect(report).toContain('- The fields `timeSelf`, `timeLife`');
-      expect(report.endsWith('\n\n</details>\n')).toBe(true);
+      expect(renderQueryPlanReport([{ name: 'COUNT', changes: []}, { name: 'ASK', changes: []}], OPTIONS)).toBe(`${[
+        '<!-- query-plans -->',
+        '# Query plans',
+        'Physical plans of base [basesha](https://github.com/comunica/comunica/commit/basesha) and head ' +
+        '[headsha](https://github.com/comunica/comunica/commit/headsha), from [this CI run](https://ci/run).',
+        'No plan changed in COUNT and ASK.',
+      ].join('\n\n')}\n`);
     });
 
-    it('renders the changes of each combination', () => {
-      const report = renderQueryPlanReport(comparisons, OPTIONS);
-      expect(report).toContain('## COUNT');
+    it('renders only the combinations with changes', () => {
+      const report = renderQueryPlanReport([ ...comparisons, { name: 'VoID', changes: []}], OPTIONS);
+      expect(report).toContain('from [this CI run](https://ci/run).\n\nNo plan changed in ASK and VoID.\n\n## COUNT\n\n');
       expect(report).toContain('<summary>C2: Operators</summary>');
-      expect(report).toContain('## ASK\n\nNo query plan changed.');
-      expect(report).not.toContain('No query plan changed in any benchmark combination.');
-      expect(report).toContain('Physical plans of the queries of COUNT and ASK, as `explain` logs them');
-      expect(renderQueryPlanReport([ ...comparisons, { name: 'VoID', changes: []}], OPTIONS))
-        .toContain('Physical plans of the queries of COUNT, ASK and VoID,');
+      expect(report).not.toContain('## ASK');
+      expect(renderQueryPlanReport(comparisons.slice(0, 1), OPTIONS)).not.toContain('No plan changed');
     });
 
     it('leaves out plan diffs until the report is short enough', () => {
       const full = renderQueryPlanReport(comparisons, OPTIONS);
       const shorter = renderQueryPlanReport(comparisons, { ...OPTIONS, maxLength: full.length - 1 });
       expect(shorter).toContain('<summary>C1: Operators</summary>');
-      expect(shorter).toContain('1 more plan diff was left out');
+      expect(shorter).toContain('Diffs left out for length: C2 (Operators).');
       const shortest = renderQueryPlanReport(comparisons, { ...OPTIONS, maxLength: 1 });
       expect(shortest).not.toContain('<summary>C');
-      expect(shortest).toContain('2 more plan diffs were left out');
+      expect(shortest).toContain('Diffs left out for length: C1 (Operators), C2 (Operators).');
     });
   });
 });
