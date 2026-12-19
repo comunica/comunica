@@ -143,8 +143,6 @@ describe('testEngineCompat', () => {
   it('should reject if a previous engine version fails', async() => {
     failingVersion = '5.1.0';
     await expect(testEngineCompat(MONOREPO)).rejects.toThrow(`'@comunica/query-sparql' at version 5.1.0 fails with the packages in this monorepo.
-Its engine-default.js only passes the actor constructor arguments that existed in that version,
-so actor constructor arguments added within a major version must fall back to their default in code.
 TypeError: Cannot read properties of undefined`);
     expect(tested).toEqual([
       { engine: '@comunica/query-sparql', version: '5.0.0', query: true },

@@ -47,7 +47,6 @@ const INSTANTIATE_SCRIPT = 'require(process.argv[1])();';
  * while they depend on their actors via caret ranges.
  * So a fresh install of an older engine combines its old engine-default.js with the newest actors,
  * which breaks if an actor now requires a constructor argument that older engines do not pass.
- * The Components.js default of a parameter does not help here, as it is only applied when compiling a config.
  * Concretely, this will iterate over all engines in the current monorepo,
  * download the engine-default.js file of each previously published version within the current major version,
  * and instantiate it with the packages of this monorepo.
@@ -123,8 +122,6 @@ async function testEngine(
     );
   } catch (error: unknown) {
     throw new Error(`'${engineName}' at version ${version} fails with the packages in this monorepo.
-Its engine-default.js only passes the actor constructor arguments that existed in that version,
-so actor constructor arguments added within a major version must fall back to their default in code.
 ${(<Error> error).message}`);
   }
 }
