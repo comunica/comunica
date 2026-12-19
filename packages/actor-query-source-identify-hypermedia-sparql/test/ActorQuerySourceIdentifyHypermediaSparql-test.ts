@@ -48,6 +48,37 @@ describe('ActorQuerySourceIdentifyHypermediaSparql', () => {
         (<any> ActorQuerySourceIdentifyHypermediaSparql)();
       }).toThrow(TypeError);
     });
+
+    it('should be constructable with the arguments of engines that were compiled before 5.6.0', async() => {
+      const actor = new ActorQuerySourceIdentifyHypermediaSparql({
+        name: 'actor',
+        bus,
+        mediatorHttp: <any> 'mediator',
+        checkUrlSuffix: true,
+        forceHttpGet: false,
+        cacheSize: 1_024,
+        mediatorMergeBindingsContext,
+        mediatorQuerySerialize,
+        bindMethod: 'values',
+        countTimeout: 3_000,
+        cardinalityCountQueries: true,
+        cardinalityEstimateConstruction: false,
+        forceGetIfUrlLengthBelow: 600,
+        sparqlServerSoftwarePatterns: [ 'Virtuoso', 'Fuseki' ],
+      });
+      expect(actor.httpInvalidator).toBeUndefined();
+      expect(actor.countAvoidDuration).toBe(3_600_000);
+      expect(actor.resultPageMultiple).toBe(1000);
+
+      jest.spyOn(<any> actor, 'logWarn').mockImplementation(() => {
+        // Do nothing
+      });
+      const output = await actor.run({ url: 'URL', metadata: {}, quads: <any> null, context });
+      (<any> output.source).countAvoidance.activate(true);
+      expect((<any> output.source).countAvoidance.isActive(true)).toBe(true);
+      expect((<any> output.source).resultPageMultiple).toBe(1000);
+      jest.restoreAllMocks();
+    });
   });
 
   describe('An ActorQuerySourceIdentifyHypermediaSparql instance', () => {
