@@ -26,7 +26,7 @@ import {
   withTimeout,
 } from '../lib/queryPlans';
 
-const OPTIONS = { headSha: 'headsha', baseSha: 'basesha' };
+const OPTIONS = { headSha: 'headsha', baseSha: 'basesha', runUrl: 'https://ci/run' };
 
 function join(physical: string, patterns: string[], extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -334,7 +334,7 @@ describe('queryPlans', () => {
         'project',
         '  join-inner (bind-source) bindIndex=1 bindOrder="depth-first"',
         '    pattern pattern="?s ?p ?o"',
-        '    batches (not compared)',
+        '    per-batch operations (left out, timing-dependent)',
         '  bindings',
         '    repeated',
         '      pattern pattern="?a ?b \\"c\\""',
@@ -403,7 +403,7 @@ describe('queryPlans', () => {
       expect(renderPlanDiff(change('C<1>', 'operators', join('bind', [ 'a' ]), join('hash', [ 'a' ]))))
         .toBe([
           '<details>',
-          '<summary>C&lt;1&gt;</summary>',
+          '<summary>C&lt;1&gt;: Operators</summary>',
           '',
           '```diff',
           '-join-inner (hash)',
@@ -455,14 +455,11 @@ describe('queryPlans', () => {
       expect(lines[1]).toBe([
         '| Query | Change |',
         '|-|-|',
-        '| C1 | Operators |',
-        '| C2 | Operators |',
-        '| C3 | Patterns |',
         '| C4 | Error at the base, plan at the head |',
       ].join('\n'));
-      expect(lines[2]).toContain('<summary>C1</summary>');
+      expect(lines[2]).toContain('<summary>C1: Operators</summary>');
       expect(lines.slice(3)).toEqual([
-        '2 more plan diffs were left out to keep this report short.',
+        '2 more plan diffs were left out to keep this report short: C2 (Operators), C3 (Patterns).',
         'Only estimates changed in 2 queries: S1, S2.',
       ]);
     });
@@ -471,8 +468,8 @@ describe('queryPlans', () => {
       expect(renderComparison({ name: 'COUNT', changes: [
         change('C1', 'operators', join('bind', [ 'a' ]), join('hash', [ 'a' ])),
         change('S1', 'estimates'),
-      ]}, 0).slice(2)).toEqual([
-        '1 more plan diff was left out to keep this report short.',
+      ]}, 0).slice(1)).toEqual([
+        '1 more plan diff was left out to keep this report short: C1 (Operators).',
         'Only estimates changed in 1 query: S1.',
       ]);
     });
@@ -490,28 +487,32 @@ describe('queryPlans', () => {
     it('renders a report without changes', () => {
       const report = renderQueryPlanReport([{ name: 'COUNT', changes: []}], OPTIONS);
       expect(report.startsWith('<!-- query-plans -->\n\n# Query plans\n\nBase [basesha]')).toBe(true);
+      expect(report).toContain('explained by [this CI run](https://ci/run), whose artifacts hold the plans.');
       expect(report).toContain('No query plan changed in any benchmark combination.');
       expect(report).not.toContain('## COUNT');
-      expect(report).toContain('`timeSelf`, `timeLife`');
-      expect(report.endsWith('between identical runs.\n')).toBe(true);
+      expect(report).toContain('<summary>What is left out</summary>\n\n');
+      expect(report).toContain('- The fields `timeSelf`, `timeLife`');
+      expect(report.endsWith('\n\n</details>\n')).toBe(true);
     });
 
     it('renders the changes of each combination', () => {
       const report = renderQueryPlanReport(comparisons, OPTIONS);
       expect(report).toContain('## COUNT');
-      expect(report).toContain('<summary>C2</summary>');
+      expect(report).toContain('<summary>C2: Operators</summary>');
       expect(report).toContain('## ASK\n\nNo query plan changed.');
       expect(report).not.toContain('No query plan changed in any benchmark combination.');
       expect(report).toContain('Physical plans of the queries of COUNT and ASK, as `explain` logs them');
+      expect(renderQueryPlanReport([ ...comparisons, { name: 'VoID', changes: []}], OPTIONS))
+        .toContain('Physical plans of the queries of COUNT, ASK and VoID,');
     });
 
     it('leaves out plan diffs until the report is short enough', () => {
       const full = renderQueryPlanReport(comparisons, OPTIONS);
       const shorter = renderQueryPlanReport(comparisons, { ...OPTIONS, maxLength: full.length - 1 });
-      expect(shorter).toContain('<summary>C1</summary>');
+      expect(shorter).toContain('<summary>C1: Operators</summary>');
       expect(shorter).toContain('1 more plan diff was left out');
       const shortest = renderQueryPlanReport(comparisons, { ...OPTIONS, maxLength: 1 });
-      expect(shortest).not.toContain('<summary>');
+      expect(shortest).not.toContain('<summary>C');
       expect(shortest).toContain('2 more plan diffs were left out');
     });
   });

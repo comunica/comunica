@@ -837,7 +837,8 @@ jobs:
           PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -eu
-          node head/packages/utils-monorepo/bin/query-plans.js compare "$HEAD_SHA" "$BASE_SHA" comparison-comment.md \
+          node head/packages/utils-monorepo/bin/query-plans.js compare "$HEAD_SHA" "$BASE_SHA" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" comparison-comment.md \
             WatDiv-File plans/head/watdiv.json plans/base/watdiv.json \
             LDBC-SNB-File plans/head/ldbc-snb.json plans/base/ldbc-snb.json \
             LargeRDFBench-File plans/head/count.json plans/base/count.json \

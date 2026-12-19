@@ -84,6 +84,10 @@ export interface IQueryPlanComparison {
 export interface IQueryPlanReportOptions {
   headSha: string;
   baseSha: string;
+  /**
+   * The URL of the CI run that explained the queries.
+   */
+  runUrl: string;
   maxLength?: number;
 }
 
@@ -123,6 +127,7 @@ export const REPEATED_OPERATORS = new Set([ 'alp', 'bindings', 'exists' ]);
 export const EXPLAIN_MODE = 'physical-json';
 const TIMEOUT = Symbol('timeout');
 const TREE_FIELDS = [ 'pattern', 'bindIndex', 'bindOrder', 'lookupOrder' ];
+const BATCHES_LINE = 'per-batch operations (left out, timing-dependent)';
 
 interface IPlanNode {
   [key: string]: unknown;
@@ -388,7 +393,7 @@ export function renderPlanTree(plan: unknown, indent = ''): string[] {
   return [
     `${indent}${[ label, ...fields ].join(' ')}`,
     ...children.flatMap(child => renderPlanTree(child, `${indent}  `)),
-    ...node.physical === 'bind-source' ? [ `${indent}  batches (not compared)` ] : [],
+    ...node.physical === 'bind-source' ? [ `${indent}  ${BATCHES_LINE}` ] : [],
     ...repeated.length > 0 ? [ `${indent}  repeated` ] : [],
     ...repeated.flatMap(child => renderPlanTree(child, `${indent}    `)),
   ];
@@ -488,8 +493,8 @@ export function renderPlanDiff(change: IQueryPlanChange): string {
   const body = isDeepStrictEqual(base, head) ?
     'The change is in fields that the tree leaves out, such as sources or variables.' :
     fence(dedentDiff(diffLines(base, head)).join('\n'), 'diff');
-  const summary = change.id.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  return `<details>\n<summary>${summary}</summary>\n\n${body}\n\n</details>`;
+  const id = change.id.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  return `<details>\n<summary>${id}: ${describeChange(change)}</summary>\n\n${body}\n\n</details>`;
 }
 
 /**
@@ -498,19 +503,20 @@ export function renderPlanDiff(change: IQueryPlanChange): string {
  * @param limit The maximum number of plan diffs to show.
  */
 export function renderComparison(comparison: IQueryPlanComparison, limit: number): string[] {
-  const listed = comparison.changes.filter(change => change.change !== 'estimates');
+  const diffs = comparison.changes.filter(change => change.change === 'operators' || change.change === 'patterns');
   const estimates = comparison.changes.filter(change => change.change === 'estimates');
-  const diffs = listed.filter(change => change.change === 'operators' || change.change === 'patterns');
-  const omitted = diffs.length - limit;
-  const rows = listed.map(change => [ cell(change.id), describeChange(change) ]);
+  const others = comparison.changes.filter(change => !diffs.includes(change) && !estimates.includes(change));
+  const rows = others.map(change => [ cell(change.id), describeChange(change) ]);
+  const omitted = diffs.slice(limit).map(change => `${cell(change.id)} (${describeChange(change)})`);
   const estimateIds = estimates.map(change => cell(change.id)).join(', ');
   return [
     `## ${comparison.name}`,
     ...comparison.changes.length === 0 ? [ 'No query plan changed.' ] : [],
     ...rows.length > 0 ? [ renderTable([ 'Query', 'Change' ], rows, Number.POSITIVE_INFINITY) ] : [],
     ...diffs.slice(0, limit).map(renderPlanDiff),
-    ...omitted > 0 ?
-        [ `${omitted} more plan diff${omitted === 1 ? ' was' : 's were'} left out to keep this report short.` ] :
+    ...omitted.length > 0 ?
+        [ `${omitted.length} more plan diff${omitted.length === 1 ? ' was' : 's were'} left out to keep this report short: ${
+          omitted.join(', ')}.` ] :
         [],
     ...estimates.length > 0 ?
         [ `Only estimates changed in ${estimates.length} quer${estimates.length === 1 ? 'y' : 'ies'}: ${estimateIds}.` ] :
@@ -522,26 +528,31 @@ export function renderComparison(comparison: IQueryPlanComparison, limit: number
  * Render the query plan report of a pull request as Markdown.
  * Plan diffs are left out until the report fits in the maximum length.
  * @param comparisons The comparisons per benchmark combination.
- * @param options The compared commits.
+ * @param options The compared commits and the CI run.
  */
 export function renderQueryPlanReport(comparisons: IQueryPlanComparison[], options: IQueryPlanReportOptions): string {
   const intro = [
-    `Base ${commitLink(options.baseSha)}, head ${commitLink(options.headSha)}.`,
-    `Physical plans of the queries of ${new Intl.ListFormat('en').format(comparisons.map(({ name }) => name))},`,
+    `Base ${commitLink(options.baseSha)}, head ${commitLink(options.headSha)},`,
+    `explained by [this CI run](${options.runUrl}), whose artifacts hold the plans.`,
+    `Physical plans of the queries of ${new Intl.ListFormat('en-GB').format(comparisons.map(({ name }) => name))},`,
     'as `explain` logs them in the mode `physical-json`.',
     'Operators cover the join actors, bind orders, sources and the shape of the plan.',
     'Patterns cover the triple patterns and variables of the operations.',
     'Estimates cover cardinalities and join coefficients.',
   ];
   const footer = [
-    'Fields that differ between identical runs never mark a plan as changed:',
-    `${[ ...MEASURED_FIELDS ].map(field => `\`${field}\``).join(', ')}.`,
-    'Neither do the operations that a bind join over sources runs per batch of bindings,',
-    'nor how often an operation is repeated and the estimates of its repetitions,',
-    'as these depend on when bindings arrive.',
-    'LargeRDFBench-File-VoID is not compared, as its join costs include measured request times,',
-    'which can change the chosen operators between identical runs.',
-  ].join(' ');
+    '<details>',
+    '<summary>What is left out</summary>',
+    '',
+    'These differ between identical runs, so they never mark a plan as changed:',
+    '',
+    `- The fields ${[ ...MEASURED_FIELDS ].map(field => `\`${field}\``).join(', ')}.`,
+    `- The operations that a bind join over sources runs per batch of bindings, shown as \`${BATCHES_LINE}\`.`,
+    '- How often an operation is repeated, and the estimates of its repetitions.',
+    '- The combination LargeRDFBench-File-VoID, as its join costs include measured request times.',
+    '',
+    '</details>',
+  ].join('\n');
 
   // The marker identifies the comment of the report
   const render = (limit: number): string => `${[

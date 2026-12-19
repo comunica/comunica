@@ -22,7 +22,7 @@ import {
 
 const USAGE = `Usage:
   query-plans explain [--invalidate-cache] <engine dir> <queries dir> <output file> <timeout s> <type@source>...
-  query-plans compare <head sha> <base sha> <output file> [<name> <head file> <base file>]...
+  query-plans compare <head sha> <base sha> <CI run URL> <output file> [<name> <head file> <base file>]...
 A source has a type, as in file@data.nt or sparql@http://localhost:3000/sparql.
 --invalidate-cache invalidates the HTTP cache before each query, as the Comunica command line does with -i.
 The environment variable COMUNICA_CONFIG selects another config for the engine.
@@ -107,8 +107,8 @@ function explain(args: string[]): void {
 }
 
 function compare(args: string[]): void {
-  const [ headSha, baseSha, outputFile, ...combinations ] = args;
-  if (!headSha || !baseSha || !outputFile || combinations.length % 3 !== 0) {
+  const [ headSha, baseSha, runUrl, outputFile, ...combinations ] = args;
+  if (!headSha || !baseSha || !runUrl || !outputFile || combinations.length % 3 !== 0) {
     throw new Error(USAGE);
   }
   const comparisons = [];
@@ -116,7 +116,7 @@ function compare(args: string[]): void {
     const [ name, headFile, baseFile ] = combinations.slice(i, i + 3);
     comparisons.push(compareQueryPlans(name, load(headFile), load(baseFile)));
   }
-  writeFileSync(outputFile, renderQueryPlanReport(comparisons, { headSha, baseSha }));
+  writeFileSync(outputFile, renderQueryPlanReport(comparisons, { headSha, baseSha, runUrl }));
   process.stdout.write(`${isQueryPlanChanged(comparisons) ? 'changed' : 'unchanged'}\n`);
 }
 
