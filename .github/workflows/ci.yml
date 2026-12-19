@@ -652,6 +652,215 @@ jobs:
           gh-pages-branch: master
           benchmark-data-dir-path: ${{ env.BUNDLE_SIZE_DATA_DIR_PATH }}
 
+  architecture:
+    name: Architecture impact
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Ensure line endings are consistent
+        run: git config --global core.autocrlf input
+      # Later commits of the base branch are not part of the pull request, so they are left out of the comparison
+      - name: Find the commit the pull request branched from
+        id: merge-base
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE_REF}...${HEAD_SHA}?per_page=1" --jq '.merge_base_commit.sha')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Check out the pull request
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+      - name: Check out the commit the pull request branched from
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.merge-base.outputs.sha }}
+          path: base
+      - name: Use Node.js ${{ env.NODE_VERSION_HIGHEST }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION_HIGHEST }}
+          cache: yarn
+          cache-dependency-path: head/yarn.lock
+      - name: Install dependencies
+        # Only needed for running the architecture impact script with ts-node, so the monorepo is not built
+        run: yarn install --frozen-lockfile --ignore-scripts
+        working-directory: head
+      - name: Assemble the architecture impact report
+        # Posted by the performance-comment workflow, as this job
+        # receives a read-only GITHUB_TOKEN on pull requests from forks.
+        # The script of the pull request is used, as the base commit may not have it yet.
+        working-directory: head
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ steps.merge-base.outputs.sha }}
+          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          impact() { npx ts-node --transpile-only -O '{"rootDir":"."}' packages/utils-monorepo/bin/architecture-impact.ts "$@"; }
+          impact extract . > ../architecture.json
+          impact extract ../base > ../architecture-base.json
+          impact compare ../architecture.json ../architecture-base.json "$HEAD_SHA" "$BASE_SHA" \
+            ../comparison-comment.md > ../comparison-changed.txt
+          echo "$PULL_REQUEST_NUMBER" > ../comparison-pull-request.txt
+          if [ "$(cat ../comparison-changed.txt)" = changed ]; then
+            cat ../comparison-comment.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # Also uploaded when unchanged, so that a pull request that undoes its changes replaces its earlier comment
+      - uses: actions/upload-artifact@v7
+        with:
+          name: architecture-impact
+          path: |
+            comparison-comment.md
+            comparison-pull-request.txt
+            comparison-changed.txt
+
+  query-plans:
+    name: Query plans
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      WATDIV: performance/benchmark-watdiv-file
+      LDBC_SNB: performance/benchmark-ldbc-snb-file
+      LARGERDFBENCH: performance/benchmark-largerdfbench-file
+    steps:
+      - name: Ensure line endings are consistent
+        run: git config --global core.autocrlf input
+      # As in the architecture job, later commits of the base branch are left out of the comparison
+      - name: Find the commit the pull request branched from
+        id: merge-base
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE_REF}...${HEAD_SHA}?per_page=1" --jq '.merge_base_commit.sha')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Check out the pull request
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+      - name: Check out the commit the pull request branched from
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.merge-base.outputs.sha }}
+          path: base
+      - name: Use Node.js ${{ env.NODE_VERSION_HIGHEST }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION_HIGHEST }}
+          cache: yarn
+          cache-dependency-path: head/yarn.lock
+      - name: Install dependencies and build monorepo
+        run: yarn install --frozen-lockfile
+        working-directory: head
+      - name: Install dependencies and build monorepo of the commit the pull request branched from
+        run: yarn install --frozen-lockfile
+        working-directory: base
+      - name: Download the datasets and queries of the benchmarks
+        run: |
+          set -eu
+          for benchmark in "$WATDIV" "$LDBC_SNB" "$LARGERDFBENCH"; do
+            (cd "head/$benchmark" && yarn run fetch-assets)
+          done
+          # Left out of the benchmark's CI run as well
+          rm "head/$LDBC_SNB/generated/queries/interactive-complex-"{3,9,14}.sparql
+      - name: Explain the WatDiv and LDBC SNB queries
+        # Each commit queries the dataset file directly, as its SPARQL endpoint does in the benchmark,
+        # with the benchmark's timeouts. Both are explained by the script of the pull request,
+        # as the base commit may not have it yet.
+        run: |
+          set -eu
+          explain() {
+            node --max-old-space-size=8192 head/packages/utils-monorepo/bin/query-plans.js explain \
+              "$1/engines/query-sparql-file" "head/$2/generated/queries" "$3" "$4" \
+              "file@$PWD/head/$2/generated/dataset.nt"
+          }
+          for side in base head; do
+            explain "$side" "$WATDIV" "plans/$side/watdiv.json" 500
+            explain "$side" "$LDBC_SNB" "plans/$side/ldbc-snb.json" 120
+          done
+      - name: Explain the LargeRDFBench queries
+        # Each commit serves the datasets from its own SPARQL endpoints, as in the benchmark,
+        # whose federator invalidates its cache before each query.
+        # LargeRDFBench-File-VoID is left out, as its join costs include measured request times,
+        # which can change the chosen operators between identical runs.
+        run: |
+          set -eu
+          datasets=(ChEBI DBPedia-Subset DrugBank GeoNames Jamendo KEGG LMDB NYT SWDFood)
+          endpoints=()
+          for index in "${!datasets[@]}"; do
+            endpoints+=("http://localhost:$((4001 + index))/sparql")
+          done
+          explain() {
+            node --max-old-space-size=4096 head/packages/utils-monorepo/bin/query-plans.js explain --invalidate-cache \
+              "$1/engines/query-sparql" "head/$LARGERDFBENCH/generated/queries" "$2" 120 "${endpoints[@]/#/sparql@}"
+          }
+          for side in base head; do
+            mkdir -p "plans/$side"
+            pids=()
+            for index in "${!datasets[@]}"; do
+              node --max-old-space-size=1536 "$side/engines/query-sparql-file/bin/http.js" \
+                "file@head/$LARGERDFBENCH/generated/datasets/${datasets[$index]}.nt" \
+                -p $((4001 + index)) -t 300 --warmup 2000 > "plans/$side/endpoint-${datasets[$index]}.log" 2>&1 &
+              pids+=($!)
+            done
+            for endpoint in "${endpoints[@]}"; do
+              for attempt in $(seq 60); do
+                curl -s -o /dev/null "$endpoint?query=ASK%7B%3Fs%20%3Fp%20%3Fo%7D" && break
+                [ "$attempt" -lt 60 ] || { echo "No answer from $endpoint"; exit 1; }
+                sleep 5
+              done
+            done
+            explain "$side" "plans/$side/count.json"
+            COMUNICA_CONFIG="$PWD/$side/$LARGERDFBENCH/config/federator-ask.json" explain "$side" "plans/$side/ask.json"
+            kill "${pids[@]}"
+            wait "${pids[@]}" || true
+          done
+      - name: Assemble the query plan report
+        # Posted by the performance-comment workflow, as this job
+        # receives a read-only GITHUB_TOKEN on pull requests from forks.
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ steps.merge-base.outputs.sha }}
+          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          node head/packages/utils-monorepo/bin/query-plans.js compare "$HEAD_SHA" "$BASE_SHA" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" comparison-comment.md \
+            WatDiv-File plans/head/watdiv.json plans/base/watdiv.json \
+            LDBC-SNB-File plans/head/ldbc-snb.json plans/base/ldbc-snb.json \
+            LargeRDFBench-File plans/head/count.json plans/base/count.json \
+            LargeRDFBench-File-ASK plans/head/ask.json plans/base/ask.json > comparison-changed.txt
+          echo "$PULL_REQUEST_NUMBER" > comparison-pull-request.txt
+          if [ "$(cat comparison-changed.txt)" = changed ]; then
+            cat comparison-comment.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # Also uploaded when unchanged, so that a pull request that undoes its changes replaces its earlier comment
+      - uses: actions/upload-artifact@v7
+        with:
+          name: query-plans
+          path: |
+            comparison-comment.md
+            comparison-pull-request.txt
+            comparison-changed.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: query-plans-data
+          path: plans/
+
   performance:
     name: Performance benchmarks
     if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/master') || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/feature') || startsWith(github.ref, 'refs/heads/next')
