@@ -1995,13 +1995,14 @@ SELECT ?person ?name ?book ?title {
         [ '?x ex:a? ?y . ?x ex:b ?z', 12 ],
         [ '?x (^ex:a)+ ?y . ?y ex:b ?z', 12 ],
         [ '?x ex:a+ ?y . ?x ex:b ?z', 12 ],
-        [ 'ex:n1 ex:a* ?b . ?b ex:b ?z', 2 ],
+        [ 'ex:n2 ex:a* ?b . ?b ex:b ?z', 2 ],
       ])('should find all solutions of joins over an ordered store for %s', async(pattern, expected) => {
+        // Nodes are linked in pairs, so every path from a node reaches both that node and its partner
+        const pairs = [[ 'n1', 'n2' ], [ 'n2', 'n1' ], [ 'n3', 'n4' ], [ 'n4', 'n3' ], [ 'n5', 'n6' ], [ 'n6', 'n5' ]];
         const store = RdfStore.createOrdered({});
-        for (let i = 0; i < 6; i++) {
-          const subject = DF.namedNode(`ex:n${i}`);
-          store.addQuad(DF.quad(subject, DF.namedNode('ex:a'), DF.namedNode(`ex:n${(i * 5 + 1) % 6}`)));
-          store.addQuad(DF.quad(subject, DF.namedNode('ex:b'), DF.namedNode(`ex:n${(i * 3 + 2) % 6}`)));
+        for (const [ node, partner ] of pairs) {
+          store.addQuad(DF.quad(DF.namedNode(`ex:${node}`), DF.namedNode('ex:a'), DF.namedNode(`ex:${partner}`)));
+          store.addQuad(DF.quad(DF.namedNode(`ex:${node}`), DF.namedNode('ex:b'), DF.namedNode('ex:z')));
         }
         const bindingsStream = await engine
           .queryBindings(`PREFIX ex: <ex:> SELECT * WHERE { ${pattern} }`, { sources: [ store ]});
