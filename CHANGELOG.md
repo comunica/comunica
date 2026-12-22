@@ -1,6 +1,18 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+<a name="v5.6.1"></a>
+## [v5.6.1](https://github.com/comunica/comunica/compare/v5.6.0...v5.6.1) - 2026-12-19
+
+### Changed
+* [Avoid an iterator per binding in CONSTRUCT and DELETE/INSERT with FlatMappingIterator (#2133)](https://github.com/comunica/comunica/commit/7d23e1f0b9998937e4edcb9499a9b35c44bde852)
+* [Bump Traqula to 1.6.0 (#2137)](https://github.com/comunica/comunica/commit/29b12ebbb3bce4dd8db649a55364fc2e6aec20c4)
+* [Avoid an iterator per binding in the blocking hash joins with FlatMappingIterator (#2138)](https://github.com/comunica/comunica/commit/d29801d0ba80ac6de62a19d7dbb127f9feede0b4)
+
+### Fixed
+* [Fix broken backwards-compatibility on the SPARQL source actor (#2148)](https://github.com/comunica/comunica/commit/92fd6e100855b86d24cf8a3fd37350e9ca66e4bf)
+* [Make STR maintain the original lexical form of date, time and duration literals (#2141)](https://github.com/comunica/comunica/commit/08f869e93ea42b85cb7f347fdba6f777009427f3)
+
 <a name="v5.6.0"></a>
 ## [v5.6.0](https://github.com/comunica/comunica/compare/v5.5.1...v5.6.0) - 2026-12-11
 

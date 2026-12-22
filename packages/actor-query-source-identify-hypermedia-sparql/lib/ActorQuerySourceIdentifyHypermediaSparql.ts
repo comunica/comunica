@@ -39,7 +39,7 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
   public readonly sparqlServerSoftwarePatterns: RegExp[];
   public readonly countAvoidDuration: number;
   public readonly resultPageMultiple: number;
-  public readonly httpInvalidator: ActorHttpInvalidateListenable;
+  public readonly httpInvalidator?: ActorHttpInvalidateListenable;
   /**
    * For each endpoint of which a COUNT query failed or took too long,
    * the times until which no COUNT queries are sent to each endpoint.
@@ -63,13 +63,13 @@ export class ActorQuerySourceIdentifyHypermediaSparql extends ActorQuerySourceId
     this.cardinalityCountQueries = args.cardinalityCountQueries;
     this.cardinalityEstimateConstruction = args.cardinalityEstimateConstruction;
     this.forceGetIfUrlLengthBelow = args.forceGetIfUrlLengthBelow;
-    this.resultPageMultiple = args.resultPageMultiple;
+    this.resultPageMultiple = args.resultPageMultiple ?? 1000;
     this.sparqlServerSoftwarePatterns = (
       args.sparqlServerSoftwarePatterns ?? []
     ).map(pattern => new RegExp(pattern, 'u'));
-    this.countAvoidDuration = args.countAvoidDuration;
+    this.countAvoidDuration = args.countAvoidDuration ?? 3_600_000;
     this.httpInvalidator = args.httpInvalidator;
-    this.httpInvalidator.addInvalidateListener(({ url }: IActionHttpInvalidate) => {
+    this.httpInvalidator?.addInvalidateListener(({ url }: IActionHttpInvalidate) => {
       if (url) {
         this.countAvoidUntil.delete(url);
       } else {
@@ -234,6 +234,7 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
    * Regexes to match against the server header to identify SPARQL endpoints.
    */
   sparqlServerSoftwarePatterns?: string[];
+  // TODO: next/major - make this mandatory
   /**
    * If a COUNT query times out for an endpoint, no further COUNT queries will be sent anymore to
    * that specific endpoint for this duration (in ms), or until its HTTP cache is invalidated.
@@ -241,7 +242,8 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
    * @range {integer}
    * @default {3600000}
    */
-  countAvoidDuration: number;
+  countAvoidDuration?: number;
+  // TODO: next/major - make this mandatory
   /**
    * For endpoints that silently limit the number of results,
    * this option ensures that when results are a multiple of
@@ -250,13 +252,15 @@ export interface IActorQuerySourceIdentifyHypermediaSparqlArgs extends IActorQue
    * @range {integer}
    * @default {1000}
    */
-  resultPageMultiple: number;
+  resultPageMultiple?: number;
+  // TODO: next/major - make this mandatory
   /* eslint-disable max-len */
   /**
    * An actor that listens to HTTP invalidation events, which reset the COUNT avoidance of endpoints.
+   * If not set, the COUNT avoidance of endpoints is only reset after its duration.
    * @default {<default_invalidator> a <npmd:@comunica/bus-http-invalidate/^5.0.0/components/ActorHttpInvalidateListenable.jsonld#ActorHttpInvalidateListenable>}
    */
-  httpInvalidator: ActorHttpInvalidateListenable;
+  httpInvalidator?: ActorHttpInvalidateListenable;
   /* eslint-enable max-len */
 }
 
