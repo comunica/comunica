@@ -79,7 +79,7 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
       return {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => this.getPathMetadata(operation, await results.metadata()),
+        metadata: async() => this.getPathMetadata(operation, await results.metadata(), [ subjectVar, operation.graph ]),
       };
     }
     if (operation.subject.termType === 'Variable' && operation.object.termType === 'Variable') {
@@ -139,7 +139,8 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
       return {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => this.getPathMetadata(operation, await results.metadata()),
+        // Results are expanded one by one, and only into new values for the object
+        metadata: async() => this.getPathMetadata(operation, await results.metadata(), [ subjectVar, operation.graph ]),
       };
     }
     if (operation.subject.termType === 'Variable' && operation.object.termType !== 'Variable') {

@@ -1994,6 +1994,7 @@ SELECT ?person ?name ?book ?title {
       it.each([
         [ '?x ex:a? ?y . ?x ex:b ?z', 12 ],
         [ '?x (^ex:a)+ ?y . ?y ex:b ?z', 12 ],
+        [ '?x ex:a+ ?y . ?x ex:b ?z', 12 ],
         [ 'ex:n1 ex:a* ?b . ?b ex:b ?z', 2 ],
       ])('should find all solutions of joins over an ordered store for %s', async(pattern, expected) => {
         const store = RdfStore.createOrdered({});

@@ -586,7 +586,7 @@ describe('ActorQueryOperationPathZeroOrMore', () => {
       ), context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 2 },
+        cardinality: { type: 'estimate', value: 2 },
         variables: [
           { variable: DF.variable('s'), canBeUndef: false },
           { variable: DF.variable('x'), canBeUndef: false },
