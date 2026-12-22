@@ -107,6 +107,14 @@ describe('to string', () => {
         "INF"^^xsd:float = "INF"
         "-INF"^^xsd:float = "-INF"
         "NaN"^^xsd:float = "NaN"
+
+        "2010-01-01T00:00:00.0+00:00"^^xsd:dateTime = "2010-01-01T00:00:00Z"
+        "2010-01-01+00:00"^^xsd:date = "2010-01-01Z"
+        "14:00:00.0+00:00"^^xsd:time = "14:00:00Z"
+        "P1Y0M"^^xsd:duration = "P1Y"
+        "P0DT1H"^^xsd:dayTimeDuration = "PT1H"
+        "P0Y0M"^^xsd:yearMonthDuration = "P0M"
+        "badlex"^^xsd:dateTime = "badlex"
       `,
   });
 });
