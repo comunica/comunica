@@ -77,6 +77,8 @@ describe('ActorQueryOperationPathZeroOrOne', () => {
             state: new MetadataValidationState(),
             cardinality: { type: 'estimate', value: distinct ? 1 : 3 },
             variables: vars.map(variable => ({ variable, canBeUndef: false })),
+            // Paths may not take over this order
+            ...!distinct && { termOrder: [{ term: vars[0], direction: 'asc' }], canSeek: true },
           }),
           operated: arg,
           type: 'bindings',
@@ -371,39 +373,6 @@ describe('ActorQueryOperationPathZeroOrOne', () => {
           assignOperationSource(AF.createNodes(DF.defaultGraph(), DF.variable('x')), source2),
         ]),
       });
-    });
-
-    it.each<[string, RDF.Term, RDF.Term]>([
-      [ ':s :p? ?o', DF.namedNode('s'), DF.variable('o') ],
-      [ '?s :p? :o', DF.variable('s'), DF.namedNode('o') ],
-      [ '?s :p? ?o', DF.variable('s'), DF.variable('o') ],
-    ])('should not claim an order for ZeroOrOne paths (%s)', async(_name, subject, object) => {
-      const mediate = mediatorQueryOperation.mediate;
-      mediatorQueryOperation.mediate = async(action: any) => {
-        const output = await mediate(action);
-        return {
-          ...output,
-          metadata: async() => ({
-            ...await output.metadata(),
-            termOrder: [{ term: DF.variable('s'), direction: 'asc' }],
-            canSeek: true,
-          }),
-        };
-      };
-      const operation = factory.createPath(
-        subject,
-        factory.createZeroOrOnePath(assignOperationSource(factory.createLink(DF.namedNode('p')), <any> {})),
-        object,
-      );
-      const context = new ActionContext({
-        [KeysInitQuery.dataFactory.name]: DF,
-        [KeysQueryOperation.isPathArbitraryLengthDistinctKey.name]: true,
-      });
-      const output = getSafeBindings(await actor.run({ operation, context }, undefined));
-      const metadata = await output.metadata();
-      expect(metadata.termOrder).toBeUndefined();
-      expect(metadata.canSeek).toBeUndefined();
-      output.bindingsStream.destroy();
     });
 
     it('should support triple terms with variables as path endpoints', async() => {

@@ -11,7 +11,6 @@ import type {
 } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { dropOrder, setCardinalityType } from '@comunica/utils-metadata';
 import { getSafeBindings, groupRepeatedSubOperations } from '@comunica/utils-query-operation';
 import { BufferedIterator, MultiTransformIterator, TransformIterator } from 'asynciterator';
 
@@ -62,12 +61,10 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
         algebraFactory,
         bindingsFactory,
       );
-      const variables = (operation.graph.termType === 'Variable' ? [ objectVar, operation.graph ] : [ objectVar ])
-        .map(variable => ({ variable, canBeUndef: false }));
       return {
         type: 'bindings',
         bindingsStream: starEval.bindingsStream,
-        metadata: async() => setCardinalityType({ ...await starEval.metadata(), variables }, 'estimate'),
+        metadata: async() => this.getPathMetadata(operation, await starEval.metadata()),
       };
     }
     if (operation.subject.termType === 'Variable' && operation.subject.equals(operation.object)) {
@@ -82,13 +79,7 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
       return {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => {
-          const metadata = await results.metadata();
-          return setCardinalityType({
-            ...metadata,
-            variables: metadata.variables.filter(({ variable }) => !variable.equals(objectVar)),
-          }, 'estimate');
-        },
+        metadata: async() => this.getPathMetadata(operation, await results.metadata()),
       };
     }
     if (operation.subject.termType === 'Variable' && operation.object.termType === 'Variable') {
@@ -145,14 +136,10 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
           autoStart: false,
         },
       );
-      const variables = (operation.graph.termType === 'Variable' ?
-          [ subjectVar, objectVar, operation.graph ] :
-          [ subjectVar, objectVar ])
-        .map(variable => ({ variable, canBeUndef: false }));
       return {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => setCardinalityType({ ...dropOrder(await results.metadata()), variables }, 'estimate'),
+        metadata: async() => this.getPathMetadata(operation, await results.metadata()),
       };
     }
     if (operation.subject.termType === 'Variable' && operation.object.termType !== 'Variable') {
@@ -183,11 +170,7 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
     return {
       type: 'bindings',
       bindingsStream,
-      metadata: async() => setCardinalityType({
-        ...await results.metadata(),
-        variables: (operation.graph.termType === 'Variable' ? [ operation.graph ] : [])
-          .map(variable => ({ variable, canBeUndef: false })),
-      }, 'estimate'),
+      metadata: async() => this.getPathMetadata(operation, await results.metadata()),
     };
   }
 }

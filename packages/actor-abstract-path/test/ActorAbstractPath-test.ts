@@ -169,6 +169,29 @@ describe('ActorAbstractPath', () => {
       });
     });
 
+    describe('getPathMetadata', () => {
+      it('sets the variables of the path, estimates the cardinality, and drops the order', () => {
+        const path = AF.createPath(
+          DF.variable('x'),
+          AF.createOneOrMorePath(AF.createLink(DF.namedNode('p'))),
+          DF.variable('x'),
+          DF.variable('g'),
+        );
+        expect(actor.getPathMetadata(path, <any> {
+          cardinality: { type: 'exact', value: 3 },
+          variables: [{ variable: DF.variable('b'), canBeUndef: false }],
+          termOrder: [{ term: DF.variable('b'), direction: 'asc' }],
+          canSeek: true,
+        })).toEqual({
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [
+            { variable: DF.variable('x'), canBeUndef: false },
+            { variable: DF.variable('g'), canBeUndef: false },
+          ],
+        });
+      });
+    });
+
     describe('runOperationTripleTermPatterns', () => {
       const context = new ActionContext();
       const predicate = AF.createOneOrMorePath(AF.createLink(DF.namedNode('p')));

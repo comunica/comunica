@@ -316,11 +316,8 @@ export abstract class LinkedRdfSourcesAsyncRdfIterator extends BufferedIterator<
                   }
 
                   if (ordered) {
-                    if (this.sourcesStarted > 1 || !linkQueue.isEmpty()) {
-                      // Modify in-place, as the metadata of next sources is accumulated onto this object
-                      Object.assign(returnMetadata, dropOrder(returnMetadata));
-                    }
-                    this.emitMetadata(returnMetadata);
+                    const singleSource = this.sourcesStarted <= 1 && linkQueue.isEmpty();
+                    this.emitMetadata(singleSource ? returnMetadata : dropOrder(returnMetadata));
                   }
 
                   receivedMetadata = true;

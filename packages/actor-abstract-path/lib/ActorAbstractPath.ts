@@ -73,6 +73,20 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
   }
 
   /**
+   * Derive the metadata of a path from that of an operation it is evaluated with.
+   * The order is dropped, as the path adds zero-length solutions, or walks further steps.
+   * @param path The path, of which all variables are always bound.
+   * @param metadata The metadata of the operation.
+   * @return The metadata of the path.
+   */
+  public getPathMetadata(path: Algebra.Path, metadata: MetadataBindings): MetadataBindings {
+    return setCardinalityType({
+      ...dropOrder(metadata),
+      variables: algebraUtils.inScopeVariables(path).map(variable => ({ variable, canBeUndef: false })),
+    }, 'estimate');
+  }
+
+  /**
    * Evaluate paths that have a triple term containing variables as subject or object.
    *
    * @param operation A path operation.
@@ -239,7 +253,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
 
     return {
       bindingsStream,
-      metadata: async() => setCardinalityType(dropOrder(await results.metadata()), 'estimate'),
+      metadata: async() => setCardinalityType(await results.metadata(), 'estimate'),
     };
   }
 
@@ -296,7 +310,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
         // Increment cardinality by one, because we always have at least one result once we reach this stage.
         // See the transformation above where we push a single binding.
         return setCardinalityType({
-          ...dropOrder(metadata),
+          ...metadata,
           cardinality: { ...metadata.cardinality, value: metadata.cardinality.value + 1 },
         }, 'estimate');
       },
