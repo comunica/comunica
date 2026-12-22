@@ -11,7 +11,7 @@ import type {
 } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { setCardinalityType } from '@comunica/utils-metadata';
+import { dropOrder, setCardinalityType } from '@comunica/utils-metadata';
 import { groupRepeatedSubOperations } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { MultiTransformIterator, TransformIterator, BufferedIterator } from 'asynciterator';
@@ -111,7 +111,7 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
       return {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => setCardinalityType({ ...await results.metadata(), variables }, 'estimate'),
+        metadata: async() => setCardinalityType({ ...dropOrder(await results.metadata()), variables }, 'estimate'),
       };
     }
     if (!sVar && !oVar) {

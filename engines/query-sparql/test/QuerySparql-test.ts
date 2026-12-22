@@ -1991,6 +1991,27 @@ SELECT ?person ?name ?book ?title {
     });
 
     describe('property paths', () => {
+      it.each([
+        '?x ex:a? ?y . ?x ex:b ?z',
+        '?x (^ex:a)+ ?y . ?y ex:b ?z',
+        'ex:n1 ex:a* ?b . ?b ex:b ?z',
+      ])('should find all solutions of joins over an ordered store for %s', async(pattern) => {
+        const quads = Array.from({ length: 6 }).flatMap((_, i) => [
+          DF.quad(DF.namedNode(`ex:n${i}`), DF.namedNode('ex:a'), DF.namedNode(`ex:n${(i * 5 + 1) % 6}`)),
+          DF.quad(DF.namedNode(`ex:n${i}`), DF.namedNode('ex:b'), DF.namedNode(`ex:n${(i * 3 + 2) % 6}`)),
+        ]);
+        const orderedStore = RdfStore.createOrdered({});
+        orderedStore.addQuads(quads);
+        const unorderedStore = RdfStore.createDefault();
+        unorderedStore.addQuads(quads);
+        const query = `PREFIX ex: <ex:> SELECT * WHERE { ${pattern} }`;
+
+        const expected = await (await engine.queryBindings(query, { sources: [ unorderedStore ]})).toArray();
+        expect(expected.length).toBeGreaterThan(0);
+        await expect(engine.queryBindings(query, { sources: [ orderedStore ]})).resolves
+          .toEqualBindingsStream(expected, true);
+      });
+
       it('should handle zero-or-more paths with lists', async() => {
         const context: QueryStringContext = {
           sources: [

@@ -11,7 +11,7 @@ import type {
 } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { setCardinalityType } from '@comunica/utils-metadata';
+import { dropOrder, setCardinalityType } from '@comunica/utils-metadata';
 import { getSafeBindings, groupRepeatedSubOperations } from '@comunica/utils-query-operation';
 import { BufferedIterator, MultiTransformIterator, TransformIterator } from 'asynciterator';
 
@@ -152,7 +152,7 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
       return {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => setCardinalityType({ ...await results.metadata(), variables }, 'estimate'),
+        metadata: async() => setCardinalityType({ ...dropOrder(await results.metadata()), variables }, 'estimate'),
       };
     }
     if (operation.subject.termType === 'Variable' && operation.object.termType !== 'Variable') {

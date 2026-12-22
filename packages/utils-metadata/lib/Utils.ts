@@ -113,3 +113,14 @@ export function setCardinalityType<M extends { cardinality: RDF.QueryResultCardi
   }
   return { ...metadata, cardinality: { ...metadata.cardinality, type }};
 }
+
+/**
+ * Withdraw all claims about the order of a stream, and with it the ability to skip within that order.
+ * @param metadata The metadata.
+ * @return The metadata without order entries.
+ */
+export function dropOrder<M extends IMetadata<any>>(
+  metadata: M,
+): M & Record<'order' | 'availableOrders' | 'termOrder' | 'canSeek', undefined> {
+  return { ...metadata, order: undefined, availableOrders: undefined, termOrder: undefined, canSeek: undefined };
+}

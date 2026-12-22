@@ -2,6 +2,7 @@ import type * as RDF from '@rdfjs/types';
 import { ArrayIterator } from 'asynciterator';
 import {
   cachifyMetadata,
+  dropOrder,
   getMetadataBindings,
   getMetadataQuads,
   MetadataValidationState,
@@ -164,6 +165,21 @@ describe('Utils', () => {
       expect(setCardinalityType(<any> estimate, 'estimate')).toBe(estimate);
       const exact = { cardinality: { type: 'exact', value: 3 }};
       expect(setCardinalityType(<any> exact, 'exact')).toBe(exact);
+    });
+  });
+
+  describe('dropOrder', () => {
+    it('removes all order entries without modifying the given metadata', () => {
+      const order = [{ term: 'subject', direction: 'asc' }];
+      const metadata = {
+        cardinality: { type: 'exact', value: 3 },
+        order,
+        availableOrders: [],
+        termOrder: order,
+        canSeek: true,
+      };
+      expect(dropOrder(<any> metadata)).toEqual({ cardinality: { type: 'exact', value: 3 }});
+      expect(metadata.termOrder).toBe(order);
     });
   });
 });

@@ -18,7 +18,7 @@ import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { termsToCompactString } from '@comunica/utils-bindings-factory';
-import { setCardinalityType } from '@comunica/utils-metadata';
+import { dropOrder, setCardinalityType } from '@comunica/utils-metadata';
 import {
   assignOperationSource,
   getOperationSource,
@@ -239,7 +239,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
 
     return {
       bindingsStream,
-      metadata: async() => setCardinalityType(await results.metadata(), 'estimate'),
+      metadata: async() => setCardinalityType(dropOrder(await results.metadata()), 'estimate'),
     };
   }
 
@@ -296,7 +296,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
         // Increment cardinality by one, because we always have at least one result once we reach this stage.
         // See the transformation above where we push a single binding.
         return setCardinalityType({
-          ...metadata,
+          ...dropOrder(metadata),
           cardinality: { ...metadata.cardinality, value: metadata.cardinality.value + 1 },
         }, 'estimate');
       },
