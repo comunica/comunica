@@ -43,8 +43,8 @@
   },
   "dependencies": {
     "@rdfjs/types": "*",
-    "@traqula/algebra-types-sparql": "^1.7.0",
-    "@traqula/core-ast": "^1.7.0",
+    "@traqula/algebra-types-sparql": "^1.8.0",
+    "@traqula/core-ast": "^1.8.0",
     "@types/yargs": "^17.0.24",
     "asynciterator": "^3.12.0",
     "lru-cache": "^11.2.2",

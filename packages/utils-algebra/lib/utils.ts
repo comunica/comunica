@@ -1,8 +1,7 @@
-import type { Algebra } from '@comunica/types';
-import { TypesComunica } from '@comunica/types';
+import { Algebra, TypesComunica } from '@comunica/types';
 import type * as RDF from '@rdfjs/types';
 import type { Algebra as TraqulaAlgebra } from '@traqula/algebra-transformations-1-2';
-import { algebraUtils, Types } from '@traqula/algebra-transformations-1-2';
+import { algebraUtils } from '@traqula/algebra-transformations-1-2';
 
 import type {
   DefaultNodePreVisitor,
@@ -437,9 +436,9 @@ export function visitOperationMembers(
 const subOperationsTransformer = transformer.clone(
   {},
   visitOnlyKnownKeys<Algebra.Path | Algebra.Construct | Algebra.DeleteInsert>({
-    [Types.PATH]: { subject: false, predicate: false, object: false, graph: false, metadata: false },
-    [Types.CONSTRUCT]: { input: true, template: false, metadata: false },
-    [Types.DELETE_INSERT]: { where: true, delete: false, insert: false, metadata: false },
+    [Algebra.Types.PATH]: { subject: false, predicate: false, object: false, graph: false, metadata: false },
+    [Algebra.Types.CONSTRUCT]: { input: true, template: false, metadata: false },
+    [Algebra.Types.DELETE_INSERT]: { where: true, delete: false, insert: false, metadata: false },
   }),
 );
 
@@ -454,7 +453,7 @@ const subOperationsTransformer = transformer.clone(
 export function getSubOperations(operation: Algebra.Operation): Algebra.Operation[] {
   const subOperations: Algebra.Operation[] = [];
   visitOperationMembers(operation, (member) => {
-    if (member.type !== Types.EXPRESSION) {
+    if (member.type !== Algebra.Types.EXPRESSION) {
       subOperations.push(member);
     }
   }, subOperationsTransformer);
@@ -523,7 +522,7 @@ export function renameVariables<T extends Algebra.Operation | Algebra.Expression
       return rename(original);
     }
     // The bindings of VALUES are keyed by the names of its variables.
-    if (copy.type === Types.VALUES) {
+    if (copy.type === Algebra.Types.VALUES) {
       const names = new Map((<Algebra.Values> original).variables
         .map((variable, index) => [ variable.value, copy.variables[index].value ]));
       copy.bindings = (<Algebra.Values> copy).bindings.map(binding => Object.fromEntries(Object.entries(binding)
@@ -542,19 +541,19 @@ export function renameVariables<T extends Algebra.Operation | Algebra.Expression
  * @return The names of the variables.
  */
 export function getBoundVariableNames(operation: Algebra.Operation): Set<string> {
-  if (isKnownOperation(operation, Types.PATTERN) || isKnownOperation(operation, Types.BGP)) {
+  if (isKnownOperation(operation, Algebra.Types.PATTERN) || isKnownOperation(operation, Algebra.Types.BGP)) {
     return getVariableNames(operation);
   }
-  if (isKnownOperation(operation, Types.PATH)) {
+  if (isKnownOperation(operation, Algebra.Types.PATH)) {
     return getVariableNames([ operation.subject, operation.object, operation.graph ]);
   }
-  if (isKnownOperation(operation, Types.JOIN)) {
+  if (isKnownOperation(operation, Algebra.Types.JOIN)) {
     return new Set(operation.input.flatMap(input => [ ...getBoundVariableNames(input) ]));
   }
-  if (isKnownOperation(operation, Types.FILTER) || isKnownOperation(operation, Types.EXTEND)) {
+  if (isKnownOperation(operation, Algebra.Types.FILTER) || isKnownOperation(operation, Algebra.Types.EXTEND)) {
     return getBoundVariableNames(operation.input);
   }
-  if (isKnownOperation(operation, Types.LEFT_JOIN)) {
+  if (isKnownOperation(operation, Algebra.Types.LEFT_JOIN)) {
     return getBoundVariableNames(operation.input[0]);
   }
   return new Set();
