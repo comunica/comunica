@@ -25,6 +25,88 @@ describe('ActorRdfJoinOptionalHash', () => {
     context = new ActionContext({ [KeysInitQuery.dataFactory.name]: DF });
   });
 
+  it.each([
+    [ 'blocking over local sources', true, undefined, 1_000 ],
+    [ 'non-blocking over local sources', false, undefined, 1_000 ],
+    [ 'blocking over remote sources', true, 10, 1_000 ],
+    [ 'non-blocking over remote sources', false, 10, 0 ],
+  ])('should count the persisted and blocking items of the right entry when %s', async(
+    _,
+    blocking,
+    requestTime,
+    blockingItems,
+  ) => {
+    const entry = (value: number, requestTime?: number): any => ({
+      output: {
+        type: 'bindings',
+        metadata: async() => ({
+          cardinality: { type: 'estimate', value },
+          requestTime,
+          pageSize: 100,
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        }),
+      },
+    });
+    const actor = new ActorRdfJoinOptionalHash({
+      name: 'actor',
+      bus,
+      mediatorJoinSelectivity: <any> {},
+      canHandleUndefs: false,
+      blocking,
+    });
+    const result = await actor.test({ type: 'optional', entries: [ entry(5), entry(1_000, requestTime) ], context });
+    expect(result.getOrThrow()).toMatchObject({ persistedItems: 1_000, blockingItems });
+  });
+
+  it.each([ true, false ])('should join right undefs with all left bindings if blocking is %s', async(blocking) => {
+    const actor = new ActorRdfJoinOptionalHash({
+      name: 'actor',
+      bus,
+      mediatorJoinSelectivity: <any> { mediate: async() => ({ selectivity: 1 }) },
+      canHandleUndefs: true,
+      blocking,
+    });
+    const entry = (bindingsStream: any, other: string, canBeUndef: boolean): any => ({
+      output: {
+        type: 'bindings',
+        bindingsStream,
+        metadata: async() => ({
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 2 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef },
+            { variable: DF.variable(other), canBeUndef: false },
+          ],
+        }),
+      },
+    });
+    const left = new ArrayIterator([ '1', '2' ].map(a => BF.bindings([
+      [ DF.variable('a'), DF.literal(a) ],
+      [ DF.variable('b'), DF.literal('b') ],
+    ])), { autoStart: false });
+    const right = new BufferedIterator<RDF.Bindings>({ autoStart: false });
+    (<any> right)._push(BF.bindings([[ DF.variable('a'), DF.literal('1') ], [ DF.variable('c'), DF.literal('c1') ]]));
+    setImmediate(() => {
+      (<any> right)._push(BF.bindings([[ DF.variable('c'), DF.literal('c2') ]]));
+      right.close();
+    });
+    const { result } = await actor.getOutput({
+      type: 'optional',
+      entries: [ entry(left, 'b', false), entry(right, 'c', true) ],
+      context,
+    });
+    const joined = (a: string, c: string): RDF.Bindings => BF.bindings([
+      [ DF.variable('a'), DF.literal(a) ],
+      [ DF.variable('b'), DF.literal('b') ],
+      [ DF.variable('c'), DF.literal(c) ],
+    ]);
+    await expect(result.bindingsStream).toEqualBindingsStream([
+      joined('1', 'c1'),
+      joined('1', 'c2'),
+      joined('2', 'c2'),
+    ]);
+  });
+
   describe('An ActorRdfJoinOptionalHash instance with canHandleUndefs and with blocking', () => {
     let mediatorJoinSelectivity: Mediator<
       Actor<IActionRdfJoinSelectivity, IActorTest, IActorRdfJoinSelectivityOutput>,
@@ -592,7 +674,7 @@ describe('ActorRdfJoinOptionalHash', () => {
           context,
         })).resolves.toPassTest({
           iterations: 8,
-          blockingItems: 0,
+          blockingItems: 4,
           persistedItems: 4,
           requestTime: 0.8,
         });
@@ -632,7 +714,7 @@ describe('ActorRdfJoinOptionalHash', () => {
           context,
         })).resolves.toPassTest({
           iterations: 8,
-          blockingItems: 0,
+          blockingItems: 4,
           persistedItems: 4,
           requestTime: 0.8,
         });
