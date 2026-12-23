@@ -11684,10 +11684,10 @@ rdf-string@^1.0.0, rdf-string@^1.6.0:
     "@rdfjs/types" "*"
     rdf-data-factory "^1.1.0"
 
-rdf-string@^2.0.0, rdf-string@^2.0.1:
-  version "2.0.1"
-  resolved "https://registry.yarnpkg.com/rdf-string/-/rdf-string-2.0.1.tgz#9beff12486a653d6fb0f229a5e0e5f3cc2e962c6"
-  integrity sha512-SMW4ponnKNrsP9kYpOLyICeM4UJmEXIeS3zri7kPK9gzLFsHD88oiza8LnokNYxd76zW4JoYWD+v4x0g8rJBjw==
+rdf-string@^2.0.0, rdf-string@^2.0.1, rdf-string@^2.1.0:
+  version "2.1.0"
+  resolved "https://registry.yarnpkg.com/rdf-string/-/rdf-string-2.1.0.tgz#71e476c4849fbb22de7ab84a10f1d9e0c6a99222"
+  integrity sha512-f7jMQJwWECs1TdBO0J4HUMpyLkv77cEXFtxOKJgOd+dEXPJaTramywOq5RyPFIMgEJkgCGyAkoxgmI92vK5Clw==
   dependencies:
     rdf-data-factory "^2.0.0"
 
