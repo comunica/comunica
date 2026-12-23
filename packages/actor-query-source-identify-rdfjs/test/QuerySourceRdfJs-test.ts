@@ -1235,6 +1235,22 @@ describe('QuerySourceRdfJs', () => {
           });
       });
 
+      it('should count only the distinct terms that match the filters', async() => {
+        store.addQuad(DF.quad(DF.namedNode('s2'), DF.namedNode('q'), DF.namedNode('o3'), DF.defaultGraph()));
+        const data = source.queryBindings(
+          AF.createDistinctTerms([ DF.variable('s') ], { s: 'subject' }, {
+            predicate: DF.namedNode('q'),
+            graph: DF.defaultGraph(),
+          }),
+          ctx,
+        );
+        await expect(data).toEqualBindingsStream([
+          BF.fromRecord({ s: DF.namedNode('s2') }),
+        ]);
+        await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+          .toMatchObject({ cardinality: { type: 'exact', value: 1 }});
+      });
+
       it('should return distinct predicates when matchDistinctTerms returns a plain stream', async() => {
         (<any> store).matchDistinctTerms = () => {
           return Readable.from([
