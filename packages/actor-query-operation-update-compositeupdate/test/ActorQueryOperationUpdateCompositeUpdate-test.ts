@@ -39,7 +39,7 @@ describe('ActorQueryOperationUpdateCompositeUpdate', () => {
     it('should not be able to create new ActorQueryOperationUpdateCompositeUpdate objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationUpdateCompositeUpdate)();
-      }).toThrow(`Class constructor ActorQueryOperationUpdateCompositeUpdate cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

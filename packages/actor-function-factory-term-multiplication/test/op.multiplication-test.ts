@@ -26,6 +26,8 @@ describe('evaluation of \'*\' like', () => {
       0i 1i = 0i
       1i 2i = 2i
       3i 4i = 12i
+      "100000000000000000000"^^xsd:integer "10"^^xsd:integer = "1000000000000000000000"^^xsd:integer
+      "100000000000000000000"^^xsd:decimal "10"^^xsd:integer = "1000000000000000000000.0"^^xsd:decimal
     
       -0f -0f =  0f
       -0f -1f =  0f

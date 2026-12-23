@@ -8,8 +8,7 @@ import * as path from 'node:path';
 import * as querystring from 'node:querystring';
 import type { Writable } from 'node:stream';
 import type { TLSSocket } from 'node:tls';
-import * as url from 'node:url';
-import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
+import { KeysHttp, KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
 import type { ICliArgsHandler, QueryQuads, QueryType } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraTransformer } from '@comunica/utils-algebra';
@@ -19,14 +18,14 @@ import { DataFactory } from 'rdf-data-factory';
 
 import yargs from 'yargs';
 
-import type { IDynamicQueryEngineOptions } from '..';
-
-import { QueryEngineBase, QueryEngineFactoryBase } from '..';
-
 import { CliArgsHandlerBase } from './cli/CliArgsHandlerBase';
 import { CliArgsHandlerHttp } from './cli/CliArgsHandlerHttp';
 import type { IGraphStoreResult } from './HttpServiceGraphStore';
 import { HttpServiceGraphStore } from './HttpServiceGraphStore';
+import { QueryEngineBase } from './QueryEngineBase';
+import type { IDynamicQueryEngineOptions } from './QueryEngineFactoryBase';
+import { QueryEngineFactoryBase } from './QueryEngineFactoryBase';
+import { StoppedQueryMonitor } from './StoppedQueryMonitor';
 import { VoidMetadataEmitter } from './VoidMetadataEmitter';
 
 // Use require instead of import for default exports, to be compatible with variants of esModuleInterop in tsconfig.
@@ -68,6 +67,10 @@ export class HttpServiceSparqlEndpoint {
    * The maximum number of distinct request headers for which negotiated media types are cached.
    */
   public static readonly NEGOTIATION_CACHE_SIZE = 1_000;
+  /**
+   * The number of seconds for which clients may reuse a service description.
+   */
+  public static readonly SERVICE_DESCRIPTION_MAX_AGE = 3_600;
 
   public readonly engine: Promise<QueryEngineBase>;
 
@@ -80,6 +83,7 @@ export class HttpServiceSparqlEndpoint {
   public readonly contextOverride: boolean;
   public readonly emitVoid: boolean;
   public readonly warmup: number;
+  public readonly stoppedQueryTimeout: number;
 
   public readonly voidMetadataEmitter: VoidMetadataEmitter;
   public readonly graphStore: HttpServiceGraphStore | undefined;
@@ -90,6 +94,10 @@ export class HttpServiceSparqlEndpoint {
    * Ends all open connections and stops this worker, once it runs as a worker.
    */
   public shutdownWorker: (() => Promise<void>) | undefined;
+  /**
+   * Restarts this worker if it stays busy without requests after a query was stopped, once it runs as a worker.
+   */
+  public stoppedQueryMonitor: StoppedQueryMonitor | undefined;
 
   /**
    * Serialized service descriptions of the endpoint URL, by media type.
@@ -110,6 +118,7 @@ export class HttpServiceSparqlEndpoint {
     this.contextOverride = Boolean(args.contextOverride);
     this.emitVoid = Boolean(args.emitVoid);
     this.warmup = args.warmup ?? 0;
+    this.stoppedQueryTimeout = args.stoppedQueryTimeout ?? 5_000;
     this.voidMetadataEmitter = new VoidMetadataEmitter(this.context);
     this.graphStore = args.graphStore ? new HttpServiceGraphStore(this.context) : undefined;
 
@@ -215,6 +224,7 @@ export class HttpServiceSparqlEndpoint {
     const graphStore: boolean = args.graphStore;
     const port = args.port;
     const timeout = args.timeout * 1_000;
+    const stoppedQueryTimeout = args.stoppedQueryTimeout * 1_000;
     const workers = args.workers;
     context[KeysQueryOperation.readOnly.name] = !args.u;
 
@@ -231,6 +241,7 @@ export class HttpServiceSparqlEndpoint {
       moduleRootPath,
       mainModulePath: moduleRootPath,
       port,
+      stoppedQueryTimeout,
       timeout,
       warmup,
       workers,
@@ -305,15 +316,19 @@ export class HttpServiceSparqlEndpoint {
   }
 
   /**
-   * Stop this worker because a query took longer than the timeout.
-   * The main process then starts a new worker.
+   * Stop a query because it took longer than the timeout, and end its response.
+   * The worker continues to handle other queries.
    * @param queryId The id of the query that timed out.
+   * @param response The response of the query.
+   * @param stopQuery A function that stops the query.
    * @param stderr Error stream to write to.
    */
-  public timeOutQuery(queryId: number, stderr: Writable): void {
+  public timeOutQuery(queryId: number, response: ServerResponse, stopQuery: () => void, stderr: Writable): void {
     stderr.write(`Worker ${process.pid} timed out for query ${queryId}.\n`);
-    // eslint-disable-next-line ts/no-floating-promises
-    this.shutdownWorker?.();
+    stopQuery();
+    if (!response.writableEnded) {
+      response.end('!TIMEDOUT!');
+    }
   }
 
   /**
@@ -342,16 +357,25 @@ export class HttpServiceSparqlEndpoint {
     server.listen(this.port);
     stderr.write(`Server worker (${process.pid}) running on http://localhost:${this.port}/sparql\n`);
 
+    // Restart if stopped queries keep this worker busy without requests
+    // eslint-disable-next-line ts/no-misused-promises
+    this.stoppedQueryMonitor = new StoppedQueryMonitor(this.stoppedQueryTimeout, async(busyTime) => {
+      stderr.write(`Worker ${process.pid} was still busy for ${busyTime} ms even after a query was stopped.\n`);
+      await this.shutdownWorker!();
+    });
+
     // Keep track of all open connections
     const openConnections: Set<ServerResponse> = new Set();
     server.on('request', (request: IncomingMessage, response: ServerResponse) => {
       openConnections.add(response);
+      this.stoppedQueryMonitor!.requestStarted();
       response.on('close', () => {
         openConnections.delete(response);
+        this.stoppedQueryMonitor!.requestEnded();
       });
     });
 
-    // Shut down on query timeouts and shutdown messages, after ending all open connections
+    // Shut down on shutdown messages, after ending all open connections
     this.shutdownWorker = async(): Promise<void> => {
       stderr.write(`Shutting down worker ${process.pid} with ${openConnections.size} open connections.\n`);
 
@@ -437,6 +461,21 @@ export class HttpServiceSparqlEndpoint {
   }
 
   /**
+   * Check if a request prefers the HTML view over the service description.
+   * @param {module:http.IncomingMessage} request Request object.
+   * @param {string} mediaType The negotiated media type of the service description.
+   */
+  public static prefersHtml(request: http.IncomingMessage, mediaType: string): boolean {
+    const variants = require('negotiate').choose([
+      { type: HttpServiceSparqlEndpoint.MIME_HTML },
+      { type: mediaType },
+    ], request);
+    const html = variants.find((variant: any) => variant.type === HttpServiceSparqlEndpoint.MIME_HTML);
+    const serviceDescription = variants.find((variant: any) => variant.type === mediaType);
+    return html.q > serviceDescription.q;
+  }
+
+  /**
    * Handles an HTTP request.
    * @param {QueryEngineBase} engine A SPARQL engine.
    * @param {{type: string; quality: number}[]} variants Allowed variants.
@@ -456,11 +495,16 @@ export class HttpServiceSparqlEndpoint {
     const mediaType: string = <string> this.negotiateMediaType(variants, request);
 
     // Verify the path
-    // eslint-disable-next-line node/no-deprecated-api
-    const requestUrl = url.parse(request.url ?? '', true);
-    if (requestUrl.pathname === '/' || request.url === '/') {
+    let requestUrl: IParsedRequestUrl;
+    try {
+      requestUrl = HttpServiceSparqlEndpoint.parseRequestUrl(request.url);
+    } catch (error: unknown) {
+      this.writeBadRequest(stdout, response, (<Error> error).message);
+      return;
+    }
+    if (requestUrl.pathname === '/') {
       stdout.write('[301] Permanently moved. Redirected to /sparql.\n');
-      response.writeHead(301, { 'content-type': HttpServiceSparqlEndpoint.MIME_JSON, 'Access-Control-Allow-Origin': '*', Location: `http://localhost:${this.port}/sparql${requestUrl.search ?? ''}` });
+      response.writeHead(301, { 'content-type': HttpServiceSparqlEndpoint.MIME_JSON, 'Access-Control-Allow-Origin': '*', Location: `http://localhost:${this.port}/sparql${requestUrl.search}` });
       response.end(JSON.stringify({ message: 'Queries are accepted on /sparql. Redirected.' }));
       return;
     }
@@ -627,13 +671,29 @@ export class HttpServiceSparqlEndpoint {
   }
 
   /**
+   * Parse the URL of a request.
+   * @param {string} requestUrl The request target, which is usually a path with an optional query string.
+   * @return {IParsedRequestUrl} The parsed request URL.
+   */
+  public static parseRequestUrl(requestUrl = ''): IParsedRequestUrl {
+    // Paths are appended to a fixed origin, so that a path starting with '//' is not interpreted as a host
+    const parsed = new URL(requestUrl.startsWith('/') ? `http://localhost${requestUrl}` : requestUrl, 'http://localhost');
+    const query: Record<string, string | string[]> = {};
+    for (const [ key, value ] of parsed.searchParams) {
+      const existing = query[key];
+      query[key] = existing === undefined ? value : [ ...Array.isArray(existing) ? existing : [ existing ], value ];
+    }
+    return { pathname: parsed.pathname, search: parsed.search, query };
+  }
+
+  /**
    * Determine the RDF dataset that a request specifies through the SPARQL protocol.
-   * @param {module:url.UrlWithParsedQuery} requestUrl The parsed request URL.
+   * @param {IParsedRequestUrl} requestUrl The parsed request URL.
    * @param {'query' | 'void'} type The type of operation the dataset applies to.
    * @return The graphs that form the default graph, and the named graphs.
    */
   public static getProtocolDataset(
-    requestUrl: url.UrlWithParsedQuery,
+    requestUrl: IParsedRequestUrl,
     type: IQueryBody['type'],
   ): { default: RDF.NamedNode[]; named: RDF.NamedNode[] } {
     const parameters = DATASET_PARAMETERS[type];
@@ -650,14 +710,14 @@ export class HttpServiceSparqlEndpoint {
    * The query is returned unchanged if the request does not specify a dataset.
    * @param {QueryEngineBase} engine A SPARQL engine.
    * @param {IQueryBody} queryBody The query body.
-   * @param {module:url.UrlWithParsedQuery} requestUrl The parsed request URL.
+   * @param {IParsedRequestUrl} requestUrl The parsed request URL.
    * @param context The query context.
    * @return {Promise<string | Algebra.Operation>} The query to execute.
    */
   public async applyProtocolDataset(
     engine: QueryEngineBase,
     queryBody: IQueryBody,
-    requestUrl: url.UrlWithParsedQuery,
+    requestUrl: IParsedRequestUrl,
     context: Record<string, any>,
   ): Promise<string | Algebra.Operation> {
     const dataset = HttpServiceSparqlEndpoint.getProtocolDataset(requestUrl, queryBody.type);
@@ -736,9 +796,7 @@ export class HttpServiceSparqlEndpoint {
     queryId: number,
   ): Promise<void> {
     if (!queryBody || !queryBody.value) {
-      // Check if HTML is requested
-      const acceptHeader = request.headers.accept ?? '';
-      if (acceptHeader.includes('text/html')) {
+      if (HttpServiceSparqlEndpoint.prefersHtml(request, mediaType)) {
         return this.writeHtmlView(stdout, request, response);
       }
       return this.writeServiceDescription(engine, stdout, stderr, request, response, mediaType, headOnly);
@@ -751,23 +809,46 @@ export class HttpServiceSparqlEndpoint {
 
     // The worker times out its own queries, as messaging the main process for every query is costly
     stderr.write(`Worker ${process.pid} got assigned a new query (${queryId}).\n`);
+
+    // We also forcefully abort HTTP requests, as the result stream is not available yet
+    // when the query is still in its planning time.
+    const abortController = new AbortController();
+    let resultStream: { destroy: () => void } | undefined;
+    let data: NodeJS.ReadableStream | undefined;
+    let stopped = false;
+    const stopQuery = (): void => {
+      stopped = true;
+      abortController.abort();
+      data?.unpipe(response);
+      resultStream?.destroy();
+      this.stoppedQueryMonitor?.queryStopped();
+    };
+
     let timedOut = false;
     const timeout = setTimeout(() => {
       timedOut = true;
-      this.timeOutQuery(queryId, stderr);
+      this.timeOutQuery(queryId, response, stopQuery, stderr);
     }, this.timeout);
     response.on('close', () => {
       clearTimeout(timeout);
+      // Stop the query if its response is closed before it was finished, e.g., by the client
+      if (!response.writableFinished && !stopped) {
+        stopQuery();
+      }
       if (!timedOut) {
         stderr.write(`Worker ${process.pid} has completed query ${queryId}.\n`);
       }
     });
 
     // Determine context
+    const contextAbortSignal: AbortSignal | undefined = this.context[KeysHttp.httpAbortSignal.name];
     let context = {
       [KeysInitQuery.baseIRI.name]: HttpServiceSparqlEndpoint.getBaseIRI(request, this.port),
       ...this.context,
       ...this.contextOverride ? queryBody.context : undefined,
+      [KeysHttp.httpAbortSignal.name]: contextAbortSignal ?
+        AbortSignal.any([ contextAbortSignal, abortController.signal ]) :
+        abortController.signal,
     };
     if (readOnly) {
       context = { ...context, [KeysQueryOperation.readOnly.name]: readOnly };
@@ -775,8 +856,7 @@ export class HttpServiceSparqlEndpoint {
 
     let result: QueryType;
     try {
-      // eslint-disable-next-line node/no-deprecated-api
-      const requestUrl = url.parse(request.url ?? '', true);
+      const requestUrl = HttpServiceSparqlEndpoint.parseRequestUrl(request.url);
       // The dataset that the request specifies through the protocol overrides the dataset of the query itself
       const query = await this.applyProtocolDataset(engine, queryBody, requestUrl, context);
 
@@ -790,8 +870,29 @@ export class HttpServiceSparqlEndpoint {
         result = { ...result, execute: () => executed };
       }
     } catch (error: unknown) {
-      this.writeBadRequest(stdout, response, (<Error> error).message);
+      if (!stopped) {
+        this.writeBadRequest(stdout, response, (<Error> error).message);
+      }
       return;
+    }
+    if (stopped) {
+      return;
+    }
+
+    // Keep the result stream, so that it can be destroyed if the query is stopped
+    if (result.resultType === 'bindings' || result.resultType === 'quads') {
+      const original = result;
+      result = <QueryType> {
+        ...result,
+        async execute(opts?: any) {
+          const stream = await original.execute(opts);
+          resultStream = stream;
+          if (stopped) {
+            stream.destroy();
+          }
+          return stream;
+        },
+      };
     }
 
     // If the query was an update query, invalidate the void metadata emitter cache
@@ -831,7 +932,10 @@ export class HttpServiceSparqlEndpoint {
 
     let eventEmitter: EventEmitter | undefined;
     try {
-      const { data } = await engine.resultToString(result, mediaType);
+      data = (await engine.resultToString(result, mediaType)).data;
+      if (stopped) {
+        return;
+      }
 
       // Only write the header once serialization has started, so that a failure can still be reported as such
       response.writeHead(200, { 'content-type': mediaType, 'Access-Control-Allow-Origin': '*' });
@@ -845,11 +949,13 @@ export class HttpServiceSparqlEndpoint {
       data.pipe(response);
       eventEmitter = data;
     } catch {
-      this.writeBadRequest(
-        stdout,
-        response,
-        'The response for the given query could not be serialized for the requested media type',
-      );
+      if (!stopped) {
+        this.writeBadRequest(
+          stdout,
+          response,
+          'The response for the given query could not be serialized for the requested media type',
+        );
+      }
     }
 
     this.stopResponse(response, queryId, process.stderr, eventEmitter);
@@ -935,6 +1041,8 @@ export class HttpServiceSparqlEndpoint {
       'Access-Control-Allow-Origin': '*',
       // Without this, browser clients are not allowed to read the QUERY advertisement.
       'Access-Control-Expose-Headers': 'Accept-Query, Allow',
+      'Cache-Control': this.getServiceDescriptionCacheControl(),
+      Vary: 'Accept',
     }));
 
     if (headOnly) {
@@ -986,6 +1094,12 @@ export class HttpServiceSparqlEndpoint {
         quads.push(quad(s, `${sd}extensionFunction`, value));
       }
 
+      // Append extension aggregates
+      const aggregates = actionContext.get(KeysInitQuery.extensionAggregators);
+      for (const value in aggregates) {
+        quads.push(quad(s, `${sd}extensionAggregate`, value));
+      }
+
       let complete = true;
       if (this.emitVoid) {
         const voidQuads = await this.voidMetadataEmitter.getVoIDQuads(engine, stdout, request, response);
@@ -1028,6 +1142,17 @@ export class HttpServiceSparqlEndpoint {
       return;
     }
     this.stopResponse(response, 0, process.stderr, eventEmitter);
+  }
+
+  /**
+   * Determine the Cache-Control header of service descriptions.
+   */
+  public getServiceDescriptionCacheControl(): string {
+    if (this.emitVoid && (!ActionContext.ensureActionContext(this.context).get(KeysQueryOperation.readOnly) ||
+      this.voidMetadataEmitter.cachedStatistics.length === 0)) {
+      return 'no-cache';
+    }
+    return `max-age=${HttpServiceSparqlEndpoint.SERVICE_DESCRIPTION_MAX_AGE}`;
   }
 
   /**
@@ -1184,6 +1309,18 @@ export interface IQueryBody {
   context: Record<string, any> | undefined;
 }
 
+export interface IParsedRequestUrl {
+  pathname: string;
+  /**
+   * The query string including its leading '?', or the empty string if there is none.
+   */
+  search: string;
+  /**
+   * The decoded query parameters, where repeated parameters have an array of values.
+   */
+  query: Record<string, string | string[]>;
+}
+
 export interface IHttpServiceSparqlEndpointArgs extends IDynamicQueryEngineOptions {
   engine?: QueryEngineBase;
   context?: any;
@@ -1197,6 +1334,11 @@ export interface IHttpServiceSparqlEndpointArgs extends IDynamicQueryEngineOptio
    * The number of query executions with which each worker warms up before it accepts requests.
    */
   warmup?: number;
+  /**
+   * The time in milliseconds until a worker should be restarted if an aborted query has not stopped,
+   * or 0 to never restart.
+   */
+  stoppedQueryTimeout?: number;
   graphStore?: boolean;
   moduleRootPath: string;
   defaultConfigPath: string;

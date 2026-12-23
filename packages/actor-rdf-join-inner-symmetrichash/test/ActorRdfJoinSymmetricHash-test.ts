@@ -46,7 +46,7 @@ describe('ActorRdfJoinSymmetricHash', () => {
     it('should not be able to create new ActorRdfJoinSymmetricHash objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfJoinSymmetricHash)();
-      }).toThrow(`Class constructor ActorRdfJoinSymmetricHash cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

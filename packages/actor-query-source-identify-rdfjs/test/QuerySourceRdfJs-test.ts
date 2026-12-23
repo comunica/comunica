@@ -798,6 +798,28 @@ describe('QuerySourceRdfJs', () => {
         });
     });
 
+    it('should stop counting with match once the matches are destroyed', async() => {
+      const streams: BufferedIterator<RDF.Quad>[] = [];
+      source = new QuerySourceRdfJs(<any> {
+        match() {
+          const stream = new BufferedIterator<RDF.Quad>({ autoStart: false });
+          streams.push(stream);
+          return stream;
+        },
+      }, DF, BF);
+
+      const data = source.queryBindings(
+        AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o')),
+        ctx,
+      );
+      expect(streams).toHaveLength(2);
+      data.destroy();
+      streams[1].emit('data', DF.quad(DF.namedNode('s1'), DF.namedNode('p'), DF.namedNode('o1')));
+
+      expect(streams[0].destroyed).toBe(true);
+      expect(streams[1].destroyed).toBe(true);
+    });
+
     it('should delegate errors', async() => {
       const it = new Readable();
       it._read = () => {
@@ -1622,12 +1644,20 @@ describe('QuerySourceRdfJs', () => {
         QuerySourceRdfJs.getCardinalityCacheKey(DF.blankNode('a')),
         QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a')),
         QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a', 'en')),
+        QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a', { language: 'en', direction: 'ltr' })),
+        QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a', { language: 'en', direction: 'rtl' })),
         QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a', DF.namedNode('http://ex.org/dt'))),
         QuerySourceRdfJs.getCardinalityCacheKey(DF.defaultGraph()),
         QuerySourceRdfJs.getCardinalityCacheKey(DF.variable('a')),
         QuerySourceRdfJs.getCardinalityCacheKey(undefined),
       ];
       expect(new Set(keys).size).toBe(keys.length);
+    });
+
+    it('should distinguish patterns whose terms concatenate to the same string', () => {
+      const xsdString = 'http://www.w3.org/2001/XMLSchema#string';
+      expect(QuerySourceRdfJs.getCardinalityCacheKey(DF.literal(`x|l^${xsdString}^y`), DF.literal('z')))
+        .not.toBe(QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('x'), DF.literal(`y|l^${xsdString}^z`)));
     });
 
     it('should not produce a key for patterns containing quoted triples', () => {

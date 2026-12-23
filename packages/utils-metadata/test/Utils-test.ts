@@ -1,6 +1,18 @@
 import type * as RDF from '@rdfjs/types';
 import { ArrayIterator } from 'asynciterator';
-import { cachifyMetadata, getMetadataBindings, getMetadataQuads, MetadataValidationState } from '../lib';
+import { DataFactory } from 'rdf-data-factory';
+import {
+  cachifyMetadata,
+  dropOrder,
+  getMetadataBindings,
+  getMetadataQuads,
+  MetadataValidationState,
+  onFirstMetadataRequest,
+  projectTermOrder,
+  setCardinalityType,
+} from '../lib';
+
+const DF = new DataFactory();
 
 describe('Utils', () => {
   describe('getMetadataQuads', () => {
@@ -112,6 +124,87 @@ describe('Utils', () => {
       expect((await cached()).value).toBe(1);
       expect((await cached()).value).toBe(1);
       expect(cb).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('onFirstMetadataRequest', () => {
+    it('calls the function once, when metadata is first requested', async() => {
+      const it = new ArrayIterator<any>([], { autoStart: false });
+      const onRequest = jest.fn(() => it.setProperty('metadata', { a: 'b' }));
+      onFirstMetadataRequest(it, onRequest);
+      expect(onRequest).not.toHaveBeenCalled();
+
+      it.getProperty('other');
+      expect(onRequest).not.toHaveBeenCalled();
+
+      const metadata = new Promise(resolve => it.getProperty('metadata', resolve));
+      expect(onRequest).toHaveBeenCalledTimes(1);
+      await expect(metadata).resolves.toEqual({ a: 'b' });
+
+      expect(it.getProperty('metadata')).toEqual({ a: 'b' });
+      expect(onRequest).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('setCardinalityType', () => {
+    it('marks an exact cardinality as an estimate', () => {
+      const metadata = { cardinality: { type: 'exact', value: 3 }, other: true };
+      expect(setCardinalityType(<any> metadata, 'estimate'))
+        .toEqual({ cardinality: { type: 'estimate', value: 3 }, other: true });
+      expect(metadata.cardinality.type).toBe('exact');
+    });
+
+    it('keeps an exact cardinality of zero when marking it as an estimate', () => {
+      const metadata = { cardinality: { type: 'exact', value: 0 }};
+      expect(setCardinalityType(<any> metadata, 'estimate')).toBe(metadata);
+    });
+
+    it('marks an estimated cardinality as exact', () => {
+      const metadata = { cardinality: { type: 'estimate', value: 0 }};
+      expect(setCardinalityType(<any> metadata, 'exact')).toEqual({ cardinality: { type: 'exact', value: 0 }});
+    });
+
+    it('keeps a cardinality of the given type', () => {
+      const estimate = { cardinality: { type: 'estimate', value: 3 }};
+      expect(setCardinalityType(<any> estimate, 'estimate')).toBe(estimate);
+      const exact = { cardinality: { type: 'exact', value: 3 }};
+      expect(setCardinalityType(<any> exact, 'exact')).toBe(exact);
+    });
+  });
+
+  describe('dropOrder', () => {
+    it('removes all order entries without modifying the given metadata', () => {
+      const order = [{ term: 'subject', direction: 'asc' }];
+      const metadata = {
+        cardinality: { type: 'exact', value: 3 },
+        order,
+        availableOrders: [],
+        termOrder: order,
+        canSeek: true,
+      };
+      expect(dropOrder(<any> metadata)).toEqual({ cardinality: { type: 'exact', value: 3 }});
+      expect(metadata.termOrder).toBe(order);
+    });
+  });
+
+  describe('projectTermOrder', () => {
+    const a = { term: DF.variable('a'), direction: <const> 'asc' };
+    const b = { term: DF.variable('b'), direction: <const> 'desc' };
+
+    it('should keep no term order', () => {
+      expect(projectTermOrder(undefined, [ a.term ])).toBeUndefined();
+    });
+
+    it('should keep a term order on the given terms', () => {
+      expect(projectTermOrder([ a, b ], [ b.term, a.term ])).toEqual([ a, b ]);
+    });
+
+    it('should cut a term order at the first other term', () => {
+      expect(projectTermOrder([ a, b ], [ a.term ])).toEqual([ a ]);
+    });
+
+    it('should drop a term order that starts with another term', () => {
+      expect(projectTermOrder([ b, a ], [ a.term ])).toBeUndefined();
     });
   });
 });

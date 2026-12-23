@@ -35,7 +35,7 @@ describe('ActorOptimizeQueryOperationJoinBgp', () => {
     it('should not be able to create new ActorOptimizeQueryOperationJoinBgp objects without \'new\'', () => {
       expect(() => {
         (<any> ActorOptimizeQueryOperationJoinBgp)();
-      }).toThrow(`Class constructor ActorOptimizeQueryOperationJoinBgp cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

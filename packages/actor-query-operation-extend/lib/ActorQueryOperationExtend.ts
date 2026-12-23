@@ -3,12 +3,17 @@ import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-
 import { ActorQueryOperationTypedMediated } from '@comunica/bus-query-operation';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
-import type { Bindings, IActionContext, IQueryOperationResult, IQueryOperationResultBindings } from '@comunica/types';
+import type {
+  Bindings,
+  IActionContext,
+  IQueryOperationResult,
+  IQueryOperationResultBindings,
+} from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 import { bindingsToString } from '@comunica/utils-bindings-factory';
 import type { ExpressionError } from '@comunica/utils-expression-evaluator';
 import { isExpressionError } from '@comunica/utils-expression-evaluator';
-import { getSafeBindings } from '@comunica/utils-query-operation';
+import { canExpressionBeUndef, getSafeBindings } from '@comunica/utils-query-operation';
 
 /**
  * A comunica Extend Query Operation Actor.
@@ -56,8 +61,11 @@ export class ActorQueryOperationExtend extends ActorQueryOperationTypedMediated<
           // Errors silently don't actually extend according to the spec
           push(bindings);
           // But let's warn anyway
-          this.logWarn(context, `Expression error for extend operation (${(<ExpressionError> error).message})` +
-            `with bindings '${bindingsToString(bindings)}'`);
+          this.logWarn(
+            context,
+            `Expression error for extend operation (${(<ExpressionError> error).message})`,
+            () => ({ bindings: bindingsToString(bindings) }),
+          );
         } else {
           bindingsStream.emit('error', error);
         }
@@ -72,7 +80,8 @@ export class ActorQueryOperationExtend extends ActorQueryOperationTypedMediated<
       bindingsStream,
       async metadata() {
         const outputMetadata = await output.metadata();
-        return { ...outputMetadata, variables: [ ...outputMetadata.variables, { variable, canBeUndef: false }]};
+        const canBeUndef = canExpressionBeUndef(expression, () => outputMetadata.variables);
+        return { ...outputMetadata, variables: [ ...outputMetadata.variables, { variable, canBeUndef }]};
       },
     };
   }

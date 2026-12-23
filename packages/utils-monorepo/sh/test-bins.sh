@@ -47,7 +47,7 @@ for engine in engines/*; do
     npm install $name --registry=http://localhost:4873
 
     # Test package
-    echo "Testing $name..."
+    echo "Testing $name${COMUNICA_TEST_BIN_RUNNER:+ with $COMUNICA_TEST_BIN_RUNNER}..."
     cd node_modules/.bin/
     set -e # Hard crash on an error
     $absenginepath/test/test-bin.sh
