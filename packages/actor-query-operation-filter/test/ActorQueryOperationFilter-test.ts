@@ -245,6 +245,20 @@ describe('ActorQueryOperationFilter', () => {
       await expect(output.bindingsStream).toEqualBindingsStream([]);
     });
 
+    it.each([ '?a = "2"', 'concat(?a) = "2"' ])('should not report an exact cardinality for %s', async(expression) => {
+      const mediate = mediatorQueryOperation.mediate;
+      mediatorQueryOperation.mediate = async(arg: any) => ({
+        ...await mediate(arg),
+        metadata: async() => ({ cardinality: { type: 'exact', value: 3 }, variables: []}),
+      });
+      const op = { operation: AF.createFilter(AF.createBgp([]), parse(expression)), context };
+      const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
+      await expect(output.metadata()).resolves.toEqual({
+        cardinality: { type: 'estimate', value: 3 },
+        variables: [],
+      });
+    });
+
     it('should emit an error for a hard erroring filter', async() => {
       Object.defineProperty(sparqlee, 'isExpressionError', { writable: true });
       // eslint-disable-next-line jest/prefer-spy-on
