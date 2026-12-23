@@ -1,3 +1,4 @@
+import type * as RDF from '@rdfjs/types';
 import { DataFactory } from 'rdf-data-factory';
 import type { Operation } from '../lib/Algebra';
 import { Types } from '../lib/Algebra';
@@ -5,9 +6,15 @@ import { AlgebraFactory } from '../lib/AlgebraFactory';
 import type { AlgebraTransformer } from '../lib/utils';
 import {
   algebraTransformer,
+  areOperationsEqual,
+  copyMetadata,
+  getBoundVariableNames,
   getSubOperations,
+  getVariableNames,
   hasOperationType,
   inScopeVariables,
+  renameVariables,
+  serializeOperationWithoutMetadata,
   transformer,
   visitOperationMembers,
 } from '../lib/utils';
@@ -18,14 +25,21 @@ const AF = new AlgebraFactory(DF);
 describe('algebraTransformer', () => {
   /**
    * A distinct over a project, with an operation hidden in the metadata of the distinct.
-   * Whether that metadata is traversed is decided by the object context,
-   * while whether the variables of the project are traversed is decided by its node pre-visitor.
+   * Whether the keys of the distinct and the project are traversed is decided by their node pre-visitors.
    */
   function createOperation(): any {
     return Object.assign(
       AF.createDistinct(AF.createProject(AF.createNop(), [ DF.variable('v') ])),
       { metadata: { nested: AF.createNop() }},
     );
+  }
+
+  /**
+   * An operation of a type Comunica does not know, with an operation as input and one hidden in its metadata.
+   * Without a node pre-visitor, whether that metadata is traversed is decided by the object context.
+   */
+  function createUnknownOperation(): any {
+    return { type: 'unknown', input: AF.createNop(), metadata: { nested: AF.createNop() }};
   }
 
   /**
@@ -66,10 +80,36 @@ describe('algebraTransformer', () => {
   });
 
   it('should drop the default object context when it is not requested.', () => {
-    const operation = createOperation();
+    const operation = createUnknownOperation();
+    expect(countNops(algebraTransformer(), operation)).toBe(1);
     const custom = algebraTransformer({ useDefaults: false });
     // Without the default object context, the operation inside the metadata is traversed as well
     expect(countNops(custom, operation)).toBe(2);
+  });
+
+  it('should only traverse the known keys of the operation types Comunica knows.', () => {
+    const operation = Object.assign(AF.createDistinct(AF.createNop()), { extension: AF.createNop() });
+    // The operation under the unknown key of the distinct is not traversed
+    expect(countNops(algebraTransformer(), operation)).toBe(1);
+    const copy = <any> algebraTransformer().transformNode(operation, {});
+    expect(copy.input).not.toBe(operation.input);
+    expect(copy.extension).toBe(operation.extension);
+  });
+
+  it('should traverse every key but the metadata of operation types Comunica does not know.', () => {
+    const operation = { ...createUnknownOperation(), extension: AF.createNop() };
+    expect(countNops(algebraTransformer(), operation)).toBe(2);
+  });
+
+  it.each([
+    AF.createNodes(DF.namedNode('ex:g'), DF.variable('v')),
+    AF.createDistinctTerms([ DF.variable('v') ], { v: 'subject' }, { graph: DF.namedNode('ex:g') }),
+  ])('should not traverse the terms of the operation type $type defined by Comunica.', (operation: any) => {
+    const copy = <any> algebraTransformer().transformNode(operation, {});
+    expect(copy).not.toBe(operation);
+    for (const key of Object.keys(operation)) {
+      expect(copy[key]).toBe(operation[key]);
+    }
   });
 
   it('should drop the default node pre-visitors when they are not requested.', () => {
@@ -82,49 +122,73 @@ describe('algebraTransformer', () => {
 });
 
 describe('visitOperationMembers', () => {
-  it('visits the values of the operation itself', () => {
+  /**
+   * The members of the given operation, in the order they are visited.
+   */
+  function getMembers(operation: Operation, membersTransformer?: typeof transformer): Operation[] {
+    const members: Operation[] = [];
+    visitOperationMembers(operation, member => members.push(member), membersTransformer);
+    return members;
+  }
+
+  it('visits the operations held by the operation itself', () => {
     const pattern = AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'));
     const expression = AF.createTermExpression(DF.literal('true'));
-    const visited: [string, unknown][] = [];
+    const members = getMembers(AF.createFilter(pattern, expression));
 
-    visitOperationMembers(AF.createFilter(pattern, expression), (value, key) => visited.push([ key, value ]));
-
-    expect(visited).toEqual([[ 'type', 'filter' ], [ 'input', pattern ], [ 'expression', expression ]]);
+    // The order of the keys is up to the transformer
+    expect(members).toHaveLength(2);
+    expect(members).toEqual(expect.arrayContaining([ pattern, expression ]));
   });
 
-  it('visits the elements of an array rather than the array', () => {
+  it('visits the elements of an array rather than the array, in their order', () => {
     const pattern1 = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p1'), DF.variable('o'));
     const pattern2 = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p2'), DF.variable('o'));
-    const visited: unknown[] = [];
 
-    visitOperationMembers(AF.createBgp([ pattern1, pattern2 ]), value => visited.push(value));
-
-    expect(visited).toEqual([ 'bgp', pattern1, pattern2 ]);
+    expect(getMembers(AF.createBgp([ pattern1, pattern2, pattern1 ]))).toEqual([ pattern1, pattern2, pattern1 ]);
   });
 
   it('skips the keys that a traversal skips', () => {
     const pattern = AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'));
     const operation: any = AF.createProject(pattern, [ DF.variable('s') ]);
     operation.metadata = { hidden: AF.createNop() };
-    const visited: string[] = [];
-
-    visitOperationMembers(operation, (_value, key) => visited.push(key));
 
     // The variables of a project and the metadata of any operation are never traversed
-    expect(visited).toEqual([ 'type', 'input' ]);
+    expect(getMembers(operation)).toEqual([ pattern ]);
   });
 
-  it('skips the given keys as well', () => {
+  it('visits the operations the given transformer steps into', () => {
     const pattern = AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'));
-    const visited: string[] = [];
+    const filter = AF.createFilter(pattern, AF.createTermExpression(DF.literal('true')));
+    const membersTransformer = transformer.clone({}, {
+      [Types.FILTER]: { ignoreKeys: new Set([ 'expression', 'metadata' ]) },
+    });
 
-    visitOperationMembers(
-      AF.createFilter(pattern, AF.createTermExpression(DF.literal('true'))),
-      (_value, key) => visited.push(key),
-      new Set([ 'expression' ]),
-    );
+    expect(getMembers(filter, membersTransformer)).toEqual([ pattern ]);
+  });
 
-    expect(visited).toEqual([ 'type', 'input' ]);
+  it('skips the keys Comunica does not know of an operation type it knows', () => {
+    const input = AF.createNop();
+    const operation = Object.assign(AF.createDistinct(input), { extension: AF.createNop() });
+
+    expect(getMembers(operation)).toEqual([ input ]);
+  });
+
+  it('visits the operations of every key but the metadata of an operation type Comunica does not know', () => {
+    const input = AF.createNop();
+    const wrapped = AF.createNop();
+    const members = getMembers(<Operation> {
+      type: 'unknown',
+      input,
+      name: 'unknown',
+      term: DF.variable('v'),
+      wrapper: { wrapped },
+      metadata: { hidden: AF.createNop() },
+    });
+
+    // Operations within other objects are visited too, as the transformer steps into these objects
+    expect(members).toHaveLength(2);
+    expect(members).toEqual(expect.arrayContaining([ input, wrapped ]));
   });
 });
 
@@ -176,6 +240,190 @@ describe('getSubOperations', () => {
   });
 });
 
+describe('getVariableNames', () => {
+  it('returns the variables of operations, expressions and EXISTS, but not of metadata', () => {
+    const pattern = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b'));
+    (<any> pattern).metadata = { variable: DF.variable('m') };
+    const filter = AF.createFilter(pattern, AF.createOperatorExpression('&&', [
+      AF.createOperatorExpression('=', [
+        AF.createTermExpression(DF.variable('b')),
+        AF.createTermExpression(DF.variable('c')),
+      ]),
+      AF.createExistenceExpression(false, AF.createPattern(DF.variable('d'), DF.namedNode('ex:p'), DF.variable('a'))),
+    ]));
+    const minus = AF.createMinus(pattern, AF.createPattern(DF.variable('e'), DF.namedNode('ex:q'), DF.variable('f')));
+    expect([ ...getVariableNames([ filter, minus, pattern ]) ].sort()).toEqual([ 'a', 'b', 'c', 'd', 'e', 'f' ]);
+  });
+
+  it('returns no variables for a value without them', () => {
+    expect(getVariableNames(AF.createPattern(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o'))))
+      .toEqual(new Set());
+  });
+});
+
+describe('renameVariables', () => {
+  const v = (name: string) => DF.variable(name);
+  const iriS = DF.namedNode('ex:s');
+  const iriP = DF.namedNode('ex:p');
+  const iriO = DF.namedNode('ex:o');
+  const rename = (variable: RDF.Variable) => v(`${variable.value}_x`);
+
+  it('should rename variables in patterns, including quoted triples', () => {
+    expect(renameVariables(
+      AF.createPattern(v('s'), iriP, DF.quad(v('a'), iriP, iriO), v('g')),
+      rename,
+    )).toEqual(AF.createPattern(v('s_x'), iriP, DF.quad(v('a_x'), iriP, iriO), v('g_x')));
+  });
+
+  it('should rename variables in paths', () => {
+    expect(renameVariables(
+      AF.createPath(v('s'), AF.createLink(iriP), v('o'), v('g')),
+      rename,
+    )).toEqual(AF.createPath(v('s_x'), AF.createLink(iriP), v('o_x'), v('g_x')));
+  });
+
+  it('should rename variables in extend, project, and term expressions', () => {
+    expect(renameVariables(
+      AF.createProject(
+        AF.createExtend(
+          AF.createPattern(v('s'), iriP, iriO),
+          v('e'),
+          AF.createOperatorExpression('str', [ AF.createTermExpression(v('s')) ]),
+        ),
+        [ v('s'), v('e') ],
+      ),
+      rename,
+    )).toEqual(AF.createProject(
+      AF.createExtend(
+        AF.createPattern(v('s_x'), iriP, iriO),
+        v('e_x'),
+        AF.createOperatorExpression('str', [ AF.createTermExpression(v('s_x')) ]),
+      ),
+      [ v('s_x'), v('e_x') ],
+    ));
+  });
+
+  it('should rename variables in groups and their aggregates', () => {
+    expect(renameVariables(
+      AF.createGroup(
+        AF.createPattern(v('s'), iriP, v('o')),
+        [ v('s') ],
+        [ AF.createBoundAggregate(v('c'), 'count', AF.createTermExpression(v('o')), false) ],
+      ),
+      rename,
+    )).toEqual(AF.createGroup(
+      AF.createPattern(v('s_x'), iriP, v('o_x')),
+      [ v('s_x') ],
+      [ AF.createBoundAggregate(v('c_x'), 'count', AF.createTermExpression(v('o_x')), false) ],
+    ));
+  });
+
+  it('should rename variables in graphs and services', () => {
+    expect(renameVariables(
+      AF.createJoin([
+        AF.createGraph(AF.createPattern(v('s'), iriP, iriO), v('g')),
+        AF.createService(AF.createPattern(v('s'), iriP, iriO), v('service')),
+      ]),
+      rename,
+    )).toEqual(AF.createJoin([
+      AF.createGraph(AF.createPattern(v('s_x'), iriP, iriO), v('g_x')),
+      AF.createService(AF.createPattern(v('s_x'), iriP, iriO), v('service_x')),
+    ]));
+  });
+
+  it('should rename variables in values', () => {
+    expect(renameVariables(
+      AF.createValues([ v('s') ], [{ s: iriS }]),
+      rename,
+    )).toEqual(AF.createValues([ v('s_x') ], [{ s_x: iriS }]));
+  });
+
+  it('should rename variables in values with several variables and partial bindings', () => {
+    expect(renameVariables(
+      AF.createValues([ v('s'), v('o') ], [{ s: iriS, o: iriO }, { o: iriO }]),
+      rename,
+    )).toEqual(AF.createValues([ v('s_x'), v('o_x') ], [{ s_x: iriS, o_x: iriO }, { o_x: iriO }]));
+  });
+
+  it('should rename variables in nodes', () => {
+    expect(renameVariables(AF.createNodes(v('g'), v('n')), rename))
+      .toEqual(AF.createNodes(v('g_x'), v('n_x')));
+  });
+
+  it('should rename variables in existence expressions', () => {
+    expect(renameVariables(
+      AF.createFilter(
+        AF.createPattern(v('s'), iriP, iriO),
+        AF.createExistenceExpression(false, AF.createPattern(v('s'), iriP, v('o'))),
+      ),
+      rename,
+    )).toEqual(AF.createFilter(
+      AF.createPattern(v('s_x'), iriP, iriO),
+      AF.createExistenceExpression(false, AF.createPattern(v('s_x'), iriP, v('o_x'))),
+    ));
+  });
+
+  it('should rename variables in expressions', () => {
+    expect(renameVariables(
+      AF.createOperatorExpression('=', [ AF.createTermExpression(v('s')), AF.createTermExpression(iriO) ]),
+      rename,
+    )).toEqual(AF.createOperatorExpression('=', [ AF.createTermExpression(v('s_x')), AF.createTermExpression(iriO) ]));
+  });
+
+  it('should not rename variables in metadata, nor change the given operation', () => {
+    const pattern = AF.createPattern(v('s'), iriP, iriO);
+    (<any> pattern).metadata = { variable: v('m') };
+    const renamed = renameVariables(pattern, rename);
+    expect(renamed).toEqual(Object.assign(AF.createPattern(v('s_x'), iriP, iriO), { metadata: { variable: v('m') }}));
+    expect(pattern.subject).toEqual(v('s'));
+  });
+});
+
+describe('getBoundVariableNames', () => {
+  const patternA = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b'));
+  const patternB = AF.createPattern(DF.variable('b'), DF.namedNode('ex:q'), DF.variable('c'));
+  const expression = AF.createTermExpression(DF.variable('x'));
+
+  it('should handle a BGP', () => {
+    expect(getBoundVariableNames(AF.createBgp([ patternA, patternB ])))
+      .toEqual(new Set([ 'a', 'b', 'c' ]));
+  });
+
+  it('should handle a path', () => {
+    expect(getBoundVariableNames(AF.createPath(
+      DF.variable('a'),
+      AF.createLink(DF.namedNode('ex:p')),
+      DF.variable('b'),
+      DF.variable('g'),
+    ))).toEqual(new Set([ 'a', 'b', 'g' ]));
+  });
+
+  it('should handle a join', () => {
+    expect(getBoundVariableNames(AF.createJoin([ patternA, patternB ])))
+      .toEqual(new Set([ 'a', 'b', 'c' ]));
+  });
+
+  it('should handle a filter', () => {
+    expect(getBoundVariableNames(AF.createFilter(patternA, expression)))
+      .toEqual(new Set([ 'a', 'b' ]));
+  });
+
+  it('should handle a BIND without its variable', () => {
+    expect(getBoundVariableNames(AF.createExtend(patternA, DF.variable('y'), expression)))
+      .toEqual(new Set([ 'a', 'b' ]));
+  });
+
+  it('should handle an OPTIONAL with only its left side', () => {
+    expect(getBoundVariableNames(AF.createLeftJoin(patternA, patternB)))
+      .toEqual(new Set([ 'a', 'b' ]));
+  });
+
+  it('should be empty for other operations', () => {
+    expect(getBoundVariableNames(AF.createUnion([ patternA, patternB ])))
+      .toEqual(new Set());
+  });
+});
+
 describe('inScopeVariables', () => {
   const pattern = AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'));
   const template = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('template'));
@@ -217,6 +465,34 @@ describe('inScopeVariables', () => {
     // The templates of the delete-insert are still not traversed
     expect(inScopeVariables(deleteInsert)).toEqual([ DF.variable('s'), DF.variable('p'), DF.variable('o') ]);
   });
+
+  it('returns the variables of nodes', () => {
+    expect(inScopeVariables(AF.createNodes(DF.variable('g'), DF.variable('n'))))
+      .toEqual([ DF.variable('g'), DF.variable('n') ]);
+    expect(inScopeVariables(AF.createNodes(DF.namedNode('ex:g'), DF.variable('n')))).toEqual([ DF.variable('n') ]);
+  });
+
+  it('returns the variables of distinct terms', () => {
+    const distinctTerms = AF.createDistinctTerms([ DF.variable('s'), DF.variable('g') ], { s: 'subject', g: 'graph' });
+
+    expect(inScopeVariables(distinctTerms)).toEqual([ DF.variable('s'), DF.variable('g') ]);
+  });
+
+  it('returns the variables of nested nodes once, and not those of the right-hand side of a minus', () => {
+    const operation = AF.createMinus(
+      AF.createJoin([ pattern, AF.createNodes(DF.variable('g'), DF.variable('s')) ]),
+      AF.createNodes(DF.variable('g'), DF.variable('hidden')),
+    );
+
+    expect(inScopeVariables(operation))
+      .toEqual([ DF.variable('s'), DF.variable('p'), DF.variable('o'), DF.variable('g') ]);
+  });
+
+  it('does not return the variables of nodes within a projection', () => {
+    const project = AF.createProject(AF.createNodes(DF.variable('g'), DF.variable('n')), [ DF.variable('n') ]);
+
+    expect(inScopeVariables(project)).toEqual([ DF.variable('n') ]);
+  });
 });
 
 describe('hasOperationType', () => {
@@ -256,5 +532,107 @@ describe('hasOperationType', () => {
       DF.variable('o'),
     );
     expect(hasOperationType(operation, [ Types.UNION ])).toBe(false);
+  });
+});
+
+describe('copyMetadata', () => {
+  it('copies the metadata of the original operation', () => {
+    const original = Object.assign(AF.createNop(), { metadata: { a: 'b' }});
+    const op: Operation = AF.createNop();
+    expect(copyMetadata(op, original)).toBe(op);
+    expect(op.metadata).toBe(original.metadata);
+  });
+
+  it('keeps the metadata of the operation if the original has none', () => {
+    const op = Object.assign(AF.createNop(), { metadata: { a: 'b' }});
+    expect(copyMetadata(op, AF.createNop()).metadata).toEqual({ a: 'b' });
+  });
+});
+
+describe('serializeOperationWithoutMetadata', () => {
+  const pattern = (object: string) =>
+    AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.literal(object), DF.defaultGraph());
+
+  it('serializes operations that only differ in metadata equally', () => {
+    expect(serializeOperationWithoutMetadata(
+      Object.assign(AF.createJoin([ Object.assign(pattern('a'), { metadata: { s: 'x' }}) ]), { metadata: { a: 1 }}),
+    )).toBe(serializeOperationWithoutMetadata(AF.createJoin([ pattern('a') ])));
+  });
+
+  it('serializes different operations differently', () => {
+    expect(serializeOperationWithoutMetadata(pattern('a'))).not.toBe(serializeOperationWithoutMetadata(pattern('b')));
+  });
+});
+
+describe('areOperationsEqual', () => {
+  const pattern = (object: string) =>
+    AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.literal(object), DF.defaultGraph());
+
+  it('is true for the same operation', () => {
+    const op = AF.createJoin([ pattern('a'), pattern('b') ]);
+    expect(areOperationsEqual(op, op)).toBe(true);
+  });
+
+  it('is true for equal operations that are different objects', () => {
+    expect(areOperationsEqual(
+      AF.createProject(AF.createJoin([ pattern('a'), pattern('b') ]), [ DF.variable('s') ]),
+      AF.createProject(AF.createJoin([ pattern('a'), pattern('b') ]), [ DF.variable('s') ]),
+    )).toBe(true);
+  });
+
+  it('is false for operations with different terms', () => {
+    expect(areOperationsEqual(AF.createJoin([ pattern('a') ]), AF.createJoin([ pattern('b') ]))).toBe(false);
+    expect(areOperationsEqual(
+      AF.createValues([ DF.variable('s') ], [{ s: DF.literal('1') }]),
+      AF.createValues([ DF.variable('s') ], [{ s: DF.literal('1', DF.namedNode('ex:d')) }]),
+    )).toBe(false);
+  });
+
+  it('is false for operations of different types', () => {
+    expect(areOperationsEqual(AF.createJoin([ pattern('a') ]), AF.createUnion([ pattern('a') ]))).toBe(false);
+  });
+
+  it('is false for operations with different numbers of inputs', () => {
+    expect(areOperationsEqual(AF.createJoin([ pattern('a') ]), AF.createJoin([ pattern('a'), pattern('a') ])))
+      .toBe(false);
+  });
+
+  it('is false for operations with different values', () => {
+    expect(areOperationsEqual(AF.createSlice(pattern('a'), 0, 10), AF.createSlice(pattern('a'), 0, 20))).toBe(false);
+    expect(areOperationsEqual(AF.createSlice(pattern('a'), 0, 10), AF.createSlice(pattern('a'), 0))).toBe(false);
+  });
+
+  it('ignores keys with undefined values', () => {
+    expect(areOperationsEqual(<any> { type: 'a', input: undefined }, <any> { type: 'a' })).toBe(true);
+  });
+
+  it('compares expressions', () => {
+    const filter = (value: string) => AF.createFilter(
+      pattern('a'),
+      AF.createOperatorExpression('=', [
+        AF.createTermExpression(DF.variable('s')),
+        AF.createTermExpression(DF.literal(value)),
+      ]),
+    );
+    expect(areOperationsEqual(filter('a'), filter('a'))).toBe(true);
+    expect(areOperationsEqual(filter('a'), filter('b'))).toBe(false);
+  });
+
+  it('ignores metadata with cycles, such as source annotations', () => {
+    const source: Record<string, unknown> = {};
+    source.self = source;
+    expect(areOperationsEqual(Object.assign(pattern('a'), { metadata: { scopedSource: source }}), pattern('a')))
+      .toBe(true);
+  });
+
+  it('ignores the metadata of operations and nested operations', () => {
+    expect(areOperationsEqual(
+      Object.assign(AF.createJoin([ Object.assign(pattern('a'), { metadata: { s: 'x' }}) ]), { metadata: { a: 1 }}),
+      Object.assign(AF.createJoin([ Object.assign(pattern('a'), { metadata: { s: 'y' }}) ]), { metadata: { b: 2 }}),
+    )).toBe(true);
+    expect(areOperationsEqual(
+      Object.assign(AF.createJoin([ <Operation> { ...pattern('a'), metadata: { s: 'x' }} ]), { metadata: { a: 1 }}),
+      AF.createJoin([{ ...pattern('a') }]),
+    )).toBe(true);
   });
 });

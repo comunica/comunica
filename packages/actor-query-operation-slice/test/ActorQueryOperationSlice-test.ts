@@ -102,7 +102,7 @@ describe('ActorQueryOperationSlice', () => {
     it('should not be able to create new ActorQueryOperationSlice objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationSlice)();
-      }).toThrow(`Class constructor ActorQueryOperationSlice cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

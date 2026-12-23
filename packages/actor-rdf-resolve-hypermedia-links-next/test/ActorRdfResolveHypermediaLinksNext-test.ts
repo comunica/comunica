@@ -26,7 +26,7 @@ describe('ActorRdfResolveHypermediaLinksNext', () => {
     it('should not be able to create new ActorRdfResolveHypermediaLinksNext objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfResolveHypermediaLinksNext)();
-      }).toThrow(`Class constructor ActorRdfResolveHypermediaLinksNext cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

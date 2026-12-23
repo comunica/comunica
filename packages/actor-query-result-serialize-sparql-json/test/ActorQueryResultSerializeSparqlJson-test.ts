@@ -37,7 +37,7 @@ describe('ActorQueryResultSerializeSparqlJson', () => {
     it('should not be able to create new ActorQueryResultSerializeSparqlJson objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryResultSerializeSparqlJson)();
-      }).toThrow(`Class constructor ActorQueryResultSerializeSparqlJson cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

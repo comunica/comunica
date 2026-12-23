@@ -174,6 +174,26 @@ function isFailing(side: IQuerySide | undefined): boolean {
   return side !== undefined && side.failed > 0;
 }
 
+/**
+ * The factors and offsets in ms, of which the time of a query must exceed either to be listed.
+ * The second applies to queries below 60 ms, whose times vary by large factors but small amounts.
+ * On 19 pull requests that did not change query evaluation, no query exceeded them: times differed by up to
+ * 2.25 times for queries of a few ms, 148 ms for a query of 130 ms, and 16% for queries of 100 s.
+ */
+export const TIME_THRESHOLDS = [
+  { factor: 1.5, offset: 100 },
+  { factor: 3, offset: 10 },
+];
+
+/**
+ * Check if a query time is larger than another by more than times vary across runs of the same commit.
+ * @param slower The time that may be larger.
+ * @param faster The time to compare with.
+ */
+export function isMuchSlower(slower: number, faster: number): boolean {
+  return TIME_THRESHOLDS.some(({ factor, offset }) => slower >= factor * faster + offset);
+}
+
 function formatCell(side: IQuerySide | undefined, hasSuite: boolean): string {
   if (!side) {
     return hasSuite ? 'missing' : '';
@@ -189,6 +209,18 @@ function formatCell(side: IQuerySide | undefined, hasSuite: boolean): string {
 
 function formatRow(cells: string[]): string {
   return `| ${cells.join(' | ')} |`;
+}
+
+/**
+ * A query in a listing of queries per benchmark suite.
+ */
+interface IListedQuery {
+  suite: string;
+  label: string;
+}
+
+function toListedQuery(row: IQueryRow): IListedQuery {
+  return { suite: row.suite, label: row.query };
 }
 
 /**
@@ -314,17 +346,134 @@ export function renderIngestionTables(ingestion: IIngestionComparison, options: 
 }
 
 /**
+ * The entries of both sides, as produced by `performance-requests`.
+ */
+export interface IRequestsComparison {
+  head: IGhbenchEntry[];
+  base: IGhbenchEntry[];
+}
+
+/**
+ * The minimal changes in the HTTP requests of a query that are listed, in requests and relative to the base.
+ * On the same commit, the requests of a query varied by up to 33 requests, which was 16% for a query with few requests.
+ */
+export const REQUESTS_MIN_DIFFERENCE = 50;
+export const REQUESTS_MIN_RELATIVE_DIFFERENCE = 0.05;
+
+/**
+ * Check if the HTTP requests of a query changed by more than they vary across runs of the same commit.
+ * @param head The requests of the pull request.
+ * @param base The requests of the base commit.
+ */
+export function isRequestsChange(head: number, base: number): boolean {
+  const difference = Math.abs(head - base);
+  return difference >= REQUESTS_MIN_DIFFERENCE && difference >= REQUESTS_MIN_RELATIVE_DIFFERENCE * base;
+}
+
+function getRequestsSides(entries: IGhbenchEntry[]): Map<string, IQuerySide> {
+  // The totals of the suites are left out, as they are determined again over the queries that both sides compare
+  return new Map(entries.filter(entry => entry.name.includes(' - ')).map((entry) => {
+    const match = /Failed: (\d+)\/(\d+)/u.exec(entry.extra ?? '');
+    return [ entry.name, {
+      value: entry.value ?? undefined,
+      unit: entry.unit,
+      failed: match ? Number(match[1]) : 0,
+      count: match ? Number(match[2]) : 1,
+    }];
+  }));
+}
+
+function formatRequests(value: number): string {
+  return `\`${formatCount(value)}\``;
+}
+
+/**
+ * Render the tables that compare the HTTP requests of both sides,
+ * with the totals per benchmark suite, and the queries whose requests changed.
+ * @param requests The request entries of both sides.
+ * @param options The commits and CI run that are compared.
+ */
+export function renderRequestsTables(requests: IRequestsComparison, options: IComparisonOptions): string {
+  const head = getRequestsSides(requests.head);
+  const base = getRequestsSides(requests.base);
+  const names = [ ...new Set([ ...head.keys(), ...base.keys() ]) ];
+  if (names.length === 0) {
+    return '';
+  }
+  const baseSuites = new Set([ ...base.keys() ].map(getSuite));
+  const headers = (title: string): string[] => [
+    formatRow([ title, `Current: ${options.headSha}`, `Base: ${options.baseSha}`, 'Ratio' ]),
+    '|-|-|-|-|',
+  ];
+
+  // Totals only include queries that succeeded on both sides
+  const totalRows: string[] = [];
+  const exclusions: string[] = [];
+  const changedRows: string[] = [];
+  let compared = 0;
+  for (const suite of new Set(names.map(getSuite))) {
+    const hasBase = baseSuites.has(suite);
+    const suiteNames = names.filter(name => getSuite(name) === suite);
+    const included = suiteNames.flatMap((name) => {
+      const headSide = head.get(name);
+      const baseSide = base.get(name);
+      return isOk(headSide) && (!hasBase || isOk(baseSide)) ?
+          [{ name, head: headSide.value, base: baseSide?.value ?? 0 }] :
+          [];
+    });
+    const headTotal = included.reduce((sum, entry) => sum + entry.head, 0);
+    const baseTotal = included.reduce((sum, entry) => sum + entry.base, 0);
+    if (!hasBase) {
+      totalRows.push(formatRow([ `\`${suite}\``, formatRequests(headTotal), '', '' ]));
+    } else if (included.length === 0) {
+      totalRows.push(formatRow([ `\`${suite}\``, '', '', 'n/a' ]));
+    } else {
+      totalRows.push(formatRow([
+        `\`${suite}\``,
+        formatRequests(headTotal),
+        formatRequests(baseTotal),
+        `\`${formatRatio(headTotal, baseTotal)}\``,
+      ]));
+      compared += included.length;
+      for (const entry of included.filter(entry => isRequestsChange(entry.head, entry.base))) {
+        changedRows.push(formatRow([
+          `\`${entry.name}\``,
+          formatRequests(entry.head),
+          formatRequests(entry.base),
+          `\`${formatRatio(entry.head, entry.base)}\``,
+        ]));
+      }
+    }
+    const excluded = suiteNames.filter(name => !included.some(entry => entry.name === name)).map(getQuery);
+    if (excluded.length > 0) {
+      exclusions.push(`\n\`${suite}\` totals exclude queries that failed or are missing on either side: ${excluded.join(', ')}`);
+    }
+  }
+
+  const threshold = `at least ${REQUESTS_MIN_RELATIVE_DIFFERENCE * 100}% and ${REQUESTS_MIN_DIFFERENCE} requests`;
+  let changes = '';
+  if (changedRows.length > 0) {
+    changes = `\n\n<details>\n<summary>Show the ${changedRows.length} of ${compared} queries whose HTTP requests changed by ${threshold}</summary>\n\n${[ ...headers('Query'), ...changedRows ].join('\n')}\n\n</details>`;
+  } else if (compared > 0) {
+    changes = `\n\nNone of the ${compared} queries changed its HTTP requests by ${threshold}.`;
+  }
+  return `\n\n# HTTP requests\n\n${[ ...headers('Benchmark suite'), ...totalRows, ...exclusions ].join('\n')}${changes}`;
+}
+
+/**
  * Render the comparison comment of a pull request.
  * @param headEntries The ghbench entries of the pull request.
  * @param baseEntries The ghbench entries of the base commit.
  * @param options The commits and CI run that are compared.
  * @param ingestion The ingestion entries of both sides, if measured.
+ * @param requests The request entries of both sides, if determined.
  */
 export function renderComparisonComment(
   headEntries: IGhbenchEntry[],
   baseEntries: IGhbenchEntry[],
   options: IComparisonOptions,
   ingestion?: IIngestionComparison,
+  requests?: IRequestsComparison,
 ): string {
   const rows = getRows(headEntries, baseEntries);
   const suites = [ ...new Set(rows.map(row => row.suite)) ];
@@ -364,24 +513,44 @@ export function renderComparisonComment(
     }
   }
 
+  // Queries that succeeded on both sides, labeled with their ratio
+  const timed = rows.flatMap(row => isOk(row.head) && isOk(row.base) ?
+      [{
+        suite: row.suite,
+        label: `${row.query} (\`${formatRatio(row.head.value, row.base.value)}\`)`,
+        head: row.head.value,
+        base: row.base.value,
+      }] :
+      []);
   // Queries with failures per side, for suites that both sides ran
   const compared = rows.filter(row => headSuites.has(row.suite) && baseSuites.has(row.suite));
-  const failureSections: [string, IQueryRow[]][] = [
+  const sections: [string, IListedQuery[]][] = [
+    [
+      ':warning: Queries significantly slower in this pull request',
+      timed.filter(({ head, base }) => isMuchSlower(head, base)),
+    ],
+    [
+      ':rocket: Queries significantly faster in this pull request',
+      timed.filter(({ head, base }) => isMuchSlower(base, head)),
+    ],
     [
       ':warning: Queries failing in this pull request, but not on the base',
-      compared.filter(row => isFailing(row.head) && !isFailing(row.base)),
+      compared.filter(row => isFailing(row.head) && !isFailing(row.base)).map(toListedQuery),
     ],
     [
       ':white_check_mark: Queries failing on the base, but not in this pull request',
-      compared.filter(row => !isFailing(row.head) && isFailing(row.base)),
+      compared.filter(row => !isFailing(row.head) && isFailing(row.base)).map(toListedQuery),
     ],
-    [ ':x: Queries failing on both sides', compared.filter(row => isFailing(row.head) && isFailing(row.base)) ],
+    [
+      ':x: Queries failing on both sides',
+      compared.filter(row => isFailing(row.head) && isFailing(row.base)).map(toListedQuery),
+    ],
   ];
-  const failures = failureSections
-    .filter(([ , sectionRows ]) => sectionRows.length > 0)
-    .map(([ title, sectionRows ]) => `${title}:\n${suites
-      .filter(suite => sectionRows.some(row => row.suite === suite))
-      .map(suite => `- \`${suite}\`: ${sectionRows.filter(row => row.suite === suite).map(row => row.query).join(', ')}`)
+  const listings = sections
+    .filter(([ , queries ]) => queries.length > 0)
+    .map(([ title, queries ]) => `${title}:\n${suites
+      .filter(suite => queries.some(query => query.suite === suite))
+      .map(suite => `- \`${suite}\`: ${queries.filter(query => query.suite === suite).map(query => query.label).join(', ')}`)
       .join('\n')}`)
     .join('\n\n');
 
@@ -390,6 +559,11 @@ export function renderComparisonComment(
     let ratio = '';
     if (isOk(row.head) && isOk(row.base)) {
       ratio = `\`${formatRatio(row.head.value, row.base.value)}\``;
+      if (isMuchSlower(row.head.value, row.base.value)) {
+        ratio += ' :warning:';
+      } else if (isMuchSlower(row.base.value, row.head.value)) {
+        ratio += ' :rocket:';
+      }
     } else if (hasBase) {
       ratio = 'n/a';
     }
@@ -404,10 +578,11 @@ export function renderComparisonComment(
   return [
     '<!-- performance-comparison -->\n\n# Benchmarks total results\n\n',
     [ ...header, ...totalRows, ...exclusions ].join('\n'),
-    failures ? `\n\n${failures}` : '',
+    listings ? `\n\n${listings}` : '',
     '\n\n<details>\n<summary>Show detailed results</summary>\n\n',
     [ ...header, ...detailRows ].join('\n'),
     '\n\n</details>',
+    requests ? renderRequestsTables(requests, options) : '',
     ingestion ? renderIngestionTables(ingestion, options) : '',
     `\n\nMeasured by [this CI run](${options.runUrl}).\n`,
   ].join('');
