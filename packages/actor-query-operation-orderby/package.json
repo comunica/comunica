@@ -49,6 +49,7 @@
     "@comunica/types": "^5.6.1",
     "@comunica/utils-algebra": "^5.6.1",
     "@comunica/utils-expression-evaluator": "^5.6.1",
+    "@comunica/utils-metadata": "^5.6.1",
     "@comunica/utils-query-operation": "^5.6.1",
     "asynciterator": "^3.12.0"
   }

@@ -2,7 +2,7 @@ import { ActorRdfJoin } from '@comunica/bus-rdf-join';
 import type { Bindings } from '@comunica/types';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import arrayifyStream from 'arrayify-stream';
-import { ArrayIterator, BufferedIterator } from 'asynciterator';
+import { ArrayIterator, BufferedIterator, EmptyIterator, UnionIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { createKeyComparator, MergeJoinIterator } from '../lib/MergeJoinIterator';
 import '@comunica/utils-jest';
@@ -198,6 +198,12 @@ describe('MergeJoinIterator', () => {
     await arrayifyStream(new MergeJoinIterator(streamed, buffered, compare));
     expect(streamed.done).toBe(true);
     expect(buffered.done).toBe(true);
+  });
+
+  it('ends a surrounding union when its sources have ended', async() => {
+    const ended = new EmptyIterator<Bindings>();
+    const merged = new MergeJoinIterator(ended, ended, compare);
+    await expect(new UnionIterator([ merged ], { autoStart: false }).toArray()).resolves.toEqual([]);
   });
 
   it('emits errors from the streamed source', async() => {

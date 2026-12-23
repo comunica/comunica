@@ -1092,6 +1092,15 @@
     fs-extra "^10.0.0"
     sparql-benchmark-runner "^5.0.0"
 
+"@jbr-experiment/sparqloscope@^6.9.0":
+  version "6.9.0"
+  resolved "https://registry.yarnpkg.com/@jbr-experiment/sparqloscope/-/sparqloscope-6.9.0.tgz#1fa77de36a81ac07378a9ada4910f601644e589d"
+  integrity sha512-24n+Ehh7FPeA9VprOTgr9vqnDsQG8zQUeZywPyyxwW4M84nb05MKnMtvFmxgV3SiqleAoG97qWyYCpOVTU19EA==
+  dependencies:
+    "@types/fs-extra" "^11.0.0"
+    fs-extra "^11.0.0"
+    sparql-benchmark-runner "^5.5.0"
+
 "@jbr-experiment/watdiv@^6.0.0":
   version "6.0.0"
   resolved "https://registry.yarnpkg.com/@jbr-experiment/watdiv/-/watdiv-6.0.0.tgz#47794a42a8baaae3cae3da8d19d4ee7bc472cb12"
@@ -6755,7 +6764,7 @@ fetch-sparql-endpoint@^5.1.0:
     stream-to-string "^1.0.0"
     yargs "^17.0.0"
 
-fetch-sparql-endpoint@^7.4.1:
+fetch-sparql-endpoint@^7.0.0, fetch-sparql-endpoint@^7.4.1:
   version "7.4.1"
   resolved "https://registry.yarnpkg.com/fetch-sparql-endpoint/-/fetch-sparql-endpoint-7.4.1.tgz#15e8641f7d66708bbec40478a4b7700218d99847"
   integrity sha512-p3qSDSWTwkEjvn6ztd/c+uav1kO0EOFdfKUHR5xcy75sB4VyO5UiixJIgOIqxWVif8MbOUbFZC7WLlbd3oqHrw==
@@ -8306,6 +8315,32 @@ jbr@^6.2.0:
   version "6.2.0"
   resolved "https://registry.yarnpkg.com/jbr/-/jbr-6.2.0.tgz#dd7745c43451e931b9acded5ef7ec8c6ad9a1732"
   integrity sha512-zmIvgFkcEk0Z/1+57MkJ+eSyHFk/C4ILSmyeiPVWXzf4zNcBiNMUMao8TntYzkNmtR/4AgSte9WQM1bvTlByBQ==
+  dependencies:
+    "@types/cli-progress" "^3.9.1"
+    "@types/cross-spawn" "^6.0.2"
+    "@types/dockerode" "^4.0.0"
+    "@types/fs-extra" "^11.0.0"
+    "@types/pidusage" "^2.0.5"
+    "@types/semver" "^7.5.1"
+    "@types/yargs" "^17.0.0"
+    cli-progress "^3.9.0"
+    componentsjs "^6.3.0"
+    cross-fetch "^4.0.0"
+    cross-spawn "^7.0.3"
+    dockerode "^5.0.0"
+    fs-extra "^11.0.0"
+    ora "^5.4.0"
+    pidtree "^0.6.0"
+    pidusage "^4.0.0"
+    semver "^7.5.4"
+    tar "^7.0.0"
+    winston "^3.3.3"
+    yargs "^17.0.0"
+
+jbr@^6.6.0:
+  version "6.6.0"
+  resolved "https://registry.yarnpkg.com/jbr/-/jbr-6.6.0.tgz#3c622b97e9b3d1746d582d22ac3135be4b4eac2b"
+  integrity sha512-UB5a/IY0NNKAyt9WB5DrREz11aZKXEzK9xSu4Jdpl0grgrkqMmfqFrGk4T/hwQjna/BigpA+9kpqV95LKCA7+w==
   dependencies:
     "@types/cli-progress" "^3.9.1"
     "@types/cross-spawn" "^6.0.2"
@@ -12557,6 +12592,15 @@ sparql-benchmark-runner@^5.3.0:
   integrity sha512-xZ3oNrB3TPNkG2bY9SHfeVXnYlN5sUP18G0yjG7hcBUjx2POc+P4Gk6PMyjkkKCIeGiyIPWNbmFGl9h+pxbxmQ==
   dependencies:
     fetch-sparql-endpoint "^5.1.0"
+    rdf-string "^1.0.0"
+    yargs "^17.0.0"
+
+sparql-benchmark-runner@^5.5.0:
+  version "5.7.0"
+  resolved "https://registry.yarnpkg.com/sparql-benchmark-runner/-/sparql-benchmark-runner-5.7.0.tgz#4246c824706c8dd3d8154fa1ccdb5dc909e48d87"
+  integrity sha512-CMCLWG/Q/uUEL6GDHWeobPdDKpgfsHuX3H8LuNu+I71ELUV76GVTgywScSqJO5TppSGH+Oy02Rhhe8Tx2vbIyw==
+  dependencies:
+    fetch-sparql-endpoint "^7.0.0"
     rdf-string "^1.0.0"
     yargs "^17.0.0"
 
