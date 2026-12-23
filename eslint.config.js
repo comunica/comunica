@@ -45,6 +45,8 @@ const allowedDeepImports = [
   'cross-fetch/polyfill',
   // The engines share their Vite build configuration via this entry point
   '@comunica/actor-init-query/vite.config.base',
+  // '@traqula/algebra-types-sparql' only exposes the types of one SPARQL version as a namespace
+  '@traqula/algebra-types-sparql/sparql-1-2',
 ];
 
 module.exports = config([

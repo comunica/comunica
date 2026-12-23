@@ -11,6 +11,7 @@ import { ArrayIterator, BufferedIterator } from 'asynciterator';
 import { Store } from 'n3';
 import { DataFactory } from 'rdf-data-factory';
 import { RdfStore } from 'rdf-stores';
+import { termsToUniqueKey } from 'rdf-string';
 import { QuerySourceRdfJs } from '../lib';
 import '@comunica/utils-jest';
 import 'jest-rdf';
@@ -1475,27 +1476,9 @@ describe('QuerySourceRdfJs', () => {
   });
 
   describe('getCardinalityCacheKey', () => {
-    it('should distinguish terms of different types and values', () => {
-      const keys = [
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.namedNode('a')),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.namedNode('b')),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.blankNode('a')),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a')),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a', 'en')),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a', { language: 'en', direction: 'ltr' })),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a', { language: 'en', direction: 'rtl' })),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a', DF.namedNode('http://ex.org/dt'))),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.defaultGraph()),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.variable('a')),
-        QuerySourceRdfJs.getCardinalityCacheKey(undefined),
-      ];
-      expect(new Set(keys).size).toBe(keys.length);
-    });
-
-    it('should distinguish patterns whose terms concatenate to the same string', () => {
-      const xsdString = 'http://www.w3.org/2001/XMLSchema#string';
-      expect(QuerySourceRdfJs.getCardinalityCacheKey(DF.literal(`x|l^${xsdString}^y`), DF.literal('z')))
-        .not.toBe(QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('x'), DF.literal(`y|l^${xsdString}^z`)));
+    it('should create the unique key of the terms', () => {
+      const terms = [ DF.namedNode('a'), undefined, DF.literal('a', 'en') ];
+      expect(QuerySourceRdfJs.getCardinalityCacheKey(...terms)).toBe(termsToUniqueKey(terms));
     });
 
     it('should not produce a key for patterns containing quoted triples', () => {
