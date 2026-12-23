@@ -2,11 +2,17 @@ import { KeysExpressionEvaluator } from '@comunica/context-entries';
 import type { IExpressionEvaluator, ISuperTypeProvider } from '@comunica/types';
 import * as Eval from '@comunica/utils-expression-evaluator';
 import type * as RDF from '@rdfjs/types';
+import { BigSet } from 'big-collections';
 import * as RdfString from 'rdf-string';
 
 /**
  * This is the base class for all aggregators.
  * NOTE: The wildcard count aggregator significantly differs from the others and overloads parts of this class.
+ * TODO(next major): In the extension aggregator (NamedAggregator) we basically have a copy of this AggregateEvaluator,
+ *  but that one supports a list of arguments. Instead, we should generalize this class to a list of arguments,
+ *  possibly empty, and to asynchronous putTerm and termResult.
+ *  That way, the aggregator of extension aggregates (NamedAggregator) extend this abstract class instead of
+ *  near-copying implementation.
  */
 export abstract class AggregateEvaluator {
   private errorOccurred = false;
@@ -25,7 +31,7 @@ export abstract class AggregateEvaluator {
     this.superTypeProvider = evaluator.context.getSafe(KeysExpressionEvaluator.superTypeProvider);
     this.termTransformer = new Eval.TermTransformer(this.superTypeProvider);
 
-    this.variableValues = new Set();
+    this.variableValues = new BigSet();
   }
 
   protected abstract putTerm(term: RDF.Term): void;
@@ -72,14 +78,20 @@ export abstract class AggregateEvaluator {
         }
       }
     } catch (error: unknown) {
-      // Per SPARQL spec, aggregate functions ignore unbound variables.
-      // An UnboundVariableError simply means this binding has no value for the aggregate variable,
-      // so we skip it rather than treating it as an error (which would cause the entire aggregate to fail).
-      if (error instanceof Eval.UnboundVariableError) {
-        return;
+      if (!this.isSkippableEvaluationError(error)) {
+        this.safeThrow(error);
       }
-      this.safeThrow(error);
     }
+  }
+
+  /**
+   * Whether an evaluation error skips its solution instead of leaving the aggregate unbound.
+   * By default, only unbound variables are skipped, as such a solution simply has no value to aggregate.
+   * @param error The error thrown while evaluating the expression for a solution.
+   * @returns True if the solution should be skipped.
+   */
+  protected isSkippableEvaluationError(error: unknown): boolean {
+    return error instanceof Eval.UnboundVariableError;
   }
 
   public async result(): Promise<RDF.Term | undefined> {

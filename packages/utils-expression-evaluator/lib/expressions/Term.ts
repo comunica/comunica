@@ -139,7 +139,7 @@ export class Literal<T extends ISerializable> extends Term {
 
   public toRDF(dataFactory: ComunicaDataFactory): RDF.Literal {
     return dataFactory.literal(
-      this.strValue ?? this.str(),
+      this.str(),
       this.direction && this.language ?
           { language: this.language, direction: this.direction } :
         this.language ?? dataFactory.namedNode(this.dataType),
@@ -147,7 +147,15 @@ export class Literal<T extends ISerializable> extends Term {
   }
 
   public override str(): string {
-    return this.strValue ?? this.typedValue.toString();
+    return this.strValue ?? this.serializeTypedValue();
+  }
+
+  /**
+   * Serializes the typed value to its canonical form, which {@link str} falls back to without a lexical form.
+   * @returns the canonical form of the typed value.
+   */
+  public serializeTypedValue(): string {
+    return this.typedValue.toString();
   }
 }
 
@@ -175,8 +183,8 @@ export abstract class NumericLiteral extends Literal<number> {
     return term;
   }
 
-  public override str(): string {
-    return this.strValue ?? this.specificFormatter(this.typedValue);
+  public override serializeTypedValue(): string {
+    return this.specificFormatter(this.typedValue);
   }
 }
 
@@ -197,9 +205,8 @@ export class IntegerLiteral extends NumericLiteral {
   }
 
   protected override specificFormatter(val: number): string {
-    // Force the number to not be represented as an exponential,
-    // even when large enough for JS to automatically try it.
-    return val.toFixed(0);
+    // JS uses exponential notation from 1e21 on, in toFixed, so we use BigInt there.
+    return Number.isFinite(val) && Math.abs(val) >= 1e21 ? BigInt(val).toString() : val.toFixed(0);
   }
 }
 
@@ -221,6 +228,11 @@ export class DecimalLiteral extends NumericLiteral {
   }
 
   protected override specificFormatter(val: number): string {
+    // JS uses exponential notation from 1e21 on, in toFixed, so we use BigInt there.
+    if (Number.isFinite(val) && Math.abs(val) >= 1e21) {
+      return `${BigInt(val).toString()}.0`;
+    }
+
     let str = val.toString(10);
 
     // When the number is so small that JavaScript forces exponential representation,
@@ -363,7 +375,7 @@ export class DateTimeLiteral extends Literal<IDateTimeRepresentation> {
     super(typedValue, dataType ?? TypeURL.XSD_DATE_TIME, strValue);
   }
 
-  public override str(): string {
+  public override serializeTypedValue(): string {
     return serializeDateTime(this.typedValue);
   }
 }
@@ -377,7 +389,7 @@ export class TimeLiteral extends Literal<ITimeRepresentation> {
     super(typedValue, dataType ?? TypeURL.XSD_TIME, strValue);
   }
 
-  public override str(): string {
+  public override serializeTypedValue(): string {
     return serializeTime(this.typedValue);
   }
 }
@@ -391,7 +403,7 @@ export class DateLiteral extends Literal<IDateRepresentation> {
     super(typedValue, dataType ?? TypeURL.XSD_DATE, strValue);
   }
 
-  public override str(): string {
+  public override serializeTypedValue(): string {
     return serializeDate(this.typedValue);
   }
 }
@@ -405,7 +417,7 @@ export class DurationLiteral extends Literal<Partial<IDurationRepresentation>> {
     super(typedValue, dataType ?? TypeURL.XSD_DURATION, strValue);
   }
 
-  public override str(): string {
+  public override serializeTypedValue(): string {
     return serializeDuration(this.typedValue);
   }
 }
@@ -429,7 +441,7 @@ export class YearMonthDurationLiteral extends Literal<Partial<IYearMonthDuration
     super(typedValue, dataType ?? TypeURL.XSD_YEAR_MONTH_DURATION, strValue);
   }
 
-  public override str(): string {
+  public override serializeTypedValue(): string {
     return serializeDuration(this.typedValue, 'P0M');
   }
 }
@@ -468,14 +480,11 @@ export class NonLexicalLiteral extends Literal<{ toString: () => 'undefined' }> 
     return super.coerceEBV();
   }
 
-  public override toRDF(dataFactory: ComunicaDataFactory): RDF.Literal {
-    return dataFactory.literal(
-      this.str(),
-      this.language ?? dataFactory.namedNode(this.dataType),
-    );
-  }
-
-  public override str(): string {
+  /**
+   * Serializes this literal to its lexical form, as it has no typed value.
+   * @returns the lexical form, or the empty string if none was received.
+   */
+  public override serializeTypedValue(): string {
     return this.strValue ?? '';
   }
 }

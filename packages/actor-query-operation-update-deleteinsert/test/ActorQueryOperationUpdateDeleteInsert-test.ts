@@ -61,7 +61,7 @@ describe('ActorQueryOperationUpdateDeleteInsert', () => {
     it('should not be able to create new ActorQueryOperationUpdateDeleteInsert objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationUpdateDeleteInsert)();
-      }).toThrow(`Class constructor ActorQueryOperationUpdateDeleteInsert cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
@@ -185,6 +185,24 @@ describe('ActorQueryOperationUpdateDeleteInsert', () => {
           DF.quad(DF.namedNode('s'), DF.namedNode('p'), DF.literal('3')),
         ]);
       expect(mediatorUpdateQuads.mediate.mock.calls[0][0].quadStreamDelete).toBeUndefined();
+    });
+
+    it('should insert distinct blank nodes for each solution and each operation', async() => {
+      const op = {
+        operation: AF.createDeleteInsert(
+          undefined,
+          [ AF.createPattern(DF.blankNode('b'), DF.namedNode('p'), DF.variable('a')) ],
+          AF.createBgp([]), // Dummy operation
+        ),
+        context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }),
+      };
+      await (<IQueryOperationResultVoid> await actor.run(op, undefined)).execute();
+      await (<IQueryOperationResultVoid> await actor.run(op, undefined)).execute();
+      const insertedQuads = [
+        ...await arrayifyStream(mediatorUpdateQuads.mediate.mock.calls[0][0].quadStreamInsert),
+        ...await arrayifyStream(mediatorUpdateQuads.mediate.mock.calls[1][0].quadStreamInsert),
+      ];
+      expect(new Set(insertedQuads.map(quad => quad.subject.value)).size).toBe(6);
     });
 
     it('should run with delete and where', async() => {

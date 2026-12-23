@@ -105,7 +105,7 @@ describe('ActorQueryOperationPathSeq', () => {
     it('should not be able to create new ActorQueryOperationPathSeq objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationPathSeq)();
-      }).toThrow(`Class constructor ActorQueryOperationPathSeq cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

@@ -1,7 +1,8 @@
 // eslint-disable-next-line import/no-nodejs-modules
 import type { Writable } from 'node:stream';
-import CacheHandler from 'undici/types/cache-interceptor';
-import CacheStore = CacheHandler.CacheStore;
+import type CacheHandler from 'undici/types/cache-interceptor';
+
+type CacheStore = CacheHandler.CacheStore;
 
 /**
  * A wrapper around a cache store that adds the `x-comunica-cache: HIT` header to cached responses.

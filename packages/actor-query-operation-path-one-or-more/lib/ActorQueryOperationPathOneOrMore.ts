@@ -34,6 +34,12 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
       dataFactory,
     );
 
+    const tripleTermPatterns = await this
+      .runOperationTripleTermPatterns(operation, context, algebraFactory, bindingsFactory);
+    if (tripleTermPatterns) {
+      return tripleTermPatterns;
+    }
+
     const distinct = await this.isPathArbitraryLengthDistinct(algebraFactory, context, operation);
     if (distinct.operation) {
       return distinct.operation;
@@ -55,12 +61,10 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
         algebraFactory,
         bindingsFactory,
       );
-      const variables = (operation.graph.termType === 'Variable' ? [ objectVar, operation.graph ] : [ objectVar ])
-        .map(variable => ({ variable, canBeUndef: false }));
       return {
         type: 'bindings',
         bindingsStream: starEval.bindingsStream,
-        metadata: async() => ({ ...await starEval.metadata(), variables }),
+        metadata: async() => this.getPathMetadata(operation, await starEval.metadata()),
       };
     }
     if (operation.subject.termType === 'Variable' && operation.subject.equals(operation.object)) {
@@ -75,13 +79,7 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
       return {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => {
-          const metadata = await results.metadata();
-          return {
-            ...metadata,
-            variables: metadata.variables.filter(({ variable }) => !variable.equals(objectVar)),
-          };
-        },
+        metadata: async() => this.getPathMetadata(operation, await results.metadata(), [ subjectVar, operation.graph ]),
       };
     }
     if (operation.subject.termType === 'Variable' && operation.object.termType === 'Variable') {
@@ -138,14 +136,11 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
           autoStart: false,
         },
       );
-      const variables = (operation.graph.termType === 'Variable' ?
-          [ subjectVar, objectVar, operation.graph ] :
-          [ subjectVar, objectVar ])
-        .map(variable => ({ variable, canBeUndef: false }));
       return {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => ({ ...await results.metadata(), variables }),
+        // Results are expanded one by one, and only into new values for the object
+        metadata: async() => this.getPathMetadata(operation, await results.metadata(), [ subjectVar, operation.graph ]),
       };
     }
     if (operation.subject.termType === 'Variable' && operation.object.termType !== 'Variable') {
@@ -176,11 +171,7 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
     return {
       type: 'bindings',
       bindingsStream,
-      metadata: async() => ({
-        ...await results.metadata(),
-        variables: (operation.graph.termType === 'Variable' ? [ operation.graph ] : [])
-          .map(variable => ({ variable, canBeUndef: false })),
-      }),
+      metadata: async() => this.getPathMetadata(operation, await results.metadata()),
     };
   }
 }

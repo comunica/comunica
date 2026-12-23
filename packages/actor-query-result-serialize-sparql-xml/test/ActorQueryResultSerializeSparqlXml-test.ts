@@ -37,7 +37,7 @@ describe('ActorQueryResultSerializeSparqlXml', () => {
     it('should not be able to create new ActorQueryResultSerializeSparqlXml objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryResultSerializeSparqlXml)();
-      }).toThrow(`Class constructor ActorQueryResultSerializeSparqlXml cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

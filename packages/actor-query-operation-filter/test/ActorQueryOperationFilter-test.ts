@@ -1,3 +1,4 @@
+import { ActorFunctionFactoryExpressionBound } from '@comunica/actor-function-factory-expression-bound';
 import {
   ActorFunctionFactoryExpressionConcat,
 } from '@comunica/actor-function-factory-expression-concat';
@@ -70,7 +71,7 @@ describe('ActorQueryOperationFilter', () => {
           BF.bindings([[ DF.variable('a'), DF.literal('3') ]]),
         ], { autoStart: false }),
         metadata: () => Promise.resolve({
-          cardinality: 3,
+          cardinality: { type: 'estimate', value: 3 },
           variables: [{ variable: DF.variable('a'), canBeUndef: false }],
         }),
         operated: arg,
@@ -96,7 +97,7 @@ describe('ActorQueryOperationFilter', () => {
     it('should not be able to create new ActorQueryOperationFilter objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationFilter)();
-      }).toThrow(`Class constructor ActorQueryOperationFilter cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
@@ -109,6 +110,7 @@ describe('ActorQueryOperationFilter', () => {
         mediatorQueryOperation,
         mediatorFunctionFactory: createFuncMediator([
           args => new ActorFunctionFactoryTermAddition(args),
+          args => new ActorFunctionFactoryExpressionBound(args),
           args => new ActorFunctionFactoryTermEquality(args),
           args => new ActorFunctionFactoryTermStr(args),
           args => new ActorFunctionFactoryExpressionConcat(args),
@@ -156,7 +158,10 @@ describe('ActorQueryOperationFilter', () => {
       ]);
       expect(output.type).toBe('bindings');
       await expect(output.metadata()).resolves
-        .toMatchObject({ cardinality: 3, variables: [{ variable: DF.variable('a'), canBeUndef: false }]});
+        .toMatchObject({
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        });
     });
 
     it('should return an empty stream for a falsy filter', async() => {
@@ -167,7 +172,10 @@ describe('ActorQueryOperationFilter', () => {
       const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
       await expect(output.bindingsStream).toEqualBindingsStream([]);
       await expect(output.metadata()).resolves
-        .toMatchObject({ cardinality: 3, variables: [{ variable: DF.variable('a'), canBeUndef: false }]});
+        .toMatchObject({
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        });
       expect(output.type).toBe('bindings');
     });
 
@@ -179,7 +187,10 @@ describe('ActorQueryOperationFilter', () => {
       const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
       await expect(output.bindingsStream).toEqualBindingsStream([]);
       await expect(output.metadata()).resolves
-        .toMatchObject({ cardinality: 3, variables: [{ variable: DF.variable('a'), canBeUndef: false }]});
+        .toMatchObject({
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        });
       expect(output.type).toBe('bindings');
     });
 
@@ -277,6 +288,20 @@ describe('ActorQueryOperationFilter', () => {
       }
     });
 
+    it.each([ '?a = "2"', 'concat(?a) = "2"' ])('should not report an exact cardinality for %s', async(expression) => {
+      const mediate = mediatorQueryOperation.mediate;
+      mediatorQueryOperation.mediate = async(arg: any) => ({
+        ...await mediate(arg),
+        metadata: async() => ({ cardinality: { type: 'exact', value: 3 }, variables: []}),
+      });
+      const op = { operation: AF.createFilter(AF.createBgp([]), parse(expression)), context };
+      const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
+      await expect(output.metadata()).resolves.toEqual({
+        cardinality: { type: 'estimate', value: 3 },
+        variables: [],
+      });
+    });
+
     it('should emit an error for a hard erroring filter', async() => {
       Object.defineProperty(sparqlee, 'isExpressionError', { writable: true });
       // eslint-disable-next-line jest/prefer-spy-on
@@ -290,6 +315,33 @@ describe('ActorQueryOperationFilter', () => {
         // This is here to force the stream to start.
       });
       await new Promise<void>(resolve => output.bindingsStream.on('error', () => resolve()));
+    });
+
+    it('should mark the variables that the filter requires to be bound as never undefined', async() => {
+      const mediate = mediatorQueryOperation.mediate;
+      mediatorQueryOperation.mediate = async(arg: any) => ({
+        ...await mediate(arg),
+        metadata: () => Promise.resolve({
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: true },
+            { variable: DF.variable('b'), canBeUndef: true },
+          ],
+        }),
+      });
+      const op = {
+        operation: AF.createFilter(AF.createBgp([]), parse('bound(?a)')),
+        context,
+      };
+      const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
+      await expect(output.metadata()).resolves
+        .toMatchObject({
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: false },
+            { variable: DF.variable('b'), canBeUndef: true },
+          ],
+        });
     });
 
     it('should use and respect the baseIRI from the expression context', async() => {
@@ -306,7 +358,10 @@ describe('ActorQueryOperationFilter', () => {
       ]);
       expect(output.type).toBe('bindings');
       await expect(output.metadata()).resolves
-        .toMatchObject({ cardinality: 3, variables: [{ variable: DF.variable('a'), canBeUndef: false }]});
+        .toMatchObject({
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        });
     });
   });
 });
