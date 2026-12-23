@@ -1,6 +1,7 @@
+import { Algebra, TypesComunica } from '@comunica/types';
 import type * as RDF from '@rdfjs/types';
 import type { Algebra as TraqulaAlgebra } from '@traqula/algebra-transformations-1-2';
-import { algebraUtils, Types } from '@traqula/algebra-transformations-1-2';
+import { algebraUtils } from '@traqula/algebra-transformations-1-2';
 
 import type {
   DefaultNodePreVisitor,
@@ -10,10 +11,9 @@ import type {
   Safeness,
   TransformContext,
   VisitContext,
-} from '@traqula/core';
-import { forEveryNodeType, TransformerSubTyped, visitOnlyKnownKeys } from '@traqula/core';
-import type { Construct, DeleteInsert, DistinctTerms, KnownOperation, Nodes, Operation, Path } from './Algebra';
-import { TypesComunica } from './TypesComunica';
+} from '@traqula/core-ast';
+import { forEveryNodeType, TransformerSubTyped, visitOnlyKnownKeys } from '@traqula/core-ast';
+import { uniqTerms } from 'rdf-terms';
 
 export const resolveIRI = algebraUtils.resolveIRI;
 export const objectify = algebraUtils.objectify;
@@ -30,14 +30,14 @@ export const objectify = algebraUtils.objectify;
  * Only checking the subtype when a string is provided.
  */
 export function isKnownOperation<
-  Type extends KnownOperation['type'],
-  SubType extends Extract<KnownOperation, { type: Type }>['subType'] | undefined = undefined,
->(val: Operation, type: Type, subType?: SubType): val is
+  Type extends Algebra.KnownOperation['type'],
+  SubType extends Extract<Algebra.KnownOperation, { type: Type }>['subType'] | undefined = undefined,
+>(val: Algebra.Operation, type: Type, subType?: SubType): val is
   SubType extends undefined ? (
-    Extract<KnownOperation, { type: Type }> extends object ?
-      Extract<KnownOperation, { type: Type }> : { type: Type }
-  ) : Extract<KnownOperation, { type: Type; subType: SubType }> extends object ?
-    Extract<KnownOperation, { type: Type; subType: SubType }> : { type: Type; subType: SubType } {
+    Extract<Algebra.KnownOperation, { type: Type }> extends object ?
+      Extract<Algebra.KnownOperation, { type: Type }> : { type: Type }
+  ) : Extract<Algebra.KnownOperation, { type: Type; subType: SubType }> extends object ?
+    Extract<Algebra.KnownOperation, { type: Type; subType: SubType }> : { type: Type; subType: SubType } {
   return val.type === type && (subType === undefined || val.subType === subType);
 }
 
@@ -50,11 +50,11 @@ export function isKnownOperation<
  * @return a boolean indicating whether the subType equals the expected subType
  */
 export function isKnownSubType<
-  SubType extends KnownOperation['subType'],
-  Obj extends Operation,
+  SubType extends Algebra.KnownOperation['subType'],
+  Obj extends Algebra.Operation,
 >(val: Obj, subType: SubType):
-  val is Extract<KnownOperation, { type: Obj['type']; subType: SubType }> extends object ?
-    Obj & Extract<KnownOperation, { type: Obj['type']; subType: SubType }> : Obj & { subType: SubType } {
+  val is Extract<Algebra.KnownOperation, { type: Obj['type']; subType: SubType }> extends object ?
+    Obj & Extract<Algebra.KnownOperation, { type: Obj['type']; subType: SubType }> : Obj & { subType: SubType } {
   return val.subType === subType;
 }
 
@@ -76,21 +76,21 @@ export const defaultObjectContext: TransformContext = {
  * Keys Comunica does not know, like the metadata of an operation or the keys of an extension, are never traversed.
  * Operation types Comunica does not know get the {@link defaultObjectContext}.
  */
-export const defaultNodePreVisitor: DefaultNodePreVisitor<KnownOperation> = {
-  ...<DefaultNodePreVisitor<KnownOperation>> algebraUtils.knownKeysAllowlist,
-  ...visitOnlyKnownKeys<Nodes | DistinctTerms>({
+export const defaultNodePreVisitor: DefaultNodePreVisitor<Algebra.KnownOperation> = {
+  ...<DefaultNodePreVisitor<Algebra.KnownOperation>> algebraUtils.knownKeysAllowlist,
+  ...visitOnlyKnownKeys<Algebra.Nodes | Algebra.DistinctTerms>({
     [TypesComunica.NODES]: { graph: false, variable: false, metadata: false },
     [TypesComunica.DISTINCT_TERMS]: { variables: false, terms: false, filters: false, metadata: false },
   }),
 };
 
-export const transformer = new TransformerSubTyped<KnownOperation>(defaultObjectContext, defaultNodePreVisitor);
+export const transformer = new TransformerSubTyped<Algebra.KnownOperation>(defaultObjectContext, defaultNodePreVisitor);
 
 /**
  * Transform a single operation, similar to {@link mapOperation}, but using stricter typings.
  * e.g. wrapping a distinct around the outermost project:
  * ```ts
- * mapOperationStrict<'unsafe', Operation>({
+ * mapOperationStrict<'unsafe', Algebra.Operation>({
  *   type: Algebra.Types.SLICE,
  *   input: {
  *     type: Algebra.Types.PROJECT,
@@ -153,7 +153,7 @@ export type AlgebraTransformer<Safe extends Safeness, T> = Patch<
     }
 >;
 
-export function algebraTransformer<Safe extends Safeness = 'unsafe', T = Operation>(
+export function algebraTransformer<Safe extends Safeness = 'unsafe', T = Algebra.Operation>(
   objectConfig?: typeof defaultObjectContext & { useDefaults?: boolean },
   nodePreVisitor?: typeof defaultNodePreVisitor & { useDefaults?: boolean },
 ): AlgebraTransformer<Safe, T> {
@@ -162,7 +162,7 @@ export function algebraTransformer<Safe extends Safeness = 'unsafe', T = Operati
   }
   const { useDefaults: objUseDef, ...objConf } = objectConfig ?? {};
   const { useDefaults: nodesUseDef, ...nodeConf } = nodePreVisitor ?? {};
-  return new TransformerSubTyped<KnownOperation>(
+  return new TransformerSubTyped<Algebra.KnownOperation>(
     objUseDef ?? true ? { ...defaultObjectContext, ...objConf } : objConf,
     nodesUseDef ?? true ? { ...defaultNodePreVisitor, ...nodeConf } : nodeConf,
   );
@@ -212,14 +212,14 @@ export function algebraTransformer<Safe extends Safeness = 'unsafe', T = Operati
  * @return the result of transforming the requested descendant operations (based on the preVisitor)
  * using a transformer that works its way back up from the descendant to the startObject.
  */
-export const mapOperation: (typeof mapOperationStrict<'unsafe', Operation>) = <any> mapOperationStrict;
+export const mapOperation: (typeof mapOperationStrict<'unsafe', Algebra.Operation>) = <any> mapOperationStrict;
 
 /**
  * Transform a single operation, similar to {@link mapOperationSub}, but using stricter typings.
  * e.g. wrapping a distinct around the all project operations not contained in an aggregate expression
  * (invalid algebra anyway):
  * ```ts
- * mapOperationSubStrict<'unsafe', Operation>({
+ * mapOperationSubStrict<'unsafe', Algebra.Operation>({
  *   type: Algebra.Types.SLICE,
  *   input: {
  *     type: Algebra.Types.PROJECT,
@@ -324,7 +324,7 @@ export const mapOperationSubStrict = transformer.transformNodeSpecific.bind(tran
  * @return the result of transforming the requested descendant operations (based on the preVisitor)
  * using a transformer that works its way back up from the descendant to the startObject.
  */
-export const mapOperationSub: (typeof mapOperationSubStrict<'unsafe', Operation>) = <any> mapOperationSubStrict;
+export const mapOperationSub: (typeof mapOperationSubStrict<'unsafe', Algebra.Operation>) = <any> mapOperationSubStrict;
 
 /**
  * Similar to {@link mapOperation}, but only visiting instead of copying and transforming explicitly.
@@ -413,13 +413,13 @@ export const visitOperationSub = transformer.visitNodeSpecific.bind(transformer)
  * @param membersTransformer The transformer deciding which keys to step into.
  */
 export function visitOperationMembers(
-  operation: Operation,
-  visitor: (member: Operation) => void,
+  operation: Algebra.Operation,
+  visitor: (member: Algebra.Operation) => void,
   membersTransformer: Pick<typeof transformer, 'visitNode'> = transformer,
 ): void {
   membersTransformer.visitNode(operation, forEveryNodeType({
     // Step into the given operation only, visiting the operations right below it
-    preVisitor(node: Operation): VisitContext {
+    preVisitor(node: Algebra.Operation): VisitContext {
       if (node === operation) {
         return {};
       }
@@ -433,11 +433,14 @@ export function visitOperationMembers(
  * The transformer stepping into the keys that hold the operations an operation is composed of.
  * Of the keys that can hold operations, these leave out those holding templates or the predicate of a path.
  */
-const subOperationsTransformer = transformer.clone({}, visitOnlyKnownKeys<Path | Construct | DeleteInsert>({
-  [Types.PATH]: { subject: false, predicate: false, object: false, graph: false, metadata: false },
-  [Types.CONSTRUCT]: { input: true, template: false, metadata: false },
-  [Types.DELETE_INSERT]: { where: true, delete: false, insert: false, metadata: false },
-}));
+const subOperationsTransformer = transformer.clone(
+  {},
+  visitOnlyKnownKeys<Algebra.Path | Algebra.Construct | Algebra.DeleteInsert>({
+    [Algebra.Types.PATH]: { subject: false, predicate: false, object: false, graph: false, metadata: false },
+    [Algebra.Types.CONSTRUCT]: { input: true, template: false, metadata: false },
+    [Algebra.Types.DELETE_INSERT]: { where: true, delete: false, insert: false, metadata: false },
+  }),
+);
 
 /**
  * Obtain the operations that the given operation is directly composed of, in the order of an array holding them.
@@ -447,10 +450,10 @@ const subOperationsTransformer = transformer.clone({}, visitOnlyKnownKeys<Path |
  * @param operation An operation.
  * @return The operations directly nested within it.
  */
-export function getSubOperations(operation: Operation): Operation[] {
-  const subOperations: Operation[] = [];
+export function getSubOperations(operation: Algebra.Operation): Algebra.Operation[] {
+  const subOperations: Algebra.Operation[] = [];
   visitOperationMembers(operation, (member) => {
-    if (member.type !== Types.EXPRESSION) {
+    if (member.type !== Algebra.Types.EXPRESSION) {
       subOperations.push(member);
     }
   }, subOperationsTransformer);
@@ -459,17 +462,102 @@ export function getSubOperations(operation: Operation): Operation[] {
 
 /**
  * Detects all in-scope variables.
- * In practice this means iterating through the entire algebra tree, finding all variables,
- * and stopping when a project function is found.
- * @param {Operation} op Input algebra tree.
- * @param visitor the visitor to be used to traverse the various nodes.
- *        Allows you to provide a visitor with different default preVisitor cotexts.
- * @returns {RDF.Variable[]} List of unique in-scope variables.
+ * Those bound by the operation types Comunica adds to the algebra come last.
+ * @param op Input algebra tree.
+ * @param visitor The visitor traversing the operations, allowing different default pre-visitor contexts.
+ * @return List of unique in-scope variables.
  */
 export const inScopeVariables: typeof algebraUtils.inScopeVariables =
-  (op: Operation, visitor = <typeof algebraUtils.visitOperation>visitOperation): RDF.Variable[] =>
-    algebraUtils.inScopeVariables(op, (startObject, nodeCallBacks) =>
-      visitor(startObject, ignoreDefaultKeys(nodeCallBacks)));
+  (op: Algebra.Operation, visitor = <typeof algebraUtils.visitOperation>visitOperation): RDF.Variable[] => {
+    const comunicaTypesVariables: RDF.Variable[] = [];
+
+    // TS enforcement that all registered Comunica owned operators are registered here
+    const comunicaTypesCallBacks: Required<Pick<Parameters<typeof visitOperation>[1], TypesComunica>> = {
+      [TypesComunica.NODES]: { visitor(nodes) {
+        algebraUtils.forEachTermVariable(nodes.graph, variable => comunicaTypesVariables.push(variable));
+        comunicaTypesVariables.push(nodes.variable);
+      } },
+      [TypesComunica.DISTINCT_TERMS]: { visitor(distinctTerms) {
+        comunicaTypesVariables.push(...distinctTerms.variables);
+      } },
+    };
+
+    const variables = algebraUtils
+      .inScopeVariables(op, (startObject, nodeCallBacks) =>
+        visitor(startObject, Object.assign(ignoreDefaultKeys(nodeCallBacks), comunicaTypesCallBacks)));
+
+    return uniqTerms([ ...variables, ...comunicaTypesVariables ]);
+  };
+
+/**
+ * Determine the names of all variables that occur in the given value, such as operations or expressions,
+ * including the variables of expressions and of the operations of EXISTS expressions.
+ * Unlike {@link inScopeVariables}, this includes variables that are not in scope,
+ * such as variables that only occur in the expression of a filter.
+ * @param value A value, such as an operation, an expression, or an array of these.
+ * @return The names of the variables.
+ */
+export function getVariableNames(value: object): Set<string> {
+  const names = new Set<string>();
+  transformer.visitObject(value, (child: any) => {
+    if (child.termType === 'Variable') {
+      names.add(child.value);
+    }
+  });
+  return names;
+}
+
+/**
+ * Rename all variables that occur in the given operation or expression.
+ * @param value An operation or an expression.
+ * @param rename A function that maps each variable to a new variable.
+ * @return A copy of the operation or expression with renamed variables.
+ */
+export function renameVariables<T extends Algebra.Operation | Algebra.Expression>(
+  value: T,
+  rename: (variable: RDF.Variable) => RDF.Variable,
+): T {
+  return <T> transformer.transformObject(value, (copy: any, original: any) => {
+    if (copy.termType === 'Variable') {
+      return rename(original);
+    }
+    // The bindings of VALUES are keyed by the names of its variables.
+    if (copy.type === Algebra.Types.VALUES) {
+      const names = new Map((<Algebra.Values> original).variables
+        .map((variable, index) => [ variable.value, copy.variables[index].value ]));
+      copy.bindings = (<Algebra.Values> copy).bindings.map(binding => Object.fromEntries(Object.entries(binding)
+        .map(([ name, term ]) => [ names.get(name), term ])));
+    }
+    return copy;
+  });
+}
+
+/**
+ * Determine the names of the variables that are bound in every solution of the given operation.
+ * Unlike {@link inScopeVariables}, this leaves out variables that may be unbound, such as those of OPTIONALs.
+ * This only looks into patterns, paths, BGPs, joins, filters, BINDs, and the left side of OPTIONALs,
+ * so it can leave out variables of other operations that are always bound.
+ * @param operation An operation.
+ * @return The names of the variables.
+ */
+export function getBoundVariableNames(operation: Algebra.Operation): Set<string> {
+  if (isKnownOperation(operation, Algebra.Types.PATTERN) || isKnownOperation(operation, Algebra.Types.BGP)) {
+    return getVariableNames(operation);
+  }
+  if (isKnownOperation(operation, Algebra.Types.PATH)) {
+    return getVariableNames([ operation.subject, operation.object, operation.graph ]);
+  }
+  if (isKnownOperation(operation, Algebra.Types.JOIN)) {
+    return new Set(operation.input.flatMap(input => [ ...getBoundVariableNames(input) ]));
+  }
+  if (isKnownOperation(operation, Algebra.Types.FILTER) || isKnownOperation(operation, Algebra.Types.EXTEND)) {
+    return getBoundVariableNames(operation.input);
+  }
+  if (isKnownOperation(operation, Algebra.Types.LEFT_JOIN)) {
+    return getBoundVariableNames(operation.input[0]);
+  }
+  return new Set();
+}
 
 type VisitCallBacks = Parameters<typeof algebraUtils.visitOperation>[1];
 
@@ -482,8 +570,8 @@ type VisitCallBacks = Parameters<typeof algebraUtils.visitOperation>[1];
 function ignoreDefaultKeys(nodeCallBacks: VisitCallBacks): VisitCallBacks {
   return Object.fromEntries(Object.entries(nodeCallBacks)
     .map(([ type, callBacks ]): [ string, NonNullable<VisitCallBacks[keyof VisitCallBacks]> ] => {
-      const preVisitor = <((op: Operation) => VisitContext) | undefined> callBacks.preVisitor;
-      return [ type, { ...callBacks, preVisitor: preVisitor && ((op: Operation) => {
+      const preVisitor = <((op: Algebra.Operation) => VisitContext) | undefined> callBacks.preVisitor;
+      return [ type, { ...callBacks, preVisitor: preVisitor && ((op: Algebra.Operation) => {
         const context = preVisitor(op);
         return context.ignoreKeys ?
             { ...context, ignoreKeys: new Set([ ...defaultObjectContext.ignoreKeys!, ...context.ignoreKeys ]) } :
@@ -495,9 +583,41 @@ function ignoreDefaultKeys(nodeCallBacks: VisitCallBacks): VisitCallBacks {
 /**
  * Returns an operation with an always-defined metadata property.
  */
-export function withMetadata<T extends Operation>(op: T): T & { metadata: Record<string, unknown> } {
+export function withMetadata<T extends Algebra.Operation>(op: T): T & { metadata: Record<string, unknown> } {
   op.metadata ??= {};
   return <T & { metadata: Record<string, unknown> }> op;
+}
+
+/**
+ * Copy the metadata of an operation to an operation that replaces it, if it has metadata.
+ * @param op The operation to copy the metadata to, which is mutated.
+ * @param original The operation to copy the metadata from.
+ * @return The given operation.
+ */
+export function copyMetadata<T extends Algebra.Operation>(op: T, original: Algebra.Operation): T {
+  if (original.metadata) {
+    op.metadata = original.metadata;
+  }
+  return op;
+}
+
+/**
+ * Check if two operations are equal, ignoring the metadata of them and of their nested operations,
+ * such as source annotations.
+ * TODO: should we have a proper `equals` utility in Traqula?
+ * @param operationA An operation.
+ * @param operationB An operation.
+ */
+export function areOperationsEqual(operationA: Algebra.Operation, operationB: Algebra.Operation): boolean {
+  return serializeOperationWithoutMetadata(operationA) === serializeOperationWithoutMetadata(operationB);
+}
+
+/**
+ * Canonically serialize an operation, excluding metadata.
+ * @param operation An operation.
+ */
+export function serializeOperationWithoutMetadata(operation: Algebra.Operation): string {
+  return JSON.stringify(operation, (key, value) => key === 'metadata' ? undefined : value);
 }
 
 /**
@@ -507,7 +627,7 @@ export function withMetadata<T extends Operation>(op: T): T & { metadata: Record
  * @param operation An operation.
  * @param types Operation or expression types.
  */
-export function hasOperationType(operation: Operation, types: string[]): boolean {
+export function hasOperationType(operation: Algebra.Operation, types: string[]): boolean {
   return containsType(operation, types);
 }
 

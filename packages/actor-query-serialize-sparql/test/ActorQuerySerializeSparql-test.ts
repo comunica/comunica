@@ -105,6 +105,19 @@ describe('ActorQuerySerializeSparql', () => {
       })).resolves.toEqual({ query: `SELECT ?s WHERE { ?s <ex:p> <ex:o> . ?s <ex:p2> <ex:o2> . }` });
     });
 
+    it('should apply the formatting of each run to that run only', async() => {
+      const operation = AF.createProject(
+        AF.createBgp([ AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.namedNode('ex:o')) ]),
+        [ DF.variable('s') ],
+      );
+      const queryFormat = { language: 'sparql', version: '1.1' };
+      await expect(actor.run({ operation, queryFormat, context, newlines: false, indentWidth: 0 }))
+        .resolves.toEqual({ query: `SELECT ?s WHERE { ?s <ex:p> <ex:o> . }` });
+      await expect(actor.run({ operation, queryFormat, context })).resolves.toEqual({ query: `SELECT ?s WHERE {
+  ?s <ex:p> <ex:o> .
+}` });
+    });
+
     describe('with a projection of the aggregate variables of a group', () => {
       const bgp = AF.createBgp([ AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o')) ]);
       // Extends a group counting the values of ?o per ?s, as ?var0, with ?c bound to that count

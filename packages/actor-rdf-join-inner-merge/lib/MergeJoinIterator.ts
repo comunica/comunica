@@ -196,7 +196,7 @@ export class MergeJoinIterator extends AsyncIterator<Bindings> {
         return null;
       }
       if (streamed === null || buffered === null) {
-        this._end();
+        this.close();
         return null;
       }
 

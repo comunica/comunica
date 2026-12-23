@@ -7,6 +7,7 @@ import type {
   ExtensionAggregatorCreator,
   FunctionArgumentsCache,
   IActionContext,
+  IAskBatchEntry,
   ICliArgsHandler,
   IDataDestination,
   IPhysicalQueryPlanLogger,
@@ -449,6 +450,10 @@ export const KeysQueryOperation = {
    */
   limitIndicator: new ActionContextKey<number>('@comunica/bus-query-operation:limitIndicator'),
   /**
+   * An indicator that an exact cardinality of the stream is needed, so sources should not skip determining it.
+   */
+  exactCardinalityIndicator: new ActionContextKey<boolean>('@comunica/bus-query-operation:exactCardinalityIndicator'),
+  /**
    * If the default graph should also contain the union of all named graphs.
    */
   unionDefaultGraph: new ActionContextKey<boolean>('@comunica/bus-query-operation:unionDefaultGraph'),
@@ -469,6 +474,10 @@ export const KeysQueryOperation = {
   sourceAsNamedGraph: new ActionContextKey<RDF.NamedNode>(
     '@comunica/bus-query-operation:sourceAsNamedGraph',
   ),
+  /**
+   * The entry for an ASK query in a batch of ASK queries to send together.
+   */
+  askBatchEntry: new ActionContextKey<IAskBatchEntry>('@comunica/bus-query-operation:askBatchEntry'),
 };
 
 export const KeysRdfParseJsonLd = {

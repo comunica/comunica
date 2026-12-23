@@ -1,5 +1,6 @@
 import { DataFactory } from 'rdf-data-factory';
-import { bindingsToCompactString, bindingsToString } from '../lib';
+import { termsToUniqueKey } from 'rdf-string';
+import { bindingsToCompactString, bindingsToString, termsToCompactString } from '../lib';
 import { BindingsFactory } from '../lib/BindingsFactory';
 
 const DF = new DataFactory();
@@ -35,24 +36,21 @@ describe('bindingsToString', () => {
   });
 });
 
-describe('bindingsToCompactString', () => {
-  it('should hash to concatenation of values of variables', () => {
-    expect(bindingsToCompactString(
-      BF.bindings([
-        [ DF.variable('x'), DF.namedNode('http://www.example.org/instance#a') ],
-        [ DF.variable('y'), DF.literal('XYZ', DF.namedNode('ex:abc')) ],
-      ]),
-      [ DF.variable('x'), DF.variable('y') ],
-    )).toBe('http://www.example.org/instance#a"XYZ"^^ex:abc');
+describe('termsToCompactString', () => {
+  it('should create the unique key of the terms', () => {
+    const terms = [ DF.namedNode('ex:a'), undefined, DF.literal('a b') ];
+    expect(termsToCompactString(terms)).toBe(termsToUniqueKey(terms));
   });
+});
 
-  it('should not let hash being influenced by a variable that is not present in bindings', () => {
+describe('bindingsToCompactString', () => {
+  it('should create the unique key of the terms of the variables', () => {
     expect(bindingsToCompactString(
       BF.bindings([
-        [ DF.variable('x'), DF.namedNode('http://www.example.org/instance#a') ],
-        [ DF.variable('y'), DF.literal('XYZ', DF.namedNode('ex:abc')) ],
+        [ DF.variable('x'), DF.namedNode('ex:a') ],
+        [ DF.variable('y'), DF.namedNode('ex:b') ],
       ]),
-      [ DF.variable('x'), DF.variable('y'), DF.variable('z') ],
-    )).toBe('http://www.example.org/instance#a"XYZ"^^ex:abc');
+      [ DF.variable('y'), DF.variable('z'), DF.variable('x') ],
+    )).toBe(termsToUniqueKey([ DF.namedNode('ex:b'), undefined, DF.namedNode('ex:a') ]));
   });
 });

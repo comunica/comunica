@@ -210,6 +210,18 @@ describe('IndexNestedLoopIterator', () => {
     ])).toBe(true);
   });
 
+  it('destroys a pending lookup when ended early', async() => {
+    const pending = new BufferedIterator<Bindings>({ autoStart: false });
+    const pendingSource = <IQuerySource> <any> { queryBindings: jest.fn(() => pending) };
+    const it = new IndexNestedLoopIterator(input(), [ lookup('?x', 'ex:p', '?y', pendingSource) ], AF, BF);
+    expect(it.read()).toBeNull();
+    expect(pendingSource.queryBindings).toHaveBeenCalledTimes(1);
+
+    it.destroy();
+
+    expect(pending.destroyed).toBe(true);
+  });
+
   it('destroys its input when ended early', () => {
     const stream = input();
     const it = new IndexNestedLoopIterator(stream, [ lookup('?x', 'ex:p', '?y', syncSource) ], AF, BF);

@@ -13,9 +13,10 @@ import type {
   IQuerySourceWrapper,
   ComunicaDataFactory,
 } from '@comunica/types';
-import { Algebra, isKnownOperation } from '@comunica/utils-algebra';
+import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { dropOrder, projectTermOrder, setCardinalityType } from '@comunica/utils-metadata';
 import {
   assignOperationSource,
   getOperationSource,
@@ -30,7 +31,8 @@ import {
   TransformIterator,
   EmptyIterator,
 } from 'asynciterator';
-import { termToString } from 'rdf-string';
+import { termsToUniqueKey, termToUniqueKey } from 'rdf-string';
+import { matchPatternMappings, someTermsNested } from 'rdf-terms';
 import { PathVariableObjectIterator } from './PathVariableObjectIterator';
 
 /**
@@ -61,11 +63,96 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     }
 
     // Path predicates can't contain variables
-    if (path && (path.subject.value === name || path.object.value === name || path.graph.value === name)) {
+    if (path && (path.subject.value === name || path.object.value === name || path.graph.value === name ||
+      algebraUtils.inScopeVariables(path).some(variable => variable.value === name))) {
       return this.generateVariable(dataFactory, path, `${name}b`);
     }
 
     return dataFactory.variable(name);
+  }
+
+  /**
+   * Derive the metadata of a path from that of an operation it is evaluated with.
+   * By default, the order is dropped, as the path adds zero-length solutions, or walks further steps.
+   * @param path The path, of which all variables are always bound.
+   * @param metadata The metadata of the operation.
+   * @param orderedTerms The terms on which the path keeps the order of the operation.
+   * @return The metadata of the path.
+   */
+  public getPathMetadata(
+    path: Algebra.Path,
+    metadata: MetadataBindings,
+    orderedTerms: RDF.Term[] = [],
+  ): MetadataBindings {
+    return setCardinalityType({
+      ...dropOrder(metadata),
+      termOrder: projectTermOrder(metadata.termOrder, orderedTerms),
+      variables: algebraUtils.inScopeVariables(path).map(variable => ({ variable, canBeUndef: false })),
+    }, 'estimate');
+  }
+
+  /**
+   * Evaluate paths that have a triple term containing variables as subject or object.
+   *
+   * @param operation A path operation.
+   * @param context The context to pass to sub-operations.
+   * @param algebraFactory The algebra factory.
+   * @param bindingsFactory The bindings factory.
+   * @return The path result, or undefined if no endpoint of the path is a triple term containing variables.
+   */
+  public async runOperationTripleTermPatterns(
+    operation: Algebra.Path,
+    context: IActionContext,
+    algebraFactory: AlgebraFactory,
+    bindingsFactory: BindingsFactory,
+  ): Promise<IQueryOperationResultBindings | undefined> {
+    const dataFactory = <ComunicaDataFactory> algebraFactory.dataFactory;
+
+    // Replace all triple terms with variables by unique variables
+    const replacements: { variable: RDF.Variable; pattern: RDF.BaseQuad }[] = [];
+    const replace = (term: RDF.Term, name: string): RDF.Term => {
+      if (term.termType !== 'Quad' || !someTermsNested(term, value => value.termType === 'Variable')) {
+        return term;
+      }
+      const variable = this.generateVariable(dataFactory, operation, name);
+      replacements.push({ variable, pattern: term });
+      return variable;
+    };
+    const subject = replace(operation.subject, 'tts');
+    const object = replace(operation.object, 'tto');
+    if (replacements.length === 0) {
+      return undefined;
+    }
+
+    const results = getSafeBindings(await this.mediatorQueryOperation.mediate({
+      context,
+      operation: algebraFactory.createPath(subject, operation.predicate, object, operation.graph),
+    }));
+
+    // Match the terms that were found for the fresh variables with the triple term patterns
+    const bindingsStream = results.bindingsStream.map<Bindings>((bindings) => {
+      let current: Bindings | undefined = bindings;
+      for (const { variable, pattern } of replacements) {
+        const term: RDF.Term = current.get(variable)!;
+        const mappings = term.termType === 'Quad' && matchPatternMappings(term, pattern, { returnMappings: true });
+        if (!mappings) {
+          return null;
+        }
+        current = current.delete(variable).merge(bindingsFactory.bindings(Object.entries(mappings)
+          .map(([ name, value ]): [ RDF.Variable, RDF.Term ] => [ dataFactory.variable(name), value ])));
+        if (!current) {
+          return null;
+        }
+      }
+      return current;
+    });
+
+    return {
+      type: 'bindings',
+      bindingsStream,
+      metadata: async() => this
+        .getPathMetadata(operation, await results.metadata(), algebraUtils.inScopeVariables(operation)),
+    };
   }
 
   // Such connectivity matching does not introduce duplicates (it does not incorporate any count of the number
@@ -162,7 +249,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
 
     return {
       bindingsStream,
-      metadata: results.metadata,
+      metadata: async() => setCardinalityType(await results.metadata(), 'estimate'),
     };
   }
 
@@ -218,8 +305,10 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
         });
         // Increment cardinality by one, because we always have at least one result once we reach this stage.
         // See the transformation above where we push a single binding.
-        metadata.cardinality.value++;
-        return metadata;
+        return setCardinalityType({
+          ...metadata,
+          cardinality: { ...metadata.cardinality, value: metadata.cardinality.value + 1 },
+        }, 'estimate');
       },
     };
   }
@@ -246,8 +335,8 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     it: BufferedIterator<RDF.Term>,
     counter: any,
   ): Promise<IPathResultStream['metadata'] | undefined> {
-    const termString = termToString(object);
-    if (termHashes[termString]) {
+    const termString = termToUniqueKey(object);
+    if (termHashes[termString] || it.done) {
       return;
     }
 
@@ -264,6 +353,10 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     // TODO: fixme
     // eslint-disable-next-line ts/no-misused-promises
     results.bindingsStream.on('data', async(bindings: Bindings) => {
+      if (it.done) {
+        results.bindingsStream.destroy();
+        return;
+      }
       const result = bindings.get(thisVariable);
       await this.getObjectsPredicateStar(algebraFactory, result!, predicate, graph, context, termHashes, it, counter);
     });
@@ -312,10 +405,10 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     algebraFactory: AlgebraFactory,
     bindingsFactory: BindingsFactory,
   ): Promise<void> {
-    const termString = termToString(objectVal) + termToString(graph);
+    const termString = termsToUniqueKey([ objectVal, graph ]);
 
-    // If this combination of subject and object already done, return nothing
-    if (termHashesCurrentSubject[termString]) {
+    // If this combination of subject and object already done, or the output is closed, return nothing
+    if (termHashesCurrentSubject[termString] || it.done) {
       return;
     }
 
@@ -370,6 +463,10 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
       // TODO: fixme
       // eslint-disable-next-line ts/no-misused-promises
       results.bindingsStream.on('data', async(bindings: RDF.Bindings) => {
+        if (it.done) {
+          results.bindingsStream.destroy();
+          return;
+        }
         const result: RDF.Term = bindings.get(thisVariable)!;
         objectsArray.push(result);
         await this.getSubjectAndObjectBindingsPredicateStar(

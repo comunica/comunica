@@ -5,11 +5,13 @@ import type { IActionContext } from '@comunica/types';
 import { AlgebraFactory, TypesComunica } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
+import type * as RDF from '@rdfjs/types';
 import arrayifyStream from 'arrayify-stream';
-import { ArrayIterator } from 'asynciterator';
+import { ArrayIterator, BufferedIterator } from 'asynciterator';
 import { Store } from 'n3';
 import { DataFactory } from 'rdf-data-factory';
 import { RdfStore } from 'rdf-stores';
+import { termsToUniqueKey } from 'rdf-string';
 import { QuerySourceRdfJs } from '../lib';
 import '@comunica/utils-jest';
 import 'jest-rdf';
@@ -724,6 +726,28 @@ describe('QuerySourceRdfJs', () => {
         });
     });
 
+    it('should stop counting with match once the matches are destroyed', async() => {
+      const streams: BufferedIterator<RDF.Quad>[] = [];
+      source = new QuerySourceRdfJs(<any> {
+        match() {
+          const stream = new BufferedIterator<RDF.Quad>({ autoStart: false });
+          streams.push(stream);
+          return stream;
+        },
+      }, DF, BF);
+
+      const data = source.queryBindings(
+        AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o')),
+        ctx,
+      );
+      expect(streams).toHaveLength(2);
+      data.destroy();
+      streams[1].emit('data', DF.quad(DF.namedNode('s1'), DF.namedNode('p'), DF.namedNode('o1')));
+
+      expect(streams[0].destroyed).toBe(true);
+      expect(streams[1].destroyed).toBe(true);
+    });
+
     it('should delegate errors', async() => {
       const it = new Readable();
       it._read = () => {
@@ -1395,19 +1419,9 @@ describe('QuerySourceRdfJs', () => {
   });
 
   describe('getCardinalityCacheKey', () => {
-    it('should distinguish terms of different types and values', () => {
-      const keys = [
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.namedNode('a')),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.namedNode('b')),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.blankNode('a')),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a')),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a', 'en')),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a', DF.namedNode('http://ex.org/dt'))),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.defaultGraph()),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.variable('a')),
-        QuerySourceRdfJs.getCardinalityCacheKey(undefined),
-      ];
-      expect(new Set(keys).size).toBe(keys.length);
+    it('should create the unique key of the terms', () => {
+      const terms = [ DF.namedNode('a'), undefined, DF.literal('a', 'en') ];
+      expect(QuerySourceRdfJs.getCardinalityCacheKey(...terms)).toBe(termsToUniqueKey(terms));
     });
 
     it('should not produce a key for patterns containing quoted triples', () => {
