@@ -1250,6 +1250,47 @@ describe('QuerySourceRdfJs', () => {
           .toMatchObject({ cardinality: { type: 'exact', value: 1 }});
       });
 
+      it('should only return named graphs for graph variables', async() => {
+        const data = source.queryBindings(
+          AF.createDistinctTerms([ DF.variable('s'), DF.variable('g') ], { s: 'subject', g: 'graph' }),
+          ctx,
+        );
+        await expect(data).toEqualBindingsStream([
+          BF.fromRecord({ s: DF.namedNode('s1'), g: DF.namedNode('g2') }),
+        ]);
+        await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+          .toMatchObject({ cardinality: { type: 'estimate', value: 2 }});
+      });
+
+      it('should return all graphs for graph variables with union default graph', async() => {
+        const data = source.queryBindings(
+          AF.createDistinctTerms([ DF.variable('g') ], { g: 'graph' }),
+          ctx.set(KeysQueryOperation.unionDefaultGraph, true),
+        );
+        await expect(data).toEqualBindingsStream([
+          BF.fromRecord({ g: DF.defaultGraph() }),
+          BF.fromRecord({ g: DF.namedNode('g2') }),
+        ]);
+        await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+          .toMatchObject({ cardinality: { type: 'exact', value: 2 }});
+      });
+
+      it('should consider all graphs for the default graph with union default graph', async() => {
+        const operation = AF.createDistinctTerms(
+          [ DF.variable('o') ],
+          { o: 'object' },
+          { predicate: DF.namedNode('p'), graph: DF.defaultGraph() },
+        );
+        await expect(source.queryBindings(operation, ctx)).toEqualBindingsStream([
+          BF.fromRecord({ o: DF.namedNode('o1') }),
+        ]);
+        await expect(source.queryBindings(operation, ctx.set(KeysQueryOperation.unionDefaultGraph, true)))
+          .toEqualBindingsStream([
+            BF.fromRecord({ o: DF.namedNode('o1') }),
+            BF.fromRecord({ o: DF.namedNode('o2') }),
+          ]);
+      });
+
       it('should return distinct predicates when matchDistinctTerms returns a plain stream', async() => {
         (<any> store).matchDistinctTerms = () => {
           return Readable.from([

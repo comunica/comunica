@@ -196,19 +196,31 @@ export class QuerySourceRdfJs implements IQuerySource {
       'matchDistinctTerms' in this.source && this.source.matchDistinctTerms) {
       // Convert the terms mapping to an array of QuadTermName in the order of variables
       const termNames: any[] = operation.variables.map(variable => operation.terms[variable.value]);
-      const filters = operation.filters ? QUAD_TERM_NAMES.map(name => operation.filters![name]) : undefined;
+      // Same graph semantics as patterns
+      const unionDefaultGraph = Boolean(context.get(KeysQueryOperation.unionDefaultGraph));
+      const filters = operation.filters ?
+        QUAD_TERM_NAMES.map((name) => {
+          const term = operation.filters![name];
+          return unionDefaultGraph && term?.termType === 'DefaultGraph' ? undefined : term;
+        }) :
+        undefined;
 
       const rawStream = this.source.matchDistinctTerms(termNames, filters);
-      const it: AsyncIterator<RDF.Term[]> = rawStream instanceof AsyncIterator ?
+      let it: AsyncIterator<RDF.Term[]> = rawStream instanceof AsyncIterator ?
         rawStream :
         wrapAsyncIterator<RDF.Term[]>(rawStream, { autoStart: false });
+      const graphIndex = termNames.indexOf('graph');
+      const onlyNamedGraphs = graphIndex >= 0 && !unionDefaultGraph;
+      if (onlyNamedGraphs) {
+        it = it.filter(terms => terms[graphIndex].termType !== 'DefaultGraph');
+      }
       const bs = it.map<RDF.Bindings>(terms => this.bindingsFactory.bindings(
         operation.variables.map((variable, index) => [ variable, terms[index] ]),
       ));
       bs.setProperty('metadata', {
         state: new MetadataValidationState(),
         cardinality: {
-          type: 'exact',
+          type: onlyNamedGraphs ? 'estimate' : 'exact',
           value: this.source.countDistinctTerms!(termNames, filters),
         },
         // Force requestTime to zero, since this will be free for future calls, as we're fully indexed at this stage.
