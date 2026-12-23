@@ -16,6 +16,10 @@ export class MinAggregator extends AggregateEvaluator implements IBindingsAggreg
     super(evaluator, distinct, throwError);
   }
 
+  public createEmpty(): MinAggregator {
+    return new MinAggregator(this.evaluator, this.distinct, this.orderByEvaluator, this.throwError);
+  }
+
   public putTerm(term: RDF.Term): void {
     if (term.termType !== 'Literal') {
       throw new Error(`Term with value ${term.value} has type ${term.termType} and is not a literal`);

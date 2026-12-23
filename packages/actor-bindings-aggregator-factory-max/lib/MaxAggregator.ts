@@ -15,6 +15,10 @@ export class MaxAggregator extends AggregateEvaluator implements IBindingsAggreg
     super(evaluator, distinct, throwError);
   }
 
+  public createEmpty(): MaxAggregator {
+    return new MaxAggregator(this.evaluator, this.distinct, this.orderByEvaluator, this.throwError);
+  }
+
   public putTerm(term: RDF.Term): void {
     if (term.termType !== 'Literal') {
       throw new Error(`Term with value ${term.value} has type ${term.termType} and is not a literal`);

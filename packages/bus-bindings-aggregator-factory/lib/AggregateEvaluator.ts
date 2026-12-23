@@ -32,7 +32,7 @@ export abstract class AggregateEvaluator {
   protected constructor(
     protected readonly evaluator: IExpressionEvaluator,
     protected readonly distinct: boolean,
-    private readonly throwError = false,
+    protected readonly throwError = false,
   ) {
     this.errorOccurred = false;
     this.superTypeProvider = evaluator.context.getSafe(KeysExpressionEvaluator.superTypeProvider);

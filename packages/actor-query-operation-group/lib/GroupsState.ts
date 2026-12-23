@@ -30,6 +30,8 @@ export class GroupsState {
   public static readonly MAX_PENDING_PUTS = 256;
 
   private readonly groups: Map<BindingsHash, IGroup> = new Map();
+  // Aggregators from which those of new groups can be created
+  private templateAggregators: Record<string, IBindingsAggregator> | undefined;
   private pendingPuts: Promise<void>[] = [];
   private resultHasBeenCalled = false;
 
@@ -55,19 +57,47 @@ export class GroupsState {
 
     const groupHash = bindingsToCompactString(bindings, this.pattern.variables);
     const group = this.groups.get(groupHash);
-    return group ? this.putBindings(group, bindings) : this.createGroup(groupHash, bindings);
+    if (group) {
+      return this.putBindings(group, bindings);
+    }
+    const aggregators = this.copyTemplateAggregators();
+    return aggregators ?
+      this.createGroup(groupHash, bindings, aggregators) :
+      this.createAggregators().then((newAggregators) => {
+        this.templateAggregators = newAggregators;
+        return this.createGroup(groupHash, bindings, newAggregators);
+      });
   }
 
   /**
    * Create a group with a first member.
    */
-  private async createGroup(groupHash: BindingsHash, bindings: Bindings): Promise<void> {
+  private createGroup(
+    groupHash: BindingsHash,
+    bindings: Bindings,
+    aggregators: Record<string, IBindingsAggregator>,
+  ): Promise<void> | undefined {
     const group: IGroup = {
-      aggregators: await this.createAggregators(),
+      aggregators,
       bindings: bindings.filter((_, variable) => this.pattern.variables.some(other => other.equals(variable))),
     };
     this.groups.set(groupHash, group);
-    await this.putBindings(group, bindings);
+    return this.putBindings(group, bindings);
+  }
+
+  private copyTemplateAggregators(): Record<string, IBindingsAggregator> | undefined {
+    if (!this.templateAggregators) {
+      return;
+    }
+    const aggregators: Record<string, IBindingsAggregator> = {};
+    for (const variable in this.templateAggregators) {
+      const aggregator = this.templateAggregators[variable].createEmpty?.();
+      if (!aggregator) {
+        return;
+      }
+      aggregators[variable] = aggregator;
+    }
+    return aggregators;
   }
 
   private async createAggregators(): Promise<Record<string, IBindingsAggregator>> {

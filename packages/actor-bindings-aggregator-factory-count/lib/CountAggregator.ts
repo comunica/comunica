@@ -10,6 +10,10 @@ export class CountAggregator extends AggregateEvaluator implements IBindingsAggr
     super(evaluator, distinct, throwError);
   }
 
+  public createEmpty(): CountAggregator {
+    return new CountAggregator(this.evaluator, this.distinct, this.throwError);
+  }
+
   public override emptyValueTerm(): RDF.Term {
     return typedLiteral('0', TypeURL.XSD_INTEGER);
   }

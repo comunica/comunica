@@ -24,6 +24,17 @@ export class AverageAggregator extends AggregateEvaluator implements IBindingsAg
     super(evaluator, distinct, throwError);
   }
 
+  public createEmpty(): AverageAggregator {
+    return new AverageAggregator(
+      this.evaluator,
+      this.distinct,
+      this.dataFactory,
+      this.additionFunction,
+      this.divisionFunction,
+      this.throwError,
+    );
+  }
+
   public override emptyValueTerm(): RDF.Term {
     return Eval.typedLiteral('0', Eval.TypeURL.XSD_INTEGER);
   }

@@ -19,6 +19,10 @@ export class GroupConcatAggregator extends AggregateEvaluator implements IBindin
     this.separator = separator ?? ' ';
   }
 
+  public createEmpty(): GroupConcatAggregator {
+    return new GroupConcatAggregator(this.evaluator, this.distinct, this.dataFactory, this.separator, this.throwError);
+  }
+
   public override emptyValueTerm(): RDF.Term {
     return Eval.typedLiteral('', Eval.TypeURL.XSD_STRING);
   }

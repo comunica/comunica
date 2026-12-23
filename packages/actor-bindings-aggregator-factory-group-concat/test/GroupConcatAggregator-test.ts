@@ -64,6 +64,18 @@ describe('CountAggregator', () => {
       await expect(runAggregator(aggregator, input)).resolves.toEqual(DF.literal('1 2 3 4'));
     });
 
+    it('creates an empty aggregator for the same aggregate', async() => {
+      const input = [
+        BF.bindings([[ DF.variable('x'), termInt('1') ]]),
+        BF.bindings([[ DF.variable('x'), termInt('2') ]]),
+        BF.bindings([[ DF.variable('x'), termInt('3') ]]),
+        BF.bindings([[ DF.variable('x'), termInt('4') ]]),
+      ];
+
+      await runAggregator(aggregator, input);
+      await expect(runAggregator(aggregator.createEmpty!(), input)).resolves.toEqual(DF.literal('1 2 3 4'));
+    });
+
     it('a list of mixed bindings', async() => {
       const input = [
         BF.bindings([[ DF.variable('x'), DF.namedNode('ex:iri') ]]),

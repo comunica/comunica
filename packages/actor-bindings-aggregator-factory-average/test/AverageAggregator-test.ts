@@ -94,6 +94,18 @@ describe('AverageAggregator', () => {
       await expect(runAggregator(aggregator, input)).resolves.toEqual(float('2.5E0'));
     });
 
+    it('creates an empty aggregator for the same aggregate', async() => {
+      const input = [
+        BF.bindings([[ DF.variable('x'), float('1') ]]),
+        BF.bindings([[ DF.variable('x'), termInt('2') ]]),
+        BF.bindings([[ DF.variable('x'), termInt('3') ]]),
+        BF.bindings([[ DF.variable('x'), termInt('4') ]]),
+      ];
+
+      await runAggregator(aggregator, input);
+      await expect(runAggregator(aggregator.createEmpty!(), input)).resolves.toEqual(float('2.5E0'));
+    });
+
     it('with respect to empty input', async() => {
       await expect(runAggregator(aggregator, [])).resolves.toEqual(termInt('0'));
     });

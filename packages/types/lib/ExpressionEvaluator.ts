@@ -153,6 +153,12 @@ export interface IBindingsAggregator {
   putBindingsSynchronously?: (bindings: RDF.Bindings) => void;
 
   /**
+   * Create an aggregator for the same aggregate in which no bindings have been put.
+   * If this is not present, each group of bindings requires an aggregator that is created from scratch.
+   */
+  createEmpty?: () => IBindingsAggregator;
+
+  /**
    * Request the result term of aggregating the bindings you have put in the aggregator.
    */
   result: () => Promise<RDF.Term | undefined>;
