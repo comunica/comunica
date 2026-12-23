@@ -31,7 +31,7 @@ describe('ActorQueryParseSparql', () => {
     it('should not be able to create new ActorQueryParseSparql objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryParseSparql)();
-      }).toThrow(`Class constructor ActorQueryParseSparql cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

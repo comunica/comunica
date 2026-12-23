@@ -8,7 +8,7 @@ import type { IActionContext } from '@comunica/types';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
-import { ArrayIterator, wrap } from 'asynciterator';
+import { ArrayIterator, BufferedIterator, wrap } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorRdfJoinOptionalHash } from '../lib/ActorRdfJoinOptionalHash';
 import '@comunica/utils-jest';
@@ -356,6 +356,52 @@ describe('ActorRdfJoinOptionalHash', () => {
             [ DF.variable('b'), DF.literal('2') ],
           ]),
         ]);
+      });
+
+      it('should propagate errors in the optional stream before the output is read', async() => {
+        const errorStream = new BufferedIterator<RDF.Bindings>({ autoStart: false });
+        const action: IActionRdfJoin = {
+          type: 'optional',
+          entries: [
+            {
+              output: {
+                bindingsStream: new ArrayIterator<RDF.Bindings>([], { autoStart: false }),
+                metadata: () => Promise.resolve({
+                  state: new MetadataValidationState(),
+                  cardinality: { type: 'estimate', value: 3 },
+
+                  variables: [
+                    { variable: DF.variable('a'), canBeUndef: false },
+                  ],
+                }),
+                type: 'bindings',
+              },
+              operation: <any> {},
+            },
+            {
+              output: {
+                bindingsStream: errorStream,
+                metadata: () => Promise.resolve({
+                  state: new MetadataValidationState(),
+                  cardinality: { type: 'estimate', value: 3 },
+
+                  variables: [
+                    { variable: DF.variable('a'), canBeUndef: false },
+                    { variable: DF.variable('b'), canBeUndef: false },
+                  ],
+                }),
+                type: 'bindings',
+              },
+              operation: <any> {},
+            },
+          ],
+          context,
+        };
+        const result = await actor.run(action, undefined!);
+
+        const output = result.bindingsStream.toArray();
+        errorStream.emit('error', new Error('optional-hash-error'));
+        await expect(output).rejects.toThrow('optional-hash-error');
       });
 
       it('should propagate errors in the optional stream', async() => {
@@ -853,6 +899,52 @@ describe('ActorRdfJoinOptionalHash', () => {
         ]);
       });
 
+      it('should propagate errors in the optional stream before the output is read', async() => {
+        const errorStream = new BufferedIterator<RDF.Bindings>({ autoStart: false });
+        const action: IActionRdfJoin = {
+          type: 'optional',
+          entries: [
+            {
+              output: {
+                bindingsStream: new ArrayIterator<RDF.Bindings>([], { autoStart: false }),
+                metadata: () => Promise.resolve({
+                  state: new MetadataValidationState(),
+                  cardinality: { type: 'estimate', value: 3 },
+
+                  variables: [
+                    { variable: DF.variable('a'), canBeUndef: false },
+                  ],
+                }),
+                type: 'bindings',
+              },
+              operation: <any> {},
+            },
+            {
+              output: {
+                bindingsStream: errorStream,
+                metadata: () => Promise.resolve({
+                  state: new MetadataValidationState(),
+                  cardinality: { type: 'estimate', value: 3 },
+
+                  variables: [
+                    { variable: DF.variable('a'), canBeUndef: false },
+                    { variable: DF.variable('b'), canBeUndef: false },
+                  ],
+                }),
+                type: 'bindings',
+              },
+              operation: <any> {},
+            },
+          ],
+          context,
+        };
+        const result = await actor.run(action, undefined!);
+
+        const output = result.bindingsStream.toArray();
+        errorStream.emit('error', new Error('optional-hash-error'));
+        await expect(output).rejects.toThrow('optional-hash-error');
+      });
+
       it('should propagate errors in the optional stream', async() => {
         const errorStream = new Readable();
         errorStream._read = () => {
@@ -1167,6 +1259,52 @@ describe('ActorRdfJoinOptionalHash', () => {
         ]);
       });
 
+      it('should propagate errors in the optional stream before the output is read', async() => {
+        const errorStream = new BufferedIterator<RDF.Bindings>({ autoStart: false });
+        const action: IActionRdfJoin = {
+          type: 'optional',
+          entries: [
+            {
+              output: {
+                bindingsStream: new ArrayIterator<RDF.Bindings>([], { autoStart: false }),
+                metadata: () => Promise.resolve({
+                  state: new MetadataValidationState(),
+                  cardinality: { type: 'estimate', value: 3 },
+
+                  variables: [
+                    { variable: DF.variable('a'), canBeUndef: false },
+                  ],
+                }),
+                type: 'bindings',
+              },
+              operation: <any> {},
+            },
+            {
+              output: {
+                bindingsStream: errorStream,
+                metadata: () => Promise.resolve({
+                  state: new MetadataValidationState(),
+                  cardinality: { type: 'estimate', value: 3 },
+
+                  variables: [
+                    { variable: DF.variable('a'), canBeUndef: false },
+                    { variable: DF.variable('b'), canBeUndef: false },
+                  ],
+                }),
+                type: 'bindings',
+              },
+              operation: <any> {},
+            },
+          ],
+          context,
+        };
+        const result = await actor.run(action, undefined!);
+
+        const output = result.bindingsStream.toArray();
+        errorStream.emit('error', new Error('optional-hash-error'));
+        await expect(output).rejects.toThrow('optional-hash-error');
+      });
+
       it('should propagate errors in the optional stream', async() => {
         const errorStream = new Readable();
         errorStream._read = () => {
@@ -1479,6 +1617,52 @@ describe('ActorRdfJoinOptionalHash', () => {
             [ DF.variable('b'), DF.literal('2') ],
           ]),
         ]);
+      });
+
+      it('should propagate errors in the optional stream before the output is read', async() => {
+        const errorStream = new BufferedIterator<RDF.Bindings>({ autoStart: false });
+        const action: IActionRdfJoin = {
+          type: 'optional',
+          entries: [
+            {
+              output: {
+                bindingsStream: new ArrayIterator<RDF.Bindings>([], { autoStart: false }),
+                metadata: () => Promise.resolve({
+                  state: new MetadataValidationState(),
+                  cardinality: { type: 'estimate', value: 3 },
+
+                  variables: [
+                    { variable: DF.variable('a'), canBeUndef: false },
+                  ],
+                }),
+                type: 'bindings',
+              },
+              operation: <any> {},
+            },
+            {
+              output: {
+                bindingsStream: errorStream,
+                metadata: () => Promise.resolve({
+                  state: new MetadataValidationState(),
+                  cardinality: { type: 'estimate', value: 3 },
+
+                  variables: [
+                    { variable: DF.variable('a'), canBeUndef: false },
+                    { variable: DF.variable('b'), canBeUndef: false },
+                  ],
+                }),
+                type: 'bindings',
+              },
+              operation: <any> {},
+            },
+          ],
+          context,
+        };
+        const result = await actor.run(action, undefined!);
+
+        const output = result.bindingsStream.toArray();
+        errorStream.emit('error', new Error('optional-hash-error'));
+        await expect(output).rejects.toThrow('optional-hash-error');
       });
 
       it('should propagate errors in the optional stream', async() => {

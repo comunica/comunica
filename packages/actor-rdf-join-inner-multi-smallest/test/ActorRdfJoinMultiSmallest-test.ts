@@ -43,7 +43,7 @@ describe('ActorRdfJoinMultiSmallest', () => {
     it('should not be able to create new ActorRdfJoinMultiSmallest objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfJoinMultiSmallest)();
-      }).toThrow(`Class constructor ActorRdfJoinMultiSmallest cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

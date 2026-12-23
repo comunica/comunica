@@ -1,10 +1,11 @@
-import type { Algebra, TypesComunica } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
+import type * as Algebra from './Algebra';
 import type { Bindings, BindingsStream } from './Bindings';
 import type { IActionContext } from './IActionContext';
 import type { ILink } from './ILink';
 import type { MetadataBindings } from './IMetadata';
+import type { TypesComunica } from './TypesComunica';
 
 export interface IQuerySourceSerialized extends IQuerySourceUnidentifiedExpanded {
   type?: 'serialized';
@@ -179,6 +180,32 @@ export interface IQuerySource {
    * Returns a string representation of this source.
    */
   toString: () => string;
+}
+
+/**
+ * An entry for an ASK query in a batch of ASK queries to send to a source.
+ * When such an entry is sent to a source, the source can store an ASK query
+ * within it, together with the logic to execute it, or the source could release the entry.
+ */
+export interface IAskBatchEntry {
+  /**
+   * Fill the entry with an ASK query.
+   * Once the batch is complete, the function of the first filled entry sends all queries of the batch.
+   * If the entry was already filled or released, the query is sent on its own.
+   * @param query The ASK query.
+   * @param send A function that sends the given queries, and returns their answers in the same order.
+   * @return The answer to the ASK query.
+   */
+  fill: (query: IAskBatchQuery, send: (queries: IAskBatchQuery[]) => Promise<boolean[]>) => Promise<boolean>;
+  /**
+   * Release the entry without a query.
+   */
+  release: () => void;
+}
+
+export interface IAskBatchQuery {
+  operation: Algebra.Ask;
+  context: IActionContext;
 }
 
 export interface IQueryBindingsOptions {

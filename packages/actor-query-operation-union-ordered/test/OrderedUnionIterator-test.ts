@@ -2,7 +2,7 @@ import type { Bindings, TermsOrder } from '@comunica/types';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
-import { ArrayIterator, BufferedIterator } from 'asynciterator';
+import { ArrayIterator, BufferedIterator, UnionIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { OrderedUnionIterator } from '../lib/OrderedUnionIterator';
 import '@comunica/utils-jest';
@@ -178,6 +178,12 @@ describe('OrderedUnionIterator', () => {
       union.seek(bindings('2'));
       expect(values(await union.toArray())).toEqual([ '20' ]);
     });
+  });
+
+  it.each([ undefined, orderA ])('ends a surrounding union, with order %j', async(order) => {
+    const ordered = new OrderedUnionIterator([]);
+    ordered.useOrder(order);
+    await expect(new UnionIterator([ ordered ], { autoStart: false }).toArray()).resolves.toEqual([]);
   });
 
   it('forwards errors of its inputs', async() => {

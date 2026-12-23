@@ -31,7 +31,7 @@ describe('ActorRdfSerializeJsonLd', () => {
     it('should not be able to create new ActorRdfSerializeJsonLd objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfSerializeJsonLd)();
-      }).toThrow(`Class constructor ActorRdfSerializeJsonLd cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

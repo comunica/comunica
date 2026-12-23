@@ -77,6 +77,8 @@ describe('ActorQueryOperationPathZeroOrOne', () => {
             state: new MetadataValidationState(),
             cardinality: { type: 'estimate', value: distinct ? 1 : 3 },
             variables: vars.map(variable => ({ variable, canBeUndef: false })),
+            // Paths may not take over this order
+            ...!distinct && { termOrder: [{ term: vars[0], direction: 'asc' }], canSeek: true },
           }),
           operated: arg,
           type: 'bindings',
@@ -106,7 +108,7 @@ describe('ActorQueryOperationPathZeroOrOne', () => {
     it('should not be able to create new ActorQueryOperationPathZeroOrOne objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationPathZeroOrOne)();
-      }).toThrow(`Class constructor ActorQueryOperationPathZeroOrOne cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
@@ -370,6 +372,51 @@ describe('ActorQueryOperationPathZeroOrOne', () => {
           assignOperationSource(AF.createNodes(DF.defaultGraph(), DF.variable('x')), source1),
           assignOperationSource(AF.createNodes(DF.defaultGraph(), DF.variable('x')), source2),
         ]),
+      });
+    });
+
+    it('should support triple terms with variables as path endpoints', async() => {
+      const tripleTerm = DF.quad(DF.namedNode('a'), DF.namedNode('b'), DF.namedNode('c'));
+      jest.spyOn(mediatorQueryOperation, 'mediate').mockImplementation(async() => ({
+        type: 'bindings',
+        bindingsStream: new ArrayIterator([
+          BF.bindings([[ DF.variable('s'), DF.namedNode('1') ], [ DF.variable('tto'), tripleTerm ]]),
+          BF.bindings([[ DF.variable('s'), DF.namedNode('2') ], [ DF.variable('tto'), DF.namedNode('3') ]]),
+        ], { autoStart: false }),
+        metadata: async() => ({
+          cardinality: { value: 2 },
+          variables: [
+            { variable: DF.variable('s'), canBeUndef: false },
+            { variable: DF.variable('tto'), canBeUndef: false },
+          ],
+        }),
+      }));
+      const predicate = factory.createZeroOrOnePath(factory.createLink(DF.namedNode('p')));
+      const op: any = { operation: factory.createPath(
+        DF.variable('s'),
+        predicate,
+        DF.quad(DF.variable('x'), DF.namedNode('b'), DF.variable('y')),
+      ), context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }) };
+      const output = getSafeBindings(await actor.run(op, undefined));
+      await expect(output.metadata()).resolves.toEqual({
+        cardinality: { type: 'estimate', value: 2 },
+        variables: [
+          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('x'), canBeUndef: false },
+          { variable: DF.variable('y'), canBeUndef: false },
+        ],
+      });
+      await expect(output.bindingsStream).toEqualBindingsStream([
+        BF.bindings([
+          [ DF.variable('s'), DF.namedNode('1') ],
+          [ DF.variable('x'), DF.namedNode('a') ],
+          [ DF.variable('y'), DF.namedNode('c') ],
+        ]),
+      ]);
+      expect(mediatorQueryOperation.mediate).toHaveBeenCalledTimes(1);
+      expect(mediatorQueryOperation.mediate).toHaveBeenCalledWith({
+        context: expect.any(ActionContext),
+        operation: factory.createPath(DF.variable('s'), predicate, DF.variable('tto')),
       });
     });
   });

@@ -8,11 +8,12 @@ import type { Dispatcher } from 'undici';
 import { Agent, interceptors } from 'undici';
 
 /* eslint-enable import/no-nodejs-modules */
-import CacheHandler from 'undici/types/cache-interceptor';
+import type CacheHandler from 'undici/types/cache-interceptor';
 import type { IActorHttpFetchArgs } from './ActorHttpFetch';
 import type { IFetchInitPreprocessor } from './IFetchInitPreprocessor';
 import { MetadataWrappingCacheStore } from './MetadataWrappingCacheStore';
-import CacheStore = CacheHandler.CacheStore;
+
+type CacheStore = CacheHandler.CacheStore;
 
 // eslint-disable-next-line ts/no-require-imports,ts/no-var-requires
 const cacheStores = require('undici').cacheStores;
@@ -23,8 +24,8 @@ const cacheStores = require('undici').cacheStores;
  */
 export class FetchInitPreprocessor implements IFetchInitPreprocessor {
   private readonly agent: (url: URL) => HttpAgent;
-  private dispatcher!: Dispatcher;
-  private cache!: CacheStore;
+  private dispatcher?: Dispatcher;
+  private cache?: CacheStore;
 
   public constructor(args: IActorHttpFetchArgs) {
     const httpAgent = new HttpAgent(args.agentOptions);
@@ -39,7 +40,7 @@ export class FetchInitPreprocessor implements IFetchInitPreprocessor {
           }
           const parsedUrl = new URL(url);
           // eslint-disable-next-line ts/no-floating-promises
-          this.cache.delete({ origin: parsedUrl.origin, path: parsedUrl.pathname + parsedUrl.search, method: 'GET' });
+          this.cache?.delete({ origin: parsedUrl.origin, path: parsedUrl.pathname + parsedUrl.search, method: 'GET' });
         } else {
           this.createCache(args);
         }
@@ -48,13 +49,18 @@ export class FetchInitPreprocessor implements IFetchInitPreprocessor {
   }
 
   protected createCache(args: IActorHttpFetchArgs): void {
-    this.cache = new cacheStores.MemoryCacheStore({
+    // Bun's built-in undici has no cache stores
+    if (!cacheStores) {
+      return;
+    }
+    const cache: CacheStore = new cacheStores.MemoryCacheStore({
       maxSize: args.cacheMaxSize,
       maxCount: args.cacheMaxCount,
       maxEntrySize: args.cacheMaxEntrySize,
     });
+    this.cache = cache;
     this.dispatcher = new Agent().compose(interceptors.cache({
-      store: new MetadataWrappingCacheStore(this.cache),
+      store: new MetadataWrappingCacheStore(cache),
       methods: [ 'GET', 'HEAD' ],
     }));
   }

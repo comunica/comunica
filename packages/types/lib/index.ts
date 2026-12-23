@@ -1,3 +1,4 @@
+export * as Algebra from './Algebra';
 export * from './Bindings';
 export * from './ComunicaDataFactory';
 export * from './IActionContext';
@@ -23,3 +24,4 @@ export * from './ILinkQueue';
 export * from './Logger';
 export * from './ExpressionEvaluator';
 export * from './ServiceExecutor';
+export * from './TypesComunica';

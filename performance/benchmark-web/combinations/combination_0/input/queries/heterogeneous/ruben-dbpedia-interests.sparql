@@ -1,0 +1,9 @@
+# Datasources: https://ruben.verborgh.org/profile/ https://dbpedia.org/sparql
+PREFIX ruben: <https://ruben.verborgh.org/profile/#>
+PREFIX foaf: <http://xmlns.com/foaf/0.1/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?interestName WHERE {
+  ruben:me foaf:topic_interest ?interest .
+  ?interest rdfs:label ?interestName .
+  FILTER LANGMATCHES(LANG(?interestName), "EN")
+}

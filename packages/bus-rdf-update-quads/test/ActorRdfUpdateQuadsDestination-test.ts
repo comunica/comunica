@@ -32,7 +32,7 @@ describe('ActorRdfUpdateQuadsDestination', () => {
     it('should not be able to create new ActorRdfUpdateQuadsDestination objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfUpdateQuadsDestination)();
-      }).toThrow(`Class constructor ActorRdfUpdateQuadsDestination cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

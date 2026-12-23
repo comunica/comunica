@@ -4,6 +4,8 @@ import type {
   DecimalLiteral,
   FloatLiteral,
   IntegerLiteral,
+  ISerializable,
+  Literal,
   StringLiteral,
   DoubleLiteral,
 } from '@comunica/utils-expression-evaluator';
@@ -35,9 +37,24 @@ export class TermFunctionXsdToString extends TermFunctionBase {
         .set<DoubleLiteral>([ TypeURL.XSD_DOUBLE ], () => ([ val ]) => TermFunctionXsdToString.castAsDouble(val))
         .set<FloatLiteral>([ TypeURL.XSD_FLOAT ], () => ([ val ]) => TermFunctionXsdToString.castAsDouble(val))
         .onBoolean1Typed(() => val => string(bool(val).str()))
+        // Dates, times and durations are cast to their canonical form, not to their received lexical form.
+        // Like onTerm1, they skip invalid lexical form handling, so invalid lexical forms are cast as is.
+        .onUnary(TypeURL.XSD_DATE_TIME, () => TermFunctionXsdToString.castAsCanonicalForm, false)
+        .onUnary(TypeURL.XSD_DATE, () => TermFunctionXsdToString.castAsCanonicalForm, false)
+        .onUnary(TypeURL.XSD_TIME, () => TermFunctionXsdToString.castAsCanonicalForm, false)
+        .onUnary(TypeURL.XSD_DURATION, () => TermFunctionXsdToString.castAsCanonicalForm, false)
         .onTerm1(() => (val: StringLiteral) => string(val.str()))
         .collect(),
     });
+  }
+
+  /**
+   * Casts a literal to the serialization of its typed value.
+   * @param val the literal to cast.
+   * @returns a string literal holding the canonical form, or the lexical form if it is invalid.
+   */
+  private static castAsCanonicalForm(val: Literal<ISerializable>): StringLiteral {
+    return string(val.serializeTypedValue());
   }
 
   private static castAsInteger(val: NumericLiteral): StringLiteral {

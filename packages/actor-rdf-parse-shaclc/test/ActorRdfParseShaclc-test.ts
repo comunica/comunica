@@ -31,7 +31,7 @@ describe('ActorRdfParseShaclc', () => {
     it('should not be able to create new ActorRdfParseShaclc objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfParseShaclc)();
-      }).toThrow(`Class constructor ActorRdfParseShaclc cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
 
     it('when constructed with optional mediaTypePriorities should set the mediaTypePriorities', () => {

@@ -1,3 +1,15 @@
+// Bun lists npm packages such as undici as builtin modules, which some lint rules would then flag
+if (process.versions.bun) {
+  // eslint-disable-next-line import/no-nodejs-modules
+  const { builtinModules } = require('node:module');
+  for (const name of [ 'undici', 'ws' ]) {
+    const index = builtinModules.indexOf(name);
+    if (index >= 0) {
+      builtinModules.splice(index, 1);
+    }
+  }
+}
+
 const config = require('@rubensworks/eslint-config');
 const requireAsyncIteratorAutostartFalse = require('./packages/utils-monorepo/lib/eslint/require-async-iterator-autostart-false');
 
@@ -33,6 +45,8 @@ const allowedDeepImports = [
   'cross-fetch/polyfill',
   // The engines share their Vite build configuration via this entry point
   '@comunica/actor-init-query/vite.config.base',
+  // '@traqula/algebra-types-sparql' only exposes the types of one SPARQL version as a namespace
+  '@traqula/algebra-types-sparql/sparql-1-2',
 ];
 
 module.exports = config([
@@ -126,6 +140,19 @@ module.exports = config([
     ],
     rules: {
       'import/unambiguous': 'off',
+    },
+  },
+  {
+    // Library code also runs in browsers, which lack some Node.js globals
+    files: [ '**/lib/**/*.ts' ],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        { name: 'global', message: 'Use `globalThis` instead.' },
+        { name: 'self', message: 'Use `globalThis` instead.' },
+        { name: 'setImmediate', message: 'Use `setTimeout` instead, as browsers lack `setImmediate`.' },
+        { name: 'clearImmediate', message: 'Use `clearTimeout` instead, as browsers lack `clearImmediate`.' },
+      ],
     },
   },
   {
