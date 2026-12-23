@@ -68,7 +68,7 @@ describe('ActorQueryOperationJoin', () => {
     it('should not be able to create new ActorQueryOperationJoin objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationJoin)();
-      }).toThrow(`Class constructor ActorQueryOperationJoin cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

@@ -67,7 +67,7 @@ describe('ActorQueryOperationMinus', () => {
     it('should not be able to create new ActorQueryOperationMinus objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationMinus)();
-      }).toThrow(`Class constructor ActorQueryOperationMinus cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

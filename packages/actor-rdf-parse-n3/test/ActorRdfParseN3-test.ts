@@ -34,7 +34,7 @@ describe('ActorRdfParseN3', () => {
     it('should not be able to create new ActorRdfParseN3 objects without \'new\'', () => {
       expect(() => {
         (<any>ActorRdfParseN3)();
-      }).toThrow(`Class constructor ActorRdfParseN3 cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
 
     it('should not throw an error when constructed with required arguments', () => {

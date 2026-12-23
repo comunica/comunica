@@ -14,9 +14,11 @@ import type {
   TermsOrder,
 } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
-import { BlankNodeBindingsScoped } from '@comunica/utils-data-factory';
+import { BlankNodeBindingsScoped, BlankNodeLocalizer } from '@comunica/utils-data-factory';
+import { projectTermOrder } from '@comunica/utils-metadata';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
+import { mapTermsNested, someTermsNested } from 'rdf-terms';
 
 /**
  * A comunica Project Query Operation Actor.
@@ -44,12 +46,10 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
     const variablesOutputIndexed: Record<string, MetadataVariable> = Object
       .fromEntries(outputMetadata.variables.map(entry => [ entry.variable.value, entry ]));
     const variablesOperation: MetadataVariable[] = operation.variables.map(v => ({ variable: v, canBeUndef: false }));
-    const variablesOperationIndexed: Record<string, MetadataVariable> = Object
-      .fromEntries(variablesOperation.map(entry => [ entry.variable.value, entry ]));
 
     // Find all variables that should be deleted from the input stream.
     const deleteVariables = outputMetadata.variables
-      .filter(variable => !(variable.variable.value in variablesOperationIndexed));
+      .filter(entry => !operation.variables.some(variable => variable.equals(entry.variable)));
 
     // Determine if variables can be undef
     const variablesOutput: MetadataVariable[] = variablesOperation.map(variable => ({
@@ -59,10 +59,7 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
     }));
 
     const deleteVariableNames = new Set(deleteVariables.map(variable => variable.variable.value));
-    let blankNodeCounter = 0;
     const bindingsStream: BindingsStream = output.bindingsStream.map((bindings: Bindings) => {
-      blankNodeCounter++;
-
       // Make sure the project variables are the only variables that are present in the bindings.
       if (deleteVariableNames.size > 0) {
         bindings = bindings.filter((_value, variable) => !deleteVariableNames.has(variable.value));
@@ -70,22 +67,16 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
 
       // Make sure that blank nodes with same labels are not reused over different bindings, as required by SPARQL 1.1.
       // Required for the BNODE() function: https://www.w3.org/TR/sparql11-query/#func-bnode
-      // When we have a scoped blank node, make sure the skolemized value is maintained.
+      // Blank nodes from sources are left untouched, so they keep their skolemized value.
       if (!ActorQueryOperationProject.hasScopedBlankNodes(bindings)) {
         return bindings;
       }
-      const scopedBlankNodesCache = new Map<string, RDF.BlankNode>();
-      return bindings.map((term) => {
-        if (term instanceof BlankNodeBindingsScoped) {
-          let scopedBlankNode = scopedBlankNodesCache.get(term.value);
-          if (!scopedBlankNode) {
-            scopedBlankNode = dataFactory.blankNode(`${term.value}${blankNodeCounter}`);
-            scopedBlankNodesCache.set(term.value, scopedBlankNode);
-          }
-          return scopedBlankNode;
-        }
-        return term;
-      });
+      const blankNodeLocalizer = new BlankNodeLocalizer(dataFactory);
+      const localizeScopedBlankNode = (term: RDF.Term): RDF.Term =>
+        term instanceof BlankNodeBindingsScoped ? blankNodeLocalizer.localize(term) : term;
+      return bindings.map(term => term.termType === 'Quad' ?
+        mapTermsNested(term, localizeScopedBlankNode, dataFactory) :
+        localizeScopedBlankNode(term));
     });
 
     return {
@@ -94,18 +85,20 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
       metadata: async() => ({
         ...outputMetadata,
         variables: variablesOutput,
-        termOrder: ActorQueryOperationProject.projectTermOrder(outputMetadata.termOrder, variablesOperationIndexed),
+        termOrder: projectTermOrder(outputMetadata.termOrder, operation.variables),
       }),
     };
   }
 
   /**
-   * Check if the given bindings contain a binding-scoped blank node.
+   * Check if the given bindings contain a binding-scoped blank node, also inside quoted triples.
    * @param bindings Bindings.
+   * @return If a binding-scoped blank node is present.
    */
   public static hasScopedBlankNodes(bindings: Bindings): boolean {
+    const isScopedBlankNode = (term: RDF.Term): boolean => term instanceof BlankNodeBindingsScoped;
     for (const term of bindings.values()) {
-      if (term instanceof BlankNodeBindingsScoped) {
+      if (isScopedBlankNode(term) || (term.termType === 'Quad' && someTermsNested(term, isScopedBlankNode))) {
         return true;
       }
     }
@@ -116,18 +109,14 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
    * Compute the term order that would apply on the projected variables.
    * @param termOrder The term order of the input.
    * @param variables The projected variables, by name.
+   * @return The term order on the projected variables, or undefined if there is none.
+   * @deprecated Use `projectTermOrder` from `@comunica/utils-metadata` instead.
    */
   public static projectTermOrder(
     termOrder: TermsOrder<RDF.Variable> | undefined,
     variables: Record<string, unknown>,
   ): TermsOrder<RDF.Variable> | undefined {
-    if (!termOrder) {
-      return undefined;
-    }
-    const end = termOrder.findIndex(entry => !(entry.term.value in variables));
-    if (end === 0) {
-      return undefined;
-    }
-    return end < 0 ? termOrder : termOrder.slice(0, end);
+    const terms = termOrder?.map(entry => entry.term).filter(term => term.value in variables);
+    return projectTermOrder(termOrder, terms ?? []);
   }
 }

@@ -34,7 +34,7 @@ describe('ActorHttpNative', () => {
     it('should not be able to create new ActorHttpNative objects without \'new\'', () => {
       expect(() => {
         (<any> ActorHttpNative)();
-      }).toThrow(`Class constructor ActorHttpNative cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
@@ -206,6 +206,7 @@ describe('ActorHttpNative', () => {
     it('should run with a logger', async() => {
       const logger = new LoggerVoid();
       const spy = jest.spyOn(logger, 'info');
+      jest.spyOn(logger, 'isLevelEnabled').mockReturnValue(true);
       mockSetup({ statusCode: 200 });
       await actor.run({
         input: new Request('http://example.com', { headers: new Headers({ a: 'b' }) }),

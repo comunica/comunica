@@ -1,4 +1,4 @@
-import type { Algebra } from '@comunica/utils-algebra';
+import type * as Algebra from './Algebra';
 import type { QueryResultCardinality } from './IMetadata';
 
 /**

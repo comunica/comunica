@@ -135,6 +135,26 @@ describe('PathVariableObjectIterator', () => {
     ]);
   });
 
+  it('distinguishes the empty IRI from the default graph, and an IRI from a blank node', async() => {
+    const terms = [ DF.namedNode(''), DF.defaultGraph(), DF.namedNode('_:a'), DF.blankNode('a') ];
+    mediatorQueryOperation.mediate = <any> (async() => ({
+      type: 'bindings',
+      bindingsStream: new ArrayIterator<RDF.Bindings>(terms.map(b => BF.fromRecord({ b })), { autoStart: false }),
+    }));
+
+    iterator = new PathVariableObjectIterator(
+      AF,
+      DF.namedNode('ex:s'),
+      AF.createLink(DF.namedNode('ex:p')),
+      DF.namedNode('ex:g'),
+      new ActionContext(),
+      mediatorQueryOperation,
+      false,
+    );
+
+    await expect(arrayifyStream(iterator)).resolves.toEqual(terms);
+  });
+
   it('kickstarts the iterator when requesting metadata', async() => {
     mediatorQueryOperation.mediate = <any> (async() => {
       const bindingsStream = new ArrayIterator<RDF.Bindings>([

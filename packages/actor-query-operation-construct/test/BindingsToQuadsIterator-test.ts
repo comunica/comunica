@@ -265,6 +265,18 @@ describe('BindingsToQuadsIterator', () => {
           ),
         ));
       });
+
+      it('should return falsy for a quoted quad with an unbound variable', () => {
+        expect(BindingsToQuadsIterator.bindQuad(bindings, DF.quad(
+          DF.quad(
+            DF.variable('a'),
+            DF.namedNode('p'),
+            DF.variable('c'),
+          ),
+          DF.namedNode('p'),
+          DF.variable('b'),
+        ))).toBeFalsy();
+      });
     });
   });
 
@@ -484,7 +496,7 @@ describe('BindingsToQuadsIterator', () => {
   describe('instantiated for a template', () => {
     let iterator: BindingsToQuadsIterator;
     beforeEach(() => {
-      iterator = new BindingsToQuadsIterator(DF, [
+      iterator = new BindingsToQuadsIterator(new DataFactory({ blankNodePrefix: 'fresh_' }), [
         DF.quad(DF.variable('a'), DF.namedNode('p1'), DF.namedNode('o1')),
         DF.quad(DF.blankNode('bnode'), DF.variable('b'), DF.blankNode('bnode')),
         DF.quad(DF.blankNode('bnode'), DF.variable('a'), DF.variable('b')),
@@ -512,36 +524,50 @@ describe('BindingsToQuadsIterator', () => {
     it('should be transformed to a valid triple stream', async() => {
       await expect(arrayifyStream(iterator)).resolves.toEqual([
         DF.quad(DF.namedNode('a1'), DF.namedNode('p1'), DF.namedNode('o1')),
-        DF.quad(DF.blankNode('bnode0'), DF.namedNode('b1'), DF.blankNode('bnode0')),
-        DF.quad(DF.blankNode('bnode0'), DF.namedNode('a1'), DF.namedNode('b1')),
+        DF.quad(DF.blankNode('fresh_0'), DF.namedNode('b1'), DF.blankNode('fresh_0')),
+        DF.quad(DF.blankNode('fresh_0'), DF.namedNode('a1'), DF.namedNode('b1')),
         DF.quad(
-          DF.blankNode('bnode0'),
-<any> DF.blankNode('otherbnode0'),
-DF.blankNode('otherbnode0'),
-DF.blankNode('otherbnode0'),
+          DF.blankNode('fresh_0'),
+<any> DF.blankNode('fresh_1'),
+DF.blankNode('fresh_1'),
+DF.blankNode('fresh_1'),
         ),
 
         DF.quad(DF.namedNode('a2'), DF.namedNode('p1'), DF.namedNode('o1')),
-        DF.quad(DF.blankNode('bnode1'), DF.namedNode('b2'), DF.blankNode('bnode1')),
-        DF.quad(DF.blankNode('bnode1'), DF.namedNode('a2'), DF.namedNode('b2')),
+        DF.quad(DF.blankNode('fresh_2'), DF.namedNode('b2'), DF.blankNode('fresh_2')),
+        DF.quad(DF.blankNode('fresh_2'), DF.namedNode('a2'), DF.namedNode('b2')),
         DF.quad(
-          DF.blankNode('bnode1'),
-<any> DF.blankNode('otherbnode1'),
-DF.blankNode('otherbnode1'),
-DF.blankNode('otherbnode1'),
+          DF.blankNode('fresh_2'),
+<any> DF.blankNode('fresh_3'),
+DF.blankNode('fresh_3'),
+DF.blankNode('fresh_3'),
         ),
 
         DF.quad(DF.namedNode('a3'), DF.namedNode('p1'), DF.namedNode('o1')),
         DF.quad(
-          DF.blankNode('bnode2'),
-<any> DF.blankNode('otherbnode2'),
-DF.blankNode('otherbnode2'),
-DF.blankNode('otherbnode2'),
+          DF.blankNode('fresh_4'),
+<any> DF.blankNode('fresh_5'),
+DF.blankNode('fresh_5'),
+DF.blankNode('fresh_5'),
         ),
       ]);
     });
 
     describe('#bindTemplate', () => {
+      it('should create distinct blank nodes for each solution, even when labels end in digits', async() => {
+        const template = [ DF.quad(DF.blankNode('a'), DF.namedNode('p'), DF.blankNode('a1')) ];
+        const blankNodeLabels = new Set<string>();
+        for (let solution = 0; solution < 12; solution++) {
+          for (const quad of iterator.bindTemplate(BF.bindings(), template, solution)) {
+            blankNodeLabels.add(quad.subject.value).add(quad.object.value);
+          }
+        }
+        expect(blankNodeLabels.size).toBe(24);
+
+        // Consume the iterator
+        await expect(iterator.toArray()).resolves.toHaveLength(10);
+      });
+
       it('should bind an empty template without variables, blank nodes and bindings', async() => {
         expect(iterator.bindTemplate(BF.bindings(), [], 0))
           .toEqual([]);
@@ -612,8 +638,59 @@ DF.blankNode('otherbnode2'),
         ], 0))
           .toEqual([
             DF.quad(DF.namedNode('a'), DF.namedNode('p1'), DF.namedNode('o1')),
-            DF.quad(DF.blankNode('bnode0'), DF.namedNode('b'), DF.blankNode('bnode0')),
-            DF.quad(DF.blankNode('bnode0'), DF.namedNode('a'), DF.namedNode('b')),
+            DF.quad(DF.blankNode('fresh_0'), DF.namedNode('b'), DF.blankNode('fresh_0')),
+            DF.quad(DF.blankNode('fresh_0'), DF.namedNode('a'), DF.namedNode('b')),
+          ]);
+
+        // Consume the iterator
+        await expect(iterator.toArray()).resolves.toHaveLength(10);
+      });
+
+      it('should skip patterns with an unbound variable in any position', async() => {
+        expect(iterator.bindTemplate(BF.bindings([
+          [ DF.variable('a'), DF.namedNode('a') ],
+        ]), [
+          DF.quad(DF.variable('b'), DF.namedNode('p'), DF.namedNode('o')),
+          DF.quad(DF.namedNode('s'), DF.variable('b'), DF.namedNode('o')),
+          DF.quad(DF.namedNode('s'), DF.namedNode('p'), DF.variable('b')),
+          DF.quad(DF.namedNode('s'), DF.namedNode('p'), DF.namedNode('o'), DF.variable('b')),
+          DF.quad(DF.variable('a'), DF.variable('a'), DF.variable('a'), DF.variable('a')),
+        ], 0))
+          .toEqual([
+            DF.quad(DF.namedNode('a'), DF.namedNode('a'), DF.namedNode('a'), DF.namedNode('a')),
+          ]);
+
+        // Consume the iterator
+        await expect(iterator.toArray()).resolves.toHaveLength(10);
+      });
+
+      it('should localize blank nodes and bind variables in quoted triples', async() => {
+        expect(iterator.bindTemplate(BF.bindings([
+          [ DF.variable('a'), DF.namedNode('a') ],
+        ]), [
+          DF.quad(DF.quad(DF.blankNode('b'), DF.namedNode('p'), DF.variable('a')), DF.namedNode('p'), DF.variable('a')),
+          DF.quad(DF.quad(DF.blankNode('b'), DF.namedNode('p'), DF.variable('b')), DF.namedNode('p'), DF.variable('a')),
+        ], 1))
+          .toEqual([
+            DF.quad(
+              DF.quad(DF.blankNode('fresh_0'), DF.namedNode('p'), DF.namedNode('a')),
+              DF.namedNode('p'),
+              DF.namedNode('a'),
+            ),
+          ]);
+
+        // Consume the iterator
+        await expect(iterator.toArray()).resolves.toHaveLength(10);
+      });
+
+      it('should not localize blank nodes from the bindings', async() => {
+        expect(iterator.bindTemplate(BF.bindings([
+          [ DF.variable('a'), DF.blankNode('data') ],
+        ]), [
+          DF.quad(DF.blankNode('bnode'), DF.namedNode('p1'), DF.variable('a')),
+        ], 0))
+          .toEqual([
+            DF.quad(DF.blankNode('fresh_0'), DF.namedNode('p1'), DF.blankNode('data')),
           ]);
 
         // Consume the iterator
