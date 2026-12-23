@@ -16,7 +16,7 @@ import type {
   MetadataVariable,
 } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
-import { MetadataValidationState } from '@comunica/utils-metadata';
+import { dropOrder, MetadataValidationState } from '@comunica/utils-metadata';
 import { getSafeBindings, getSafeQuads } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { UnionIterator } from 'asynciterator';
@@ -99,9 +99,8 @@ export class ActorQueryOperationUnion extends ActorQueryOperationTypedMediated<A
     // Create new metadata state
     accumulatedMetadata.state = new MetadataValidationState();
 
-    // Inputs are interleaved, so their term order is not kept
-    accumulatedMetadata.termOrder = undefined;
-    accumulatedMetadata.canSeek = undefined;
+    // Inputs are interleaved, so their order is not kept
+    accumulatedMetadata = dropOrder(accumulatedMetadata);
 
     // Propagate metadata invalidations
     const invalidateListener = (): void => accumulatedMetadata.state.invalidate();

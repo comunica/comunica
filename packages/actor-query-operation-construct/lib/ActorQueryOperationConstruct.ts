@@ -13,6 +13,7 @@ import type {
   ComunicaDataFactory,
 } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
+import { dropOrder } from '@comunica/utils-metadata';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { getTermsNested, getVariables, uniqTerms } from 'rdf-terms';
@@ -60,14 +61,11 @@ export class ActorQueryOperationConstruct extends ActorQueryOperationTypedMediat
 
     // Let the final metadata contain the estimated number of triples
     const metadata: (() => Promise<MetadataQuads>) = () => output.metadata().then(meta => ({
-      ...meta,
-      order: undefined,
-      termOrder: undefined,
+      ...dropOrder(meta),
       cardinality: {
         type: meta.cardinality.type,
         value: meta.cardinality.value * operationOriginal.template.length,
       },
-      availableOrders: undefined,
     }));
 
     return {

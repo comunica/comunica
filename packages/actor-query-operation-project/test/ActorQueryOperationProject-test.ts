@@ -96,6 +96,21 @@ describe('ActorQueryOperationProject', () => {
       ]);
     });
 
+    it('should only keep the order on projected variables', async() => {
+      const termOrder = [ 'a', 'delet' ].map(name => ({ term: DF.variable(name), direction: 'asc' }));
+      mediatorQueryOperation.mediate = async() => ({
+        type: 'bindings',
+        bindingsStream: new ArrayIterator([], { autoStart: false }),
+        metadata: async() => ({ variables: [], termOrder }),
+      });
+      const op: any = {
+        operation: { type: 'project', input: 'in', variables: [ DF.variable('a') ]},
+        context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }),
+      };
+      const output = getSafeBindings(await actor.run(op, undefined));
+      await expect(output.metadata()).resolves.toMatchObject({ termOrder: [ termOrder[0] ]});
+    });
+
     it('should run on a stream with variables that should be deleted', async() => {
       const op: any = {
         operation: { type: 'project', input: 'in', variables: [ DF.variable('a') ]},
