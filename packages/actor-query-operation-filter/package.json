@@ -43,12 +43,15 @@
   "dependencies": {
     "@comunica/bus-expression-evaluator-factory": "^5.6.1",
     "@comunica/bus-query-operation": "^5.6.1",
+    "@comunica/context-entries": "^5.6.1",
     "@comunica/core": "^5.6.1",
     "@comunica/types": "^5.6.1",
     "@comunica/utils-algebra": "^5.6.1",
     "@comunica/utils-bindings-factory": "^5.6.1",
     "@comunica/utils-expression-evaluator": "^5.6.1",
     "@comunica/utils-metadata": "^5.6.1",
-    "@comunica/utils-query-operation": "^5.6.1"
+    "@comunica/utils-query-operation": "^5.6.1",
+    "@rdfjs/types": "*",
+    "big-collections": "^1.1.0"
   }
 }

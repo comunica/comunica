@@ -9,11 +9,17 @@ import { bindingsToString } from '@comunica/utils-bindings-factory';
 import { isExpressionError } from '@comunica/utils-expression-evaluator';
 import { setCardinalityType } from '@comunica/utils-metadata';
 import { getExpressionBoundVariables, getSafeBindings, validateQueryOutput } from '@comunica/utils-query-operation';
+import { ExistenceIndex } from './ExistenceIndex';
 
 /**
  * A comunica Filter Sparqlee Query Operation Actor.
  */
 export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<Algebra.Filter> {
+  /**
+   * The number of bindings for which EXISTS expressions are evaluated before considering to index their pattern.
+   */
+  public static readonly INDEX_EXISTENCE_AFTER = 100;
+
   private readonly mediatorExpressionEvaluatorFactory: MediatorExpressionEvaluatorFactory;
 
   public constructor(args: IActorQueryOperationFilterSparqleeArgs) {
@@ -34,9 +40,16 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
     const evaluator = await this.mediatorExpressionEvaluatorFactory
       .mediate({ algExpr: operation.expression, context });
 
+    let evaluations = 0;
+    let existenceIndex: ExistenceIndex | undefined;
     const transform = async(item: Bindings, next: any, push: (bindings: Bindings) => void): Promise<void> => {
       try {
-        const result = await evaluator.evaluateAsEBV(item);
+        // Creating an index delays the next results, so it is only worth it if many bindings are consumed
+        if (++evaluations === ActorQueryOperationFilter.INDEX_EXISTENCE_AFTER) {
+          existenceIndex = await ExistenceIndex
+            .create(operation.expression, output, this.mediatorQueryOperation, context);
+        }
+        const result = existenceIndex ? existenceIndex.evaluate(item) : await evaluator.evaluateAsEBV(item);
         if (result) {
           push(item);
         }

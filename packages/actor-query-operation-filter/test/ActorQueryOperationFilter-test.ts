@@ -259,6 +259,38 @@ describe('ActorQueryOperationFilter', () => {
         });
     });
 
+    it('should evaluate EXISTS with an index after a number of bindings', async() => {
+      const count = 2 * ActorQueryOperationFilter.INDEX_EXISTENCE_AFTER;
+      const inputBindings = Array.from({ length: count }, (_, i) =>
+        BF.bindings([[ DF.variable('a'), DF.literal(String(i)) ]]));
+      const mediate = jest.fn(async() => ({
+        type: 'bindings',
+        bindingsStream: new ArrayIterator([ ...inputBindings ], { autoStart: false }),
+        metadata: async() => ({
+          cardinality: { type: 'estimate', value: count },
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        }),
+      }));
+      mediatorQueryOperation.mediate = mediate;
+      const evaluateAsEBV = jest.fn(async() => false);
+      mediatorExpressionEvaluatorFactory.mediate = async() => <any> { evaluateAsEBV };
+
+      const op = {
+        operation: AF.createFilter(
+          AF.createBgp([]),
+          AF.createExistenceExpression(
+            false,
+            AF.createPattern(DF.variable('a'), DF.variable('b'), DF.variable('c')),
+          ),
+        ),
+        context,
+      };
+      const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
+      await expect(output.bindingsStream)
+        .toEqualBindingsStream(inputBindings.slice(ActorQueryOperationFilter.INDEX_EXISTENCE_AFTER - 1));
+      expect(evaluateAsEBV).toHaveBeenCalledTimes(ActorQueryOperationFilter.INDEX_EXISTENCE_AFTER - 1);
+    });
+
     it('should use and respect the baseIRI from the expression context', async() => {
       const expression = parse('str(IRI(?a)) = concat("http://example.com/", ?a)');
       const op: any = {

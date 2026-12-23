@@ -2830,6 +2830,26 @@ WHERE { }
       });
     });
 
+    it.each([
+      [ 'EXISTS', [ 'ex:s0', 'ex:s150' ]],
+      [ 'NOT EXISTS', [ 'ex:s1', 'ex:s2', 'ex:s299' ]],
+    ])('should evaluate %s over many bindings', async(operator, expected) => {
+      const store = RdfStore.createDefault();
+      for (let i = 0; i < 300; i++) {
+        store.addQuad(DF.quad(DF.namedNode(`ex:s${i}`), DF.namedNode('ex:p'), DF.literal(`${i}`)));
+        if (i % 150 === 0) {
+          store.addQuad(DF.quad(DF.namedNode(`ex:s${i}`), DF.namedNode('ex:q'), DF.namedNode('ex:o')));
+          store.addQuad(DF.quad(DF.namedNode('ex:o'), DF.namedNode('ex:r'), DF.literal(`${i}`)));
+        }
+      }
+      const bindings = await (await engine.queryBindings(`SELECT ?s {
+        ?s <ex:p> ?o FILTER ${operator} { ?s <ex:q> ?x . ?x <ex:r> ?y }
+      }`, { sources: [ store ]})).toArray();
+      const subjects = bindings.map(entry => entry.get('s')!.value);
+      expect(subjects).toHaveLength(operator === 'EXISTS' ? 2 : 298);
+      expect(subjects).toEqual(expect.arrayContaining(expected));
+    });
+
     describe('count distinct with UNION and partially unbound variables', () => {
       it('should correctly count distinct values when a variable is only bound in one UNION branch', async() => {
         // Regression test: COUNT(DISTINCT ?x) should ignore bindings where ?x is unbound
