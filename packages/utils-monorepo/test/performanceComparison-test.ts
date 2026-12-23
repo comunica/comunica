@@ -6,9 +6,14 @@ import {
   getFailures,
   getRows,
   INGESTION_METRICS,
+  isMuchSlower,
+  isRequestsChange,
   renderComparisonComment,
   renderIngestionRows,
+  renderRequestsTables,
 } from '../lib/performanceComparison';
+import type { IQueryInstantiation } from '../lib/performanceRequests';
+import { toRequestsEntries } from '../lib/performanceRequests';
 
 const [ TIME, MEMORY, STORE ] = INGESTION_METRICS;
 
@@ -35,6 +40,11 @@ function ingestion(
     { name: `${suite} - memory after ingestion`, unit: 'MiB', value: memory, extra },
     { name: `${suite} - store size after ingestion`, unit: 'MiB', value: store, extra },
   ];
+}
+
+function requests(suite: string, queries: Record<string, (number | undefined)[]>): IGhbenchEntry[] {
+  return toRequestsEntries(suite, Object.entries(queries).flatMap(([ name, counts ]) =>
+    counts.map((count): IQueryInstantiation => ({ name, failed: count === undefined, httpRequests: count }))));
 }
 
 describe('formatRatio', () => {
@@ -306,6 +316,73 @@ Measured by [this CI run](https://ci/1).
 `);
   });
 
+  it('renders queries whose times changed by more than they vary', () => {
+    expect(renderComparisonComment(
+      [
+        time('A - slower', 251),
+        time('A - faster', 100),
+        time('A - unchanged', 250),
+        time('A - partial', 1000, [ true, false ]),
+        time('B - slower', 3000),
+        time('B - fast', 19),
+        time('B - tiny', 18),
+        failures('B', 'broken: 2/2 failed'),
+      ],
+      [
+        time('A - slower', 100),
+        time('A - faster', 250),
+        time('A - unchanged', 101),
+        time('A - partial', 100),
+        time('B - slower', 1000),
+        time('B - fast', 3),
+        time('B - tiny', 3),
+        time('B - broken', 10),
+      ],
+      OPTIONS,
+    )).toBe(`<!-- performance-comparison -->
+
+# Benchmarks total results
+
+| Benchmark suite | Current: head | Base: base | Ratio |
+|-|-|-|-|
+| \`A\` | \`601\` ms | \`451\` ms | \`1.33\` |
+| \`B\` | \`3037\` ms | \`1006\` ms | \`3.02\` |
+
+\`A\` totals exclude queries that failed or are missing on either side: partial
+
+\`B\` totals exclude queries that failed or are missing on either side: broken
+
+:warning: Queries significantly slower in this pull request:
+- \`A\`: slower (\`2.51\`)
+- \`B\`: slower (\`3.00\`), fast (\`6.33\`)
+
+:rocket: Queries significantly faster in this pull request:
+- \`A\`: faster (\`0.40\`)
+
+:warning: Queries failing in this pull request, but not on the base:
+- \`A\`: partial
+- \`B\`: broken
+
+<details>
+<summary>Show detailed results</summary>
+
+| Benchmark suite | Current: head | Base: base | Ratio |
+|-|-|-|-|
+| \`A - slower\` | \`251\` ms | \`100\` ms | \`2.51\` :warning: |
+| \`A - faster\` | \`100\` ms | \`250\` ms | \`0.40\` :rocket: |
+| \`A - unchanged\` | \`250\` ms | \`101\` ms | \`2.48\` |
+| \`A - partial\` | \`1000\` ms (1 failed) | \`100\` ms | n/a |
+| \`B - slower\` | \`3000\` ms | \`1000\` ms | \`3.00\` :warning: |
+| \`B - fast\` | \`19\` ms | \`3\` ms | \`6.33\` :warning: |
+| \`B - tiny\` | \`18\` ms | \`3\` ms | \`6.00\` |
+| \`B - broken\` | failed | \`10\` ms | n/a |
+
+</details>
+
+Measured by [this CI run](https://ci/1).
+`);
+  });
+
   it('renders suites without base results, or without comparable queries', () => {
     expect(renderComparisonComment(
       [ time('A - q1', 10), time('A - q2', 0, [ true, true ]), time('B - q1', 20, [ true, false ]) ],
@@ -393,5 +470,151 @@ Measured by [this CI run](https://ci/1).
   it('omits ingestion results if none were measured', () => {
     expect(renderComparisonComment([ time('A - q1', 100) ], [ time('A - q1', 50) ], OPTIONS, { head: [], base: []}))
       .toBe(renderComparisonComment([ time('A - q1', 100) ], [ time('A - q1', 50) ], OPTIONS));
+  });
+
+  it('renders HTTP requests after the detailed results', () => {
+    const comment = renderComparisonComment(
+      [ time('A - q1', 100) ],
+      [ time('A - q1', 50) ],
+      OPTIONS,
+      { head: ingestion('A', 1000, 800, 400), base: ingestion('A', 1250, 1000, 500) },
+      { head: requests('A', { q1: [ 1000 ]}), base: requests('A', { q1: [ 500 ]}) },
+    );
+    expect(comment).toContain(`</details>
+
+# HTTP requests
+
+| Benchmark suite | Current: head | Base: base | Ratio |
+|-|-|-|-|
+| \`A\` | \`1,000\` | \`500\` | \`2.00\` |
+`);
+    expect(comment.indexOf('# HTTP requests')).toBeLessThan(comment.indexOf('# Ingestion time'));
+  });
+
+  it('omits HTTP requests if none were determined', () => {
+    expect(renderComparisonComment([ time('A - q1', 100) ], [ time('A - q1', 50) ], OPTIONS, undefined, {
+      head: [],
+      base: [],
+    })).toBe(renderComparisonComment([ time('A - q1', 100) ], [ time('A - q1', 50) ], OPTIONS));
+  });
+});
+
+describe('isMuchSlower', () => {
+  it('requires a time of at least 1.5 times the other plus 100 ms, or 3 times plus 10 ms', () => {
+    expect(isMuchSlower(250, 100)).toBe(true);
+    expect(isMuchSlower(249, 100)).toBe(false);
+    expect(isMuchSlower(19, 3)).toBe(true);
+    expect(isMuchSlower(18, 3)).toBe(false);
+    expect(isMuchSlower(10, 0)).toBe(true);
+    expect(isMuchSlower(9, 0)).toBe(false);
+    expect(isMuchSlower(190, 60)).toBe(true);
+    expect(isMuchSlower(189, 60)).toBe(false);
+    expect(isMuchSlower(15_100, 10_000)).toBe(true);
+    expect(isMuchSlower(15_099, 10_000)).toBe(false);
+    expect(isMuchSlower(100, 250)).toBe(false);
+  });
+});
+
+describe('isRequestsChange', () => {
+  it('requires both an absolute and a relative difference', () => {
+    expect(isRequestsChange(1050, 1000)).toBe(true);
+    expect(isRequestsChange(950, 1000)).toBe(true);
+    expect(isRequestsChange(1049, 1000)).toBe(false);
+    expect(isRequestsChange(10_400, 10_000)).toBe(false);
+    expect(isRequestsChange(100_000, 10_000)).toBe(true);
+    expect(isRequestsChange(49, 0)).toBe(false);
+    expect(isRequestsChange(50, 0)).toBe(true);
+  });
+});
+
+describe('renderRequestsTables', () => {
+  it('renders nothing without entries', () => {
+    expect(renderRequestsTables({ head: [], base: []}, OPTIONS)).toBe('');
+  });
+
+  it('renders totals and the queries that changed', () => {
+    expect(renderRequestsTables({
+      head: [
+        ...requests('A', { q1: [ 1000, 1000 ], q2: [ 120 ], q3: [ 2000 ], q4: [ 5 ]}),
+        ...requests('B', { q1: [ 10 ]}),
+      ],
+      base: [
+        ...requests('A', { q1: [ 900, 900 ], q2: [ 60 ], q3: [ 2010 ], q4: [ 0 ]}),
+        ...requests('B', { q1: [ 10 ]}),
+      ],
+    }, OPTIONS)).toBe(`
+
+# HTTP requests
+
+| Benchmark suite | Current: head | Base: base | Ratio |
+|-|-|-|-|
+| \`A\` | \`4,125\` | \`3,870\` | \`1.07\` |
+| \`B\` | \`10\` | \`10\` | \`1.00\` |
+
+<details>
+<summary>Show the 2 of 5 queries whose HTTP requests changed by at least 5% and 50 requests</summary>
+
+| Query | Current: head | Base: base | Ratio |
+|-|-|-|-|
+| \`A - q1\` | \`2,000\` | \`1,800\` | \`1.11\` |
+| \`A - q2\` | \`120\` | \`60\` | \`2.00\` |
+
+</details>`);
+  });
+
+  it('compares entries without failure details as succeeded', () => {
+    expect(renderRequestsTables({
+      head: [{ name: 'A - q1', unit: 'requests', value: 200 }],
+      base: [{ name: 'A - q1', unit: 'requests', value: 100 }],
+    }, OPTIONS)).toContain(`| \`A - q1\` | \`200\` | \`100\` | \`2.00\` |`);
+  });
+
+  it('renders that no query changed', () => {
+    expect(renderRequestsTables({
+      head: requests('A', { q1: [ 1000 ]}),
+      base: requests('A', { q1: [ 1010 ]}),
+    }, OPTIONS)).toBe(`
+
+# HTTP requests
+
+| Benchmark suite | Current: head | Base: base | Ratio |
+|-|-|-|-|
+| \`A\` | \`1,000\` | \`1,010\` | \`0.99\` |
+
+None of the 1 queries changed its HTTP requests by at least 5% and 50 requests.`);
+  });
+
+  it('excludes failed and missing queries from the totals and changes', () => {
+    expect(renderRequestsTables({
+      head: [
+        ...requests('A', { ok: [ 100 ], partial: [ 500, undefined ], broken: [ undefined ], new: [ 300 ]}),
+        ...requests('B', { q1: [ undefined, 10 ]}),
+        ...requests('C', { q1: [ 50 ], q2: [ undefined, 50 ]}),
+      ],
+      base: [
+        ...requests('A', { ok: [ 100 ], partial: [ 100, 100 ], broken: [ 1000 ], old: [ 300 ]}),
+        ...requests('B', { q1: [ 10, 10 ]}),
+        ...requests('D', { q1: [ 50 ]}),
+      ],
+    }, OPTIONS)).toBe(`
+
+# HTTP requests
+
+| Benchmark suite | Current: head | Base: base | Ratio |
+|-|-|-|-|
+| \`A\` | \`100\` | \`100\` | \`1.00\` |
+| \`B\` |  |  | n/a |
+| \`C\` | \`50\` |  |  |
+| \`D\` |  |  | n/a |
+
+\`A\` totals exclude queries that failed or are missing on either side: partial, broken, new, old
+
+\`B\` totals exclude queries that failed or are missing on either side: q1
+
+\`C\` totals exclude queries that failed or are missing on either side: q2
+
+\`D\` totals exclude queries that failed or are missing on either side: q1
+
+None of the 1 queries changed its HTTP requests by at least 5% and 50 requests.`);
   });
 });

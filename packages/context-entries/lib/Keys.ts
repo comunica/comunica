@@ -3,8 +3,11 @@ import type {
   AsyncExtensionFunctionCreator,
   Bindings,
   ExistenceResolver,
+  ExtensionAggregator,
+  ExtensionAggregatorCreator,
   FunctionArgumentsCache,
   IActionContext,
+  IAskBatchEntry,
   ICliArgsHandler,
   IDataDestination,
   IPhysicalQueryPlanLogger,
@@ -260,6 +263,27 @@ export const KeysInitQuery = {
     '@comunica/actor-init-query:extensionFunctionsAlwaysPushdown',
   ),
   /**
+   * @range {(aggregateNamedNode: RDF.NamedNode) => ExtensionAggregator | undefined}
+   * Synchronous extension aggregate creator for a given aggregate IRI, see ExtensionAggregatorCreator.
+   * Function calls with an IRI for which an extension aggregate is returned are evaluated as aggregates.
+   * It must be synchronous, as parsing and algebra translation look up synchronously whether a function call
+   * is an aggregate.
+   *
+   * The dictionary-based extensionAggregators context entry may be used instead, but not simultaneously.
+   */
+  extensionAggregatorCreator: new ActionContextKey<ExtensionAggregatorCreator>(
+    '@comunica/actor-init-query:extensionAggregatorCreator',
+  ),
+  /**
+   * Dictionary of extension aggregates.
+   * Key is the IRI of the aggregate, and value is the extension aggregate.
+   *
+   * The callback-based extensionAggregatorCreator context entry may be used instead, but not simultaneously.
+   */
+  extensionAggregators: new ActionContextKey<Record<string, ExtensionAggregator>>(
+    '@comunica/actor-init-query:extensionAggregators',
+  ),
+  /**
    * Dictionary of custom SERVICE executors.
    * Key is the IRI of the SERVICE target, and value is the executor implementation.
    * SERVICE clauses with such a target are evaluated by the executor, instead of by querying the target.
@@ -426,6 +450,10 @@ export const KeysQueryOperation = {
    */
   limitIndicator: new ActionContextKey<number>('@comunica/bus-query-operation:limitIndicator'),
   /**
+   * An indicator that an exact cardinality of the stream is needed, so sources should not skip determining it.
+   */
+  exactCardinalityIndicator: new ActionContextKey<boolean>('@comunica/bus-query-operation:exactCardinalityIndicator'),
+  /**
    * If the default graph should also contain the union of all named graphs.
    */
   unionDefaultGraph: new ActionContextKey<boolean>('@comunica/bus-query-operation:unionDefaultGraph'),
@@ -446,6 +474,10 @@ export const KeysQueryOperation = {
   sourceAsNamedGraph: new ActionContextKey<RDF.NamedNode>(
     '@comunica/bus-query-operation:sourceAsNamedGraph',
   ),
+  /**
+   * The entry for an ASK query in a batch of ASK queries to send together.
+   */
+  askBatchEntry: new ActionContextKey<IAskBatchEntry>('@comunica/bus-query-operation:askBatchEntry'),
 };
 
 export const KeysRdfParseJsonLd = {

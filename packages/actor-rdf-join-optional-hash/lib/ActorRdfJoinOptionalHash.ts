@@ -14,10 +14,10 @@ import type { BindingsStream, MetadataVariable } from '@comunica/types';
 import { bindingsToCompactString } from '@comunica/utils-bindings-factory';
 import type { IBindingsIndex } from '@comunica/utils-bindings-index';
 import { BindingsIndexDef, BindingsIndexUndef } from '@comunica/utils-bindings-index';
-import { ClosableTransformIterator } from '@comunica/utils-iterator';
+import { ClosableTransformIterator, FlatMappingIterator } from '@comunica/utils-iterator';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
-import { UnionIterator, ArrayIterator, MultiTransformIterator, BufferedIterator } from 'asynciterator';
+import { UnionIterator, MultiTransformIterator, BufferedIterator } from 'asynciterator';
 import { termToString } from 'rdf-string';
 
 /**
@@ -68,25 +68,16 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
             iterator.push(bindings);
           });
           buffer.bindingsStream.on('end', resolve);
-          buffer.bindingsStream.on('error', (error) => {
-            bindingsStream.emit('error', error);
-          });
         });
 
         // Start our left-hand iterator and try to join with the index
-        return new MultiTransformIterator(
-          output.bindingsStream,
-          {
-            multiTransform: (bindings: RDF.Bindings): AsyncIterator<RDF.Bindings> => new ArrayIterator<RDF.Bindings>(
-              index.get(bindings).flat()
-                .map(indexBindings => ActorRdfJoin.joinBindings(bindings, indexBindings))
-                .filter(b => b !== null),
-              { autoStart: false },
-            ),
-            optional: true,
-            autoStart: false,
-          },
-        );
+        return new FlatMappingIterator(output.bindingsStream, (bindings) => {
+          const joined = index.get(bindings).flat()
+            .map(indexBindings => ActorRdfJoin.joinBindings(bindings, indexBindings))
+            .filter(b => b !== null);
+          // Keep left bindings without a join, as required by OPTIONAL
+          return joined.length > 0 ? joined : [ bindings ];
+        });
       }, {
         autoStart: false,
         onClose() {
@@ -114,9 +105,6 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
             iterator.close();
           }
           indexActive = false;
-        });
-        buffer.bindingsStream.on('error', (error) => {
-          bindingsStream.emit('error', error);
         });
 
         // Start our left-hand iterator and try to join with the index
@@ -154,6 +142,7 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
         },
       });
     }
+    buffer.bindingsStream.on('error', error => bindingsStream.emit('error', error));
 
     return {
       result: {
@@ -190,8 +179,9 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
       iterations,
       persistedItems: metadatas[0].cardinality.value,
       blockingItems: this.blocking ? metadatas[0].cardinality.value : 0,
-      requestTime: requestInitialTimes[0] + metadatas[0].cardinality.value * requestItemTimes[0] +
-        requestInitialTimes[1] + metadatas[1].cardinality.value * requestItemTimes[1],
+      requestTime: requestInitialTimes[0] +
+        ActorRdfJoin.getRequestItemsTime(metadatas[0].cardinality.value, requestItemTimes[0]) +
+        requestInitialTimes[1] + ActorRdfJoin.getRequestItemsTime(metadatas[1].cardinality.value, requestItemTimes[1]),
     }, sideData);
   }
 }

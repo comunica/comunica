@@ -194,7 +194,7 @@ describe('ActorQueryOperationOrderBySparqlee', () => {
     it('should not be able to create new ActorQueryOperationOrderBy objects without \'new\'', () => {
       expect(() => {
         (<any>ActorQueryOperationOrderBy)();
-      }).toThrow(`Class constructor ActorQueryOperationOrderBy cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

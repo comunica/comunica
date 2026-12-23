@@ -130,8 +130,8 @@ export class ActorRdfJoinMerge extends ActorRdfJoin<IActorRdfJoinMergeTestSideDa
       iterations,
       persistedItems: cardinalitySmall / Math.max(1, cardinalityBig),
       blockingItems: 0,
-      requestTime: requestInitialTimes[0] + cardinalityBig * requestItemTimes[0] +
-        requestInitialTimes[1] + cardinalitySmall * requestItemTimes[1],
+      requestTime: requestInitialTimes[0] + ActorRdfJoin.getRequestItemsTime(cardinalityBig, requestItemTimes[0]) +
+        requestInitialTimes[1] + ActorRdfJoin.getRequestItemsTime(cardinalitySmall, requestItemTimes[1]),
     }, { ...sideData, metadatas, entriesSorted, mergeKey });
   }
 }

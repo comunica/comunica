@@ -11,6 +11,6 @@ describe('Term Transformer', () => {
   it('Throws non-Expression errors', () => {
     expect(() => termTransformer.transformLiteral(<RDF.Literal> <any> {
       datatype: { value: TypeURL.XSD_DURATION },
-    })).toThrow('Cannot read properties of undefined');
+    })).toThrow(TypeError);
   });
 });

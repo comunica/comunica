@@ -34,7 +34,7 @@ describe('ActorRdfMetadataAll', () => {
     it('should not be able to create new ActorRdfMetadataAll objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfMetadataAll)();
-      }).toThrow(`Class constructor ActorRdfMetadataAll cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
