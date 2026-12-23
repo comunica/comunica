@@ -1353,14 +1353,16 @@ IQueryOperationResultBindings
         },
       );
 
-      it('throws when an unknown bind order is passed', async() => {
-        await expect(
-          async() => await (<any> ActorRdfJoinMultiBind).createBindStream('unknown').catch((error: any) => {
-            throw new Error(error);
-          }),
-        )
-          .rejects
-          .toThrow(`Received request for unknown bind order: unknown`);
+      it('throws when an unknown bind order is passed', () => {
+        expect(() => ActorRdfJoinMultiBind.createBindStream(
+          <any> 'unknown',
+          new ArrayIterator<Bindings>([], { autoStart: false }),
+          [],
+          jest.fn(),
+          false,
+          FACTORY,
+          BF,
+        )).toThrow(`Received request for unknown bind order: unknown`);
       });
     });
 

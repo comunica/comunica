@@ -169,6 +169,45 @@ describe('ActorAbstractPath', () => {
       });
     });
 
+    describe('getPathMetadata', () => {
+      it('sets the variables of the path, estimates the cardinality, and drops the order', () => {
+        const path = AF.createPath(
+          DF.variable('x'),
+          AF.createOneOrMorePath(AF.createLink(DF.namedNode('p'))),
+          DF.variable('x'),
+          DF.variable('g'),
+        );
+        expect(actor.getPathMetadata(path, <any> {
+          cardinality: { type: 'exact', value: 3 },
+          variables: [{ variable: DF.variable('b'), canBeUndef: false }],
+          termOrder: [{ term: DF.variable('b'), direction: 'asc' }],
+          canSeek: true,
+        })).toEqual({
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [
+            { variable: DF.variable('x'), canBeUndef: false },
+            { variable: DF.variable('g'), canBeUndef: false },
+          ],
+        });
+      });
+
+      it('keeps the order on the given terms', () => {
+        const [ x, y, g ] = [ 'x', 'y', 'g' ].map(name => DF.variable(name));
+        const order = [ g, x, y ].map(term => ({ term, direction: 'asc' }));
+        const path = AF.createPath(x, AF.createOneOrMorePath(AF.createLink(DF.namedNode('p'))), y, g);
+        expect(actor.getPathMetadata(path, <any> {
+          cardinality: { type: 'estimate', value: 3 },
+          order,
+          termOrder: order,
+          canSeek: true,
+        }, [ x, g ])).toEqual({
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [ x, y, g ].map(variable => ({ variable, canBeUndef: false })),
+          termOrder: order.slice(0, 2),
+        });
+      });
+    });
+
     describe('runOperationTripleTermPatterns', () => {
       const context = new ActionContext();
       const predicate = AF.createOneOrMorePath(AF.createLink(DF.namedNode('p')));
@@ -186,9 +225,11 @@ describe('ActorAbstractPath', () => {
             bindingsStream: new ArrayIterator(subResults.map(entries => BF.bindings(entries
               .map(([ name, term ]) => [ DF.variable(name), term ]))), { autoStart: false }),
             metadata: async() => ({
-              cardinality: { value: subResults.length },
+              cardinality: { type: 'exact', value: subResults.length },
               variables: Object.keys(Object.fromEntries(subResults.flat()))
                 .map(name => ({ variable: DF.variable(name), canBeUndef: false })),
+              termOrder: subResults[0].map(([ name ]) => ({ term: DF.variable(name), direction: 'asc' })),
+              canSeek: true,
             }),
           })),
         };
@@ -237,12 +278,14 @@ describe('ActorAbstractPath', () => {
           operation: AF.createPath(DF.variable('s'), predicate, DF.variable('tto'), DF.namedNode('g')),
         });
         await expect(output.metadata()).resolves.toEqual({
-          cardinality: { value: 3 },
+          cardinality: { type: 'estimate', value: 3 },
           variables: [
             { variable: DF.variable('s'), canBeUndef: false },
             { variable: DF.variable('x'), canBeUndef: false },
             { variable: DF.variable('y'), canBeUndef: false },
           ],
+          // Not on the internal variable of the triple term
+          termOrder: [{ term: DF.variable('s'), direction: 'asc' }],
         });
         await expect(output.bindingsStream).toEqualBindingsStream([
           BF.bindings([
@@ -278,7 +321,7 @@ describe('ActorAbstractPath', () => {
           operation: AF.createPath(DF.variable('tts'), predicate, DF.variable('x')),
         });
         await expect(output.metadata()).resolves.toEqual({
-          cardinality: { value: 2 },
+          cardinality: { type: 'estimate', value: 2 },
           variables: [
             { variable: DF.variable('x'), canBeUndef: false },
             { variable: DF.variable('y'), canBeUndef: false },
@@ -343,11 +386,11 @@ describe('ActorAbstractPath', () => {
           operation: AF.createPath(DF.variable('ttsb'), predicate, DF.variable('ttob'), DF.variable('tts')),
         });
         await expect(output.metadata()).resolves.toEqual({
-          cardinality: { value: 3 },
+          cardinality: { type: 'estimate', value: 3 },
           variables: [
-            { variable: DF.variable('tts'), canBeUndef: false },
             { variable: DF.variable('x'), canBeUndef: false },
             { variable: DF.variable('tto'), canBeUndef: false },
+            { variable: DF.variable('tts'), canBeUndef: false },
           ],
         });
         await expect(output.bindingsStream).toEqualBindingsStream([
