@@ -8,8 +8,8 @@ import type { TestResult, IActorTest } from '@comunica/core';
 import { passTestVoid, failTest } from '@comunica/core';
 import { algebraUtils } from '@comunica/utils-algebra';
 import { toAst } from '@traqula/algebra-sparql-1-2';
-import type { Algebra as TraqualAlgebra } from '@traqula/algebra-transformations-1-2';
-import { traqulaIndentation } from '@traqula/core';
+import type * as TraqulaAlgebra from '@traqula/algebra-types-sparql/sparql-1-2';
+import { traqulaIndentation } from '@traqula/core-ast';
 import { Generator } from '@traqula/generator-sparql-1-2';
 
 /**
@@ -30,9 +30,9 @@ export class ActorQuerySerializeSparql extends ActorQuerySerialize {
   }
 
   public async run(action: IActionQuerySerialize): Promise<IActorQuerySerializeOutput> {
-    // This query source handles the Known Algebra from @comunica/utils-algebra.
+    // This query source handles the Known Algebra from @comunica/types.
     // Traverses operation with our transformer -> does not step into metadata, supporting cyclic references.
-    const ast = toAst(<TraqualAlgebra.Operation> action.operation, {
+    const ast = toAst(<TraqulaAlgebra.Operation> action.operation, {
       algebraTransformer: algebraUtils.transformer,
     });
     const query = this.generator.generate(ast, {
