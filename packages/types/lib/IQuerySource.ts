@@ -3,6 +3,7 @@ import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import type { Bindings, BindingsStream } from './Bindings';
 import type { IActionContext } from './IActionContext';
+import type { IJoinFilter } from './IJoinEntry';
 import type { ILink } from './ILink';
 import type { MetadataBindings } from './IMetadata';
 
@@ -122,6 +123,19 @@ export interface IQuerySource {
     operation: Algebra.Operation,
     context: IActionContext,
   ) => Bindings[] | undefined;
+
+  /**
+   * Called before a join looks up operations in this source for each binding of its first entry.
+   *
+   * This is optional, and only meant for sources that load data asynchronously,
+   * so that these can load the data for many lookups in advance.
+   *
+   * @param {Algebra.Operation[]} operations The operations, in the order in which they are looked up.
+   * @param {IJoinFilter[]} filters Filters over the results of the join,
+   *                                which are applied as soon as all of their variables are bound.
+   * @param {IActionContext} context The query context.
+   */
+  prepareLookups?: (operations: Algebra.Operation[], filters: IJoinFilter[], context: IActionContext) => void;
 
   /**
    * If this source may currently return blank nodes.

@@ -435,6 +435,49 @@ describe('ActorRdfJoinMultiIndexNestedLoop', () => {
         .toHaveBeenCalledWith(expect.anything(), context.merge(new ActionContext({ x: 'y' })));
     });
 
+    it('should tell the source which lookups will be done', async() => {
+      const prepareLookups = jest.fn();
+      Object.assign(source.source, { prepareLookups });
+      const entries = reviewEntries();
+      const join = AF.createJoin(entries.map(({ operation }) => operation));
+      const filter: IJoinFilter = { join, variables: [ DF.variable('name') ], test: () => true };
+      const other: IJoinFilter = { ...filter, join: AF.createJoin([]) };
+      const action: IActionRdfJoin = {
+        type: 'inner',
+        entries,
+        context: context.set(KeysQueryOperation.joinFilters, [ filter, other ]),
+      };
+      const sideData = (await actor.test(action)).getSideData();
+      const result = await actor.run(action, sideData);
+      await expect(result.bindingsStream.toArray()).resolves.toHaveLength(1);
+
+      expect(prepareLookups).toHaveBeenCalledTimes(1);
+      expect(prepareLookups).toHaveBeenCalledWith(
+        sideData.order.map(index => entries[index].operation),
+        [ filter ],
+        action.context,
+      );
+    });
+
+    it('should not tell a source about lookups if others are done as well', async() => {
+      const prepareLookups = jest.fn();
+      Object.assign(source.source, { prepareLookups });
+      const other: IQuerySourceWrapper = { source: new QuerySourceRdfJs(store, DF, BF) };
+      const entries = [
+        entry(pattern('?review', 'ex:reviewer', '?reviewer'), metadata(2, [ 'review', 'reviewer' ])),
+        entry(pattern('?review', 'ex:reviewFor', 'ex:product'), metadata(2, [ 'review' ])),
+        entry(pattern('?reviewer', 'ex:name', '?name', other), metadata(1, [ 'reviewer', 'name' ])),
+      ];
+      const action: IActionRdfJoin = { type: 'inner', entries, context };
+      const result = await actor.run(action, {
+        ...(await actor.test(action)).getSideData(),
+        first: 0,
+        order: [ 1, 2 ],
+      });
+      await expect(result.bindingsStream.toArray()).resolves.toHaveLength(1);
+      expect(prepareLookups).not.toHaveBeenCalled();
+    });
+
     it('should cap the cardinality by its own estimate', async() => {
       const entries = reviewEntries();
       const action: IActionRdfJoin = { type: 'inner', entries, context };

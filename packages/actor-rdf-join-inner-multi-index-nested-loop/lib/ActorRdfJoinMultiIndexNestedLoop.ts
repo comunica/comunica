@@ -75,6 +75,16 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
       };
     });
 
+    // Sources only know the bindings after each lookup if they do all of them
+    const [{ source, context }] = lookups;
+    if (lookups.every(lookup => lookup.source === source)) {
+      source.prepareLookups?.(
+        lookups.map(({ operation }) => operation),
+        ActorRdfJoinMultiIndexNestedLoop.getJoinFilters(action),
+        context,
+      );
+    }
+
     // Only create BF when absolutely required.
     const bindingsFactory = IndexNestedLoopIterator.needsBindingsFactory(lookups) ?
       await BindingsFactory.create(this.mediatorMergeBindingsContext, action.context, dataFactory) :

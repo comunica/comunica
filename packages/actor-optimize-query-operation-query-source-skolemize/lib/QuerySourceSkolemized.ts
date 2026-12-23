@@ -5,6 +5,7 @@ import type {
   ComunicaDataFactory,
   FragmentSelectorShape,
   IActionContext,
+  IJoinFilter,
   IQueryBindingsOptions,
   IQuerySource,
   QuerySourceReference,
@@ -106,6 +107,18 @@ export class QuerySourceSkolemized implements IQuerySource {
     }
     return this.innerSource.queryBindingsSynchronous(operationMapped, context)
       ?.map(bindings => skolemizeBindings(dataFactory, bindings, this.sourceId));
+  }
+
+  public prepareLookups(operations: Algebra.Operation[], filters: IJoinFilter[], context: IActionContext): void {
+    if (this.innerSource.prepareLookups) {
+      const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
+      const operationsMapped = operations
+        .map(operation => deskolemizeOperation(dataFactory, operation, this.sourceId));
+      // Nothing is looked up after an operation that has terms of other sources
+      if (operationsMapped.every(operation => operation !== undefined)) {
+        this.innerSource.prepareLookups(operationsMapped, filters, context);
+      }
+    }
   }
 
   public queryBoolean(operation: Algebra.Ask, context: IActionContext): Promise<boolean> {

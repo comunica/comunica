@@ -222,6 +222,41 @@ describe('QuerySourceSkolemized', () => {
     });
   });
 
+  describe('prepareLookups', () => {
+    const context = new ActionContext({ [KeysInitQuery.dataFactory.name]: DF });
+    const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'));
+
+    it('should ignore inner sources that do not prepare lookups', () => {
+      expect(() => source.prepareLookups([ pattern ], [], context)).not.toThrow();
+    });
+
+    it('should deskolemize the operations', () => {
+      const prepareLookups = jest.fn();
+      Object.assign(sourceInner, { prepareLookups });
+      const filters = [{ join: AF.createJoin([]), variables: [ DF.variable('o') ], test: () => true }];
+      source.prepareLookups([ pattern, AF.createPattern(
+        DF.variable('s'),
+        DF.namedNode('p'),
+        new BlankNodeScoped('bc_0_a1', DF.namedNode('urn:comunica_skolem:source_0:a1')),
+      ) ], filters, context);
+      expect(prepareLookups).toHaveBeenCalledWith([
+        pattern,
+        AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.blankNode('a1')),
+      ], filters, context);
+    });
+
+    it('should ignore operations that are not in scope', () => {
+      const prepareLookups = jest.fn();
+      Object.assign(sourceInner, { prepareLookups });
+      source.prepareLookups([ pattern, AF.createPattern(
+        DF.variable('s'),
+        DF.namedNode('p'),
+        new BlankNodeScoped('bc_0_a1', DF.namedNode('urn:comunica_skolem:source_1:a1')),
+      ) ], [], context);
+      expect(prepareLookups).not.toHaveBeenCalled();
+    });
+  });
+
   describe('canContainBlankNodes', () => {
     it('should be true for inner sources that do not tell', () => {
       expect(source.canContainBlankNodes()).toBe(true);
