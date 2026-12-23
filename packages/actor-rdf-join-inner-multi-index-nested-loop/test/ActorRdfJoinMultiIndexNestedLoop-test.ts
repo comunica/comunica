@@ -469,11 +469,12 @@ describe('ActorRdfJoinMultiIndexNestedLoop', () => {
         entry(pattern('?reviewer', 'ex:name', '?name', other), metadata(1, [ 'reviewer', 'name' ])),
       ];
       const action: IActionRdfJoin = { type: 'inner', entries, context };
-      const result = await actor.run(action, {
+      const sideData: IActorRdfJoinMultiIndexNestedLoopTestSideData = {
         ...(await actor.test(action)).getSideData(),
         first: 0,
         order: [ 1, 2 ],
-      });
+      };
+      const result = await actor.run(action, sideData);
       await expect(result.bindingsStream.toArray()).resolves.toHaveLength(1);
       expect(prepareLookups).not.toHaveBeenCalled();
     });
