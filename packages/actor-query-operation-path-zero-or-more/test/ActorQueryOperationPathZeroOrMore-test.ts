@@ -100,6 +100,8 @@ describe('ActorQueryOperationPathZeroOrMore', () => {
           metadata: () => Promise.resolve({
             cardinality: { type: 'estimate', value: distinct ? 1 : 3 },
             variables: vars.map(variable => ({ variable, canBeUndef: false })),
+            // Paths may not take over this order
+            ...!distinct && { termOrder: [{ term: vars[0], direction: 'asc' }], canSeek: true },
           }),
           operated: arg,
           type: 'bindings',
@@ -584,7 +586,7 @@ describe('ActorQueryOperationPathZeroOrMore', () => {
       ), context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 2 },
+        cardinality: { type: 'estimate', value: 2 },
         variables: [
           { variable: DF.variable('s'), canBeUndef: false },
           { variable: DF.variable('x'), canBeUndef: false },
