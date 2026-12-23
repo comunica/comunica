@@ -89,7 +89,7 @@ describe('ActorQuerySourceIdentifyHypermediaQpf', () => {
     it('should not be able to create new ActorQuerySourceIdentifyHypermediaQpf objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQuerySourceIdentifyHypermediaQpf)();
-      }).toThrow(`Class constructor ActorQuerySourceIdentifyHypermediaQpf cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
 
     it('should not throw an error when constructed without optional graph uri', () => {

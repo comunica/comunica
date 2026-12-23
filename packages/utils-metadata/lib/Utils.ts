@@ -1,4 +1,4 @@
-import type { BindingsStream, IMetadata, MetadataBindings, MetadataQuads } from '@comunica/types';
+import type { BindingsStream, IMetadata, MetadataBindings, MetadataQuads, TermsOrder } from '@comunica/types';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 
@@ -72,4 +72,72 @@ export function cachifyMetadata<M extends IMetadata<T>, T extends RDF.Variable |
     }
     return lastReturn;
   };
+}
+
+/**
+ * Call the given function once the metadata of the given iterator is requested for the first time.
+ * This allows metadata that is expensive to obtain, such as a cardinality that requires a COUNT query,
+ * to only be determined when it is needed.
+ * @param iterator An iterator.
+ * @param onRequest The function to call, once.
+ */
+export function onFirstMetadataRequest(iterator: AsyncIterator<any>, onRequest: () => void): void {
+  const getProperty = iterator.getProperty.bind(iterator);
+  let requested = false;
+  iterator.getProperty = <P>(propertyName: string, callback?: (value: P) => void): P | undefined => {
+    if (!requested && propertyName === 'metadata') {
+      requested = true;
+      onRequest();
+    }
+    return getProperty(propertyName, callback);
+  };
+}
+
+/**
+ * Set the type of the cardinality of the given metadata.
+ * Exact cardinalities of zero always always remains exact,
+ * even if it is set to estimate, as emptiness is guaranteed.
+ * @param metadata The metadata.
+ * @param type The type of cardinality.
+ * @return The metadata with a cardinality of the given type.
+ */
+export function setCardinalityType<M extends { cardinality: RDF.QueryResultCardinality }>(
+  metadata: M,
+  type: RDF.QueryResultCardinality['type'],
+): M {
+  if (metadata.cardinality.type === type) {
+    return metadata;
+  }
+  if (type === 'estimate' && metadata.cardinality.value === 0) {
+    return metadata;
+  }
+  return { ...metadata, cardinality: { ...metadata.cardinality, type }};
+}
+
+/**
+ * Withdraw all claims about the order of a stream, and with it the ability to skip within that order.
+ * @param metadata The metadata.
+ * @return The metadata without order entries.
+ */
+export function dropOrder<M extends IMetadata<any>>(
+  metadata: M,
+): M & Record<'order' | 'availableOrders' | 'termOrder' | 'canSeek', undefined> {
+  return { ...metadata, order: undefined, availableOrders: undefined, termOrder: undefined, canSeek: undefined };
+}
+
+/**
+ * Determine the part of a term order that still holds when only the order on the given terms is kept.
+ * @param termOrder The term order.
+ * @param terms The terms to keep.
+ * @return The longest prefix of the term order that only contains the given terms, or undefined if it is empty.
+ */
+export function projectTermOrder(
+  termOrder: TermsOrder<RDF.Variable> | undefined,
+  terms: RDF.Term[],
+): TermsOrder<RDF.Variable> | undefined {
+  const end = termOrder?.findIndex(entry => !terms.some(term => term.equals(entry.term)));
+  if (end === 0) {
+    return undefined;
+  }
+  return end === -1 ? termOrder : termOrder?.slice(0, end);
 }

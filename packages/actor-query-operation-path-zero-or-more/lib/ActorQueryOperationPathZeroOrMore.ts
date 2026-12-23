@@ -7,7 +7,6 @@ import type {
   IQueryOperationResult,
   IActionContext,
   ComunicaDataFactory,
-  MetadataVariable,
 } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
@@ -30,6 +29,12 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
     const algebraFactory = new AlgebraFactory(dataFactory);
     const bindingsFactory = await BindingsFactory.create(this.mediatorMergeBindingsContext, context, dataFactory);
+
+    const tripleTermPatterns = await this
+      .runOperationTripleTermPatterns(operation, context, algebraFactory, bindingsFactory);
+    if (tripleTermPatterns) {
+      return tripleTermPatterns;
+    }
 
     const distinct = await this.isPathArbitraryLengthDistinct(algebraFactory, context, operation);
     if (distinct.operation) {
@@ -97,14 +102,10 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
           autoStart: false,
         },
       );
-      const variables: MetadataVariable[] = (operation.graph.termType === 'Variable' ?
-          [ subjectVar, operation.object, operation.graph ] :
-          [ subjectVar, operation.object ])
-        .map(variable => ({ variable, canBeUndef: false }));
       return {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => ({ ...await results.metadata(), variables }),
+        metadata: async() => this.getPathMetadata(operation, await results.metadata()),
       };
     }
     if (!sVar && !oVar) {
@@ -130,11 +131,7 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
       return {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => ({
-          ...await starEval.metadata(),
-          variables: (operation.graph.termType === 'Variable' ? [ operation.graph ] : [])
-            .map(variable => ({ variable, canBeUndef: false })),
-        }),
+        metadata: async() => this.getPathMetadata(operation, await starEval.metadata()),
       };
     }
     // If (sVar || oVar)
@@ -151,12 +148,10 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
       algebraFactory,
       bindingsFactory,
     );
-    const variables = (operation.graph.termType === 'Variable' ? [ value, operation.graph ] : [ value ])
-      .map(variable => ({ variable, canBeUndef: false }));
     return {
       type: 'bindings',
       bindingsStream: starEval.bindingsStream,
-      metadata: async() => ({ ...await starEval.metadata(), variables }),
+      metadata: async() => this.getPathMetadata(operation, await starEval.metadata()),
     };
   }
 }

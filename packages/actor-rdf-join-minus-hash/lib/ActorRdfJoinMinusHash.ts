@@ -15,6 +15,7 @@ import { bindingsToCompactString } from '@comunica/utils-bindings-factory';
 import type { IBindingsIndex } from '@comunica/utils-bindings-index';
 import { BindingsIndexDef, BindingsIndexUndef } from '@comunica/utils-bindings-index';
 import { ClosableTransformIterator } from '@comunica/utils-iterator';
+import { setCardinalityType } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
 import { termToString } from 'rdf-string';
 
@@ -68,7 +69,6 @@ export class ActorRdfJoinMinusHash extends ActorRdfJoin {
       await new Promise((resolve) => {
         buffer.bindingsStream.on('data', bindings => index.put(bindings, true));
         buffer.bindingsStream.on('end', resolve);
-        buffer.bindingsStream.on('error', error => bindingsStream.emit('error', error));
       });
 
       // From the left-hand iterator filter out all entries of the index
@@ -80,12 +80,13 @@ export class ActorRdfJoinMinusHash extends ActorRdfJoin {
         output.bindingsStream.destroy();
       },
     });
+    buffer.bindingsStream.on('error', error => bindingsStream.emit('error', error));
 
     return {
       result: {
         type: 'bindings',
         bindingsStream,
-        metadata: output.metadata,
+        metadata: async() => setCardinalityType(await output.metadata(), 'estimate'),
       },
     };
   }
@@ -106,8 +107,9 @@ export class ActorRdfJoinMinusHash extends ActorRdfJoin {
       iterations,
       persistedItems: metadatas[0].cardinality.value,
       blockingItems: metadatas[0].cardinality.value,
-      requestTime: requestInitialTimes[0] + metadatas[0].cardinality.value * requestItemTimes[0] +
-        requestInitialTimes[1] + metadatas[1].cardinality.value * requestItemTimes[1],
+      requestTime: requestInitialTimes[0] +
+        ActorRdfJoin.getRequestItemsTime(metadatas[0].cardinality.value, requestItemTimes[0]) +
+        requestInitialTimes[1] + ActorRdfJoin.getRequestItemsTime(metadatas[1].cardinality.value, requestItemTimes[1]),
     }, sideData);
   }
 }

@@ -12,7 +12,7 @@ import type {
 } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import { seekBindingsStream } from '@comunica/utils-iterator';
-import { MetadataValidationState } from '@comunica/utils-metadata';
+import { dropOrder, MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator, BufferedIteratorOptions } from 'asynciterator';
 import { BufferedIterator } from 'asynciterator';
@@ -99,10 +99,10 @@ export abstract class LinkedRdfSourcesAsyncRdfIterator extends BufferedIterator<
                 this.accumulateMetadata(sourceState.metadata, metadata)
                   .then(async(accumulatedMetadata) => {
                     // Also merge fields that were not explicitly accumulated
-                    const returnMetadata = { ...sourceState.metadata, ...metadata, ...accumulatedMetadata };
+                    let returnMetadata = { ...sourceState.metadata, ...metadata, ...accumulatedMetadata };
                     // Probing for links is only worth its cost when there is an order at stake.
                     if (isOrdered(returnMetadata) && await this.hasSourceLinksCached(sourceState, returnMetadata)) {
-                      dropOrder(returnMetadata);
+                      returnMetadata = dropOrder(returnMetadata);
                     }
                     resolve(returnMetadata);
                   })
@@ -316,10 +316,8 @@ export abstract class LinkedRdfSourcesAsyncRdfIterator extends BufferedIterator<
                   }
 
                   if (ordered) {
-                    if (this.sourcesStarted > 1 || !linkQueue.isEmpty()) {
-                      dropOrder(returnMetadata);
-                    }
-                    this.emitMetadata(returnMetadata);
+                    const singleSource = this.sourcesStarted <= 1 && linkQueue.isEmpty();
+                    this.emitMetadata(singleSource ? returnMetadata : dropOrder(returnMetadata));
                   }
 
                   receivedMetadata = true;
@@ -423,16 +421,6 @@ export abstract class LinkedRdfSourcesAsyncRdfIterator extends BufferedIterator<
  */
 function isOrdered(metadata: MetadataBindings): boolean {
   return Boolean(metadata.order ?? metadata.termOrder ?? metadata.availableOrders);
-}
-
-/**
- * Withdraw a claim about the order of the bindings, and with it the ability to skip within that order.
- */
-function dropOrder(metadata: MetadataBindings): void {
-  metadata.order = undefined;
-  metadata.termOrder = undefined;
-  metadata.availableOrders = undefined;
-  metadata.canSeek = undefined;
 }
 
 /**

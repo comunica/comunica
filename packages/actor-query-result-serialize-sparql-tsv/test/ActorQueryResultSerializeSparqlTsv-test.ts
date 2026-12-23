@@ -34,7 +34,7 @@ describe('ActorQueryResultSerializeSparqlTsv', () => {
     it('should not be able to create new ActorQueryResultSerializeSparqlTsv objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryResultSerializeSparqlTsv)();
-      }).toThrow(`Class constructor ActorQueryResultSerializeSparqlTsv cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

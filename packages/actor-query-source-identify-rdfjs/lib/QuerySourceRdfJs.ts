@@ -12,8 +12,9 @@ import type {
   MetadataVariable,
   QuerySourceReference,
 } from '@comunica/types';
-import { Algebra, AlgebraFactory, isKnownOperation, TypesComunica } from '@comunica/utils-algebra';
+import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, TypesComunica } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { termsToCompactString } from '@comunica/utils-bindings-factory';
 import { SeekableMappingIterator } from '@comunica/utils-iterator';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
@@ -328,9 +329,9 @@ export class QuerySourceRdfJs implements IQuerySource {
   protected toUnionDefaultGraph(operation: Algebra.Pattern, unionDefaultGraph: boolean): Algebra.Pattern {
     if (unionDefaultGraph && operation.graph.termType === 'DefaultGraph') {
       const { subject, predicate, object } = operation;
-      return Object.assign(
+      return algebraUtils.copyMetadata(
         this.algebraFactory.createPattern(subject, predicate, object, this.dummyDefaultGraph),
-        { metadata: operation.metadata },
+        operation,
       );
     }
     return operation;
@@ -477,34 +478,7 @@ export class QuerySourceRdfJs implements IQuerySource {
    * @param terms The quad pattern terms, where undefined represents a wildcard.
    */
   public static getCardinalityCacheKey(...terms: (RDF.Term | undefined)[]): string | undefined {
-    let key = '';
-    for (const term of terms) {
-      if (!term) {
-        key += '?|';
-        continue;
-      }
-      switch (term.termType) {
-        case 'NamedNode':
-          key += `n${term.value}|`;
-          break;
-        case 'BlankNode':
-          key += `b${term.value}|`;
-          break;
-        case 'Literal':
-          key += `l${term.language}^${term.datatype.value}^${term.value}|`;
-          break;
-        case 'DefaultGraph':
-          key += 'd|';
-          break;
-        case 'Variable':
-          key += `v${term.value}|`;
-          break;
-        default:
-          // Quoted triples are matched structurally, so patterns containing them are never cached.
-          return undefined;
-      }
-    }
-    return key;
+    return terms.some(term => term?.termType === 'Quad') ? undefined : termsToCompactString(terms);
   }
 
   protected async setMetadata(
@@ -562,7 +536,13 @@ export class QuerySourceRdfJs implements IQuerySource {
 
         (<RDF.Stream>matches).on('error', reject);
         (<RDF.Stream>matches).on('end', () => resolve(i));
-        (<RDF.Stream>matches).on('data', () => i++);
+        (<RDF.Stream>matches).on('data', () => {
+          i++;
+          if (it.destroyed) {
+            (<any> matches).destroy?.();
+            resolve(i);
+          }
+        });
       });
     }
 

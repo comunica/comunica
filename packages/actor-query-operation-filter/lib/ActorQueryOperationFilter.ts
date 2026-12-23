@@ -4,11 +4,24 @@ import { ActorQueryOperationTypedMediated } from '@comunica/bus-query-operation'
 import { KeysQueryOperation } from '@comunica/context-entries';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
-import type { Bindings, BindingsStream, IActionContext, IJoinFilter, IQueryOperationResult } from '@comunica/types';
+import type {
+  Bindings,
+  BindingsStream,
+  IActionContext,
+  IJoinFilter,
+  IQueryOperationResult,
+  MetadataBindings,
+} from '@comunica/types';
 import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
 import { bindingsToString } from '@comunica/utils-bindings-factory';
 import { isExpressionError } from '@comunica/utils-expression-evaluator';
-import { getExpressionVariables, getSafeBindings, validateQueryOutput } from '@comunica/utils-query-operation';
+import { setCardinalityType } from '@comunica/utils-metadata';
+import {
+  getExpressionBoundVariables,
+  getExpressionVariables,
+  getSafeBindings,
+  validateQueryOutput,
+} from '@comunica/utils-query-operation';
 
 /**
  * A comunica Filter Sparqlee Query Operation Actor.
@@ -63,6 +76,18 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
       }
     };
 
+    const boundVariables = getExpressionBoundVariables(operation.expression);
+    const metadata = async(): Promise<MetadataBindings> => {
+      const metadataInput = setCardinalityType(await output.metadata(), 'estimate');
+      return {
+        ...metadataInput,
+        variables: metadataInput.variables.map(variable => ({
+          ...variable,
+          canBeUndef: variable.canBeUndef && !boundVariables.some(bound => bound.equals(variable.variable)),
+        })),
+      };
+    };
+
     // Expressions of which all functions are synchronous are evaluated without promises per bindings
     const { evaluateAsEBVSynchronously } = evaluator;
     if (evaluateAsEBVSynchronously) {
@@ -74,7 +99,7 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
           return false;
         }
       });
-      return { type: 'bindings', bindingsStream, metadata: output.metadata };
+      return { type: 'bindings', bindingsStream, metadata };
     }
 
     const transform = async(item: Bindings, next: any, push: (bindings: Bindings) => void): Promise<void> => {
@@ -91,7 +116,11 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
 
     // eslint-disable-next-line ts/no-misused-promises
     const bindingsStream = output.bindingsStream.transform<Bindings>({ transform, autoStart: false });
-    return { type: 'bindings', bindingsStream, metadata: output.metadata };
+    return {
+      type: 'bindings',
+      bindingsStream,
+      metadata,
+    };
   }
 
   /**
