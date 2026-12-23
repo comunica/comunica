@@ -1,4 +1,5 @@
 import { DataFactory } from 'rdf-data-factory';
+import { termsToUniqueKey } from 'rdf-string';
 import { bindingsToCompactString, bindingsToString, termsToCompactString } from '../lib';
 import { BindingsFactory } from '../lib/BindingsFactory';
 
@@ -36,8 +37,9 @@ describe('bindingsToString', () => {
 });
 
 describe('termsToCompactString', () => {
-  it('should prefix each term with its type initial and length, using a dash for missing terms', () => {
-    expect(termsToCompactString([ DF.namedNode('ex:a'), undefined, DF.literal('a b') ])).toBe('N4:ex:a-L5:"a b"');
+  it('should create the unique key of the terms', () => {
+    const terms = [ DF.namedNode('ex:a'), undefined, DF.literal('a b') ];
+    expect(termsToCompactString(terms)).toBe(termsToUniqueKey(terms));
   });
 
   it('should distinguish terms of different types with the same string', () => {
