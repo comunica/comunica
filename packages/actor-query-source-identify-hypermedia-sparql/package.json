@@ -54,7 +54,7 @@
     "@comunica/utils-metadata": "^5.6.1",
     "@comunica/utils-query-operation": "^5.6.1",
     "@rdfjs/types": "*",
-    "@traqula/parser-sparql-1-2": "^1.7.0",
+    "@traqula/parser-sparql-1-2": "^1.8.0",
     "asynciterator": "^3.12.0",
     "fetch-sparql-endpoint": "^7.4.1",
     "lru-cache": "^11.2.2",
