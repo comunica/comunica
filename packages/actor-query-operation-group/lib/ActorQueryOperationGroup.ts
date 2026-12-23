@@ -15,6 +15,7 @@ import type {
 import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { ClosableTransformIterator } from '@comunica/utils-iterator';
+import { dropOrder } from '@comunica/utils-metadata';
 import { getGroupOutputCardinality, getSafeBindings } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { ArrayIterator } from 'asynciterator';
@@ -95,11 +96,9 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
           { autoStart: false },
         ),
         metadata: async() => ({
-          ...metadataInner,
+          ...dropOrder(metadataInner),
           cardinality: { type: 'exact', value: 1 },
           variables: aggregateVariables,
-          termOrder: undefined,
-          canSeek: undefined,
         }),
       };
     }
@@ -145,7 +144,7 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
     return {
       type: 'bindings',
       bindingsStream,
-      // Groups are not emitted in the term order of the input, and aggregates may reuse its variable names
+      // Groups are not emitted in the order of the input, and aggregates may reuse its variable names
       metadata: async() => {
         const inputMetadata = await output.metadata();
         // Grouping variables keep the undef-ness of the input.
@@ -158,11 +157,9 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
           ...aggregateVariables,
         ];
         return {
-          ...inputMetadata,
+          ...dropOrder(inputMetadata),
           cardinality: getGroupOutputCardinality(operation, inputMetadata.cardinality),
           variables,
-          termOrder: undefined,
-          canSeek: undefined,
         };
       },
     };

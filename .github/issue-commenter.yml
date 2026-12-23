@@ -2,7 +2,7 @@ labels:
   - name: bug 🐛
     labeled:
       issue:
-        body: Thanks for reporting!
+        body: Thanks for reporting! A (human) maintainer will look at this issue soon.
   - name: feature ➕
     labeled:
       issue:
@@ -10,7 +10,7 @@ labels:
   - name: performance 🐌
     labeled:
       issue:
-        body: Thanks for reporting!
+        body: Thanks for reporting! A (human) maintainer will look at this issue soon.
   - name: question ❓
     labeled:
       issue:
