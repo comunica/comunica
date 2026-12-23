@@ -49,6 +49,6 @@
     "@comunica/utils-bindings-index": "^5.6.1",
     "@comunica/utils-iterator": "^5.6.1",
     "asyncjoin": "^2.1.0",
-    "rdf-string": "^2.0.1"
+    "rdf-string": "^2.1.0"
   }
 }

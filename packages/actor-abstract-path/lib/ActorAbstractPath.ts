@@ -17,7 +17,6 @@ import type {
 import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { termsToCompactString } from '@comunica/utils-bindings-factory';
 import { ClosableIterator } from '@comunica/utils-iterator';
 import { dropOrder, projectTermOrder, setCardinalityType } from '@comunica/utils-metadata';
 import {
@@ -34,6 +33,7 @@ import {
   TransformIterator,
   EmptyIterator,
 } from 'asynciterator';
+import { termsToUniqueKey, termToUniqueKey } from 'rdf-string';
 import { matchPatternMappings, someTermsNested } from 'rdf-terms';
 import { PathVariableObjectIterator } from './PathVariableObjectIterator';
 import { PathWalker } from './PathWalker';
@@ -338,7 +338,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     it: BufferedIterator<RDF.Term>,
     counter: any,
   ): Promise<IPathResultStream['metadata'] | undefined> {
-    const termString = termsToCompactString([ object ]);
+    const termString = termToUniqueKey(object);
     if (termHashes[termString] || it.done) {
       return;
     }
@@ -459,7 +459,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     algebraFactory: AlgebraFactory,
     bindingsFactory: BindingsFactory,
   ): Promise<void> {
-    const termString = termsToCompactString([ objectVal, graph ]);
+    const termString = termsToUniqueKey([ objectVal, graph ]);
 
     // If this combination of subject and object already done, or the output is closed, return nothing
     if (termHashesCurrentSubject[termString] || it.done) {

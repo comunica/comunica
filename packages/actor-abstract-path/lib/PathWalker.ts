@@ -1,11 +1,11 @@
 import type { MediatorQueryOperation } from '@comunica/bus-query-operation';
 import type { BindingsStream, IActionContext } from '@comunica/types';
 import type { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
-import { termsToCompactString } from '@comunica/utils-bindings-factory';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { BufferedIterator, EmptyIterator } from 'asynciterator';
+import { termsToUniqueKey } from 'rdf-string';
 
 /**
  * A term in a graph over which a path is walked.
@@ -99,7 +99,7 @@ export class PathWalker {
   }
 
   private getNode(term: RDF.Term, graph: RDF.Term): IPathNode {
-    const key = termsToCompactString([ term, graph ]);
+    const key = termsToUniqueKey([ term, graph ]);
     let node = this.nodes.get(key);
     if (!node) {
       node = { term, graph };
