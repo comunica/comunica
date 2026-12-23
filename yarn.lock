@@ -4026,17 +4026,17 @@ async@^3.2.3:
   resolved "https://registry.npmjs.org/async/-/async-3.2.5.tgz"
   integrity sha512-baNZyqaaLhyLVKm/DlvdW051MSgO6b8eVfIezl9E5PqWxFgzLm/wQntEW4zOytVburDEr0JlALEpdOFwvErLsg==
 
-asynciterator@^3.12.0, asynciterator@^3.9.0:
-  version "3.12.0"
-  resolved "https://registry.yarnpkg.com/asynciterator/-/asynciterator-3.12.0.tgz#8af80f29af7cda2098fa0e0324832fa06df6d50a"
-  integrity sha512-QfKPwpHbE97I1J8SOhnESg2BDyDcXxZTRpSV6SBUEOKhGhD80zAGjbur4TO4j+oe7vKINKruz/5621cpWAjraw==
+asynciterator@^3.12.0, asynciterator@^3.12.3, asynciterator@^3.9.0:
+  version "3.12.3"
+  resolved "https://registry.yarnpkg.com/asynciterator/-/asynciterator-3.12.3.tgz#318a55f2ee4f0884981d0a567371bd43b83caa5c"
+  integrity sha512-5gZLyRc3DoWNAkaOvMdMD7aBBrW0om9btSbO60AuKLYvxm7OUOxKvkrICZ3oMrMo5j/ZE0lHNbk4OhwvskqmIQ==
   dependencies:
     tiny-set-immediate "^1.0.2"
 
-asyncjoin@^2.1.0:
-  version "2.1.0"
-  resolved "https://registry.yarnpkg.com/asyncjoin/-/asyncjoin-2.1.0.tgz#8028dcd05ac407f43504a950cae589bc17d06a8c"
-  integrity sha512-TwkB8k5pEGfTZNnmgglEj8zN1zIEhb4u3D1N5EPcI9khm6CMJ3SXAjl7OnEDPPFNjSKDvjToU0/UgRcIkHS9wA==
+asyncjoin@^2.1.1:
+  version "2.1.1"
+  resolved "https://registry.yarnpkg.com/asyncjoin/-/asyncjoin-2.1.1.tgz#b290af4bb6f62b641e67e32c4d9a6d9b443053d6"
+  integrity sha512-qwUj+uZdsEXeqY1uHXVIRwrgEDMVq1VGWm3rFZxv6OfsKJogYG0LMOfd/B5dFJmyeAJoiE6YWbFWU1HSiORv7g==
   dependencies:
     asynciterator "^3.9.0"
 
