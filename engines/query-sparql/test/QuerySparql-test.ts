@@ -4743,6 +4743,29 @@ CONSTRUCT {
       expect(matchDistinctTermsSpy).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+      [ 'a repeated variable', '?s ?p ?s', [ 'ex:a' ]],
+      [ 'a graph variable', 'GRAPH ?g { ?s ?p ?o }', [ 'ex:c' ]],
+      [ 'a triple term with variables', '?s ?p <<( ?a ?b ?c )>>', [ 'ex:b' ]],
+    ])('should not ignore %s in SELECT DISTINCT over a single triple pattern', async(_, pattern, expected) => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:a')));
+      store.addQuad(DF.quad(
+        DF.namedNode('ex:b'),
+        DF.namedNode('ex:p'),
+        DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:b')),
+      ));
+      store.addQuad(DF.quad(
+        DF.namedNode('ex:c'),
+        DF.namedNode('ex:p'),
+        DF.namedNode('ex:a'),
+        DF.namedNode('ex:g'),
+      ));
+      const bindings = await (await engine
+        .queryBindings(`SELECT DISTINCT ?s { ${pattern} }`, { sources: [ store ]})).toArray();
+      expect(bindings.map(entry => entry.get('s')!.value)).toEqual(expected);
+    });
+
     it('should not optimize SELECT DISTINCT with multiple sources', async() => {
       const store1 = RdfStore.createDefault();
       store1.addQuad(DF.quad(DF.namedNode('ex:s1'), DF.namedNode('ex:p1'), DF.namedNode('ex:o1')));
