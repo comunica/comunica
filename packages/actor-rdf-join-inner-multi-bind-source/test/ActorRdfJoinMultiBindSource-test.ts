@@ -753,6 +753,15 @@ describe('ActorRdfJoinMultiBindSource', () => {
       });
     });
 
+    describe('getKey', () => {
+      it('distinguishes quoted triples with the same string', () => {
+        const [ s, p ] = [ DF.namedNode('s'), DF.namedNode('p') ];
+        const keys = [ DF.quad(s, p, DF.variable('o')), DF.quad(s, p, DF.namedNode('?o')) ]
+          .map(a => ActorRdfJoinMultiBindSource.getKey(BF.fromRecord({ a }), [ DF.variable('a') ]));
+        expect(keys[0]).not.toEqual(keys[1]);
+      });
+    });
+
     describe('createBlocks', () => {
       const metadata: any = {
         variables: [

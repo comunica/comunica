@@ -5,7 +5,7 @@ import { getSafeBindings } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { BufferedIterator } from 'asynciterator';
-import { termToString } from 'rdf-string';
+import { termToUniqueKey } from 'rdf-string';
 
 /**
  * An iterator that implements the multi-length property path operation (* and +)
@@ -57,7 +57,7 @@ export class PathVariableObjectIterator extends BufferedIterator<RDF.Term> {
     let termString;
     if (pushAsResult) {
       // Don't push if this subject was already found
-      termString = termToString(item);
+      termString = termToUniqueKey(item);
       if (this.termHashes.has(termString)) {
         return false;
       }
