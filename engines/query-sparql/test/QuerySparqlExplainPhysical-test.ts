@@ -160,14 +160,12 @@ sources:
     it('explains a property path', async() => {
       await expect(explainPhysical(`${PREFIXES}SELECT * WHERE { ?s foaf:knows+ ?o }`)).resolves.toBe(`project (o,s) cardEst:~5 cardReal:10 timeSelf:Xms timeLife:Xms
   path cardEst:~5 cardReal:10 timeSelf:Xms timeLife:Xms
-    distinct cardEst:~5 cardReal:10 timeSelf:Xms timeLife:Xms
-      path cardEst:~5 cardReal:13 timeSelf:Xms timeLife:Xms
-        distinct cardEst:~5 cardReal:5 timeSelf:Xms timeLife:Xms
-          path cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
-            pattern (?s http://xmlns.com/foaf/0.1/knows ?o) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
-        alp
-          path cardEst:2 cardReal:2 timeSelf:Xms timeLife:Xms compacted-occurrences:4 cardRealSum:4 timeSelfSum:Xms timeLifeSum:Xms
-            pattern (http://example.org/alice http://xmlns.com/foaf/0.1/knows ?b) src:0 cardEst:2 cardReal:2 timeSelf:Xms timeLife:Xms
+    distinct cardEst:~5 cardReal:5 timeSelf:Xms timeLife:Xms
+      path cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
+        pattern (?s http://xmlns.com/foaf/0.1/knows ?o) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
+    alp
+      path cardEst:2 cardReal:2 timeSelf:Xms timeLife:Xms compacted-occurrences:4 cardRealSum:4 timeSelfSum:Xms timeLifeSum:Xms
+        pattern (http://example.org/alice http://xmlns.com/foaf/0.1/knows ?b) src:0 cardEst:2 cardReal:2 timeSelf:Xms timeLife:Xms
 
 sources:
   0: QuerySourceRdfJs(N3Store)(SkolemID:0)`);

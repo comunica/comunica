@@ -500,4 +500,44 @@ describe('ActorAbstractPath', () => {
       expect(steps).toHaveLength(1);
     });
   });
+
+  describe('getSubjectAndObjectBindingsPredicateStar', () => {
+    it('finds the subject and object bindings while reusing steps between subjects', async() => {
+      const edges: Record<string, string[]> = { a: [ 'c' ], b: [ 'c' ], c: [ 'd' ], d: [ 'c' ]};
+      const mediate = jest.fn(async({ operation }: any) => ({
+        type: 'bindings',
+        bindingsStream: new ArrayIterator(edges[operation.subject.value]
+          .map(value => BF.bindings([[ operation.object, DF.namedNode(value) ]])), { autoStart: false }),
+      }));
+      const actorEdges: ActorAbstractPath = new (<any> ActorAbstractPath)({
+        bus: new Bus({ name: 'bus' }),
+        name: 'actor',
+        mediatorQueryOperation: { mediate },
+      });
+      const termHashes = {};
+      for (const subject of [ 'a', 'b' ]) {
+        const it = new BufferedIterator<any>();
+        await actorEdges.getSubjectAndObjectBindingsPredicateStar(
+          DF.variable('s'),
+          DF.variable('o'),
+          DF.namedNode(subject),
+          DF.namedNode(subject),
+          AF.createLink(DF.namedNode('p')),
+          DF.defaultGraph(),
+          new ActionContext(),
+          termHashes,
+          {},
+          it,
+          { count: 0 },
+          AF,
+          BF,
+        );
+        await expect(it).toEqualBindingsStream([ subject, 'c', 'd' ].map(object => BF.bindings([
+          [ DF.variable('s'), DF.namedNode(subject) ],
+          [ DF.variable('o'), DF.namedNode(object) ],
+        ])));
+      }
+      expect(mediate).toHaveBeenCalledTimes(4);
+    });
+  });
 });

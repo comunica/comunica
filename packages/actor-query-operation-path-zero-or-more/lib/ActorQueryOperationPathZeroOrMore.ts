@@ -1,7 +1,7 @@
 import { ActorAbstractPath } from '@comunica/actor-abstract-path';
 import type { MediatorMergeBindingsContext } from '@comunica/bus-merge-bindings-context';
 import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-operation';
-import { KeysInitQuery } from '@comunica/context-entries';
+import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import type {
   Bindings,
   IQueryOperationResult,
@@ -10,9 +10,7 @@ import type {
 } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { groupRepeatedSubOperations } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import { MultiTransformIterator, TransformIterator, BufferedIterator } from 'asynciterator';
 
 /**
  * A comunica Path ZeroOrMore Query Operation Actor.
@@ -36,12 +34,16 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
       return tripleTermPatterns;
     }
 
-    const distinct = await this.isPathArbitraryLengthDistinct(algebraFactory, context, operation);
-    if (distinct.operation) {
-      return distinct.operation;
+    if (ActorAbstractPath.hasDistinctVariables(operation)) {
+      // Walking from all subjects already produces distinct results
+      context = context.set(KeysQueryOperation.isPathArbitraryLengthDistinctKey, false);
+    } else {
+      const distinct = await this.isPathArbitraryLengthDistinct(algebraFactory, context, operation);
+      if (distinct.operation) {
+        return distinct.operation;
+      }
+      context = distinct.context;
     }
-
-    context = distinct.context;
 
     const predicate = <Algebra.ZeroOrMorePath> operation.predicate;
     const sources = this.getPathSources(predicate);
@@ -52,59 +54,19 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
     if (operation.subject.termType === 'Variable' && operation.object.termType === 'Variable') {
       // Both subject and object are variables
       const results = await this.getNodes(operation, context, algebraFactory, sources);
-      const subjectVar = operation.subject;
-      const objectVar = operation.object;
-
-      const termHashes = {};
-      // The path is walked by evaluating one sub-path per reached term,
-      // so group those evaluations in the physical query plan
-      const alpContext = groupRepeatedSubOperations(context, 'alp', this.name);
-
-      const bindingsStream: MultiTransformIterator<Bindings, Bindings> = new MultiTransformIterator(
-        results.bindingsStream,
-        {
-          multiTransform: (bindings: Bindings) => {
-            const subject: RDF.Term = bindings.get(subjectVar)!;
-            const graph: RDF.Term = operation.graph.termType === 'Variable' ?
-              bindings.get(operation.graph)! :
-              operation.graph;
-            return new TransformIterator<Bindings>(
-              async() => {
-                // Set up an iterator to which getSubjectAndObjectBindingsPredicateStar will push solutions
-                const it = new BufferedIterator<Bindings>();
-                const counter = { count: 0 };
-                await this.getSubjectAndObjectBindingsPredicateStar(
-                  subjectVar,
-                  objectVar,
-                  subject,
-                  subject,
-                  predicate.path,
-                  graph,
-                  alpContext,
-                  termHashes,
-                  {},
-                  it,
-                  counter,
-                  algebraFactory,
-                  bindingsFactory,
-                );
-                return it.map<Bindings>((item) => {
-                  // If the graph was a variable, fill in it's binding (we got it from the ?s ?p ?o binding)
-                  if (operation.graph.termType === 'Variable') {
-                    item = item.set(operation.graph, graph);
-                  }
-                  return item;
-                });
-              },
-              { autoStart: false, maxBufferSize: 128 },
-            );
-          },
-          autoStart: false,
-        },
-      );
       return {
         type: 'bindings',
-        bindingsStream,
+        // If both variables are equal, no path has to be walked, as every node can be reached from itself
+        bindingsStream: ActorAbstractPath.hasDistinctVariables(operation) ?
+          this.walkFromAllSubjects(
+            operation,
+            predicate.path,
+            results.bindingsStream,
+            context,
+            algebraFactory,
+            bindingsFactory,
+          ) :
+          results.bindingsStream,
         metadata: async() => this.getPathMetadata(operation, await results.metadata()),
       };
     }
