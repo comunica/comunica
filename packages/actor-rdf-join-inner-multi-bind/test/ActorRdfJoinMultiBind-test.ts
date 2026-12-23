@@ -1079,12 +1079,62 @@ IQueryOperationResultBindings
           { metadatas: [ metadata(2, 'a'), metadata(3, 'a'), metadata(201, 'b') ]},
         )).resolves.toPassTest({
           // 2 bindings, each adding 1 row for the entry sharing a, and a sub-plan over both remaining entries,
-          // which reads the entry sharing no variable in full
+          // which evaluates the entry that is not connected to a in full
           iterations: 2 * ((1 + (201 * (0.8 * 0.1))) + ((100 * 2 * 2) + 201)),
           persistedItems: 0,
           blockingItems: 0,
           requestTime: 0,
         });
+      });
+
+      it('should not charge entries in full that are connected to the first entry through another entry', async() => {
+        const metadata = (cardinality: number, ...variables: string[]): MetadataBindings => ({
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: cardinality },
+          pageSize: 100,
+          requestTime: 0,
+          variables: variables.map(variable => ({ variable: DF.variable(variable), canBeUndef: false })),
+        });
+        await expect(actor.getJoinCoefficients(
+          {
+            type: 'inner',
+            entries: [
+              { output: <any>{}, operation: FACTORY.createNop() },
+              { output: <any>{}, operation: FACTORY.createNop() },
+              { output: <any>{}, operation: FACTORY.createNop() },
+            ],
+            context: new ActionContext(),
+          },
+          { metadatas: [ metadata(2, 'a'), metadata(3, 'a', 'b'), metadata(201, 'b') ]},
+        )).resolves.toPassTest({
+          // As above, but the entry sharing no variable with the first is looked up through the entry sharing a
+          iterations: 2 * ((1 + (201 * (0.8 * 0.1))) + (100 * 2 * 2)),
+          persistedItems: 0,
+          blockingItems: 0,
+          requestTime: 0,
+        });
+      });
+    });
+
+    describe('estimateUnrestrictedGroupsCost', () => {
+      const metadata = (cardinality: number, ...variables: string[]): MetadataBindings => ({
+        state: new MetadataValidationState(),
+        cardinality: { type: 'estimate', value: cardinality },
+        variables: variables.map(variable => ({ variable: DF.variable(variable), canBeUndef: false })),
+      });
+
+      it('should not charge entries that are connected to the first entry, also through other entries', () => {
+        expect(ActorRdfJoinMultiBind.estimateUnrestrictedGroupsCost(
+          metadata(2, 'a'),
+          [ metadata(300, 'b', 'c'), metadata(100, 'a', 'b'), metadata(400, 'c') ],
+        )).toBe(0);
+      });
+
+      it('should charge the smallest entry of each group that is not connected to the first entry', () => {
+        expect(ActorRdfJoinMultiBind.estimateUnrestrictedGroupsCost(
+          metadata(2, 'a'),
+          [ metadata(500, 'b', 'c'), metadata(7, 'c'), metadata(3, 'a'), metadata(40, 'd'), metadata(9000, 'd', 'e') ],
+        )).toBe(7 + 40);
       });
     });
 

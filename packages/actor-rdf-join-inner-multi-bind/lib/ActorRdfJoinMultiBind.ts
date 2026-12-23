@@ -18,6 +18,7 @@ import type {
   ComunicaDataFactory,
   IJoinEntryWithMetadata,
   IQueryOperationResultBindings,
+  MetadataBindings,
 } from '@comunica/types';
 import { AlgebraFactory, Algebra, algebraUtils, inScopeVariables } from '@comunica/utils-algebra';
 import { BindingsFactory, bindingsToString } from '@comunica/utils-bindings-factory';
@@ -407,6 +408,48 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
       .some(variable => variableNames.includes(variable.value) && !inputVariableNames.has(variable.value));
   }
 
+  /**
+   * Estimate the cost of the groups of remaining entries that the bindings of the first entry do not restrict.
+   * A group consists of entries that are connected by shared variables, but not to a variable of the first entry,
+   * not even through other entries. Each run of the bound remaining entries evaluates such a group as a whole,
+   * which starts from its smallest entry, as the other entries of the group can then be looked up.
+   * Entries that are connected to the first entry are looked up with bound variables instead.
+   * @param first The metadata of the first entry.
+   * @param remaining The metadata of the remaining entries.
+   */
+  public static estimateUnrestrictedGroupsCost(first: MetadataBindings, remaining: MetadataBindings[]): number {
+    const connect = (variables: Set<string>, done: boolean[]): number => {
+      let smallest = Number.POSITIVE_INFINITY;
+      let grown = true;
+      while (grown) {
+        grown = false;
+        for (const [ i, metadata ] of remaining.entries()) {
+          if (!done[i] && metadata.variables.some(variable => variables.has(variable.variable.value))) {
+            done[i] = true;
+            grown = true;
+            smallest = Math.min(smallest, metadata.cardinality.value);
+            for (const variable of metadata.variables) {
+              variables.add(variable.variable.value);
+            }
+          }
+        }
+      }
+      return smallest;
+    };
+
+    const done = remaining.map(() => false);
+    connect(new Set(first.variables.map(variable => variable.variable.value)), done);
+    let cost = 0;
+    for (const [ i, metadata ] of remaining.entries()) {
+      if (!done[i]) {
+        done[i] = true;
+        const smallest = connect(new Set(metadata.variables.map(variable => variable.variable.value)), done);
+        cost += Math.min(metadata.cardinality.value, smallest);
+      }
+    }
+    return cost;
+  }
+
   public async getJoinCoefficients(
     action: IActionRdfJoin,
     sideData: IActorRdfJoinTestSideData,
@@ -503,12 +546,9 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
         remainingEntries.every(entry => entry.operation.type === Algebra.Types.PATTERN) ?
         this.lookupCost * remainingEntries.length :
         this.subQueryCost * remainingEntries.length * (1 + entriesWithoutSharedVariable);
-      // Entries sharing no variable with the first are not restricted by its bindings, so each run reads them fully
-      for (const entry of remainingEntries) {
-        if (ActorRdfJoin.getSharedVariableJoinCardinality([ metadatas[0], entry.metadata ]) === undefined) {
-          subPlanCost += entry.metadata.cardinality.value;
-        }
-      }
+      // Groups of entries that its bindings do not restrict are evaluated in full by each run
+      subPlanCost += ActorRdfJoinMultiBind
+        .estimateUnrestrictedGroupsCost(metadatas[0], remainingEntries.map(entry => entry.metadata));
     }
 
     return passTestWithSideData({
