@@ -1,8 +1,8 @@
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { wrap } from 'asynciterator';
-import { RdfStore } from 'rdf-stores';
 import { termToString } from 'rdf-string';
+import { QuadIndex } from './QuadIndex';
 
 /**
  * An RDF/JS store of which quads can be counted, read, added and removed synchronously,
@@ -40,8 +40,8 @@ export type StoreChange =
  */
 export class RdfJsStoreView {
   private readonly store: ISynchronousStore;
-  private added = RdfStore.createDefault();
-  private removed = RdfStore.createDefault();
+  private added = new QuadIndex();
+  private removed = new QuadIndex();
   private allCleared = false;
   private readonly clearedGraphs = new Map<string, RDF.Term>();
 
@@ -155,8 +155,8 @@ export class RdfJsStoreView {
     if (graphs === 'ALL') {
       this.allCleared = true;
       this.clearedGraphs.clear();
-      this.added = RdfStore.createDefault();
-      this.removed = RdfStore.createDefault();
+      this.added = new QuadIndex();
+      this.removed = new QuadIndex();
       return;
     }
     let cleared: RDF.Term[];
