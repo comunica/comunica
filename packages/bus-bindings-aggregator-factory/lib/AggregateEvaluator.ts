@@ -22,6 +22,13 @@ export abstract class AggregateEvaluator {
   protected readonly superTypeProvider: ISuperTypeProvider;
   protected readonly termTransformer: Eval.TermTransformer;
 
+  /**
+   * Like `putBindings`, but without promises.
+   * This is only present if the expression can be evaluated synchronously.
+   * Classes that override `putBindings` must also override this.
+   */
+  public readonly putBindingsSynchronously?: (bindings: RDF.Bindings) => void;
+
   protected constructor(
     protected readonly evaluator: IExpressionEvaluator,
     protected readonly distinct: boolean,
@@ -32,6 +39,19 @@ export abstract class AggregateEvaluator {
     this.termTransformer = new Eval.TermTransformer(this.superTypeProvider);
 
     this.variableValues = new BigSet();
+
+    const { evaluateSynchronously } = evaluator;
+    if (evaluateSynchronously) {
+      this.putBindingsSynchronously = (bindings) => {
+        if (!this.errorOccurred) {
+          try {
+            this.putEvaluatedTerm(evaluateSynchronously(bindings));
+          } catch (error: unknown) {
+            this.handleEvaluationError(error);
+          }
+        }
+      };
+    }
   }
 
   protected abstract putTerm(term: RDF.Term): void;
@@ -70,17 +90,29 @@ export abstract class AggregateEvaluator {
         return;
       }
 
-      // Handle DISTINCT before putting the term
-      if (!this.distinct || !this.variableValues.has(RdfString.termToString(term))) {
-        this.putTerm(term);
-        if (this.distinct) {
-          this.variableValues.add(RdfString.termToString(term));
-        }
-      }
+      this.putEvaluatedTerm(term);
     } catch (error: unknown) {
-      if (!this.isSkippableEvaluationError(error)) {
-        this.safeThrow(error);
+      this.handleEvaluationError(error);
+    }
+  }
+
+  private putEvaluatedTerm(term: RDF.Term): void {
+    // Handle DISTINCT before putting the term
+    if (this.distinct) {
+      const termString = RdfString.termToString(term);
+      if (this.variableValues.has(termString)) {
+        return;
       }
+      this.putTerm(term);
+      this.variableValues.add(termString);
+    } else {
+      this.putTerm(term);
+    }
+  }
+
+  private handleEvaluationError(error: unknown): void {
+    if (!this.isSkippableEvaluationError(error)) {
+      this.safeThrow(error);
     }
   }
 

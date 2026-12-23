@@ -114,6 +114,12 @@ export interface IExpressionEvaluator extends IInternalEvaluator {
   evaluateAsEBV: (mapping: RDF.Bindings) => Promise<boolean>;
 
   evaluateAsEvaluatorExpression: (mapping: RDF.Bindings) => Promise<TermExpression>;
+  /**
+   * Evaluates the provided bindings like `evaluate`, but without promises.
+   * This is only present if the expression can be evaluated synchronously.
+   * @param mapping the RDF bindings to evaluate against.
+   */
+  evaluateSynchronously?: (mapping: RDF.Bindings) => RDF.Term;
 }
 
 /**
@@ -138,6 +144,13 @@ export interface IBindingsAggregator {
    * @param bindings the bindings to put.
    */
   putBindings: (bindings: RDF.Bindings) => Promise<void>;
+
+  /**
+   * Registers bindings to the aggregator like `putBindings`, but without promises.
+   * This is only present if the aggregator can register bindings synchronously.
+   * @param bindings the bindings to put.
+   */
+  putBindingsSynchronously?: (bindings: RDF.Bindings) => void;
 
   /**
    * Request the result term of aggregating the bindings you have put in the aggregator.

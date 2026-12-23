@@ -19,13 +19,17 @@ export class WildcardCountAggregator extends AggregateEvaluator implements IBind
   }
 
   public override async putBindings(bindings: RDF.Bindings): Promise<void> {
+    this.putBindingsSynchronously(bindings);
+  }
+
+  public override readonly putBindingsSynchronously = (bindings: RDF.Bindings): void => {
     if (!this.handleDistinct(bindings)) {
       if (this.state === undefined) {
         this.state = 0;
       }
       this.state += 1;
     }
-  }
+  };
 
   public override emptyValueTerm(): RDF.Term {
     return typedLiteral('0', TypeURL.XSD_INTEGER);
