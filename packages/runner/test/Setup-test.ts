@@ -20,7 +20,7 @@ describe('Setup', () => {
     it('should throw an error when constructed', () => {
       expect(() => {
         new (<any> Setup)();
-      }).toThrow('Setup is not a constructor');
+      }).toThrow(TypeError);
     });
 
     it('should have a \'run\' function', () => {

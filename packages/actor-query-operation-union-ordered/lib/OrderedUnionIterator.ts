@@ -102,7 +102,7 @@ export class OrderedUnionIterator extends AsyncIterator<Bindings> implements ISe
     if (pending) {
       this.readable = false;
     } else {
-      this._end();
+      this.close();
     }
     return null;
   }
@@ -128,7 +128,7 @@ export class OrderedUnionIterator extends AsyncIterator<Bindings> implements ISe
       }
     }
     if (min < 0) {
-      this._end();
+      this.close();
       return null;
     }
     const item = <Bindings> this.heads[min];

@@ -1,6 +1,220 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+<a name="v5.6.1"></a>
+## [v5.6.1](https://github.com/comunica/comunica/compare/v5.6.0...v5.6.1) - 2026-12-19
+
+### Changed
+* [Avoid an iterator per binding in CONSTRUCT and DELETE/INSERT with FlatMappingIterator (#2133)](https://github.com/comunica/comunica/commit/7d23e1f0b9998937e4edcb9499a9b35c44bde852)
+* [Bump Traqula to 1.6.0 (#2137)](https://github.com/comunica/comunica/commit/29b12ebbb3bce4dd8db649a55364fc2e6aec20c4)
+* [Avoid an iterator per binding in the blocking hash joins with FlatMappingIterator (#2138)](https://github.com/comunica/comunica/commit/d29801d0ba80ac6de62a19d7dbb127f9feede0b4)
+
+### Fixed
+* [Fix broken backwards-compatibility on the SPARQL source actor (#2148)](https://github.com/comunica/comunica/commit/92fd6e100855b86d24cf8a3fd37350e9ca66e4bf)
+* [Make STR maintain the original lexical form of date, time and duration literals (#2141)](https://github.com/comunica/comunica/commit/08f869e93ea42b85cb7f347fdba6f777009427f3)
+
+<a name="v5.6.0"></a>
+## [v5.6.0](https://github.com/comunica/comunica/compare/v5.5.1...v5.6.0) - 2026-12-11
+
+### Added
+* [Build standalone executables of the engine CLIs with Bun AOT (#2125)](https://github.com/comunica/comunica/commit/be0fbe238f583fb092d2f56fe9d3a88e5599a75a)
+* [Add Filter Equality Join optimize actor (#2002)](https://github.com/comunica/comunica/commit/a9f666437ff6e4dabf675deae5596da1942f2cb0)
+* [Add an optional bound join that sends optional bindings in blocks to sources (#1988)](https://github.com/comunica/comunica/commit/f691861630363a0affb95d993d0a4385a2a73e0d)
+* [Expose Cache-Control header on service descriptions (#1994)](https://github.com/comunica/comunica/commit/6ea48f4b425051c50c5f6324c90f3cda33121a19)
+
+### Changed
+* Improve federation performance
+  * [Improve join selectivity accuracy by counting per-source copies of a pattern once (#2106)](https://github.com/comunica/comunica/commit/95c4dd5d7610b355d523f3a9c99bea8947761514)
+  * [Reuse identical in-progress COUNT queries to endpoints (#2113)](https://github.com/comunica/comunica/commit/961fbafc9543a11352de206f67accd57dfc6ae1d)
+  * [Reuse identical in-progress bound operations in bind joins (#2112)](https://github.com/comunica/comunica/commit/9853e2980a43ffa7b5aaa963ea4f0608ffea5e83)
+  * [Reuse results of identical bound operations in bind joins (#1983)](https://github.com/comunica/comunica/commit/5061287d94370a842718cd5872a4e90a9f516cf7)
+  * [Also allow bind joins into local FILTERs directly over a source (#2097)](https://github.com/comunica/comunica/commit/7bbf178e641f1f43491790610135d7398f4c35eb)
+  * [Count grouped and distinct subqueries over SPARQL endpoints instead of estimating (#2095)](https://github.com/comunica/comunica/commit/bf60707ee7622975c47b8c7861beeba677f7cc56)
+  * [Also allow query delegation to VoID-exposing endpoints (#2093)](https://github.com/comunica/comunica/commit/ec821369d82b9b662755700f316549ed729dc0a6)
+  * [Avoid COUNT queries for all-variable patterns to SPARQL endpoints (#2096)](https://github.com/comunica/comunica/commit/3367395340a48e1b9484a66c8c4e42faaba51e37)
+  * [Fix optional bind-source join not handling OPTIONAL over multiple sources (#2041)](https://github.com/comunica/comunica/commit/152995c9c059161da241cd4d9da7186980129c67)
+  * [Add a join entry sort actor for sources without cardinalities (#2008)](https://github.com/comunica/comunica/commit/4d37252bcaac7f9fd3fa67dc4e0ee3382773773a)
+  * [Batch ASK queries to endpoints using EXISTS (#2010)](https://github.com/comunica/comunica/commit/c9f011568886f4a6c29bd7e13b5c4ac84d207478)
+  * [Allow bind joins to reorder entries containing undefs (#2080)](https://github.com/comunica/comunica/commit/a7e0294857d366df7feb05ef88dfd25ce7e6a24a)
+  * [Report VoID cardinalities as exact when possible (#2017)](https://github.com/comunica/comunica/commit/24f3b4e7ec3a2605dc7a10499ea22cf9c5526534)
+  * [Join bound values inside filters and BINDs to SPARQL endpoints (#1990)](https://github.com/comunica/comunica/commit/8cb60eac5e6b37b1523c61d0ed19a090239f1d6f)
+  * [Set default block size of bound join to 25 (#1987)](https://github.com/comunica/comunica/commit/1f66533ed4429bd32bf5601e0274ebbd54529844)
+  * [Fix batched bind joins not being able to cross multiple sources (#1982)](https://github.com/comunica/comunica/commit/1f1e5aeeae49355ef56f8598f1418d0a85ea495a)
+  * [Determine SPARQL source metadata lazily (#1980)](https://github.com/comunica/comunica/commit/620670788ef9a01b3ce98dae7fe677bae1f463d7)
+* Improve robustness of federated querying
+  * [Retry requests that lost their connection by default (#2036)](https://github.com/comunica/comunica/commit/5d8e0807b748169bede901d5b2f0a091b0525b8a)
+  * [Retry rate-limited requests by default (#2034)](https://github.com/comunica/comunica/commit/be81488b86ede6c2759fbdc4a156396147561511)
+  * [Page results of SPARQL endpoints that silently limit their results (#2037)](https://github.com/comunica/comunica/commit/1b530980728f11462d012e5e441c1cd514ee112f)
+  * [Do not rate-limit hosts after a lost connection (#2114)](https://github.com/comunica/comunica/commit/dc7284c0d65ef4a5d8024c63143eea7df1b9e1fa)
+  * [Keep original URL of forced SPARQL sources despite redirects (#2030)](https://github.com/comunica/comunica/commit/4df66bbbc5c94c5c9217cdc7ae9be49ae4d97000)
+  * [Fix bound blank nodes matching anything at SPARQL endpoints (#2100)](https://github.com/comunica/comunica/commit/c23687f7a5a195d2884ea4f7444de38570d59be3)
+  * [Stop sending COUNT queries to endpoints for a while if they time out (#2012)](https://github.com/comunica/comunica/commit/bf0bdbb4410240d2f26444d7490940edaf989488)
+  * [Only pass relevant variables in bind-source joins (#2011)](https://github.com/comunica/comunica/commit/8621b86ef4fd6e5aca893b62544112f83fb1937f)
+  * [Enable cardinalityEstimateConstruction by default (#2018)](https://github.com/comunica/comunica/commit/9d3e341ea576932f7ff215abf51965c3013c3617)
+  * [Decide per query whether a SPARQL source sends COUNT queries (#2073)](https://github.com/comunica/comunica/commit/45a8c06444d1f88ddd0e2fb9ce5c933a8b1ba0fe)
+  * [Do not pass blank nodes to sources in bind-source joins (#2063)](https://github.com/comunica/comunica/commit/9f3ee51f97f3b19ca3162115dd86ea5f92a089b3)
+* Improve overall performance
+  * [Optimize COUNT(*) over triple patterns using cardinalities from metadata (#1989)](https://github.com/comunica/comunica/commit/51f6f6d41d231b4a6c3382baf8dcd46dc90671a8)
+  * [Keep track of BOUND variables in FILTERs, to enable hash-def joins (#2104)](https://github.com/comunica/comunica/commit/5df0af188cccff51fe615b643c210d00c7dd2c57)
+  * [Update asynciterator to 3.12.0 and asyncjoin to 2.1.0 (#2117)](https://github.com/comunica/comunica/commit/eee830a6d648949fbcf7ea3d51f4c1e969206560)
+  * [Reuse SPARQL generator across serialize actions (#2111)](https://github.com/comunica/comunica/commit/ecb02c77d6af641a036bf31c8d6586bc72b2fbe3)
+  * [Avoid recreating query parsers in every QuerySourceSparql (#1995)](https://github.com/comunica/comunica/commit/0878c7b77a272a4550a910c99a4f37e373388927)
+  * [Avoid expensive error throwing for unbound CONSTRUCT template patterns (#2057)](https://github.com/comunica/comunica/commit/bb30721c16904fd007f1fcb3b02a95f52ee336c2)
+  * [Skip computing log data for disabled log levels (#2059)](https://github.com/comunica/comunica/commit/14288e2ff90514200ffb2debeb51d1bb20ae7aba)
+  * [Avoid expensive error throwing for out-of-scope skolemized terms (#2058)](https://github.com/comunica/comunica/commit/78802dcba3b8dde6547df5cc8336ac512a0c8343)
+* [Support distinct over more than 2^23 solutions using big-collections (#2062)](https://github.com/comunica/comunica/commit/48c20812d4565c29b9ce63ab4c8870d41a96af20)
+* [Add support for the Bun runtime environment (#2121)](https://github.com/comunica/comunica/commit/1f6501cea700d96a73995882338e702015a17907)
+* [Destroy timed-out queries instead of restarting the worker in our endpoint (#1999)](https://github.com/comunica/comunica/commit/0c9237496a2426af05ecf0456d768cf76b4fa8e7)
+* [Avoid flow-mode for streams within EXISTS (#2019)](https://github.com/comunica/comunica/commit/5cdcb2b0aeeeef7be0db5af1ab98c1ab0f9b665f)
+* [Optimize calculation of VoID statistics (#2014)](https://github.com/comunica/comunica/commit/000819b4d311140f763fc20a30eadd16655b9c75)
+
+### Fixed
+* [Make compact binding strings unambiguous (#2122)](https://github.com/comunica/comunica/commit/f0d37c8356a1d1d9d39eedc1a9fc01fca8949dff)
+* [Fix triple term patterns not supported in variable-length property path endpoints (#2124)](https://github.com/comunica/comunica/commit/a3fa0a9d0e538a34f171cb9b15bad806180045aa)
+* [Fix COUNT not ignoring all expression errors (#2116)](https://github.com/comunica/comunica/commit/4708b1cb001aba6de12cfc1d18ba11f4bf7a6c2d)
+* [Fix graph not being included in COUNT queries to SPARQL endpoints (#2110)](https://github.com/comunica/comunica/commit/04623c6eb406fae24678557fe5b9096b87a1874d)
+* [Fix crash on SPARQL requests that fail after their stream was destroyed (#2092)](https://github.com/comunica/comunica/commit/6acf3b067701b927392fe8476e194a53e0e3a449)
+* [Fix empty results of federated queries with MINUS or OFFSET from cardinality estimates of 0 (#2101)](https://github.com/comunica/comunica/commit/d6288a28e2a76bdbce77130ca167e5cbec745a8b)
+* [Fix joins with infinite cardinalities propagating costs to NaN (#2099)](https://github.com/comunica/comunica/commit/fb331c5834a7688c23c5710b03892e916cef9cbf)
+* [Fix HTTP timeouts keeping process alive after responses are done (#2094)](https://github.com/comunica/comunica/commit/b9788352e1d03f36675a3e13e636c453ed2e8c4a)
+* [Fix timeout of COUNT queries starting too early (#2040)](https://github.com/comunica/comunica/commit/57cffee911cec936968add07d5510c2b0fb05fa4)
+* [Fill blocks of bind-source joins with distinct values (#2001)](https://github.com/comunica/comunica/commit/63ca2f39c4248a974f3177d3a8f9c1e1ee74e8ec)
+* [Fix optional bind joins not including left binding in cost model (#2087)](https://github.com/comunica/comunica/commit/a6cca8c376e2fdb9b47d3b50b66d76bd9aae0f4b)
+* [Fix isNumeric and arithmetic accepting invalid numeric lexical forms (#1976)](https://github.com/comunica/comunica/commit/2104efd52e3fe73071aa0e6db255aba69df46a82)
+* [Fix large integers and decimals being serialized in exponential notation (#2085)](https://github.com/comunica/comunica/commit/434a3a352c78113fee659903891a49304cff3bc2)
+* [Fix blank nodes localization sometimes producing clashing labels (#2065)](https://github.com/comunica/comunica/commit/59120d701904ce4f5ba3fb2a42ce12e58e970c70)
+* [Also fully emit VoID metadata for the default graph (#2016)](https://github.com/comunica/comunica/commit/d959f2887caed424c2b6e3e38cb28ab57f1097ae)
+* [Fix SPARQL sources marking unbound projected variables with canBeUndef: false (#2070)](https://github.com/comunica/comunica/commit/33a0302f8f3230488acc041f05426f399a80fae7)
+* [Fix Group always reporting canBeUndef: false (#2069)](https://github.com/comunica/comunica/commit/6b4da746ab099d653a620e7b7ac2dfd6ffa60fec)
+* [Fix BIND variables not being possibly undefined in SPARQL sources (#2067)](https://github.com/comunica/comunica/commit/775926867ef5bd904d7bb1790c571a55d333e4b8)
+* [Handle bound literal objects like a bound IRI objects in VoID estimation (#2015)](https://github.com/comunica/comunica/commit/de05d28602adfc241463adfc6ea5e4e471c34273)
+* [Fix some actors not immediately stopping on destroy calls (#2074)](https://github.com/comunica/comunica/commit/649304c3b1c1530733123828272c6e5a35ef050d)
+* [Fix HTML preferences being ignored during service description conneg (#1993)](https://github.com/comunica/comunica/commit/bcff622541678e1089b3f86a3a11d4f799ea70bf)
+* [Fix some actors not correctly reporting cardinalities as estimate (#2003)](https://github.com/comunica/comunica/commit/164414129990aa19b62ef55506b2c3be6be9d730)
+* [Fix filters being pushed down incorrectly for undef variables (#2072)](https://github.com/comunica/comunica/commit/31cf98a71ca3b6183800a20cd73cf65d5ec59eea)
+* [Fix Extend reporting its bound variable as never undefined (#2066)](https://github.com/comunica/comunica/commit/8426a1f2d71b84f13b449a9ede740433d4c9ab04)
+* [Abort SPARQL requests when results are not fully consumed (#1996)](https://github.com/comunica/comunica/commit/a974ee02a6b117be29aad6b442bd8a1258d6bfe7)
+* [Fix filter metadata not being maintained in filter pushdown (#1991)](https://github.com/comunica/comunica/commit/62fcfa307e2b9c8770e479b46c714337fd3ad3f1)
+* [Fix Nodes actor returning duplicate nodes and helper variables (#2055)](https://github.com/comunica/comunica/commit/4d9faa8a2f0f6c8c0c390a764e2ef633b2b5e919)
+* [Fix inScopeVariables missing variables of Nodes and DistinctTerms (#2053)](https://github.com/comunica/comunica/commit/ff0fedd364ab6e53cf83707f75c52a6e2e6958b7)
+
+<a name="v5.5.1"></a>
+## [v5.5.1](https://github.com/comunica/comunica/compare/v5.5.0...v5.5.1) - 2026-11-27
+
+### Changed
+* [Replace deprecated url.parse in SPARQL endpoint (#2050)](https://github.com/comunica/comunica/commit/7327c03d113733a69887b9b3c094bc5bb4b4fd9d)
+
+### Fixed
+* [Fix missing support for extension aggregates in the standalone expression engine (#2043)](https://github.com/comunica/comunica/commit/02d4ceba8cd9482ca7ae3906c65efeaca39ea4a5)
+
+<a name="v5.5.0"></a>
+## [v5.5.0](https://github.com/comunica/comunica/compare/v5.4.1...v5.5.0) - 2026-11-24
+
+### Added
+* [Add SPARQL 1.1 Graph Store HTTP Protocol (#1800)](https://github.com/comunica/comunica/commit/11e5d95460b770470cd90e1bc614b96c87d12d29)
+* [Add support for extension aggregators (#1889)](https://github.com/comunica/comunica/commit/636002a5734943d222fb63f21eecf68f735b7cdc)
+* [Add custom `SERVICE` executors (#1689)](https://github.com/comunica/comunica/commit/5ca26e244a66e389dc4c401cf9fbd8b106e9d6c7)
+* [Add a standalone SPARQL expression evaluation engine (#1814)](https://github.com/comunica/comunica/commit/5f18a005adac3a317f55d877f88a2a7fca7ceee7)
+* [Also discover SPARQL service descriptions via service-desc Link headers (#1970)](https://github.com/comunica/comunica/commit/9f6369dc8cdccea4780e9c1a5691e334ddba645e)
+* [Add a warmup method, bus, and queries-sampled actor (#1942)](https://github.com/comunica/comunica/commit/f551df387e72166d924ecd07df1442fcb9056822)
+* [Add rdfVariant context option for symmetric and generalized RDF (#1886)](https://github.com/comunica/comunica/commit/5e55fa9eefe3ecd1c9edf66a6b49de5c622df527)
+* [Support credentials in source URLs via the API and for SERVICE targets (#1884)](https://github.com/comunica/comunica/commit/380e018e60a542d9a8ba38e3981b538b19439e42)
+* [Add parseRdf method to IQueryEngine](https://github.com/comunica/comunica/commit/2c15cdf7c94a0221fbd94d16b874ac9e8a9dface)
+* [Add updateQuads to IQueryEngine to write quad streams to a destination (#1872)](https://github.com/comunica/comunica/commit/5447db06c42354a61030557ff5f1ccb8e617e139)
+* [Add alternative source-based FROM/FROM NAMED actor (#1824)](https://github.com/comunica/comunica/commit/0002a56d9df67453b48aed4dd7d554b36379bae7)
+
+### Changed
+* Improve general performance
+  * [Rewrite relevant property paths into patterns (#1914)](https://github.com/comunica/comunica/commit/442316dd05fdf035c0ebb95ec7df937e945e74fc)
+  * [Add early breaks to optimizers when they don't apply (#1936)](https://github.com/comunica/comunica/commit/a31471e1f310e96cbd2c82f983ea61918fe9628a)
+  * [Use native Map in ActionContext instead of immutable.js (#1953)](https://github.com/comunica/comunica/commit/0e6f9d532965eb4d7b57792da4ff5360a8b0ab0b)
+  * [Use native Map in Bindings instead of immutable.js](https://github.com/comunica/comunica/commit/a857ebed2264bb22ef318aaa59aebcf221c80d22)
+  * [Optimize evaluation term and variable expression arguments (#1947)](https://github.com/comunica/comunica/commit/33dfb802673198fbca32e37cc2e16a3e6c60877c)
+  * [Optimize values iterable of Bindings (#1938)](https://github.com/comunica/comunica/commit/80f0de9aab6355bb73bbdb6f879c76b783b367af)
+  * [Reuse default super type provider across evaluators (#1931)](https://github.com/comunica/comunica/commit/3d221990574be736a61b0dcb66735ae4676e4268)
+  * [Update asyncjoin to 2.0.0 with SMI-optimized hash join (#1909)](https://github.com/comunica/comunica/commit/8b461dd76e71afd6a15762cae089e76b27c739d0)
+  * [Cap cardinality estimates of optional joins by shared variables (#1846)](https://github.com/comunica/comunica/commit/27592949cab7f89edd26857792e41ab92e4f970e)
+  * [Look at cardinalities with equal selectivities when sorting join entries (#1863)](https://github.com/comunica/comunica/commit/faecb371b9e319aa4f00dd13cfcec767195e2239)
+  * [Don't let NaN join costs win over known costs (#1862)](https://github.com/comunica/comunica/commit/91d926ff50acfdc67c26ed30642f29c96f9832cc)
+  * [Cluster nested joins in the join-connected optimizer (#1847)](https://github.com/comunica/comunica/commit/b57f0d0ed64e3afabd521b12c0bf28b82a374d36)
+  * [Don't traverse operation metadata when finding in-scope variables (#1851)](https://github.com/comunica/comunica/commit/d8204b1ae0e6b47565be5a74db6cad91326f2d9b)
+* Improve performance of in-memory sources (10x faster querying, 2x faster ingestion, 4x lower memory usage)
+  * [Load files into an ordered store (#1839)](https://github.com/comunica/comunica/commit/7d024e821ed7b27bfd146053f669e7e86452ac35)
+  * [Add inner merge join actor over entries sorted on shared variables (#1837)](https://github.com/comunica/comunica/commit/3d32ecb3bfba71751122c3a0bd545192d0502bae)
+  * [Add a multi-way merge join actor over 3+ entries sorted on shared variables (#1840)](https://github.com/comunica/comunica/commit/b38952ebc9cf03d14a8d695f98cea7e14aa96da9)
+  * [Add term order and seek metadata for bindings streams (#1836)](https://github.com/comunica/comunica/commit/481477f36468585decc11b02ab204965ced17378)
+  * [Delegate seeking and term orders of sources (#1838)](https://github.com/comunica/comunica/commit/e1031109cc08a73d583d1247f6e44e3d171596e5)
+  * [Add index nested-loop joins for sources with synchronous lookups (#1910)](https://github.com/comunica/comunica/commit/792fdd6e2dfc444186652bf823280a5401fb084b)
+  * [Add order-preserving union actor (#1888)](https://github.com/comunica/comunica/commit/c5a6b0caae8d86bd47d1dd5e4d02b218e7b07891)
+  * [Only fetch distinct objects from sources that efficiently support them (#1981)](https://github.com/comunica/comunica/commit/6be20b6d64fc8c8d0c8398847c2f802efc710737)
+  * [Bump to rdf-stores 2.10.0 (#1966)](https://github.com/comunica/comunica/commit/7eb8b952e79bc44586d02f6d00ae9a3067d6bc7c)
+  * [Skip metadata extraction for forced file sources (#1965)](https://github.com/comunica/comunica/commit/2b91acc3e41c26152401db6c2a0d4c6041d0bdff)
+  * [Cache emitted service descriptions in the SPARQL endpoint (#1933)](https://github.com/comunica/comunica/commit/2cad75988d2fe50e5ea4004c4a1a492a8e9c6aa0)
+  * [Run union annotation optimizer after path rewriter (#1949)](https://github.com/comunica/comunica/commit/6b5eb94bb3b3736b6ce246d101e1ac61daaaa57e)
+  * [Skip skolemization for patterns over sources without blank nodes (#1940)](https://github.com/comunica/comunica/commit/55a70ad782bd107d6e1fecfef620cd5cd265ec54)
+  * [Let index nested-loop joins propagate term orders (#1919)](https://github.com/comunica/comunica/commit/3d9a8837c2fe3f72325b500a0e2e8ed4f4f56477)
+* Improve performance of federations
+  * [Allow bind-joins into FILTERs evaluated by a source (#1858)](https://github.com/comunica/comunica/commit/84986eb3ada7fcd355d6bc5157047983d4d0bbf1)
+  * [Allow bind-joins on OPTIONALs with pushed-down expressions (#1855)](https://github.com/comunica/comunica/commit/d64013834760f7324db2477a627ac0e30490c6c7)
+* Improve performance of our SPARQL endpoint
+  * [Serialize JSON results in larger chunks (#1948)](https://github.com/comunica/comunica/commit/e881f41a511ade1d6b41e761f9b2367d64d8b6da)
+  * [Serialize SPARQL XML results in larger chunks (#1946)](https://github.com/comunica/comunica/commit/43ea53e9bb3e9b3acea89d9274813daa820c6282)
+  * [Serialize SPARQL JSON results in larger chunks (#1937)](https://github.com/comunica/comunica/commit/81aa304d77a38224bf445b4d79f1b644f201af52)
+  * [Time out queries in the SPARQL endpoint worker instead of the main process (#1941)](https://github.com/comunica/comunica/commit/483dc3cfad79d24b6f6eb081e0113b0092658bba)
+  * [Cache negotiated media types in our SPARQL endpoint (#1932)](https://github.com/comunica/comunica/commit/01285279cd302010bf4eedaefba445215790baae)
+  * [Only calculate accept header when needed (#1917)](https://github.com/comunica/comunica/commit/3db28ab0258978fc530ee043b7c8c38b7343038b)
+* Reduce bundle sizes
+  * [Replace uuid with a minimal UUID v4 implementation (#2026)](https://github.com/comunica/comunica/commit/5dac5bca42aa481e7a5a63088b536db0707a296e)
+  * [Remove duplicate packages from browser bundles (#2025)](https://github.com/comunica/comunica/commit/005f4fab42a026562f1834de03fdb448c7ed95a2)
+  * [Update jsonld-context-parser to v3 to drop cross-fetch polyfill (#2024)](https://github.com/comunica/comunica/commit/e8a4339d60dd2deb665ccb1b6df860ccd43b9b5c)
+* [Prefer SPARQL JSON results over our custom JSON format in content negotiation (#1986)](https://github.com/comunica/comunica/commit/cc775f18fa045adc5c291c5dbea43ecff80bdcc4)
+* [Retry HTTP requests that fail without a response (#1887)](https://github.com/comunica/comunica/commit/7659fd6b8bade010327ad21a2fbaeb8a344864c5)
+* [Add timeout to ASK queries when pruning empty source operations (#1882)](https://github.com/comunica/comunica/commit/c45d064602352116482cc911177c5f1481ba047a)
+* [Abort SPARQL count queries that exceed the count timeout (#1879)](https://github.com/comunica/comunica/commit/9fec824ad7137d85f534c4ed86aad1ab23aab67a)
+* [Rate limit only on 429 and 503 and swap limit and rate limit wrapping order (#1877)](https://github.com/comunica/comunica/commit/5548675b6bcf65c157456ba446b8f584795fb2dc)
+* [Correct SPARQL service descriptions that expose local endpoints (#1856)](https://github.com/comunica/comunica/commit/7116fda0452643f203eeab09f691281a09f3fe31)
+* [Explain parse failures of documents without a media type (#1833)](https://github.com/comunica/comunica/commit/2311e9bf9754bdd478be8250bd9edb4739da2c3f)
+* [Make physical query plans complete and deterministic (#1781)](https://github.com/comunica/comunica/commit/a6c9386835642b1d3eacb99bcc2d7f8faa10d0dc)
+
+### Fixed
+* [Fix aggregates being dropped with GROUP BY sent to SPARQL endpoint (#1860)](https://github.com/comunica/comunica/commit/81181c1bd5972e305abddca50bdf8f09f594bd01)
+* [Fix SPARQL XML serializer not escaping all illegal characters (#1985)](https://github.com/comunica/comunica/commit/b58d5faed2396b698c801e3fb59fe9976ec89e12)
+* [Fix REPLACE not following fn:replace replacement string rules (#2021)](https://github.com/comunica/comunica/commit/34468d93a12831569bb595cb7a6c7f404babc94c)
+* [Fix LANGMATCHES not using RFC 4647 basic filtering (#2028)](https://github.com/comunica/comunica/commit/4ad38ecdb65423ad60130baaf19066467228e1f5)
+* [Fix string = and < not using codepoint collation (#1975)](https://github.com/comunica/comunica/commit/57c668c39143e135c3c5cd077ec12804590ca649)
+* [Fix adding yearMonthDurations not considering proper month ends (#1974)](https://github.com/comunica/comunica/commit/3b80bbc0451fb2fadac9f82ddb1bce85261e1b2e)
+* [Fix crash when HTTP invalidating non-URLs (#1977)](https://github.com/comunica/comunica/commit/84657dfaa90f4eec4777879ced1270680d922bd6)
+* [Fix one-or-more paths with equal variables not considering multi-hops (#1963)](https://github.com/comunica/comunica/commit/55c690b2ce5e48e44daa184e0aa6b34cbd133108)
+* [Fix xsd:integer and xsd:decimal casts not accepting signs and whitespace (#1962)](https://github.com/comunica/comunica/commit/4deba1a3bb4ea1f7f3de3e1df3a95694acc1f415)
+* [Fix decimal division by zero producing INF or NaN decimals (#1930)](https://github.com/comunica/comunica/commit/389d1ee811596b6fc088f456559175d0d2446cb2)
+* [Fix ENCODE_FOR_URI not encoding characters such as / and : (#1929)](https://github.com/comunica/comunica/commit/2450870a8fcffd6cf84a3269174a0e214c991b65)
+* [Fix SUBSTR counting from the end for start positions below 1 (#1928)](https://github.com/comunica/comunica/commit/566ce12357bd52ca5f52da802e799ca6f5686dd1)
+* [Fix selector shapes of query sources not always including their own context (#1935)](https://github.com/comunica/comunica/commit/131f6573bf6a13bf8593691aea0fc6f3cd61e598)
+* [Fix worker crash when query and Accept media type are incompatible (#1945)](https://github.com/comunica/comunica/commit/91f760ed8aa4c49935a282633dbd6b909384fca7)
+* [Fix filter pushdown for extension functions into unrelated join entries (#1920)](https://github.com/comunica/comunica/commit/39da862389e059a4e33ac844c078f322192ef082)
+* [Do not pass the limit indicator below ORDER BY and GROUP BY (#1912)](https://github.com/comunica/comunica/commit/76e8f13adb591a4fd171249b9f9e64a06d109ef2)
+* [Fix aggregates without GROUP BY reporting zero cardinality on empty input (#1916)](https://github.com/comunica/comunica/commit/ca810e7d013992b34683ff67b09d6233b6f27aa3)
+* [Fix extension function pushdown not sending the original query to endpoints (#1901)](https://github.com/comunica/comunica/commit/9b43a2cf9d69ba04a2d751e53fb99ab29227ece6)
+* [Fix murmur hashing not always returning SMIs (#1908)](https://github.com/comunica/comunica/commit/5fa029cc0227c01878cc11e075d3d3131b6f8e84)
+* [Fix beforeActors not being respected in an indexed bus (#1904)](https://github.com/comunica/comunica/commit/b3d6d0277bc478ef1393029dabcfa2b70b4b0d29)
+* [Fix property paths hanging when a sub-operation ends during a read (#1897)](https://github.com/comunica/comunica/commit/7f56161f8f97b3010bf603363c9c1c392e112c13)
+* [Fix (NOT) EXISTS being evaluated by the wrong source (#1852)](https://github.com/comunica/comunica/commit/fcd6e1d2ff5de254fdbe60340ce21d33a43a0d98)
+* [Fix datetime milliseconds accuracy for very small dates (#1892)](https://github.com/comunica/comunica/commit/9cf997d476db5c9f632b551ec3dff3f3c4670d8d)
+* [Fix empty operation pruning for FILTER, BIND, MINUS, COUNT and paths (#1868)](https://github.com/comunica/comunica/commit/ffe6745c6aa27fba52237750fd798697bbb1c595)
+* [Don't rate-limit hosts because of client-side timeouts (#1865)](https://github.com/comunica/comunica/commit/0cbc2fd4179d5add46f4eb1986474e5e8b80d96e)
+* [Keep metadata of FILTERs when materializing bindings (#1864)](https://github.com/comunica/comunica/commit/3374f77f2a535c46ffede23951d7e619d9ecbefd)
+* [Fix internal algebra operations being sent to SPARQL endpoints (#1845)](https://github.com/comunica/comunica/commit/26008c9bc9c2017426cf83745c1628adb8b528d6)
+* [Support left join expressions on optionals that can not be bound (#1835)](https://github.com/comunica/comunica/commit/e8497fc5bcf8c98f95701f05976ae8f0554bfd35)
+* [Fix seconds and sign of dateTime subtraction results (#1834)](https://github.com/comunica/comunica/commit/8bf350c91e3cfe9b6217c6bd7dc178e3d60be221)
+* [Bump Traqula to resolve relative IRIs according to RFC 3986 (#1841)](https://github.com/comunica/comunica/commit/678b78b44cac40bf05bed404c457d87e6549ce28)
+* [Fix placeholders in RDF parse and dereference failure messages (#1832)](https://github.com/comunica/comunica/commit/9fcfb99e48f9f0677fafe6d74ae6591107e07242)
+* [Scope cached query sources by their context properties (#1825)](https://github.com/comunica/comunica/commit/8a5316fa9e54959ea3dd7c837b7f449e896a66b6)
+* [Fix SPARQL endpoint requests using another query's context (#1827)](https://github.com/comunica/comunica/commit/4036d65bfb1f7264b240e84da5b85b16f03c30cc)
+* [Bump rdf-data-factory to lowercase language tags (#1826)](https://github.com/comunica/comunica/commit/5ef25e2e65d49b75e236e9900b5b7be9c1e17d80)
+* [Fix metadata of SERVICE clauses not being kept when materializing bindings (#1822)](https://github.com/comunica/comunica/commit/f1dc28e588646468fae6c0eec96f629c994f2d81)
+* [Fix local files sometimes having a non-zero request time (#1821)](https://github.com/comunica/comunica/commit/b92f99f8dcab7d398f0a6b778c96b03d8cbe8d63)
+* [Fix date time representations being dependent on the machine's timezone](https://github.com/comunica/comunica/commit/13adfc6cf5cd34d7ed406add08cb2045ebe550ec)
+
 <a name="v5.4.1"></a>
 ## [v5.4.1](https://github.com/comunica/comunica/compare/v5.4.0...v5.4.1) - 2026-09-14
 

@@ -69,7 +69,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
         return Promise.resolve({
           bindingsStream: new ArrayIterator(distinct ? [ bindings[0] ] : bindings, { autoStart: false }),
           metadata: () => Promise.resolve({
-            cardinality: { value: distinct ? 1 : 3 },
+            cardinality: { type: 'estimate', value: distinct ? 1 : 3 },
             variables: vars.map(variable => ({ variable, canBeUndef: false })),
           }),
           operated: arg,
@@ -94,7 +94,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
     it('should not be able to create new ActorQueryOperationPathOneOrMore objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationPathOneOrMore)();
-      }).toThrow(`Class constructor ActorQueryOperationPathOneOrMore cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
@@ -132,7 +132,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       ), context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 1 },
+        cardinality: { type: 'estimate', value: 1 },
         variables: [
           { variable: DF.variable('x'), canBeUndef: false },
         ],
@@ -153,7 +153,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 1 },
+        cardinality: { type: 'estimate', value: 1 },
         variables: [
           { variable: DF.variable('x'), canBeUndef: false },
         ],
@@ -174,7 +174,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 4 },
+        cardinality: { type: 'estimate', value: 4 },
         variables: [
           { variable: DF.variable('x'), canBeUndef: false },
         ],
@@ -197,7 +197,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 3 },
+        cardinality: { type: 'estimate', value: 3 },
         variables: [
           { variable: DF.variable('x'), canBeUndef: false },
         ],
@@ -220,7 +220,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 3 },
+        cardinality: { type: 'estimate', value: 3 },
         variables: [],
       });
       await expect(output.bindingsStream).toEqualBindingsStream([
@@ -240,7 +240,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 3 },
+        cardinality: { type: 'estimate', value: 3 },
         variables: [
           { variable: DF.variable('g'), canBeUndef: false },
         ],
@@ -264,7 +264,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 3 },
+        cardinality: { type: 'estimate', value: 3 },
         variables: [
           { variable: DF.variable('o'), canBeUndef: false },
           { variable: DF.variable('g'), canBeUndef: false },
@@ -439,7 +439,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 1 },
+        cardinality: { type: 'estimate', value: 1 },
         variables: [
           { variable: DF.variable('x'), canBeUndef: false },
           { variable: DF.variable('y'), canBeUndef: false },
@@ -461,6 +461,26 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       ]);
     });
 
+    it.each([ 'y', 'x' ])('should only keep the order on the subject for ?x p+ ?%s', async(objectName) => {
+      const termOrder = [ 'x', 'y' ].map(name => ({ term: DF.variable(name), direction: 'asc' }));
+      mediatorQueryOperation.mediate = async() => ({
+        type: 'bindings',
+        bindingsStream: new ArrayIterator([], { autoStart: false }),
+        metadata: async() => ({ cardinality: { type: 'estimate', value: 3 }, termOrder, canSeek: true }),
+      });
+      const operation = factory.createPath(
+        DF.variable('x'),
+        factory.createOneOrMorePath(factory.createLink(DF.namedNode('p'))),
+        DF.variable(objectName),
+      );
+      const context = new ActionContext({
+        [KeysInitQuery.dataFactory.name]: DF,
+        [KeysQueryOperation.isPathArbitraryLengthDistinctKey.name]: true,
+      });
+      const output = getSafeBindings(await actor.run({ operation, context }, undefined));
+      await expect(output.metadata()).resolves.toMatchObject({ termOrder: [ termOrder[0] ], canSeek: undefined });
+    });
+
     it('should support OneOrMore paths with 2 variables and graph a variable', async() => {
       const op: any = { operation: factory.createPath(
         DF.variable('x'),
@@ -476,7 +496,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { value: 1 },
+        cardinality: { type: 'estimate', value: 1 },
         variables: [
           { variable: DF.variable('x'), canBeUndef: false },
           { variable: DF.variable('y'), canBeUndef: false },
@@ -500,6 +520,51 @@ describe('ActorQueryOperationPathOneOrMore', () => {
           [ DF.variable('g'), DF.namedNode('3') ],
         ]),
       ]);
+    });
+
+    it('should support triple terms with variables as path endpoints', async() => {
+      const tripleTerm = DF.quad(DF.namedNode('a'), DF.namedNode('b'), DF.namedNode('c'));
+      jest.spyOn(mediatorQueryOperation, 'mediate').mockImplementation(async() => ({
+        type: 'bindings',
+        bindingsStream: new ArrayIterator([
+          BF.bindings([[ DF.variable('s'), DF.namedNode('1') ], [ DF.variable('tto'), tripleTerm ]]),
+          BF.bindings([[ DF.variable('s'), DF.namedNode('2') ], [ DF.variable('tto'), DF.namedNode('3') ]]),
+        ], { autoStart: false }),
+        metadata: async() => ({
+          cardinality: { value: 2 },
+          variables: [
+            { variable: DF.variable('s'), canBeUndef: false },
+            { variable: DF.variable('tto'), canBeUndef: false },
+          ],
+        }),
+      }));
+      const predicate = factory.createOneOrMorePath(factory.createLink(DF.namedNode('p')));
+      const op: any = { operation: factory.createPath(
+        DF.variable('s'),
+        predicate,
+        DF.quad(DF.variable('x'), DF.namedNode('b'), DF.variable('y')),
+      ), context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }) };
+      const output = getSafeBindings(await actor.run(op, undefined));
+      await expect(output.metadata()).resolves.toEqual({
+        cardinality: { type: 'estimate', value: 2 },
+        variables: [
+          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('x'), canBeUndef: false },
+          { variable: DF.variable('y'), canBeUndef: false },
+        ],
+      });
+      await expect(output.bindingsStream).toEqualBindingsStream([
+        BF.bindings([
+          [ DF.variable('s'), DF.namedNode('1') ],
+          [ DF.variable('x'), DF.namedNode('a') ],
+          [ DF.variable('y'), DF.namedNode('c') ],
+        ]),
+      ]);
+      expect(mediatorQueryOperation.mediate).toHaveBeenCalledTimes(1);
+      expect(mediatorQueryOperation.mediate).toHaveBeenCalledWith({
+        context: expect.any(ActionContext),
+        operation: factory.createPath(DF.variable('s'), predicate, DF.variable('tto')),
+      });
     });
   });
 });

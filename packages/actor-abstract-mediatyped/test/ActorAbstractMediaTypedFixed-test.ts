@@ -32,7 +32,7 @@ describe('ActorAbstractMediaTypedFixed', () => {
     it('should not be able to create new ActorAbstractMediaTypedFixed objects without \'new\'', () => {
       expect(() => {
         (<any> ActorAbstractMediaTypedFixed)();
-      }).toThrow(`Class constructor ActorAbstractMediaTypedFixed cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

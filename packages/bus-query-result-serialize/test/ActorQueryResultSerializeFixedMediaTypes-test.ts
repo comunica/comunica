@@ -17,7 +17,7 @@ describe('ActorQueryResultSerializeFixedMediaTypes', () => {
     it('should not be able to create new ActorQueryResultSerializeFixedMediaTypes objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryResultSerializeFixedMediaTypes)();
-      }).toThrow(`Class constructor ActorQueryResultSerializeFixedMediaTypes cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

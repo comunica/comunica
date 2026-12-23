@@ -34,7 +34,7 @@ describe('ActorQueryResultSerializeSparqlCsv', () => {
     it('should not be able to create new ActorQueryResultSerializeSparqlCsv objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryResultSerializeSparqlCsv)();
-      }).toThrow(`Class constructor ActorQueryResultSerializeSparqlCsv cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

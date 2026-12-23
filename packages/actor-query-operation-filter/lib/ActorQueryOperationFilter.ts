@@ -7,7 +7,8 @@ import type { Bindings, IActionContext, IQueryOperationResult } from '@comunica/
 import { Algebra } from '@comunica/utils-algebra';
 import { bindingsToString } from '@comunica/utils-bindings-factory';
 import { isExpressionError } from '@comunica/utils-expression-evaluator';
-import { getSafeBindings, validateQueryOutput } from '@comunica/utils-query-operation';
+import { setCardinalityType } from '@comunica/utils-metadata';
+import { getExpressionBoundVariables, getSafeBindings, validateQueryOutput } from '@comunica/utils-query-operation';
 
 /**
  * A comunica Filter Sparqlee Query Operation Actor.
@@ -62,7 +63,21 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
 
     // eslint-disable-next-line ts/no-misused-promises
     const bindingsStream = output.bindingsStream.transform<Bindings>({ transform, autoStart: false });
-    return { type: 'bindings', bindingsStream, metadata: output.metadata };
+    const boundVariables = getExpressionBoundVariables(operation.expression);
+    return {
+      type: 'bindings',
+      bindingsStream,
+      metadata: async() => {
+        const metadata = setCardinalityType(await output.metadata(), 'estimate');
+        return {
+          ...metadata,
+          variables: metadata.variables.map(variable => ({
+            ...variable,
+            canBeUndef: variable.canBeUndef && !boundVariables.some(bound => bound.equals(variable.variable)),
+          })),
+        };
+      },
+    };
   }
 }
 

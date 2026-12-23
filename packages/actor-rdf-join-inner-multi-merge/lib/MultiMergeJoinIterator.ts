@@ -245,7 +245,7 @@ export class MultiMergeJoinIterator extends AsyncIterator<Bindings> {
           return null;
         }
         if (head === null) {
-          this._end();
+          this.close();
           return null;
         }
         const comparison = this.candidate === undefined ? 1 : this.compareKeys(head, this.candidate);
