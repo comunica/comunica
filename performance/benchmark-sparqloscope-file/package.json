@@ -10,7 +10,7 @@
     "performance:ci": "npm run fetch-assets && jbr prepare -c 0 && jbr run -c 0"
   },
   "dependencies": {
-    "@jbr-experiment/sparqloscope": "^6.8.0",
+    "@jbr-experiment/sparqloscope": "^6.9.0",
     "@jbr-hook/cli": "^6.7.0",
     "@jbr-hook/sparql-endpoint-comunica": "^6.2.0",
     "cross-env": "^7.0.3",
