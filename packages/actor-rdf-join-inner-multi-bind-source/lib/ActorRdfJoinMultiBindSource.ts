@@ -136,15 +136,15 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
         .map(({ variable }) => variable)
         .filter(variable => variables.has(variable.value));
       const keys = bindingsWithoutBlankNodes.map(binding => ActorRdfJoinMultiBindSource.getKey(binding, keyVariables));
-      if (keys.every(Boolean)) {
+      if (keys.every(key => key !== undefined)) {
         const bindingsByKey = new Map<string, RDF.Bindings[]>();
         const keyBindings: RDF.Bindings[] = [];
         for (const [ index, binding ] of bindingsWithoutBlankNodes.entries()) {
-          const bindingsOfKey = bindingsByKey.get(keys[index]!);
+          const bindingsOfKey = bindingsByKey.get(keys[index]);
           if (bindingsOfKey) {
             bindingsOfKey.push(binding);
           } else {
-            bindingsByKey.set(keys[index]!, [ binding ]);
+            bindingsByKey.set(keys[index], [ binding ]);
             keyBindings.push(binding
               .filter((_, variable) => keyVariables.some(keyVariable => keyVariable.equals(variable))));
           }

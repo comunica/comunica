@@ -938,6 +938,16 @@ describe('ActorRdfJoinMultiBindSource', () => {
         expect(calls).toEqual([[ BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]) ]]);
       });
 
+      it('passes a single empty binding if no variables are shared with the operation', async() => {
+        const bindings = [ 'ex:x1', 'ex:x2' ].map(x => BF.fromRecord({ x: DF.namedNode(x) }));
+        const metadataX: any = { variables: [{ variable: DF.variable('x'), canBeUndef: false }]};
+        await expect(queryTarget(bindings, metadataX)).toEqualBindingsStream([
+          BF.fromRecord({ x: DF.namedNode('ex:x1'), c: DF.literal('c') }),
+          BF.fromRecord({ x: DF.namedNode('ex:x2'), c: DF.literal('c') }),
+        ]);
+        expect(calls).toEqual([[ BF.bindings() ]]);
+      });
+
       it('ignores results for values that were not passed', async() => {
         sourceRecording = <IQuerySourceWrapper> <any> {
           source: {
