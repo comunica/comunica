@@ -57,7 +57,8 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
       return {
         type: 'bindings',
         // If both variables are equal, no path has to be walked, as every node can be reached from itself
-        bindingsStream: ActorAbstractPath.hasDistinctVariables(operation) ?
+        bindingsStream: operation.subject.equals(operation.object) ?
+          results.bindingsStream :
           this.walkFromAllSubjects(
             operation,
             predicate.path,
@@ -65,8 +66,7 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
             context,
             algebraFactory,
             bindingsFactory,
-          ) :
-          results.bindingsStream,
+          ),
         metadata: async() => this.getPathMetadata(operation, await results.metadata()),
       };
     }

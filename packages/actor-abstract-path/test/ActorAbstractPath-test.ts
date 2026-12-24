@@ -37,6 +37,28 @@ describe('ActorAbstractPath', () => {
     });
   });
 
+  describe('hasDistinctVariables', () => {
+    const [ s, o, g ] = [ 's', 'o', 'g' ].map(name => DF.variable(name));
+    const path = (subject: RDF.Term, object: RDF.Term, graph: RDF.Term = DF.defaultGraph()): any =>
+      factory.createPath(subject, factory.createLink(DF.namedNode('ex:p')), object, graph);
+
+    it('should be true for different variables', () => {
+      expect(ActorAbstractPath.hasDistinctVariables(path(s, o))).toBe(true);
+      expect(ActorAbstractPath.hasDistinctVariables(path(s, o, g))).toBe(true);
+    });
+
+    it('should be false for terms or equal variables', () => {
+      expect(ActorAbstractPath.hasDistinctVariables(path(DF.namedNode('ex:s'), o))).toBe(false);
+      expect(ActorAbstractPath.hasDistinctVariables(path(s, DF.namedNode('ex:o')))).toBe(false);
+      expect(ActorAbstractPath.hasDistinctVariables(path(s, s))).toBe(false);
+    });
+
+    it('should be false if the graph is the subject or object', () => {
+      expect(ActorAbstractPath.hasDistinctVariables(path(g, o, g))).toBe(false);
+      expect(ActorAbstractPath.hasDistinctVariables(path(s, g, g))).toBe(false);
+    });
+  });
+
   describe('An ActorAbstractPath instance', () => {
     const actor: ActorAbstractPath = new (<any> ActorAbstractPath)({ bus, name: 'actor' });
     const source1: IQuerySourceWrapper = <any> {};

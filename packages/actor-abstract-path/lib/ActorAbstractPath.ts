@@ -373,12 +373,13 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
   }
 
   /**
-   * If the subject and object of a path are different variables.
+   * If the subject and object of a path are different variables, which are also not the graph.
    * @param operation A path operation.
    */
   public static hasDistinctVariables(operation: Algebra.Path): boolean {
     return operation.subject.termType === 'Variable' && operation.object.termType === 'Variable' &&
-      !operation.subject.equals(operation.object);
+      !operation.subject.equals(operation.object) &&
+      !operation.graph.equals(operation.subject) && !operation.graph.equals(operation.object);
   }
 
   /**
