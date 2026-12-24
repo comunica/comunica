@@ -15,6 +15,7 @@ import type {
 } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 import { BlankNodeBindingsScoped, BlankNodeLocalizer } from '@comunica/utils-data-factory';
+import { projectTermOrder } from '@comunica/utils-metadata';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { mapTermsNested, someTermsNested } from 'rdf-terms';
@@ -45,12 +46,10 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
     const variablesOutputIndexed: Record<string, MetadataVariable> = Object
       .fromEntries(outputMetadata.variables.map(entry => [ entry.variable.value, entry ]));
     const variablesOperation: MetadataVariable[] = operation.variables.map(v => ({ variable: v, canBeUndef: false }));
-    const variablesOperationIndexed: Record<string, MetadataVariable> = Object
-      .fromEntries(variablesOperation.map(entry => [ entry.variable.value, entry ]));
 
     // Find all variables that should be deleted from the input stream.
     const deleteVariables = outputMetadata.variables
-      .filter(variable => !(variable.variable.value in variablesOperationIndexed));
+      .filter(entry => !operation.variables.some(variable => variable.equals(entry.variable)));
 
     // Determine if variables can be undef
     const variablesOutput: MetadataVariable[] = variablesOperation.map(variable => ({
@@ -86,7 +85,7 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
       metadata: async() => ({
         ...outputMetadata,
         variables: variablesOutput,
-        termOrder: ActorQueryOperationProject.projectTermOrder(outputMetadata.termOrder, variablesOperationIndexed),
+        termOrder: projectTermOrder(outputMetadata.termOrder, operation.variables),
       }),
     };
   }
@@ -110,18 +109,14 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
    * Compute the term order that would apply on the projected variables.
    * @param termOrder The term order of the input.
    * @param variables The projected variables, by name.
+   * @return The term order on the projected variables, or undefined if there is none.
+   * @deprecated Use `projectTermOrder` from `@comunica/utils-metadata` instead.
    */
   public static projectTermOrder(
     termOrder: TermsOrder<RDF.Variable> | undefined,
     variables: Record<string, unknown>,
   ): TermsOrder<RDF.Variable> | undefined {
-    if (!termOrder) {
-      return undefined;
-    }
-    const end = termOrder.findIndex(entry => !(entry.term.value in variables));
-    if (end === 0) {
-      return undefined;
-    }
-    return end < 0 ? termOrder : termOrder.slice(0, end);
+    const terms = termOrder?.map(entry => entry.term).filter(term => term.value in variables);
+    return projectTermOrder(termOrder, terms ?? []);
   }
 }

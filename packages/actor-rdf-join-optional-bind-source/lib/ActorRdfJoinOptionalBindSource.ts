@@ -13,7 +13,7 @@ import { failTest, passTestWithSideData } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
 import type { Bindings, ComunicaDataFactory, IActionContext } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraUtils, getVariableNames } from '@comunica/utils-algebra';
-import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { BindingsFactory, bindingsToCompactString } from '@comunica/utils-bindings-factory';
 import { KeyedChunkedIterator } from '@comunica/utils-iterator';
 import {
   doesShapeAcceptOperationInContext,
@@ -25,7 +25,6 @@ import {
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator, MultiTransformIterator, TransformIterator } from 'asynciterator';
-import { termToString } from 'rdf-string';
 
 /**
  * A comunica Optional Bind Source RDF Join Actor.
@@ -73,10 +72,7 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
    * @return The key.
    */
   public static getKey(binding: RDF.Bindings, keyVariables: RDF.Variable[]): string {
-    return JSON.stringify(keyVariables.map((variable) => {
-      const term = binding.get(variable);
-      return term ? termToString(term) : null;
-    }));
+    return bindingsToCompactString(binding, keyVariables);
   }
 
   /**

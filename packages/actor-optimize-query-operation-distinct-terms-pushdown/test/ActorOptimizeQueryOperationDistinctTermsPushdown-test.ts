@@ -171,6 +171,35 @@ describe('ActorOptimizeQueryOperationDistinctTermsPushdown', () => {
         expect(source.source.getSelectorShape).toHaveBeenCalledWith(expect.anything());
       });
 
+      it.each([
+        [
+          'a repeated variable',
+          AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('s')),
+        ],
+        [
+          'a triple term with variables',
+          AF.createPattern(
+            DF.variable('s'),
+            DF.variable('p'),
+            DF.quad(DF.variable('a'), DF.namedNode('p'), DF.namedNode('o')),
+          ),
+        ],
+        [
+          'a graph variable that is not projected',
+          AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'), DF.variable('g')),
+        ],
+      ])('should not optimize patterns with %s', async(_, pattern) => {
+        const source: IQuerySourceWrapper = <any> { source: { getSelectorShape: jest.fn() }};
+        const operation = AF.createDistinct(
+          AF.createProject(assignOperationSource(pattern, source), [ DF.variable('s') ]),
+        );
+
+        const { operation: operationOut } = await actor.run({ operation, context });
+
+        expect(operationOut).toEqual(operation);
+        expect(source.source.getSelectorShape).not.toHaveBeenCalled();
+      });
+
       it('should request the selector shape once for multiple distincts over the same source', async() => {
         const source: IQuerySourceWrapper = <any> {
           source: {
@@ -368,6 +397,71 @@ describe('ActorOptimizeQueryOperationDistinctTermsPushdown', () => {
         // Should optimize the nested distinct
         expect(operationOut.type).toBe(Algebra.Types.SLICE);
         expect((<any>operationOut).input.type).toBe('distinctterms');
+      });
+    });
+
+    describe('run for groups', () => {
+      const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'));
+      const countDistinct = AF.createBoundAggregate(
+        DF.variable('c'),
+        'count',
+        AF.createTermExpression(DF.variable('s')),
+        true,
+      );
+      let source: IQuerySourceWrapper;
+
+      beforeEach(() => {
+        source = <any> {
+          source: {
+            getSelectorShape: jest.fn(async() => ({
+              type: 'operation',
+              operation: { operationType: 'type', type: 'distinctterms' },
+            })),
+          },
+        };
+      });
+
+      it.each([
+        [ 'a pattern', (input: Algebra.Operation) => input ],
+        [ 'a join with a single pattern', (input: Algebra.Operation) => AF.createJoin([ input ], false) ],
+      ])('should count the distinct terms of %s', async(_, wrap) => {
+        const operation = AF.createGroup(wrap(assignOperationSource(pattern, source)), [], [ countDistinct ]);
+        const { operation: operationOut } = await actor.run({ operation, context });
+        expect(operationOut).toEqual(AF.createGroup(
+          assignOperationSource(AF.createDistinctTerms(
+            [ DF.variable('s') ],
+            { s: 'subject' },
+            { predicate: DF.namedNode('p'), graph: DF.defaultGraph() },
+          ), source),
+          [],
+          [ AF.createBoundAggregate(DF.variable('c'), 'count', AF.createWildcardExpression(), false) ],
+        ));
+      });
+
+      it.each([
+        [ 'groups', [ DF.variable('o') ], [ countDistinct ]],
+        [ 'multiple aggregates', [], [ countDistinct, countDistinct ]],
+        [ 'other aggregators', [], [{ ...countDistinct, aggregator: 'sum' }]],
+        [ 'counts that are not distinct', [], [{ ...countDistinct, distinct: false }]],
+        [ 'counts of a wildcard', [], [{ ...countDistinct, expression: AF.createWildcardExpression() }]],
+        [
+          'counts of a constant',
+          [],
+          [{ ...countDistinct, expression: AF.createTermExpression(DF.literal('1')) }],
+        ],
+        [
+          'counts of a variable that is not in the pattern',
+          [],
+          [{ ...countDistinct, expression: AF.createTermExpression(DF.variable('x')) }],
+        ],
+      ])('should not optimize %s', async(_, variables, aggregates) => {
+        const operation = AF.createGroup(
+          assignOperationSource(pattern, source),
+          variables,
+          <Algebra.BoundAggregate[]> aggregates,
+        );
+        const { operation: operationOut } = await actor.run({ operation, context });
+        expect(operationOut).toEqual(operation);
       });
     });
 

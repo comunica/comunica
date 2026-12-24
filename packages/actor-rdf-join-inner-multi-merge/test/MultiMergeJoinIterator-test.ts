@@ -4,7 +4,7 @@ import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { compareTerms } from '@comunica/utils-iterator';
 import arrayifyStream from 'arrayify-stream';
 import type { AsyncIterator } from 'asynciterator';
-import { ArrayIterator, BufferedIterator } from 'asynciterator';
+import { ArrayIterator, BufferedIterator, EmptyIterator, UnionIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { MultiMergeJoinIterator } from '../lib/MultiMergeJoinIterator';
 import '@comunica/utils-jest';
@@ -181,6 +181,12 @@ describe('MultiMergeJoinIterator', () => {
     for (const source of sources) {
       expect(source.done).toBe(true);
     }
+  });
+
+  it('ends a surrounding union when its sources have ended', async() => {
+    const ended = new EmptyIterator<Bindings>();
+    const merged = new MultiMergeJoinIterator([ ended, ended, ended ], compare);
+    await expect(new UnionIterator([ merged ], { autoStart: false }).toArray()).resolves.toEqual([]);
   });
 
   it('emits errors from its sources', async() => {

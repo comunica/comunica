@@ -14,8 +14,13 @@ import type { TestResult } from '@comunica/core';
 import { passTestWithSideData, failTest } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
 import type { Bindings, BindingsStream, ComunicaDataFactory } from '@comunica/types';
-import type { Algebra } from '@comunica/utils-algebra';
-import { AlgebraFactory, algebraUtils, inScopeVariables } from '@comunica/utils-algebra';
+import {
+  Algebra,
+  AlgebraFactory,
+  algebraUtils,
+  inScopeVariables,
+  isKnownOperation,
+} from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { getSafeBindings, groupRepeatedSubOperations } from '@comunica/utils-query-operation';
 
@@ -25,6 +30,8 @@ import { getSafeBindings, groupRepeatedSubOperations } from '@comunica/utils-que
 export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
   public readonly bindOrder: BindOrder;
   public readonly selectivityModifier: number;
+  public readonly subQueryCost: number;
+  public readonly lookupCost: number;
   public readonly mediatorQueryOperation: MediatorQueryOperation;
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
 
@@ -40,6 +47,8 @@ export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
     });
     this.bindOrder = args.bindOrder;
     this.selectivityModifier = args.selectivityModifier;
+    this.subQueryCost = args.subQueryCost ?? 100;
+    this.lookupCost = args.lookupCost ?? 25;
     this.mediatorQueryOperation = args.mediatorQueryOperation;
     this.mediatorMergeBindingsContext = args.mediatorMergeBindingsContext;
   }
@@ -133,8 +142,17 @@ export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
       context: action.context,
     })).selectivity * this.selectivityModifier;
 
+    // Each left binding re-plans and re-runs the right operation, which is cheaper if that is a single lookup.
+    // This does not apply to remote sources, where this cost is already incorporated into requestTime.
+    let subPlanCost = 0;
+    if (!requestItemTimes.some(time => time > 0)) {
+      subPlanCost = isKnownOperation(action.entries[1].operation, Algebra.Types.PATTERN) ?
+        this.lookupCost :
+        this.subQueryCost;
+    }
+
     return passTestWithSideData({
-      iterations: metadatas[0].cardinality.value * (1 + metadatas[1].cardinality.value * selectivity),
+      iterations: metadatas[0].cardinality.value * (1 + metadatas[1].cardinality.value * selectivity + subPlanCost),
       persistedItems: 0,
       blockingItems: 0,
       requestTime: requestInitialTimes[0] +
@@ -160,6 +178,22 @@ export interface IActorRdfJoinOptionalBindArgs extends IActorRdfJoinArgs {
    * @default {0.000001}
    */
   selectivityModifier: number;
+  // TODO: in next major, make mandatory.
+  /**
+   * The cost of planning and evaluating the right operation for one left binding, expressed in produced rows.
+   * Not applied to remote sources, or if the right operation is a single pattern.
+   * @range {double}
+   * @default {100}
+   */
+  subQueryCost?: number;
+  // TODO: in next major, make mandatory.
+  /**
+   * The cost of looking up a single bound pattern, expressed in produced rows.
+   * This is used for local sources instead of subQueryCost.
+   * @range {double}
+   * @default {25}
+   */
+  lookupCost?: number;
   /**
    * The query operation mediator
    */

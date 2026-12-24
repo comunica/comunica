@@ -1,8 +1,8 @@
 import { ActorRdfJoin } from '@comunica/bus-rdf-join';
-import type { Bindings } from '@comunica/types';
+import type { Bindings, LogicalJoinType } from '@comunica/types';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import arrayifyStream from 'arrayify-stream';
-import { ArrayIterator, BufferedIterator } from 'asynciterator';
+import { ArrayIterator, BufferedIterator, EmptyIterator, UnionIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { createKeyComparator, MergeJoinIterator } from '../lib/MergeJoinIterator';
 import '@comunica/utils-jest';
@@ -200,6 +200,12 @@ describe('MergeJoinIterator', () => {
     expect(buffered.done).toBe(true);
   });
 
+  it('ends a surrounding union when its sources have ended', async() => {
+    const ended = new EmptyIterator<Bindings>();
+    const merged = new MergeJoinIterator(ended, ended, compare);
+    await expect(new UnionIterator([ merged ], { autoStart: false }).toArray()).resolves.toEqual([]);
+  });
+
   it('emits errors from the streamed source', async() => {
     const streamed = new ControlledIterator();
     const buffered = new ArrayIterator<Bindings>([ bindA(1, 'c', 'r1') ], { autoStart: false });
@@ -242,7 +248,47 @@ describe('MergeJoinIterator', () => {
     await expect(arrayifyStream(new MergeJoinIterator(streamed, buffered, compare))).resolves.toHaveLength(items);
   });
 
-  it('matches a nested loop join over randomized inputs with duplicate keys on both sides', async() => {
+  it.each<[LogicalJoinType, string[]]>([
+    [ 'inner', [ '20|b2', '20|b3', '21|b2', '21|b3', '40|b4' ]],
+    [ 'optional', [ '10|', '20|b2', '20|b3', '21|b2', '21|b3', '30|', '40|b4', '50|', '60|' ]],
+    [ 'minus', [ '10|', '30|', '50|', '60|' ]],
+  ])('handles %s joins, also if the buffered side ends first', async(logicalType, expected) => {
+    const left = [ 10, 20, 21, 30, 40, 50, 60 ].map(i => bindA(Math.floor(i / 10), 'l', String(i)));
+    const right = [ bindA(0, 'r', 'b0'), bindA(2, 'r', 'b2'), bindA(2, 'r', 'b3'), bindA(4, 'r', 'b4') ];
+    const actual = await arrayifyStream(new MergeJoinIterator(
+      new ArrayIterator<Bindings>(left, { autoStart: false }),
+      new ArrayIterator<Bindings>(right, { autoStart: false }),
+      compare,
+      undefined,
+      logicalType,
+    ));
+    expect(actual.map((item: Bindings) => `${item.get('l')?.value}|${item.get('r')?.value ?? ''}`)).toEqual(expected);
+  });
+
+  it('emits streamed bindings that disagree with their full run for optional joins', async() => {
+    const streamed = new ArrayIterator<Bindings>([
+      bindA(2, 'b', 'none'),
+      bindA(2, 'b', 'shared'),
+      bindA(2, 'b', 'none'),
+    ], { autoStart: false });
+    const buffered = new ArrayIterator<Bindings>([
+      joined(2, 'other', 'r1'),
+      joined(2, 'shared', 'r2'),
+    ], { autoStart: false });
+    await expect(arrayifyStream(new MergeJoinIterator(streamed, buffered, compare, undefined, 'optional')))
+      .resolves.toEqualBindingsArray([
+        bindA(2, 'b', 'none'),
+        joined(2, 'shared', 'r2'),
+        bindA(2, 'b', 'none'),
+      ]);
+  });
+
+  it.each<[LogicalJoinType, string[]]>([
+    [ 'inner', [ 'a' ]],
+    [ 'optional', [ 'a' ]],
+    [ 'minus', [ 'a', 'b' ]],
+  ])('matches a nested loop %s join over randomized inputs with duplicate keys', async(logicalType, key) => {
+    const compareKey = createKeyComparator(key.map(name => ({ term: DF.variable(name), direction: 'asc' })));
     // A deterministic pseudo-random generator, so a failure is reproducible.
     let seed = 42;
     const random = (bound: number): number => {
@@ -254,10 +300,10 @@ describe('MergeJoinIterator', () => {
         // A small key domain forces long runs of equal keys on both sides.
         [ DF.variable('a'), DF.literal(`k${random(5)}`) ],
         // A shared variable outside the key, so some pairs within a run are incompatible.
-        [ DF.variable('b'), DF.literal(`v${random(3)}`) ],
+        [ DF.variable('b'), DF.literal(`v${random(10)}`) ],
         [ DF.variable(extraVariable), DF.literal(`u${random(100)}`) ],
       ]))
-      .sort((left, right) => compare(left, right));
+      .sort((left, right) => compareKey(left, right));
 
     const leftItems = build(40, 'l');
     const rightItems = build(40, 'r');
@@ -265,11 +311,14 @@ describe('MergeJoinIterator', () => {
     // Reference implementation: every pair, keeping the compatible ones.
     const expected: Bindings[] = [];
     for (const leftItem of leftItems) {
-      for (const rightItem of rightItems) {
-        const result = ActorRdfJoin.joinBindings(leftItem, rightItem);
-        if (result !== null) {
-          expected.push(result);
-        }
+      const matches = rightItems
+        .map(rightItem => ActorRdfJoin.joinBindings(leftItem, rightItem))
+        .filter(result => result !== null);
+      if (logicalType !== 'minus') {
+        expected.push(...matches);
+      }
+      if (logicalType !== 'inner' && matches.length === 0) {
+        expected.push(leftItem);
       }
     }
     expect(expected.length).toBeGreaterThan(0);
@@ -277,7 +326,9 @@ describe('MergeJoinIterator', () => {
     const actual = await arrayifyStream(new MergeJoinIterator(
       new ArrayIterator<Bindings>(leftItems, { autoStart: false }),
       new ArrayIterator<Bindings>(rightItems, { autoStart: false }),
-      compare,
+      compareKey,
+      undefined,
+      logicalType,
     ));
     // Bindings within a run may be emitted in any order, so compare as multisets.
     const asMultiset = (bindings: Bindings[]): string[] => bindings
@@ -322,6 +373,30 @@ describe('MergeJoinIterator', () => {
       const merged = new MergeJoinIterator(streamed, buffered, compare, 1);
       await expect(arrayifyStream(merged)).resolves.toEqualBindingsArray([]);
       expect(streamed.seeks + buffered.seeks).toBeGreaterThan(100);
+    });
+
+    it.each<[LogicalJoinType, number]>([
+      [ 'optional', 100 ],
+      [ 'minus', 98 ],
+    ])('only skips on the buffered side for %s joins', async(logicalType, count) => {
+      const streamed = new SeekableIterator(
+        [ ...Array.from({ length: 100 }).keys() ].map(i => bindPadded(i, 'b', `l${i}`)),
+      );
+      const buffered = new SeekableIterator([ 20, 99, 200 ].map(i => bindPadded(i, 'c', `r${i}`)));
+      const merged = new MergeJoinIterator(streamed, buffered, compare, undefined, logicalType);
+      await expect(arrayifyStream(merged)).resolves.toHaveLength(count);
+      expect(streamed.seeks).toBe(0);
+    });
+
+    it('skips ahead over a long gap on the buffered side for optional joins', async() => {
+      const streamed = new SeekableIterator([ bindPadded(900, 'b', 'l0'), bindPadded(950, 'b', 'l1') ]);
+      const buffered = new SeekableIterator(
+        [ ...Array.from({ length: 1000 }).keys() ].map(i => bindPadded(i, 'c', `r${i}`)),
+      );
+      const merged = new MergeJoinIterator(streamed, buffered, compare, undefined, 'optional');
+      await expect(arrayifyStream(merged)).resolves.toHaveLength(2);
+      expect(buffered.seeks).toBe(2);
+      expect(buffered.skipped).toBeGreaterThan(900);
     });
 
     it('produces the same results as a non-seekable source', async() => {

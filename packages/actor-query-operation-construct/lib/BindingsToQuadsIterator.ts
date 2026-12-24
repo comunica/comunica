@@ -10,6 +10,8 @@ import { mapTermsNested } from 'rdf-terms';
  *
  * This conforms to the SPARQL 1.1 spec on constructing triples:
  * https://www.w3.org/TR/sparql11-query/#rConstructTriples
+ * @deprecated Use {@link QuadTemplateInstantiator.instantiateStream}, which does not create an iterator per bindings.
+ * TODO(next major): remove.
  */
 export class BindingsToQuadsIterator extends MultiTransformIterator<Bindings, RDF.Quad> {
   protected readonly dataFactory: ComunicaDataFactory;

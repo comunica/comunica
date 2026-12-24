@@ -8,7 +8,6 @@ import { failTest, passTestVoid } from '@comunica/core';
 import type {
   IQueryOperationResultBindings,
   Bindings,
-  MetadataVariable,
   IActionContext,
   MetadataBindings,
   IQuerySourceWrapper,
@@ -17,8 +16,7 @@ import type {
 import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { termsToCompactString } from '@comunica/utils-bindings-factory';
-import { setCardinalityType } from '@comunica/utils-metadata';
+import { dropOrder, projectTermOrder, setCardinalityType } from '@comunica/utils-metadata';
 import {
   assignOperationSource,
   getOperationSource,
@@ -33,6 +31,7 @@ import {
   TransformIterator,
   EmptyIterator,
 } from 'asynciterator';
+import { termsToUniqueKey, termToUniqueKey } from 'rdf-string';
 import { matchPatternMappings, someTermsNested } from 'rdf-terms';
 import { PathVariableObjectIterator } from './PathVariableObjectIterator';
 
@@ -70,6 +69,26 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     }
 
     return dataFactory.variable(name);
+  }
+
+  /**
+   * Derive the metadata of a path from that of an operation it is evaluated with.
+   * By default, the order is dropped, as the path adds zero-length solutions, or walks further steps.
+   * @param path The path, of which all variables are always bound.
+   * @param metadata The metadata of the operation.
+   * @param orderedTerms The terms on which the path keeps the order of the operation.
+   * @return The metadata of the path.
+   */
+  public getPathMetadata(
+    path: Algebra.Path,
+    metadata: MetadataBindings,
+    orderedTerms: RDF.Term[] = [],
+  ): MetadataBindings {
+    return setCardinalityType({
+      ...dropOrder(metadata),
+      termOrder: projectTermOrder(metadata.termOrder, orderedTerms),
+      variables: algebraUtils.inScopeVariables(path).map(variable => ({ variable, canBeUndef: false })),
+    }, 'estimate');
   }
 
   /**
@@ -131,17 +150,8 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     return {
       type: 'bindings',
       bindingsStream,
-      metadata: async() => {
-        const metadata = await results.metadata();
-        const variables: MetadataVariable[] = metadata.variables
-          .filter(entry => !replacements.some(({ variable }) => variable.equals(entry.variable)));
-        for (const variable of algebraUtils.inScopeVariables(operation)) {
-          if (!variables.some(entry => entry.variable.equals(variable))) {
-            variables.push({ variable, canBeUndef: false });
-          }
-        }
-        return { ...metadata, variables };
-      },
+      metadata: async() => this
+        .getPathMetadata(operation, await results.metadata(), algebraUtils.inScopeVariables(operation)),
     };
   }
 
@@ -325,7 +335,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     it: BufferedIterator<RDF.Term>,
     counter: any,
   ): Promise<IPathResultStream['metadata'] | undefined> {
-    const termString = termsToCompactString([ object ]);
+    const termString = termToUniqueKey(object);
     if (termHashes[termString] || it.done) {
       return;
     }
@@ -395,7 +405,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     algebraFactory: AlgebraFactory,
     bindingsFactory: BindingsFactory,
   ): Promise<void> {
-    const termString = termsToCompactString([ objectVal, graph ]);
+    const termString = termsToUniqueKey([ objectVal, graph ]);
 
     // If this combination of subject and object already done, or the output is closed, return nothing
     if (termHashesCurrentSubject[termString] || it.done) {

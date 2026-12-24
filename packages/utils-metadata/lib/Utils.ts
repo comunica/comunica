@@ -1,4 +1,4 @@
-import type { BindingsStream, IMetadata, MetadataBindings, MetadataQuads } from '@comunica/types';
+import type { BindingsStream, IMetadata, MetadataBindings, MetadataQuads, TermsOrder } from '@comunica/types';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 
@@ -112,4 +112,32 @@ export function setCardinalityType<M extends { cardinality: RDF.QueryResultCardi
     return metadata;
   }
   return { ...metadata, cardinality: { ...metadata.cardinality, type }};
+}
+
+/**
+ * Withdraw all claims about the order of a stream, and with it the ability to skip within that order.
+ * @param metadata The metadata.
+ * @return The metadata without order entries.
+ */
+export function dropOrder<M extends IMetadata<any>>(
+  metadata: M,
+): M & Record<'order' | 'availableOrders' | 'termOrder' | 'canSeek', undefined> {
+  return { ...metadata, order: undefined, availableOrders: undefined, termOrder: undefined, canSeek: undefined };
+}
+
+/**
+ * Determine the part of a term order that still holds when only the order on the given terms is kept.
+ * @param termOrder The term order.
+ * @param terms The terms to keep.
+ * @return The longest prefix of the term order that only contains the given terms, or undefined if it is empty.
+ */
+export function projectTermOrder(
+  termOrder: TermsOrder<RDF.Variable> | undefined,
+  terms: RDF.Term[],
+): TermsOrder<RDF.Variable> | undefined {
+  const end = termOrder?.findIndex(entry => !terms.some(term => term.equals(entry.term)));
+  if (end === 0) {
+    return undefined;
+  }
+  return end === -1 ? termOrder : termOrder?.slice(0, end);
 }
