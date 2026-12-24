@@ -1556,36 +1556,19 @@ describe('QuerySourceRdfJs', () => {
         .toMatchObject({ cardinality: { type: 'exact', value: 2 }});
     });
 
-    it('should slice the bindings itself for sources that do not skip to offsets', async() => {
-      resultOrder = [ 'subject', 'object' ];
+    it('should throw for slices if the source does not skip to offsets', () => {
       sliceSource(false);
-      const data: any = source.queryBindings(AF.createSlice(pattern, 1, 2), ctx);
-      await expect(data).toEqualBindingsStream(bindings(2, 3));
-      expect(matchBindings.mock.calls[0]).toHaveLength(5);
-      // The slice keeps the order of the scan, but can not seek within it
-      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves.toEqual({
-        cardinality: { type: 'exact', value: 2 },
-        state: expect.any(MetadataValidationState),
-        variables: [
-          { variable: DF.variable('s'), canBeUndef: false },
-          { variable: DF.variable('o'), canBeUndef: false, distinctValues: 2 },
-        ],
-        requestTime: 0,
-        termOrder: [
-          { term: DF.variable('s'), direction: 'asc' },
-          { term: DF.variable('o'), direction: 'asc' },
-        ],
-      });
-      expect(data.seek).toBeUndefined();
+      expect(() => source.queryBindings(AF.createSlice(pattern, 1, 2), ctx))
+        .toThrow('Attempted to pass slice operation to QuerySourceRdfJs without offsetLimit support');
+      expect(matchBindings).not.toHaveBeenCalled();
     });
 
-    it('should slice the bindings itself for sources without matchBindings', async() => {
+    it('should throw for slices if the source has no matchBindings', () => {
+      (<any> store).features.offsetLimit = true;
       (<any> store).matchBindings = undefined;
       source = new QuerySourceRdfJs(store, DF, BF);
-      const data = source.queryBindings(AF.createSlice(pattern, 4), ctx);
-      await expect(data).toEqualBindingsStream(bindings(5));
-      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
-        .toMatchObject({ cardinality: { type: 'exact', value: 1 }});
+      expect(() => source.queryBindings(AF.createSlice(pattern, 4), ctx))
+        .toThrow('Attempted to pass slice operation to QuerySourceRdfJs without offsetLimit support');
     });
 
     it('should slice the bindings of other operations', async() => {
@@ -1593,6 +1576,14 @@ describe('QuerySourceRdfJs', () => {
       const data = source.queryBindings(AF.createSlice(AF.createSlice(pattern, 1, 3), 1, 5), ctx);
       await expect(data).toEqualBindingsStream(bindings(3, 4));
       expect(matchBindings.mock.calls[0][5]).toStrictEqual({ offset: 1, limit: 3 });
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 2 }});
+    });
+
+    it('should slice the bindings of other operations without a length', async() => {
+      sliceSource(true);
+      const data = source.queryBindings(AF.createSlice(AF.createSlice(pattern, 1, 3), 1), ctx);
+      await expect(data).toEqualBindingsStream(bindings(3, 4));
       await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
         .toMatchObject({ cardinality: { type: 'exact', value: 2 }});
     });

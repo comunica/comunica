@@ -253,6 +253,10 @@ export class QuerySourceRdfJs implements IQuerySource {
     }
 
     if (isKnownOperation(operation, Algebra.Types.SLICE)) {
+      // Slices are only accepted for sources that skip to offsets themselves
+      if (!this.offsetLimit) {
+        throw new Error('Attempted to pass slice operation to QuerySourceRdfJs without offsetLimit support');
+      }
       if (isKnownOperation(operation.input, Algebra.Types.PATTERN)) {
         return this.queryPattern(operation.input, context, operation);
       }
@@ -270,7 +274,7 @@ export class QuerySourceRdfJs implements IQuerySource {
    * Determine the bindings of a pattern.
    * @param operation A quad pattern.
    * @param context The action context.
-   * @param slice A slice of the bindings, which is passed to the source if it accepts it.
+   * @param slice A slice of the bindings, only given if the source accepts offsets and limits.
    */
   protected queryPattern(operation: Algebra.Pattern, context: IActionContext, slice?: Algebra.Slice): BindingsStream {
     // Check if we're running in union default graph mode
@@ -282,9 +286,7 @@ export class QuerySourceRdfJs implements IQuerySource {
     if ('matchBindings' in this.source && this.source.matchBindings) {
       const unusedVariables = this.getUnusedVariables(operation);
       // The source can only skip bindings that are not filtered out afterwards, see below
-      const sourceSlice = this.offsetLimit && (operation.graph.termType !== 'Variable' || unionDefaultGraph) ?
-        slice :
-        undefined;
+      const sourceSlice = operation.graph.termType !== 'Variable' || unionDefaultGraph ? slice : undefined;
       const rawStream = this.source.matchBindings(
         this.bindingsFactory,
         pattern.subject,
@@ -370,14 +372,13 @@ export class QuerySourceRdfJs implements IQuerySource {
         .catch(error => it.destroy(error));
     }
 
-    const bindings = quadsToBindings(
+    return quadsToBindings(
       it,
       operation,
       this.dataFactory,
       this.bindingsFactory,
       Boolean(context.get(KeysQueryOperation.unionDefaultGraph)),
     );
-    return slice ? QuerySourceRdfJs.sliceBindings(bindings, slice) : bindings;
   }
 
   /**
