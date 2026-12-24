@@ -94,7 +94,7 @@ describe('ActorRdfJoinOptionalIndexNestedLoop', () => {
   describe('test', () => {
     it('should pass on a local right pattern', async() => {
       await expect(actor.test({ type: 'optional', entries: entries(), context })).resolves.toPassTest({
-        iterations: 2 * 1 * 0.5 * 0.1,
+        iterations: 2 * (1 + 0.25 + 1 * 0.5 * 0.1),
         persistedItems: 0,
         blockingItems: 0,
         requestTime: 0,
@@ -111,7 +111,7 @@ describe('ActorRdfJoinOptionalIndexNestedLoop', () => {
       joinEntries[0] = entry(joinEntries[0].operation, metadata(2, [ 'review' ], { requestTime: 100, pageSize: 10 }));
       joinEntries[1] = entry(joinEntries[1].operation, metadata(1, [ 'review', 'rating' ], { requestTime: 1 }));
       await expect(actor.test({ type: 'optional', entries: joinEntries, context })).resolves.toPassTest({
-        iterations: 2 * 1 * 0.5 * 0.1,
+        iterations: 2 * (1 + 0.25 + 1 * 0.5 * 0.1),
         persistedItems: 0,
         blockingItems: 0,
         requestTime: 2 * 100 / 10,
@@ -144,7 +144,7 @@ describe('ActorRdfJoinOptionalIndexNestedLoop', () => {
         metadata(1, [ 'review', 'rating' ]),
       );
       await expect(actor.test({ type: 'optional', entries: joinEntries, context })).resolves.toPassTest({
-        iterations: 2 * 1 * 0.5 * 0.1,
+        iterations: 2 * (1 + 0.25 + 1 * 0.5 * 0.1),
         persistedItems: 0,
         blockingItems: 0,
         requestTime: 0,

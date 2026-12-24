@@ -25,6 +25,7 @@ import { getOperationSource } from '@comunica/utils-query-operation';
  */
 export class ActorRdfJoinOptionalIndexNestedLoop extends ActorRdfJoin {
   public readonly selectivityModifier: number;
+  public readonly lookupCost: number;
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
 
   public constructor(args: IActorRdfJoinOptionalIndexNestedLoopArgs) {
@@ -36,6 +37,7 @@ export class ActorRdfJoinOptionalIndexNestedLoop extends ActorRdfJoin {
       requiresVariableOverlap: true,
     });
     this.selectivityModifier = args.selectivityModifier;
+    this.lookupCost = args.lookupCost ?? 0.25;
     this.mediatorMergeBindingsContext = args.mediatorMergeBindingsContext;
   }
 
@@ -91,8 +93,8 @@ export class ActorRdfJoinOptionalIndexNestedLoop extends ActorRdfJoin {
       context: action.context,
     })).selectivity * this.selectivityModifier;
     return passTestWithSideData({
-      // The same estimate as the optional bind join, which only differs in the selectivity modifier.
-      iterations: metadatas[0].cardinality.value * metadatas[1].cardinality.value * selectivity,
+      iterations: metadatas[0].cardinality.value *
+        (1 + this.lookupCost + metadatas[1].cardinality.value * selectivity),
       persistedItems: 0,
       blockingItems: 0,
       // Only the left entry is requested, as lookups are synchronous.
@@ -111,6 +113,13 @@ export interface IActorRdfJoinOptionalIndexNestedLoopArgs extends IActorRdfJoinA
    * @default {0.0000005}
    */
   selectivityModifier: number;
+  // TODO: in next major, make mandatory.
+  /**
+   * The cost of looking up a single bound operation, expressed in produced rows.
+   * @range {double}
+   * @default {0.25}
+   */
+  lookupCost?: number;
   /**
    * A mediator for creating binding context merge handlers
    */

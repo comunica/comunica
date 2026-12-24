@@ -31,6 +31,7 @@ export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
   public readonly bindOrder: BindOrder;
   public readonly selectivityModifier: number;
   public readonly subQueryCost: number;
+  public readonly lookupCost: number;
   public readonly mediatorQueryOperation: MediatorQueryOperation;
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
 
@@ -47,6 +48,7 @@ export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
     this.bindOrder = args.bindOrder;
     this.selectivityModifier = args.selectivityModifier;
     this.subQueryCost = args.subQueryCost ?? 100;
+    this.lookupCost = args.lookupCost ?? 25;
     this.mediatorQueryOperation = args.mediatorQueryOperation;
     this.mediatorMergeBindingsContext = args.mediatorMergeBindingsContext;
   }
@@ -140,12 +142,14 @@ export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
       context: action.context,
     })).selectivity * this.selectivityModifier;
 
-    // Each left binding re-plans and re-runs a right operation that is more than a single lookup.
+    // Each left binding re-plans and re-runs the right operation, which is cheaper if that is a single lookup.
     // This does not apply to remote sources, where this cost is already incorporated into requestTime.
-    const isRemoteAccess = requestItemTimes.some(time => time > 0);
-    const subPlanCost = isRemoteAccess || isKnownOperation(action.entries[1].operation, Algebra.Types.PATTERN) ?
-      0 :
-      this.subQueryCost;
+    let subPlanCost = 0;
+    if (!requestItemTimes.some(time => time > 0)) {
+      subPlanCost = isKnownOperation(action.entries[1].operation, Algebra.Types.PATTERN) ?
+        this.lookupCost :
+        this.subQueryCost;
+    }
 
     return passTestWithSideData({
       iterations: metadatas[0].cardinality.value * (1 + metadatas[1].cardinality.value * selectivity + subPlanCost),
@@ -182,6 +186,14 @@ export interface IActorRdfJoinOptionalBindArgs extends IActorRdfJoinArgs {
    * @default {100}
    */
   subQueryCost?: number;
+  // TODO: in next major, make mandatory.
+  /**
+   * The cost of looking up a single bound pattern, expressed in produced rows.
+   * This is used for local sources instead of subQueryCost.
+   * @range {double}
+   * @default {25}
+   */
+  lookupCost?: number;
   /**
    * The query operation mediator
    */
