@@ -252,6 +252,21 @@ sources:
         `${PREFIXES}SELECT * WHERE { ?s foaf:name ?n FILTER EXISTS { ?s foaf:knows ?f } }`,
       )).resolves.toBe(`project (n,s) cardEst:~5 cardReal:4 timeSelf:Xms timeLife:Xms
   filter cardEst:~5 cardReal:4 timeSelf:Xms timeLife:Xms
+    join-inner(hash-def) cardEst:~5 cardReal:4 timeSelf:Xms timeLife:Xms
+      pattern (?s http://xmlns.com/foaf/0.1/name ?n) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
+      distinct cardEst:~5 cardReal:4 timeSelf:Xms timeLife:Xms
+        project (s) cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
+          pattern (?s http://xmlns.com/foaf/0.1/knows ?f) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
+
+sources:
+  0: QuerySourceRdfJs(N3Store)(SkolemID:0)`);
+    });
+
+    it('explains a filter with exists that is evaluated for each binding', async() => {
+      await expect(explainPhysical(
+        `${PREFIXES}SELECT * WHERE { ?s foaf:name ?n FILTER(EXISTS { ?s foaf:knows ?f } || false) }`,
+      )).resolves.toBe(`project (n,s) cardEst:~5 cardReal:4 timeSelf:Xms timeLife:Xms
+  filter cardEst:~5 cardReal:4 timeSelf:Xms timeLife:Xms
     pattern (?s http://xmlns.com/foaf/0.1/name ?n) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
     exists
       pattern (http://example.org/alice http://xmlns.com/foaf/0.1/knows ?f) src:0 cardEst:2 cardReal:1 timeSelf:Xms timeLife:Xms destroyed compacted-occurrences:5 cardRealSum:4 timeSelfSum:Xms timeLifeSum:Xms

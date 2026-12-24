@@ -2912,6 +2912,42 @@ WHERE { }
       });
     });
 
+    it.each([
+      [ 'EXISTS', [ 'ex:s0', 'ex:s150' ]],
+      [ 'NOT EXISTS', [ 'ex:s1', 'ex:s2', 'ex:s299' ]],
+    ])('should evaluate %s over many bindings', async(operator, expected) => {
+      const store = RdfStore.createDefault();
+      for (let i = 0; i < 300; i++) {
+        store.addQuad(DF.quad(DF.namedNode(`ex:s${i}`), DF.namedNode('ex:p'), DF.literal(`${i}`)));
+        if (i % 150 === 0) {
+          store.addQuad(DF.quad(DF.namedNode(`ex:s${i}`), DF.namedNode('ex:q'), DF.namedNode('ex:o')));
+          store.addQuad(DF.quad(DF.namedNode('ex:o'), DF.namedNode('ex:r'), DF.literal(`${i}`)));
+        }
+      }
+      const bindings = await (await engine.queryBindings(`SELECT ?s {
+        ?s <ex:p> ?o FILTER ${operator} { ?s <ex:q> ?x . ?x <ex:r> ?y }
+      }`, { sources: [ store ]})).toArray();
+      const subjects = bindings.map(entry => entry.get('s')!.value);
+      expect(subjects).toHaveLength(operator === 'EXISTS' ? 2 : 298);
+      expect(subjects).toEqual(expect.arrayContaining(expected));
+    });
+
+    it.each([
+      [ 'EXISTS', '<ex:q>', 2 ],
+      [ 'EXISTS', '<ex:r>', 0 ],
+      [ 'NOT EXISTS', '<ex:q>', 0 ],
+      [ 'NOT EXISTS', '<ex:r>', 2 ],
+    ])('should evaluate %s without correlated variables over %s', async(operator, predicate, count) => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:s1'), DF.namedNode('ex:p'), DF.namedNode('ex:o')));
+      store.addQuad(DF.quad(DF.namedNode('ex:s2'), DF.namedNode('ex:p'), DF.namedNode('ex:o')));
+      store.addQuad(DF.quad(DF.namedNode('ex:s3'), DF.namedNode('ex:q'), DF.namedNode('ex:o')));
+      await expect((await engine.queryBindings(
+        `SELECT ?s { ?s <ex:p> ?o FILTER ${operator} { ?x ${predicate} ?y } }`,
+        { sources: [ store ]},
+      )).toArray()).resolves.toHaveLength(count);
+    });
+
     it('should end a UNION over a hash join without results', async() => {
       const store = RdfStore.createDefault();
       store.addQuad(DF.quad(DF.namedNode('ex:n3'), DF.namedNode('ex:q'), DF.namedNode('ex:n0')));
