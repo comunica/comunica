@@ -9,6 +9,7 @@ import type {
   FragmentSelectorShape,
   IActionContext,
   IQuerySource,
+  MetadataBindings,
   MetadataVariable,
   QuerySourceReference,
 } from '@comunica/types';
@@ -97,6 +98,10 @@ export class QuerySourceRdfJs implements IQuerySource {
   private readonly dummyDefaultGraph: RDF.Variable;
   private readonly algebraFactory: AlgebraFactory;
   /**
+   * If `matchBindings` of the source accepts offsets and limits.
+   */
+  private readonly offsetLimit: boolean;
+  /**
    * Cardinalities of patterns that have already been counted during a query execution.
    * Keyed on the query execution scope from the context, so that entries are dropped as soon as that
    * execution is garbage-collected, and are never reused across query executions.
@@ -113,6 +118,8 @@ export class QuerySourceRdfJs implements IQuerySource {
     this.dataFactory = dataFactory;
     this.bindingsFactory = bindingsFactory;
     this.algebraFactory = new AlgebraFactory(<RDF.DataFactory> this.dataFactory);
+    this.offsetLimit = Boolean('features' in this.source && this.source.features?.offsetLimit &&
+      'matchBindings' in this.source && this.source.matchBindings);
     let selectorShape: FragmentSelectorShape = {
       type: 'operation',
       operation: {
@@ -147,6 +154,17 @@ export class QuerySourceRdfJs implements IQuerySource {
           operationType: 'type',
           type: TypesComunica.DISTINCT_TERMS,
         },
+      });
+    }
+    if (this.offsetLimit) {
+      // The source skips to the offset of a slice of a pattern itself
+      additionalShapes.push({
+        type: 'operation',
+        operation: {
+          operationType: 'type',
+          type: Algebra.Types.SLICE,
+        },
+        children: [ selectorShape ],
       });
     }
     if ('features' in this.source && this.source.features?.bgp) {
@@ -258,6 +276,18 @@ export class QuerySourceRdfJs implements IQuerySource {
       return bs;
     }
 
+    if (isKnownOperation(operation, Algebra.Types.SLICE)) {
+      // Slices are only accepted for sources that skip to offsets themselves
+      if (!this.offsetLimit) {
+        throw new Error('Attempted to pass slice operation to QuerySourceRdfJs without offsetLimit support');
+      }
+      if (isKnownOperation(operation.input, Algebra.Types.PATTERN)) {
+        return this.queryPattern(operation.input, context, operation);
+      }
+      // Slices of the other operations that this source accepts are applied to their bindings
+      return QuerySourceRdfJs.sliceBindings(this.queryBindings(operation.input, context), operation);
+    }
+
     if (isKnownOperation(operation, Algebra.Types.JOIN)) {
       return this.queryJoin(operation, context);
     }
@@ -265,7 +295,16 @@ export class QuerySourceRdfJs implements IQuerySource {
     if (!isKnownOperation(operation, Algebra.Types.PATTERN)) {
       throw new Error(`Attempted to pass non-pattern operation '${operation.type}' to QuerySourceRdfJs`);
     }
+    return this.queryPattern(operation, context);
+  }
 
+  /**
+   * Determine the bindings of a pattern.
+   * @param operation A quad pattern.
+   * @param context The action context.
+   * @param slice A slice of the bindings, only given if the source accepts offsets and limits.
+   */
+  protected queryPattern(operation: Algebra.Pattern, context: IActionContext, slice?: Algebra.Slice): BindingsStream {
     // Check if we're running in union default graph mode
     const unionDefaultGraph = Boolean(context.get(KeysQueryOperation.unionDefaultGraph));
     const pattern = this.toUnionDefaultGraph(operation, unionDefaultGraph);
@@ -274,13 +313,15 @@ export class QuerySourceRdfJs implements IQuerySource {
     // This will be more efficient, as it avoids the intermediary quads translation and representation.
     if ('matchBindings' in this.source && this.source.matchBindings) {
       const unusedVariables = this.getUnusedVariables(operation);
+      // The source can only skip bindings that are not filtered out afterwards, see below
+      const sourceSlice = operation.graph.termType !== 'Variable' || unionDefaultGraph ? slice : undefined;
       const rawStream = this.source.matchBindings(
         this.bindingsFactory,
         pattern.subject,
         pattern.predicate,
         pattern.object,
         pattern.graph,
-        ...QuerySourceRdfJs.bindingsOptions(unusedVariables),
+        ...QuerySourceRdfJs.bindingsOptions(unusedVariables, sourceSlice),
       );
       let it: AsyncIterator<RDF.Bindings> = rawStream instanceof AsyncIterator ?
         rawStream :
@@ -302,7 +343,8 @@ export class QuerySourceRdfJs implements IQuerySource {
       }
 
       // If the stream has a `seekTo` method with a valid order, we make our iterator seekable.
-      const scan = it === rawStream ? getOrderedScan(rawStream) : undefined;
+      // Sources do not order bindings that they skip and limit.
+      const scan = it === rawStream && !sourceSlice ? getOrderedScan(rawStream) : undefined;
       const order = scan ? scanOrderToBindingsOrder(scan.resultOrder, operation, unusedVariables) : [];
       const seekTo = order.length > 0 ? scan?.seekTo : undefined;
       if (seekTo) {
@@ -327,10 +369,10 @@ export class QuerySourceRdfJs implements IQuerySource {
             termOrder: order.map(([ , variable ]) => ({ term: variable, direction: <const> 'asc' })),
             canSeek: Boolean(seekTo),
           },
-        }).catch(error => it.destroy(error));
+        }, sourceSlice).catch(error => it.destroy(error));
       }
 
-      return it;
+      return slice && !sourceSlice ? QuerySourceRdfJs.sliceBindings(it, slice) : it;
     }
 
     // Check if the source supports quoted triple filtering
@@ -365,6 +407,52 @@ export class QuerySourceRdfJs implements IQuerySource {
       this.bindingsFactory,
       Boolean(context.get(KeysQueryOperation.unionDefaultGraph)),
     );
+  }
+
+  /**
+   * Skip and limit bindings as the given slice does, and adjust their metadata accordingly.
+   * @param it A bindings stream.
+   * @param slice A slice of it.
+   */
+  public static sliceBindings(it: BindingsStream, slice: Algebra.Slice): BindingsStream {
+    const sliced = it.transform<Bindings>({
+      offset: slice.start,
+      limit: slice.length ?? Number.POSITIVE_INFINITY,
+      autoStart: false,
+    });
+    it.getProperty('metadata', (metadata: MetadataBindings) => {
+      sliced.setProperty('metadata', QuerySourceRdfJs.sliceMetadata(metadata, slice));
+    });
+    return sliced;
+  }
+
+  /**
+   * Determine the metadata of a slice of bindings with the given metadata.
+   * @param metadata The metadata of bindings.
+   * @param slice A slice of them.
+   */
+  public static sliceMetadata(metadata: MetadataBindings, slice: Algebra.Slice): MetadataBindings {
+    // A slice keeps the order but can not seek, and can not take more distinct values than it has bindings
+    const { canSeek: _canSeek, ...rest } = metadata;
+    const count = QuerySourceRdfJs.sliceCount(metadata.cardinality.value, slice);
+    return {
+      ...rest,
+      cardinality: { ...metadata.cardinality, value: count },
+      variables: metadata.variables.map(({ distinctValues, ...variable }) => ({
+        ...variable,
+        ...distinctValues !== undefined && { distinctValues: Math.min(distinctValues, count) },
+      })),
+    };
+  }
+
+  /**
+   * The number of items in a slice of the given number of items.
+   * @param count A number of items.
+   * @param slice A slice of them.
+   */
+  public static sliceCount(count: number, slice: Algebra.Slice): number {
+    const skipped = Math.max(0, count - slice.start);
+    return slice.length === undefined ? skipped : Math.min(skipped, slice.length);
   }
 
   /**
@@ -524,9 +612,17 @@ export class QuerySourceRdfJs implements IQuerySource {
   /**
    * The trailing arguments for producing bindings, which are omitted if there are no options.
    * @param unusedVariables The variables of the pattern that need not be bound.
+   * @param slice A slice of the bindings, which the source skips to and limits itself.
    */
-  protected static bindingsOptions(unusedVariables: RDF.Variable[]): [ IRdfJsBindingsOptions ] | [] {
-    return unusedVariables.length > 0 ? [{ unusedVariables }] : [];
+  protected static bindingsOptions(
+    unusedVariables: RDF.Variable[],
+    slice?: Algebra.Slice,
+  ): [ IRdfJsBindingsOptions ] | [] {
+    const options: IRdfJsBindingsOptions = {
+      ...unusedVariables.length > 0 && { unusedVariables },
+      ...slice && { offset: slice.start, ...slice.length !== undefined && { limit: slice.length }},
+    };
+    return Object.keys(options).length > 0 ? [ options ] : [];
   }
 
   public canContainBlankNodes(): boolean {
@@ -680,6 +776,7 @@ export class QuerySourceRdfJs implements IQuerySource {
     context: IActionContext,
     forceEstimateCardinality = false,
     extraMetadata: Record<string, any> = {},
+    slice?: Algebra.Slice,
   ): Promise<void> {
     // Check if the source supports quoted triple filtering
     const quotedTripleFiltering = Boolean('features' in this.source && this.source.features?.quotedTripleFiltering);
@@ -757,7 +854,7 @@ export class QuerySourceRdfJs implements IQuerySource {
       };
     }
 
-    it.setProperty('metadata', {
+    const metadata: Record<string, any> = {
       state: new MetadataValidationState(),
       cardinality: {
         type: wouldRequirePostFiltering || forceEstimateCardinality ? 'estimate' : 'exact',
@@ -766,7 +863,8 @@ export class QuerySourceRdfJs implements IQuerySource {
       // Force requestTime to zero, since this will be free for future calls, as we're fully indexed at this stage.
       requestTime: 0,
       ...extraMetadata,
-    });
+    };
+    it.setProperty('metadata', slice ? QuerySourceRdfJs.sliceMetadata(<MetadataBindings> metadata, slice) : metadata);
   }
 
   public queryQuads(

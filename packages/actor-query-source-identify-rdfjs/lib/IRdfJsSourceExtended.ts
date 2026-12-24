@@ -12,6 +12,16 @@ export interface IRdfJsBindingsOptions {
    * Only passed if the source declares the `unusedVariables` feature.
    */
   unusedVariables?: RDF.Variable[];
+  /**
+   * The number of bindings to skip.
+   * Only passed if the source declares the `offsetLimit` feature.
+   */
+  offset?: number;
+  /**
+   * The maximum number of bindings to produce.
+   * Only passed if the source declares the `offsetLimit` feature.
+   */
+  limit?: number;
 }
 
 export interface IRdfJsSourceExtended extends RDF.Source {
@@ -43,6 +53,10 @@ export interface IRdfJsSourceExtended extends RDF.Source {
      * Sources that would need to iterate over all quads of the predicate should not set this.
      */
     indexDistinctObjectCounts?: boolean;
+    /**
+     * If this is true, `matchBindings` accepts the `offset` and `limit` options.
+     */
+    offsetLimit?: boolean;
     /**
      * If this is true, `matchBindings` and `getBindings` accept the `unusedVariables` option,
      * and do not bind those variables.
@@ -79,7 +93,7 @@ export interface IRdfJsSourceExtended extends RDF.Source {
    * @param predicate The predicate, which can be a variable.
    * @param object The object, which can be a variable.
    * @param graph The graph, which can be a variable.
-   * @param options Options, if the source declares the features they need.
+   * @param options Options, which are only passed if the source declares the corresponding feature.
    */
   matchBindings?: (
     bindingsFactory: RDF.BindingsFactory,
@@ -103,7 +117,7 @@ export interface IRdfJsSourceExtended extends RDF.Source {
    * @param predicate The predicate, which can be a variable.
    * @param object The object, which can be a variable.
    * @param graph The graph, which can be a variable.
-   * @param options Options, if the source declares the features they need.
+   * @param options Options, which are only passed if the source declares the corresponding feature.
    */
   getBindings?: (
     bindingsFactory: RDF.BindingsFactory,

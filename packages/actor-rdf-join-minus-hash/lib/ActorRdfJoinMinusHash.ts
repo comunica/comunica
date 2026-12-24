@@ -86,7 +86,7 @@ export class ActorRdfJoinMinusHash extends ActorRdfJoin {
       result: {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => setCardinalityType(await output.metadata(), 'estimate'),
+        metadata: async() => ({ ...setCardinalityType(await output.metadata(), 'estimate'), canSeek: undefined }),
       },
     };
   }
@@ -105,8 +105,8 @@ export class ActorRdfJoinMinusHash extends ActorRdfJoin {
     }
     return passTestWithSideData({
       iterations,
-      persistedItems: metadatas[0].cardinality.value,
-      blockingItems: metadatas[0].cardinality.value,
+      persistedItems: metadatas[1].cardinality.value,
+      blockingItems: metadatas[1].cardinality.value,
       requestTime: requestInitialTimes[0] +
         ActorRdfJoin.getRequestItemsTime(metadatas[0].cardinality.value, requestItemTimes[0]) +
         requestInitialTimes[1] + ActorRdfJoin.getRequestItemsTime(metadatas[1].cardinality.value, requestItemTimes[1]),
