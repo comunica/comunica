@@ -92,6 +92,7 @@ export class GroupsState {
     const aggregators: Record<string, IBindingsAggregator> = {};
     for (const variable in this.templateAggregators) {
       const template = this.templateAggregators[variable];
+      // TODO: in next major, `createEmpty` will always be present
       const aggregator = template.createEmpty?.();
       // Subclasses can inherit a `createEmpty` that creates an aggregator of their superclass
       if (aggregator?.constructor !== template.constructor) {
