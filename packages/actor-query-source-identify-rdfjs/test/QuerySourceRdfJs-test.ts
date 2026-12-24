@@ -12,6 +12,7 @@ import { ArrayIterator, BufferedIterator } from 'asynciterator';
 import { Store } from 'n3';
 import { DataFactory } from 'rdf-data-factory';
 import { RdfStore } from 'rdf-stores';
+import { termsToUniqueKey } from 'rdf-string';
 import { QuerySourceRdfJs } from '../lib';
 import '@comunica/utils-jest';
 import 'jest-rdf';
@@ -1453,6 +1454,63 @@ describe('QuerySourceRdfJs', () => {
           });
       });
 
+      it('should count only the distinct terms that match the filters', async() => {
+        store.addQuad(DF.quad(DF.namedNode('s2'), DF.namedNode('q'), DF.namedNode('o3'), DF.defaultGraph()));
+        const data = source.queryBindings(
+          AF.createDistinctTerms([ DF.variable('s') ], { s: 'subject' }, {
+            predicate: DF.namedNode('q'),
+            graph: DF.defaultGraph(),
+          }),
+          ctx,
+        );
+        await expect(data).toEqualBindingsStream([
+          BF.fromRecord({ s: DF.namedNode('s2') }),
+        ]);
+        await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+          .toMatchObject({ cardinality: { type: 'exact', value: 1 }});
+      });
+
+      it('should only return named graphs for graph variables', async() => {
+        const data = source.queryBindings(
+          AF.createDistinctTerms([ DF.variable('s'), DF.variable('g') ], { s: 'subject', g: 'graph' }),
+          ctx,
+        );
+        await expect(data).toEqualBindingsStream([
+          BF.fromRecord({ s: DF.namedNode('s1'), g: DF.namedNode('g2') }),
+        ]);
+        await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+          .toMatchObject({ cardinality: { type: 'estimate', value: 2 }});
+      });
+
+      it('should return all graphs for graph variables with union default graph', async() => {
+        const data = source.queryBindings(
+          AF.createDistinctTerms([ DF.variable('g') ], { g: 'graph' }),
+          ctx.set(KeysQueryOperation.unionDefaultGraph, true),
+        );
+        await expect(data).toEqualBindingsStream([
+          BF.fromRecord({ g: DF.defaultGraph() }),
+          BF.fromRecord({ g: DF.namedNode('g2') }),
+        ]);
+        await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+          .toMatchObject({ cardinality: { type: 'exact', value: 2 }});
+      });
+
+      it('should consider all graphs for the default graph with union default graph', async() => {
+        const operation = AF.createDistinctTerms(
+          [ DF.variable('o') ],
+          { o: 'object' },
+          { predicate: DF.namedNode('p'), graph: DF.defaultGraph() },
+        );
+        await expect(source.queryBindings(operation, ctx)).toEqualBindingsStream([
+          BF.fromRecord({ o: DF.namedNode('o1') }),
+        ]);
+        await expect(source.queryBindings(operation, ctx.set(KeysQueryOperation.unionDefaultGraph, true)))
+          .toEqualBindingsStream([
+            BF.fromRecord({ o: DF.namedNode('o1') }),
+            BF.fromRecord({ o: DF.namedNode('o2') }),
+          ]);
+      });
+
       it('should return distinct predicates when matchDistinctTerms returns a plain stream', async() => {
         (<any> store).matchDistinctTerms = () => {
           return Readable.from([
@@ -1637,27 +1695,9 @@ describe('QuerySourceRdfJs', () => {
   });
 
   describe('getCardinalityCacheKey', () => {
-    it('should distinguish terms of different types and values', () => {
-      const keys = [
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.namedNode('a')),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.namedNode('b')),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.blankNode('a')),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a')),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a', 'en')),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a', { language: 'en', direction: 'ltr' })),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a', { language: 'en', direction: 'rtl' })),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('a', DF.namedNode('http://ex.org/dt'))),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.defaultGraph()),
-        QuerySourceRdfJs.getCardinalityCacheKey(DF.variable('a')),
-        QuerySourceRdfJs.getCardinalityCacheKey(undefined),
-      ];
-      expect(new Set(keys).size).toBe(keys.length);
-    });
-
-    it('should distinguish patterns whose terms concatenate to the same string', () => {
-      const xsdString = 'http://www.w3.org/2001/XMLSchema#string';
-      expect(QuerySourceRdfJs.getCardinalityCacheKey(DF.literal(`x|l^${xsdString}^y`), DF.literal('z')))
-        .not.toBe(QuerySourceRdfJs.getCardinalityCacheKey(DF.literal('x'), DF.literal(`y|l^${xsdString}^z`)));
+    it('should create the unique key of the terms', () => {
+      const terms = [ DF.namedNode('a'), undefined, DF.literal('a', 'en') ];
+      expect(QuerySourceRdfJs.getCardinalityCacheKey(...terms)).toBe(termsToUniqueKey(terms));
     });
 
     it('should not produce a key for patterns containing quoted triples', () => {
