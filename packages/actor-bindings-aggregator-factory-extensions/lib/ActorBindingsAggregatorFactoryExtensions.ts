@@ -43,12 +43,12 @@ export class ActorBindingsAggregatorFactoryExtensions extends ActorBindingsAggre
     const aggregate = <Algebra.BoundNamedAggregate> <unknown> expr;
     const evaluators = await Promise.all(aggregate.args.map(arg =>
       this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: arg, context })));
-    return new NamedAggregator(
+    return this.createOutput(() => new NamedAggregator(
       aggregate.name.value,
       evaluators,
       aggregate.distinct,
       extensionAggregator(),
       (message, data) => this.logWarn(context, message, data),
-    );
+    ));
   }
 }

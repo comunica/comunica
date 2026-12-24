@@ -1227,6 +1227,43 @@ SELECT ?person ?label WHERE {
       });
     });
 
+    it('should not share values or errors between the aggregates of different groups', async() => {
+      const integer = (value: string) => DF.literal(value, DF.namedNode('http://www.w3.org/2001/XMLSchema#integer'));
+      const decimal = (value: string) => DF.literal(value, DF.namedNode('http://www.w3.org/2001/XMLSchema#decimal'));
+      const names = [ 'group', 'count', 'countAll', 'sum', 'avg', 'min', 'max', 'sample', 'concat' ];
+      const expected = (...values: (RDF.Term | undefined)[]) => BF.bindings(values
+        .flatMap((value, i): [RDF.Variable, RDF.Term][] => value ? [[ DF.variable(names[i]), value ]] : []));
+      await expect((await engine.queryBindings(`
+        SELECT ?group (COUNT(DISTINCT ?v) AS ?count) (COUNT(DISTINCT *) AS ?countAll) (SUM(DISTINCT ?v) AS ?sum)
+          (AVG(DISTINCT ?v) AS ?avg) (MIN(DISTINCT ?v) AS ?min) (MAX(DISTINCT ?v) AS ?max)
+          (SAMPLE(DISTINCT ?v) AS ?sample) (GROUP_CONCAT(DISTINCT ?v) AS ?concat) {
+          VALUES (?group ?v) { ("error" <ex:a>) ("first" 1) ("first" 2) ("second" 1) ("second" 1) ("second" 2) }
+        } GROUP BY ?group`, { sources: [ new Store() ]})).toArray()).resolves.toEqualBindingsArray([
+        expected(
+          DF.literal('error'),
+          integer('1'),
+          integer('1'),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          DF.namedNode('ex:a'),
+          DF.literal('ex:a'),
+        ),
+        ...[ 'first', 'second' ].map(group => expected(
+          DF.literal(group),
+          integer('2'),
+          integer('2'),
+          integer('3'),
+          decimal('1.5'),
+          integer('1'),
+          integer('2'),
+          integer('1'),
+          DF.literal('1 2'),
+        )),
+      ]);
+    });
+
     describe('join with an aggregate subquery', () => {
       it('should keep the single result of an aggregate without GROUP BY over an empty pattern', async() => {
         const store = new Store([
