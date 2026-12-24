@@ -8,9 +8,7 @@ import type { QuadTermName } from 'rdf-terms';
  */
 export interface IRdfJsBindingsOptions {
   /**
-   * Variables of the pattern of which the values are not needed, as the query does not use them elsewhere.
-   * They must be matched as any other variable, but must not be bound,
-   * and the bindings must not be ordered on them or on any component after them.
+   * Variables of the pattern of which their values must not be bound.
    * Only passed if the source declares the `unusedVariables` feature.
    */
   unusedVariables?: RDF.Variable[];

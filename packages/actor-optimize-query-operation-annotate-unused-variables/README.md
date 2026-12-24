@@ -5,9 +5,6 @@
 An [Optimize Query Operation](https://github.com/comunica/comunica/tree/master/packages/bus-optimize-query-operation) actor that annotates triple patterns with `unusedVariables`.
 This is a metadata entry that contains the names of the variables in the subject, predicate, or object of a pattern
 that occur nowhere else in the query, such as `?name` in `SELECT ?person WHERE { ?person foaf:name ?name }`.
-Their values are not needed, so sources may match these variables without binding them.
-
-Queries that contain a wildcard in an expression, such as `COUNT(DISTINCT *)`, are not annotated.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).
