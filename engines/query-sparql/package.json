@@ -204,6 +204,7 @@
     "@comunica/actor-http-wayback": "^5.6.1",
     "@comunica/actor-init-query": "^5.6.1",
     "@comunica/actor-optimize-query-operation-annotate-union-order": "^5.6.1",
+    "@comunica/actor-optimize-query-operation-annotate-unused-variables": "^5.4.1",
     "@comunica/actor-optimize-query-operation-assign-sources-exhaustive": "^5.6.1",
     "@comunica/actor-optimize-query-operation-bgp-to-join": "^5.6.1",
     "@comunica/actor-optimize-query-operation-construct-distinct": "^5.6.1",

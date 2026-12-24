@@ -4,7 +4,7 @@ import type { IActionRdfJoinSelectivity, IActorRdfJoinSelectivityOutput } from '
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import type { Actor, IActorTest, Mediator } from '@comunica/core';
 import { ActionContext, Bus } from '@comunica/core';
-import type { IQueryOperationResultBindings, Bindings, IActionContext } from '@comunica/types';
+import type { IQueryOperationResultBindings, Bindings, IActionContext, MetadataBindings } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
@@ -285,6 +285,35 @@ IQueryOperationResultBindings
           blockingItems: 0,
           requestTime: 0.396,
         });
+      });
+
+      it.each([
+        [ 'a local pattern', FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')), 0, 3.48 ],
+        [ 'a local join', FACTORY.createJoin([]), 0, 303.48 ],
+        [ 'a remote join', FACTORY.createJoin([]), 20, 3.48 ],
+      ])('should only add the cost of sub-queries for %s if needed', async(_, operation, requestTime, iterations) => {
+        const metadata: MetadataBindings = {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'estimate', value: 3 },
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        };
+        const result = await actor.getJoinCoefficients(
+          {
+            type: 'optional',
+            entries: [
+              { output: <any> {}, operation: <any> {}},
+              { output: <any> {}, operation },
+            ],
+            context,
+          },
+          {
+            metadatas: [
+              metadata,
+              { ...metadata, cardinality: { type: 'estimate', value: 2 }, requestTime, pageSize: 100 },
+            ],
+          },
+        );
+        expect(result.getOrThrow().iterations).toBeCloseTo(iterations);
       });
 
       it('should reject on a right stream of type extend', async() => {
