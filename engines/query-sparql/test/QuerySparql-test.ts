@@ -2937,7 +2937,7 @@ WHERE { }
       [ 'EXISTS', '<ex:r>', 0 ],
       [ 'NOT EXISTS', '<ex:q>', 0 ],
       [ 'NOT EXISTS', '<ex:r>', 2 ],
-    ])('should evaluate %s without shared variables over %s', async(operator, predicate, count) => {
+    ])('should evaluate %s without correlated variables over %s', async(operator, predicate, count) => {
       const store = RdfStore.createDefault();
       store.addQuad(DF.quad(DF.namedNode('ex:s1'), DF.namedNode('ex:p'), DF.namedNode('ex:o')));
       store.addQuad(DF.quad(DF.namedNode('ex:s2'), DF.namedNode('ex:p'), DF.namedNode('ex:o')));

@@ -16,7 +16,7 @@ import { bindingsToString } from '@comunica/utils-bindings-factory';
 import { isExpressionError } from '@comunica/utils-expression-evaluator';
 import { setCardinalityType } from '@comunica/utils-metadata';
 import { getExpressionBoundVariables, getSafeBindings, validateQueryOutput } from '@comunica/utils-query-operation';
-import { getSharedVariables, joinExistence } from './joinExistence';
+import { decorrelateExistence, getCorrelatedVariables } from './decorrelateExistence';
 
 /**
  * A comunica Filter Sparqlee Query Operation Actor.
@@ -41,12 +41,12 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
     const output = getSafeBindings(outputRaw);
     validateQueryOutput(output, 'bindings');
 
-    const existenceVariables = await getSharedVariables(operation.expression, output, context);
-    if (this.mediatorJoin && existenceVariables && existenceVariables.length > 0) {
-      const joined = await joinExistence(
+    const correlatedVariables = await getCorrelatedVariables(operation.expression, output, context);
+    if (this.mediatorJoin && correlatedVariables && correlatedVariables.length > 0) {
+      const joined = await decorrelateExistence(
         operation,
         output,
-        existenceVariables,
+        correlatedVariables,
         this.mediatorQueryOperation,
         this.mediatorJoin,
         context,
@@ -104,9 +104,9 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
       return { type: 'bindings', bindingsStream, metadata };
     }
 
-    // Without shared variables, EXISTS has the same result for all bindings
+    // Without correlated variables, EXISTS has the same result for all bindings
     let existence: Promise<boolean> | undefined;
-    const evaluate = existenceVariables?.length === 0 ?
+    const evaluate = correlatedVariables?.length === 0 ?
         (item: Bindings) => existence ??= evaluator.evaluateAsEBV(item) :
         (item: Bindings) => evaluator.evaluateAsEBV(item);
 
@@ -136,7 +136,7 @@ export interface IActorQueryOperationFilterSparqleeArgs extends IActorQueryOpera
   mediatorExpressionEvaluatorFactory: MediatorExpressionEvaluatorFactory;
   // TODO: in next major, make mandatory.
   /**
-   * A mediator for joining with the patterns of EXISTS expressions.
+   * A mediator for the semi-joins and anti-joins into which EXISTS and NOT EXISTS are decorrelated.
    */
   mediatorJoin?: MediatorRdfJoin;
 }

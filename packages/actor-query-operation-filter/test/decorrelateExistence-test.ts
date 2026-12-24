@@ -9,7 +9,11 @@ import { assignOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { ArrayIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
-import { getJoinableVariables, getSharedVariables, joinExistence } from '../lib/joinExistence';
+import {
+  decorrelateExistence,
+  getCertainVariablesIfDecorrelatable,
+  getCorrelatedVariables,
+} from '../lib/decorrelateExistence';
 
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);
@@ -32,100 +36,100 @@ function createOutput(variables: MetadataVariable[], cardinality: number): IQuer
   };
 }
 
-describe('joinExistence', () => {
-  describe('getJoinableVariables', () => {
+describe('decorrelateExistence', () => {
+  describe('getCertainVariablesIfDecorrelatable', () => {
     it('should return the variables of a pattern', () => {
-      expect(getJoinableVariables(pattern(a, b, g))).toEqual([ a, b, g ]);
+      expect(getCertainVariablesIfDecorrelatable(pattern(a, b, g))).toEqual([ a, b, g ]);
     });
 
     it('should return the variables of all inputs of a join', () => {
-      expect(getJoinableVariables(AF.createJoin([ pattern(a, b), pattern(b, c) ])))
+      expect(getCertainVariablesIfDecorrelatable(AF.createJoin([ pattern(a, b), pattern(b, c) ])))
         .toEqual([ a, b, b, c ]);
     });
 
     it('should not accept joins over other operations', () => {
-      expect(getJoinableVariables(AF.createJoin([ pattern(a, b), AF.createValues([], []) ])))
+      expect(getCertainVariablesIfDecorrelatable(AF.createJoin([ pattern(a, b), AF.createValues([], []) ])))
         .toBeUndefined();
     });
 
     it('should return the variables that all inputs of a union have', () => {
-      expect(getJoinableVariables(AF.createUnion([ pattern(a, b), pattern(c, b) ])))
+      expect(getCertainVariablesIfDecorrelatable(AF.createUnion([ pattern(a, b), pattern(c, b) ])))
         .toEqual([ b ]);
     });
 
     it('should not accept unions without inputs or over other operations', () => {
-      expect(getJoinableVariables(AF.createUnion([]))).toBeUndefined();
-      expect(getJoinableVariables(
+      expect(getCertainVariablesIfDecorrelatable(AF.createUnion([]))).toBeUndefined();
+      expect(getCertainVariablesIfDecorrelatable(
         AF.createUnion([ pattern(a, b), AF.createJoin([ pattern(a, b), pattern(b, c) ]) ]),
       )).toBeUndefined();
     });
 
     it('should accept filters of which the input binds all variables', () => {
-      expect(getJoinableVariables(AF.createFilter(pattern(a, b), isEqual(a, b)))).toEqual([ a, b ]);
+      expect(getCertainVariablesIfDecorrelatable(AF.createFilter(pattern(a, b), isEqual(a, b)))).toEqual([ a, b ]);
     });
 
     it('should not accept filters with variables that their input does not bind', () => {
-      expect(getJoinableVariables(AF.createFilter(pattern(a, b), isEqual(a, c)))).toBeUndefined();
+      expect(getCertainVariablesIfDecorrelatable(AF.createFilter(pattern(a, b), isEqual(a, c)))).toBeUndefined();
     });
 
     it('should not accept filters over other operations', () => {
-      expect(getJoinableVariables(AF.createFilter(AF.createValues([ a ], []), isEqual(a, a))))
+      expect(getCertainVariablesIfDecorrelatable(AF.createFilter(AF.createValues([ a ], []), isEqual(a, a))))
         .toBeUndefined();
     });
 
     it('should not accept filters with nested existence expressions', () => {
       const existence = AF.createExistenceExpression(false, pattern(a, b));
-      expect(getJoinableVariables(AF.createFilter(pattern(a, b), existence))).toBeUndefined();
-      expect(getJoinableVariables(AF.createFilter(
+      expect(getCertainVariablesIfDecorrelatable(AF.createFilter(pattern(a, b), existence))).toBeUndefined();
+      expect(getCertainVariablesIfDecorrelatable(AF.createFilter(
         pattern(a, b),
         AF.createOperatorExpression('!', [ existence ]),
       ))).toBeUndefined();
-      expect(getJoinableVariables(AF.createFilter(
+      expect(getCertainVariablesIfDecorrelatable(AF.createFilter(
         pattern(a, b),
         AF.createNamedExpression(DF.namedNode('ex:f'), [ existence ]),
       ))).toBeUndefined();
     });
 
     it('should not accept other operations', () => {
-      expect(getJoinableVariables(AF.createLeftJoin(pattern(a, b), pattern(b, c)))).toBeUndefined();
+      expect(getCertainVariablesIfDecorrelatable(AF.createLeftJoin(pattern(a, b), pattern(b, c)))).toBeUndefined();
     });
   });
 
-  describe('getSharedVariables', () => {
+  describe('getCorrelatedVariables', () => {
     const context = new ActionContext();
     const input = createOutput([{ variable: a, canBeUndef: false }, { variable: c, canBeUndef: true }], 10);
 
     it('should return the variables of the pattern that the input has', async() => {
-      await expect(getSharedVariables(AF.createExistenceExpression(false, pattern(a, b)), input, context))
+      await expect(getCorrelatedVariables(AF.createExistenceExpression(false, pattern(a, b)), input, context))
         .resolves.toEqual([ a ]);
-      await expect(getSharedVariables(AF.createExistenceExpression(true, pattern(b, g)), input, context))
+      await expect(getCorrelatedVariables(AF.createExistenceExpression(true, pattern(b, g)), input, context))
         .resolves.toEqual([]);
     });
 
     it('should not accept other expressions', async() => {
-      await expect(getSharedVariables(isEqual(a, b), input, context)).resolves.toBeUndefined();
+      await expect(getCorrelatedVariables(isEqual(a, b), input, context)).resolves.toBeUndefined();
     });
 
     it('should not accept a custom existence resolver', async() => {
-      await expect(getSharedVariables(
+      await expect(getCorrelatedVariables(
         AF.createExistenceExpression(false, pattern(a, b)),
         input,
         context.set(KeysExpressionEvaluator.existenceResolver, async() => true),
       )).resolves.toBeUndefined();
     });
 
-    it('should not accept operations that can not be joined', async() => {
-      await expect(getSharedVariables(
+    it('should not accept operations that can not be decorrelated', async() => {
+      await expect(getCorrelatedVariables(
         AF.createExistenceExpression(false, AF.createLeftJoin(pattern(a, b), pattern(b, c))),
         input,
         context,
       )).resolves.toBeUndefined();
     });
 
-    it('should not accept shared variables that can be undefined', async() => {
-      await expect(getSharedVariables(AF.createExistenceExpression(false, pattern(c, b)), input, context))
+    it('should not accept correlated variables that can be undefined', async() => {
+      await expect(getCorrelatedVariables(AF.createExistenceExpression(false, pattern(c, b)), input, context))
         .resolves.toBeUndefined();
-      await expect(getSharedVariables(
+      await expect(getCorrelatedVariables(
         AF.createExistenceExpression(false, AF.createUnion([ pattern(a, b), pattern(g, b) ])),
         input,
         context,
@@ -133,7 +137,7 @@ describe('joinExistence', () => {
     });
   });
 
-  describe('joinExistence', () => {
+  describe('decorrelateExistence', () => {
     const joined = createOutput([], 1);
     let context: IActionContext;
     let cardinalities: number[];
@@ -149,7 +153,7 @@ describe('joinExistence', () => {
       const input = createOutput([{ variable: a, canBeUndef: false }], cardinality);
       return {
         input,
-        output: joinExistence(
+        output: decorrelateExistence(
           AF.createFilter(pattern(a, c), AF.createExistenceExpression(not, operation)),
           input,
           [ a ],
@@ -172,7 +176,7 @@ describe('joinExistence', () => {
       mediateJoin = jest.fn(async() => joined);
     });
 
-    it('should evaluate EXISTS as an inner join with distinct solutions', async() => {
+    it('should decorrelate EXISTS into a semi-join', async() => {
       const { input, output } = join(false, pattern(a, b), 10);
       await expect(output).resolves.toBe(joined);
       const distinct = AF.createDistinct(AF.createProject(pattern(a, b), [ a ]));
@@ -184,7 +188,7 @@ describe('joinExistence', () => {
       });
     });
 
-    it('should evaluate NOT EXISTS as MINUS', async() => {
+    it('should decorrelate NOT EXISTS into an anti-join', async() => {
       const { input, output } = join(true, pattern(a, b), 10);
       await expect(output).resolves.toBe(joined);
       expect(mediateJoin).toHaveBeenCalledWith({

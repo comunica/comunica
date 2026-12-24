@@ -357,7 +357,7 @@ describe('ActorQueryOperationFilter', () => {
         expect(evaluateAsEBV).toHaveBeenCalledTimes(3);
       });
 
-      it('should evaluate once without shared variables', async() => {
+      it('should evaluate once without correlated variables', async() => {
         const output: any = await actor.run(createOperation(DF.variable('d')), undefined);
         await expect(output.bindingsStream).toEqualBindingsStream(bindings);
         expect(mediatorJoin.mediate).not.toHaveBeenCalled();
