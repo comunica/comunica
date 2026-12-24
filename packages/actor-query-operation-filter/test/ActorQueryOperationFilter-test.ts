@@ -21,6 +21,7 @@ import {
   getMockEEActionContext,
   getMockMediatorExpressionEvaluatorFactory,
 } from '@comunica/utils-jest';
+import type * as RDF from '@rdfjs/types';
 import { toAlgebra } from '@traqula/algebra-sparql-1-2';
 import { Parser } from '@traqula/parser-sparql-1-2';
 import { ArrayIterator } from 'asynciterator';
@@ -217,6 +218,48 @@ describe('ActorQueryOperationFilter', () => {
       }
     });
 
+    it('should evaluate expressions of which all functions are synchronous without promises', async() => {
+      const expression = parse('?a = "2"');
+      const evaluator = await mediatorExpressionEvaluatorFactory.mediate({ algExpr: expression, context });
+      expect(evaluator.evaluateAsEBVSynchronously).toBeDefined();
+      const op = { operation: AF.createFilter(AF.createBgp([]), expression), context };
+      const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
+      await expect(output.bindingsStream).toEqualBindingsStream([
+        BF.bindings([[ DF.variable('a'), DF.literal('2') ]]),
+      ]);
+    });
+
+    it('should evaluate expressions with asynchronous functions with promises', async() => {
+      const expression = parse('concat(?a) = "2"');
+      const evaluator = await mediatorExpressionEvaluatorFactory.mediate({ algExpr: expression, context });
+      expect(evaluator.evaluateAsEBVSynchronously).toBeUndefined();
+      const op = { operation: AF.createFilter(AF.createBgp([]), expression), context };
+      const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
+      await expect(output.bindingsStream).toEqualBindingsStream([
+        BF.bindings([[ DF.variable('a'), DF.literal('2') ]]),
+      ]);
+    });
+
+    it('should return an empty stream when expressions with asynchronous functions error', async() => {
+      const op = { operation: AF.createFilter(AF.createBgp([]), parse('concat(?a + ?a)')), context };
+      const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
+      await expect(output.bindingsStream).toEqualBindingsStream([]);
+    });
+
+    it.each([ '?a = "2"', 'concat(?a) = "2"' ])('should not report an exact cardinality for %s', async(expression) => {
+      const mediate = mediatorQueryOperation.mediate;
+      mediatorQueryOperation.mediate = async(arg: any) => ({
+        ...await mediate(arg),
+        metadata: async() => ({ cardinality: { type: 'exact', value: 3 }, variables: []}),
+      });
+      const op = { operation: AF.createFilter(AF.createBgp([]), parse(expression)), context };
+      const output: IQueryOperationResultBindings = <any> await actor.run(op, undefined);
+      await expect(output.metadata()).resolves.toEqual({
+        cardinality: { type: 'estimate', value: 3 },
+        variables: [],
+      });
+    });
+
     it('should emit an error for a hard erroring filter', async() => {
       Object.defineProperty(sparqlee, 'isExpressionError', { writable: true });
       // eslint-disable-next-line jest/prefer-spy-on
@@ -257,6 +300,69 @@ describe('ActorQueryOperationFilter', () => {
             { variable: DF.variable('b'), canBeUndef: true },
           ],
         });
+    });
+
+    describe('for EXISTS', () => {
+      const createOperation = (subject: RDF.Variable): any => ({
+        operation: AF.createFilter(
+          AF.createBgp([]),
+          AF.createExistenceExpression(false, AF.createPattern(subject, DF.variable('b'), DF.variable('c'))),
+        ),
+        context,
+      });
+      const bindings = [ '1', '2', '3' ].map(value => BF.bindings([[ DF.variable('a'), DF.literal(value) ]]));
+      const joined = { type: 'bindings' };
+      let evaluateAsEBV: jest.Mock;
+      let mediatorJoin: any;
+
+      beforeEach(() => {
+        evaluateAsEBV = jest.fn(async() => true);
+        mediatorExpressionEvaluatorFactory.mediate = async() => <any> { evaluateAsEBV };
+        mediatorJoin = { mediate: jest.fn(async() => joined) };
+        actor = new ActorQueryOperationFilter({
+          name: 'actor',
+          bus,
+          mediatorQueryOperation,
+          mediatorExpressionEvaluatorFactory,
+          mediatorJoin,
+        });
+      });
+
+      it('should join', async() => {
+        await expect(actor.run(createOperation(DF.variable('a')), undefined)).resolves.toBe(joined);
+        expect(evaluateAsEBV).not.toHaveBeenCalled();
+      });
+
+      it('should evaluate for each binding if a join is expected to be slower', async() => {
+        const mediate = mediatorQueryOperation.mediate;
+        mediatorQueryOperation.mediate = async(action: any) => ({
+          ...await mediate(action),
+          ...action.operation.type === 'pattern' && { metadata: async() => ({ cardinality: { value: 1_000 }}) },
+        });
+        const output: any = await actor.run(createOperation(DF.variable('a')), undefined);
+        await expect(output.bindingsStream).toEqualBindingsStream(bindings);
+        expect(mediatorJoin.mediate).not.toHaveBeenCalled();
+        expect(evaluateAsEBV).toHaveBeenCalledTimes(3);
+      });
+
+      it('should evaluate for each binding without a join mediator', async() => {
+        actor = new ActorQueryOperationFilter({
+          name: 'actor',
+          bus,
+          mediatorQueryOperation,
+          mediatorExpressionEvaluatorFactory,
+        });
+        const output: any = await actor.run(createOperation(DF.variable('a')), undefined);
+        await expect(output.bindingsStream).toEqualBindingsStream(bindings);
+        expect(evaluateAsEBV).toHaveBeenCalledTimes(3);
+      });
+
+      it('should evaluate once without correlated variables', async() => {
+        const output: any = await actor.run(createOperation(DF.variable('d')), undefined);
+        await expect(output.bindingsStream).toEqualBindingsStream(bindings);
+        expect(mediatorJoin.mediate).not.toHaveBeenCalled();
+        expect(evaluateAsEBV).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('should use and respect the baseIRI from the expression context', async() => {
