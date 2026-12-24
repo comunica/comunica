@@ -6,8 +6,8 @@
     "jbr": "cross-env NODE_OPTIONS=--max-old-space-size=8192 jbr",
     "validate": "jbr validate",
     "fetch-assets": "curl -s -L https://github.com/comunica/comunica-performance-assets/raw/master/fedshop-batch0.tar.gz?download= | tar --exclude=\".*\" -xz",
-    "performance": "npm run fetch-assets && jbr prepare && jbr run && psbr tex query combinations/combination_*/output --svg --logY --overrideCombinationLabels COUNT,ASK,VoID",
-    "performance:ci": "npm run fetch-assets && jbr prepare -c ${BENCHMARK_COMBINATION:-0} && jbr run -c ${BENCHMARK_COMBINATION:-0} ${BENCHMARK_FILTER:+-f \"$BENCHMARK_FILTER\"}"
+    "performance": "npm run fetch-assets && jbr prepare && jbr run",
+    "performance:ci": "npm run fetch-assets && jbr prepare -c 0 && jbr run -c 0"
   },
   "dependencies": {
     "@jbr-experiment/fedshop": "^6.10.0",
