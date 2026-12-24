@@ -45,6 +45,6 @@
     "@comunica/bus-rdf-join": "^5.6.1",
     "@comunica/core": "^5.6.1",
     "@comunica/mediatortype-join-coefficients": "^5.6.1",
-    "asyncjoin": "^2.1.0"
+    "asyncjoin": "^2.1.1"
   }
 }

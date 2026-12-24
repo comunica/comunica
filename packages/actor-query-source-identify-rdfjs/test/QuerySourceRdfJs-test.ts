@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
 import type { IActionContext } from '@comunica/types';
-import { AlgebraFactory, TypesComunica } from '@comunica/utils-algebra';
+import { Algebra, AlgebraFactory, TypesComunica } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
@@ -100,6 +100,49 @@ describe('QuerySourceRdfJs', () => {
           },
         ],
       });
+    });
+  });
+
+  describe('getSelectorShape for sources that skip to offsets', () => {
+    const patternShape = {
+      type: 'operation',
+      operation: {
+        operationType: 'pattern',
+        pattern: AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o')),
+      },
+      variablesOptional: [
+        DF.variable('s'),
+        DF.variable('p'),
+        DF.variable('o'),
+      ],
+      synchronous: true,
+    };
+
+    beforeEach(() => {
+      store = RdfStore.createDefault();
+      store.features.indexDistinctTerms = false;
+      (<any> store.features).offsetLimit = true;
+    });
+
+    it('should accept slices of patterns', async() => {
+      source = new QuerySourceRdfJs(store, DF, BF);
+      await expect(source.getSelectorShape()).resolves.toEqual({
+        type: 'disjunction',
+        children: [
+          patternShape,
+          {
+            type: 'operation',
+            operation: { operationType: 'type', type: Algebra.Types.SLICE },
+            children: [ patternShape ],
+          },
+        ],
+      });
+    });
+
+    it('should not accept slices without matchBindings', async() => {
+      (<any> store).matchBindings = undefined;
+      source = new QuerySourceRdfJs(store, DF, BF);
+      await expect(source.getSelectorShape()).resolves.toEqual(patternShape);
     });
   });
 
@@ -313,6 +356,78 @@ describe('QuerySourceRdfJs', () => {
       const metadata: any = await new Promise(resolve => data.getProperty('metadata', resolve));
       expect(metadata.termOrder).toBeUndefined();
       expect(data.seek).toBeUndefined();
+    });
+
+    describe('for patterns with unused variables', () => {
+      let calls: any[][];
+
+      // A pattern of which the query does not use the object elsewhere
+      function patternWithUnused(names: string[], subject: RDF.Term = DF.variable('s')): Algebra.Pattern {
+        const pattern = AF.createPattern(subject, DF.namedNode('p'), DF.variable('o'));
+        return { ...pattern, metadata: { unusedVariables: names }};
+      }
+
+      beforeEach(() => {
+        calls = [];
+        (<any> store).matchBindings = (...args: any[]) => {
+          calls.push(args);
+          const it: any = new ArrayIterator([
+            BF.bindings([[ DF.variable('s'), DF.namedNode('s1') ]]),
+          ], { autoStart: false });
+          it.resultOrder = [ 'subject', 'object' ];
+          it.seekTo = () => {};
+          return it;
+        };
+      });
+
+      it('should pass them to sources that support them, and not report them as variables', async() => {
+        (<any> store).features.unusedVariables = true;
+        const data: any = source.queryBindings(patternWithUnused([ 'o' ]), ctx);
+        await expect(data).toEqualBindingsStream([ BF.bindings([[ DF.variable('s'), DF.namedNode('s1') ]]) ]);
+        expect(calls[0][5]).toEqual({ unusedVariables: [ DF.variable('o') ]});
+        await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves.toMatchObject({
+          variables: [{ variable: DF.variable('s'), canBeUndef: false }],
+          // The bindings are not ordered on the object, which they do not bind
+          termOrder: [{ term: DF.variable('s'), direction: 'asc' }],
+          canSeek: true,
+        });
+      });
+
+      it('should not report an order that starts at an unused variable', async() => {
+        (<any> store).features.unusedVariables = true;
+        const data: any = source.queryBindings({
+          ...AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o')),
+          metadata: { unusedVariables: [ 's' ]},
+        }, ctx);
+        const metadata: any = await new Promise(resolve => data.getProperty('metadata', resolve));
+        expect(metadata.variables.map((entry: any) => entry.variable)).toEqual([ DF.variable('o') ]);
+        expect(metadata.termOrder).toBeUndefined();
+        expect(data.seek).toBeUndefined();
+      });
+
+      it('should not pass them to sources that do not support them', async() => {
+        const data: any = source.queryBindings(patternWithUnused([ 'o' ]), ctx);
+        await expect(data).toEqualBindingsStream([ BF.bindings([[ DF.variable('s'), DF.namedNode('s1') ]]) ]);
+        expect(calls[0]).toHaveLength(5);
+        const metadata: any = await new Promise(resolve => data.getProperty('metadata', resolve));
+        expect(metadata.variables.map((entry: any) => entry.variable)).toEqual([ DF.variable('s'), DF.variable('o') ]);
+      });
+
+      it('should not pass names that are not variables of the pattern', async() => {
+        (<any> store).features.unusedVariables = true;
+        const data: any = source.queryBindings(patternWithUnused([ 'x', 's' ], DF.namedNode('s1')), ctx);
+        await expect(data).toEqualBindingsStream([ BF.bindings([[ DF.variable('s'), DF.namedNode('s1') ]]) ]);
+        expect(calls[0]).toHaveLength(5);
+      });
+
+      it('should pass them to synchronous lookups of sources that support them', () => {
+        (<any> store).features.unusedVariables = true;
+        const getBindings = jest.spyOn(<RdfStore> store, 'getBindings');
+        source.queryBindingsSynchronous(patternWithUnused([ 'o' ]), ctx);
+        expect((<any[]> getBindings.mock.calls[0])[5]).toEqual({ unusedVariables: [ DF.variable('o') ]});
+        source.queryBindingsSynchronous(AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o')), ctx);
+        expect(getBindings.mock.calls[1]).toHaveLength(5);
+      });
     });
 
     it('should return triples in the default graph when matchBindings is unavailable', async() => {
@@ -1235,6 +1350,63 @@ describe('QuerySourceRdfJs', () => {
           });
       });
 
+      it('should count only the distinct terms that match the filters', async() => {
+        store.addQuad(DF.quad(DF.namedNode('s2'), DF.namedNode('q'), DF.namedNode('o3'), DF.defaultGraph()));
+        const data = source.queryBindings(
+          AF.createDistinctTerms([ DF.variable('s') ], { s: 'subject' }, {
+            predicate: DF.namedNode('q'),
+            graph: DF.defaultGraph(),
+          }),
+          ctx,
+        );
+        await expect(data).toEqualBindingsStream([
+          BF.fromRecord({ s: DF.namedNode('s2') }),
+        ]);
+        await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+          .toMatchObject({ cardinality: { type: 'exact', value: 1 }});
+      });
+
+      it('should only return named graphs for graph variables', async() => {
+        const data = source.queryBindings(
+          AF.createDistinctTerms([ DF.variable('s'), DF.variable('g') ], { s: 'subject', g: 'graph' }),
+          ctx,
+        );
+        await expect(data).toEqualBindingsStream([
+          BF.fromRecord({ s: DF.namedNode('s1'), g: DF.namedNode('g2') }),
+        ]);
+        await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+          .toMatchObject({ cardinality: { type: 'estimate', value: 2 }});
+      });
+
+      it('should return all graphs for graph variables with union default graph', async() => {
+        const data = source.queryBindings(
+          AF.createDistinctTerms([ DF.variable('g') ], { g: 'graph' }),
+          ctx.set(KeysQueryOperation.unionDefaultGraph, true),
+        );
+        await expect(data).toEqualBindingsStream([
+          BF.fromRecord({ g: DF.defaultGraph() }),
+          BF.fromRecord({ g: DF.namedNode('g2') }),
+        ]);
+        await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+          .toMatchObject({ cardinality: { type: 'exact', value: 2 }});
+      });
+
+      it('should consider all graphs for the default graph with union default graph', async() => {
+        const operation = AF.createDistinctTerms(
+          [ DF.variable('o') ],
+          { o: 'object' },
+          { predicate: DF.namedNode('p'), graph: DF.defaultGraph() },
+        );
+        await expect(source.queryBindings(operation, ctx)).toEqualBindingsStream([
+          BF.fromRecord({ o: DF.namedNode('o1') }),
+        ]);
+        await expect(source.queryBindings(operation, ctx.set(KeysQueryOperation.unionDefaultGraph, true)))
+          .toEqualBindingsStream([
+            BF.fromRecord({ o: DF.namedNode('o1') }),
+            BF.fromRecord({ o: DF.namedNode('o2') }),
+          ]);
+      });
+
       it('should return distinct predicates when matchDistinctTerms returns a plain stream', async() => {
         (<any> store).matchDistinctTerms = () => {
           return Readable.from([
@@ -1258,6 +1430,174 @@ describe('QuerySourceRdfJs', () => {
             requestTime: 0,
           });
       });
+    });
+  });
+
+  describe('queryBindings for slices', () => {
+    let matchBindings: jest.Mock;
+    let resultOrder: string[] | undefined;
+
+    function sliceSource(offsetLimit: boolean): void {
+      const rdfStore = <RdfStore> store;
+      (<any> rdfStore.features).offsetLimit = offsetLimit;
+      const original = rdfStore.matchBindings.bind(rdfStore);
+      matchBindings = jest.fn((...args: any[]) => {
+        const options = args[5];
+        let it: any = original(args[0], args[1], args[2], args[3], args[4]);
+        if (options) {
+          it = it.transform({ offset: options.offset, limit: options.limit ?? Number.POSITIVE_INFINITY });
+        }
+        for (const variable of options?.unusedVariables ?? []) {
+          it = it.map((binding: RDF.Bindings) => binding.delete(variable));
+        }
+        if (resultOrder) {
+          it.resultOrder = resultOrder;
+          it.seekTo = () => {
+            throw new Error('should not be sought');
+          };
+        }
+        return it;
+      });
+      (<any> store).matchBindings = matchBindings;
+      source = new QuerySourceRdfJs(store, DF, BF);
+    }
+
+    function bindings(...indexes: number[]): RDF.Bindings[] {
+      return indexes.map(i => BF.fromRecord({ s: DF.namedNode(`s${i}`), o: DF.namedNode(`o${i}`) }));
+    }
+
+    const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'));
+    const graphPattern = AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'), DF.variable('g'));
+
+    beforeEach(() => {
+      resultOrder = undefined;
+      for (let i = 1; i <= 5; i++) {
+        store.addQuad(DF.quad(DF.namedNode(`s${i}`), DF.namedNode('p'), DF.namedNode(`o${i}`)));
+      }
+      store.addQuad(DF.quad(DF.namedNode('s6'), DF.namedNode('p'), DF.namedNode('o6'), DF.namedNode('g')));
+      store.addQuad(DF.quad(DF.namedNode('s7'), DF.namedNode('p'), DF.namedNode('o7'), DF.namedNode('g')));
+    });
+
+    it('should pass the offset and limit to the source', async() => {
+      sliceSource(true);
+      const data = source.queryBindings(AF.createSlice(pattern, 1, 2), ctx);
+      await expect(data).toEqualBindingsStream(bindings(2, 3));
+      expect(matchBindings.mock.calls[0][5]).toStrictEqual({ offset: 1, limit: 2 });
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves.toEqual({
+        cardinality: { type: 'exact', value: 2 },
+        state: expect.any(MetadataValidationState),
+        variables: [
+          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('o'), canBeUndef: false, distinctValues: 2 },
+        ],
+        requestTime: 0,
+      });
+    });
+
+    it('should pass only the offset to the source for slices without a length', async() => {
+      sliceSource(true);
+      const data = source.queryBindings(AF.createSlice(pattern, 3), ctx);
+      await expect(data).toEqualBindingsStream(bindings(4, 5));
+      expect(matchBindings.mock.calls[0][5]).toStrictEqual({ offset: 3 });
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 2 }});
+    });
+
+    it('should pass the offset and limit together with unused variables to the source', async() => {
+      sliceSource(true);
+      (<any> store).features.unusedVariables = true;
+      const withUnused = { ...pattern, metadata: { unusedVariables: [ 'o' ]}};
+      const data = source.queryBindings(AF.createSlice(withUnused, 1, 2), ctx);
+      await expect(data).toEqualBindingsStream([ 2, 3 ].map(i => BF.fromRecord({ s: DF.namedNode(`s${i}`) })));
+      expect(matchBindings.mock.calls[0][5])
+        .toStrictEqual({ unusedVariables: [ DF.variable('o') ], offset: 1, limit: 2 });
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves.toMatchObject({
+        cardinality: { type: 'exact', value: 2 },
+        variables: [{ variable: DF.variable('s'), canBeUndef: false }],
+      });
+    });
+
+    it('should not report an order for bindings that the source slices', async() => {
+      resultOrder = [ 'subject', 'object' ];
+      sliceSource(true);
+      const data: any = source.queryBindings(AF.createSlice(pattern, 1, 2), ctx);
+      const metadata: any = await new Promise(resolve => data.getProperty('metadata', resolve));
+      expect(metadata.termOrder).toBeUndefined();
+      expect(metadata.canSeek).toBeUndefined();
+      expect(data.seek).toBeUndefined();
+      await expect(data).toEqualBindingsStream(bindings(2, 3));
+    });
+
+    it('should slice the bindings itself for graph variables that are filtered', async() => {
+      sliceSource(true);
+      const data = source.queryBindings(
+        AF.createSlice(graphPattern, 1, 5),
+        ctx,
+      );
+      await expect(data).toEqualBindingsStream([
+        BF.fromRecord({ s: DF.namedNode('s7'), o: DF.namedNode('o7'), g: DF.namedNode('g') }),
+      ]);
+      expect(matchBindings.mock.calls[0]).toHaveLength(5);
+      // The count of the source includes the default graph, which is filtered out afterwards
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'estimate', value: 5 }});
+    });
+
+    it('should pass the offset and limit to the source for graph variables with union default graph', async() => {
+      sliceSource(true);
+      ctx = ctx.set(KeysQueryOperation.unionDefaultGraph, true);
+      const data = source.queryBindings(
+        AF.createSlice(graphPattern, 5, 10),
+        ctx,
+      );
+      await expect(arrayifyStream(data)).resolves.toHaveLength(2);
+      expect(matchBindings.mock.calls[0][5]).toStrictEqual({ offset: 5, limit: 10 });
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 2 }});
+    });
+
+    it('should throw for slices if the source does not skip to offsets', () => {
+      sliceSource(false);
+      expect(() => source.queryBindings(AF.createSlice(pattern, 1, 2), ctx))
+        .toThrow('Attempted to pass slice operation to QuerySourceRdfJs without offsetLimit support');
+      expect(matchBindings).not.toHaveBeenCalled();
+    });
+
+    it('should throw for slices if the source has no matchBindings', () => {
+      (<any> store).features.offsetLimit = true;
+      (<any> store).matchBindings = undefined;
+      source = new QuerySourceRdfJs(store, DF, BF);
+      expect(() => source.queryBindings(AF.createSlice(pattern, 4), ctx))
+        .toThrow('Attempted to pass slice operation to QuerySourceRdfJs without offsetLimit support');
+    });
+
+    it('should slice the bindings of other operations', async() => {
+      sliceSource(true);
+      const data = source.queryBindings(AF.createSlice(AF.createSlice(pattern, 1, 3), 1, 5), ctx);
+      await expect(data).toEqualBindingsStream(bindings(3, 4));
+      expect(matchBindings.mock.calls[0][5]).toStrictEqual({ offset: 1, limit: 3 });
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 2 }});
+    });
+
+    it('should slice the bindings of other operations without a length', async() => {
+      sliceSource(true);
+      const data = source.queryBindings(AF.createSlice(AF.createSlice(pattern, 1, 3), 1), ctx);
+      await expect(data).toEqualBindingsStream(bindings(3, 4));
+      await expect(new Promise(resolve => data.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 2 }});
+    });
+  });
+
+  describe('sliceCount', () => {
+    it('should count the items after the offset', () => {
+      expect(QuerySourceRdfJs.sliceCount(10, AF.createSlice(AF.createNop(), 3))).toBe(7);
+      expect(QuerySourceRdfJs.sliceCount(10, AF.createSlice(AF.createNop(), 30))).toBe(0);
+    });
+
+    it('should count at most the length', () => {
+      expect(QuerySourceRdfJs.sliceCount(10, AF.createSlice(AF.createNop(), 3, 5))).toBe(5);
+      expect(QuerySourceRdfJs.sliceCount(10, AF.createSlice(AF.createNop(), 8, 5))).toBe(2);
     });
   });
 
