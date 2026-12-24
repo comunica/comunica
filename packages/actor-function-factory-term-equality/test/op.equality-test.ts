@@ -110,6 +110,12 @@ describe('evaluation of \'=\'', () => {
         "test1"@en "test2"@en = false
         "test1" "test2"@en = false
         "test1" "test1"@en = false
+        "test1"@en--ltr "test1"@en--ltr = true
+        "test1"@en--ltr "test2"@en--ltr = false
+        "test1"@en--ltr "test1"@nl--ltr = false
+        "test1"@en--ltr "test1"@en--rtl = false
+        "test1"@en--ltr "test1"@en = false
+        "test1" "test1"@en--ltr = false
         "test1" "test1"^^xsd:normalizedString = true
         "a\\u200Bb" "ab" = false
         "\\u00E9" "e\\u0301" = false
@@ -337,6 +343,8 @@ describe('evaluation of \'=\'', () => {
         [ '<<( <ex:a> <ex:b> 123 )>>', '<<( <ex:a> <ex:b> 9 )>>', 'false' ],
         [ '<<( <ex:a> <ex:b> 9 )>>', '<<( <ex:a> <ex:b> 123 )>>', 'false' ],
         [ '<<( <ex:a> <ex:b> 123 )>>', '<<( <ex:c> <ex:d> 123 )>>', 'false' ],
+        [ '<<( <ex:a> <ex:b> "c"@en--ltr )>>', '<<( <ex:a> <ex:b> "c"@en--ltr )>>', 'true' ],
+        [ '<<( <ex:a> <ex:b> "c"@en--ltr )>>', '<<( <ex:a> <ex:b> "c"@en--rtl )>>', 'false' ],
       ],
     });
   });

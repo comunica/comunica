@@ -6,7 +6,6 @@ import type {
   DateTimeLiteral,
   DurationLiteral,
   ISerializable,
-  LangStringLiteral,
   Literal,
   Quad,
   TimeLiteral,
@@ -46,13 +45,12 @@ export class TermFunctionEquality extends TermFunctionBase {
           false,
         )
         .stringTest(() => (left, right) => left === right)
+        // Different string types always differ in language or direction, so datatypes need no comparison.
         .set(
-          [ TypeURL.RDF_LANG_STRING, TypeURL.RDF_LANG_STRING ],
-          () => ([ left, right ]: LangStringLiteral[]) => bool(left.str() === right.str() &&
-        left.language === right.language),
+          [ TypeAlias.SPARQL_STRINGLY, TypeAlias.SPARQL_STRINGLY ],
+          () => ([ left, right ]: Literal<string>[]) => bool(left.str() === right.str() &&
+            left.language === right.language && left.direction === right.direction),
         )
-        // Fall through: a TypeURL.XSD_STRING is never equal to a TypeURL.RDF_LANG_STRING.
-        .set([ TypeAlias.SPARQL_STRINGLY, TypeAlias.SPARQL_STRINGLY ], () => () => bool(false))
         .set(
           [ TypeURL.XSD_BOOLEAN, TypeURL.XSD_BOOLEAN ],
           exprEval => this.literalEquality(exprEval),
