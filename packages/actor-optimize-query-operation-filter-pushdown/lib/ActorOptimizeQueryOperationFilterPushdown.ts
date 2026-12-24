@@ -413,8 +413,7 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
         joins.push(...operation.input.filter(input => !pushable.includes(input)));
       } else {
         const overlapping = operation.input.filter(input => !notOverlapping.includes(input));
-        // A sub-join of entries without shared variables is a cartesian product,
-        // which the other entries could otherwise have connected.
+        // We avoid a sub-join of entries without shared variables (would lead to cartesian product).
         if (!ActorOptimizeQueryOperationFilterPushdown.areConnected(overlapping)) {
           return [ false, factory.createFilter(operation, expression) ];
         }
