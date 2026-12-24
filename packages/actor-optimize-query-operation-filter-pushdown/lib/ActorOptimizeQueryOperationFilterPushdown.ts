@@ -273,8 +273,7 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
   }
 
   /**
-   * Check if the given operations are connected through their in-scope variables,
-   * so that joining them does not produce a cartesian product.
+   * Check if the given operations are connected through their in-scope variables.
    * @param operations Operations.
    */
   public static areConnected(operations: Algebra.Operation[]): boolean {
