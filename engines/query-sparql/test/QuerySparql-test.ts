@@ -1227,6 +1227,43 @@ SELECT ?person ?label WHERE {
       });
     });
 
+    it('should not share values or errors between the aggregates of different groups', async() => {
+      const integer = (value: string) => DF.literal(value, DF.namedNode('http://www.w3.org/2001/XMLSchema#integer'));
+      const decimal = (value: string) => DF.literal(value, DF.namedNode('http://www.w3.org/2001/XMLSchema#decimal'));
+      const names = [ 'group', 'count', 'countAll', 'sum', 'avg', 'min', 'max', 'sample', 'concat' ];
+      const expected = (...values: (RDF.Term | undefined)[]) => BF.bindings(values
+        .flatMap((value, i): [RDF.Variable, RDF.Term][] => value ? [[ DF.variable(names[i]), value ]] : []));
+      await expect((await engine.queryBindings(`
+        SELECT ?group (COUNT(DISTINCT ?v) AS ?count) (COUNT(DISTINCT *) AS ?countAll) (SUM(DISTINCT ?v) AS ?sum)
+          (AVG(DISTINCT ?v) AS ?avg) (MIN(DISTINCT ?v) AS ?min) (MAX(DISTINCT ?v) AS ?max)
+          (SAMPLE(DISTINCT ?v) AS ?sample) (GROUP_CONCAT(DISTINCT ?v) AS ?concat) {
+          VALUES (?group ?v) { ("error" <ex:a>) ("first" 1) ("first" 2) ("second" 1) ("second" 1) ("second" 2) }
+        } GROUP BY ?group`, { sources: [ new Store() ]})).toArray()).resolves.toEqualBindingsArray([
+        expected(
+          DF.literal('error'),
+          integer('1'),
+          integer('1'),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          DF.namedNode('ex:a'),
+          DF.literal('ex:a'),
+        ),
+        ...[ 'first', 'second' ].map(group => expected(
+          DF.literal(group),
+          integer('2'),
+          integer('2'),
+          integer('3'),
+          decimal('1.5'),
+          integer('1'),
+          integer('2'),
+          integer('1'),
+          DF.literal('1 2'),
+        )),
+      ]);
+    });
+
     describe('join with an aggregate subquery', () => {
       it('should keep the single result of an aggregate without GROUP BY over an empty pattern', async() => {
         const store = new Store([
@@ -2023,6 +2060,19 @@ SELECT ?person ?name ?book ?title {
     });
 
     describe('property paths', () => {
+      it('should join a negated property set with a variable named like an internal one', async() => {
+        const store = new Store([
+          DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o')),
+          DF.quad(DF.namedNode('ex:o'), DF.namedNode('ex:q'), DF.namedNode('ex:z')),
+        ]);
+        await expect(engine.queryBindings(`SELECT ?b { ?x !<ex:q> ?y . ?y <ex:q>* ?b }`, {
+          sources: [ store ],
+        })).resolves.toEqualBindingsStream([
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:o') ]]),
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:z') ]]),
+        ]);
+      });
+
       it.each([
         [ '?x ex:a? ?y . ?x ex:b ?z', 12 ],
         [ '?x (^ex:a)+ ?y . ?y ex:b ?z', 12 ],

@@ -78,7 +78,24 @@ describe('ActorExpressionEvaluatorFactoryDefault', () => {
         context: getMockEEActionContext(),
         algExpr: AF.createTermExpression(DF.variable('a')),
       }, undefined);
-      expect(new CustomEvaluator(context, expr, <any> {}, <any> {}, BF).evaluateSynchronously).toBeUndefined();
+      const evaluator = new CustomEvaluator(context, expr, <any> {}, <any> {}, BF);
+      expect(evaluator.evaluateSynchronously).toBeUndefined();
+      expect(evaluator.evaluateAsEBVSynchronously).toBeDefined();
+    });
+
+    it('should not evaluate as EBV synchronously if a subclass overrides evaluateAsEBV', async() => {
+      class CustomEvaluator extends ExpressionEvaluator {
+        public override async evaluateAsEBV(): Promise<boolean> {
+          return true;
+        }
+      }
+      const { context, expr } = <ExpressionEvaluator> await actor.run({
+        context: getMockEEActionContext(),
+        algExpr: AF.createTermExpression(DF.variable('a')),
+      }, undefined);
+      const evaluator = new CustomEvaluator(context, expr, <any> {}, <any> {}, BF);
+      expect(evaluator.evaluateSynchronously).toBeDefined();
+      expect(evaluator.evaluateAsEBVSynchronously).toBeUndefined();
     });
 
     it('should not evaluate existence expressions synchronously', async() => {
