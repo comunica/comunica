@@ -12,8 +12,10 @@ This actor can only work if the (equal) source of remaining join entries accept 
 Each block will contain distinct values of the variables of the bound operations.
 Since bindings with the same values for these variables are only sent once,
 this actor may read more than `blockSize` bindings from the stream for a block.
-For determining the first block, we read at most `blockSize` bindings.
-This maximum doubles with each block up to `maxBlockBindings`.
+The first block holds at most `blockSize` distinct values, which are determined over at most `blockSize` bindings.
+These maxima double with each block up to respectively `maxBlockSize` and `maxBlockBindings`,
+so that first results are produced quickly, while longer streams require fewer requests.
+If the exact number of bindings is known, and these fit in `maxBlockSize`, they are sent in a single block.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).
@@ -53,7 +55,9 @@ After installing, this package can be added to your engine's configuration as fo
 * `mediatorJoinSelectivity`: A mediator over the [RDF Join Selectivity bus](https://github.com/comunica/comunica/tree/master/packages/bus-rdf-join-selectivity).
 * `mediatorJoinEntriesSort`: A mediator over the [RDF Join Entries Sort bus](https://github.com/comunica/comunica/tree/master/packages/bus-rdf-join-entries-sort).
 * `selectivityModifier`: Multiplier for selectivity values. _(defaults to `0.0001`)_
-* `blockSize`: The maximum amount of bindings to send to the source per block. _(defaults to `25`)_
+* `blockSize`: The maximum amount of bindings to send to the source for the first block. _(defaults to `25`)_
+* `maxBlockSize`: The maximum amount of bindings to send to the source per block. _(defaults to `256`)_
 * `maxBlockBindings`: The maximum amount of bindings to scan to ensure distinctness within a block. _(defaults to `1024`)_
-* `minMaxCardinalityRatio`: The minimum ratio between the largest and smallest stream to bind on operations of different sources. _(defaults to `60`)_
+* `minMaxCardinalityRatio`: For binding on operations of different sources, the minimum ratio between the cardinality of the operation to bind on, and the number of bindings that are sent, which is the cardinality of the smallest stream times the number of sources. This represents how much more expensive it is to send a binding than to receive one. _(defaults to `4`)_
+* `maxActiveBlocks`: The maximum amount of blocks to query and read in parallel. _(defaults to `8`)_
 * `mediatorJoin`: A mediator over the [RDF Join bus](https://github.com/comunica/comunica/tree/master/packages/bus-rdf-join). _(defaults to `urn:comunica:default:rdf-join/mediators#main`)_

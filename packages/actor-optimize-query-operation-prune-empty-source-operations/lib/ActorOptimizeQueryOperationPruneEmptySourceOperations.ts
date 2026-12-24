@@ -10,12 +10,19 @@ import { failTest, passTestVoid } from '@comunica/core';
 import type {
   ComunicaDataFactory,
   IActionContext,
+  IQueryBatchEntry,
   IQuerySourceWrapper,
   MetadataBindings,
   QueryResultCardinality,
 } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, isKnownSubType } from '@comunica/utils-algebra';
-import { AskBatch, doesShapeAcceptOperationInContext, getOperationSource } from '@comunica/utils-query-operation';
+import {
+  AskBatch,
+  CountBatch,
+  doesShapeAcceptOperationInContext,
+  getOperationSource,
+} from '@comunica/utils-query-operation';
+import type { QueryBatch } from '@comunica/utils-query-operation';
 
 /**
  * A comunica Prune Empty Source Operations Optimize Query Operation Actor.
@@ -24,12 +31,14 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
   private readonly useAskIfSupported: boolean;
   private readonly askTimeout: number;
   private readonly batchAskQueries: boolean;
+  private readonly batchCountQueries: boolean;
 
   public constructor(args: IActorOptimizeQueryOperationPruneEmptySourceOperationsArgs) {
     super(args);
     this.useAskIfSupported = args.useAskIfSupported;
     this.askTimeout = args.askTimeout ?? 3000;
     this.batchAskQueries = args.batchAskQueries ?? true;
+    this.batchCountQueries = args.batchCountQueries ?? true;
   }
 
   public async test(action: IActionOptimizeQueryOperation): Promise<TestResult<IActorTest>> {
@@ -68,17 +77,10 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
       [Algebra.Types.FROM]: { preVisitor: () => ({ continue: false }) },
     });
 
-    // Prepare an ASK batch per source with an entry for each operation, so their ASK queries can be sent in bulk.
-    const batches = new Map<IQuerySourceWrapper, AskBatch>();
-    const batchEntries = this.batchAskQueries ?
-      collectedOperations.map((collectedOperation) => {
-        const source = getOperationSource(collectedOperation)!;
-        if (!batches.has(source)) {
-          batches.set(source, new AskBatch());
-        }
-        return batches.get(source)!.createEntry();
-      }) :
-      undefined;
+    // Prepare batches per source with an entry for each operation, so their queries can be sent in bulk.
+    const sources = collectedOperations.map(collectedOperation => getOperationSource(collectedOperation)!);
+    const askEntries = this.batchAskQueries ? this.createBatchEntries(sources, () => new AskBatch()) : undefined;
+    const countEntries = this.batchCountQueries ? this.createBatchEntries(sources, () => new CountBatch()) : undefined;
 
     // Determine in an async manner whether or not these sources return non-empty results
     const emptyOperations: Set<Algebra.Operation> = new Set();
@@ -87,16 +89,19 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
         algebraFactory.createPattern(dataFactory.variable('s'), collectedOperation.iri, dataFactory.variable('o')) :
         collectedOperation;
       try {
-        if (!await this.hasSourceResults(
-          algebraFactory,
-          getOperationSource(collectedOperation)!,
-          checkOperation,
-          batchEntries ? action.context.set(KeysQueryOperation.askBatchEntry, batchEntries[index]) : action.context,
-        )) {
+        let context = action.context;
+        if (askEntries) {
+          context = context.set(KeysQueryOperation.askBatchEntry, askEntries[index]);
+        }
+        if (countEntries) {
+          context = context.set(KeysQueryOperation.countBatchEntry, countEntries[index]);
+        }
+        if (!await this.hasSourceResults(algebraFactory, sources[index], checkOperation, context)) {
           emptyOperations.add(collectedOperation);
         }
       } finally {
-        batchEntries?.[index].release();
+        askEntries?.[index].release();
+        countEntries?.[index].release();
       }
     }));
 
@@ -107,6 +112,26 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
     }
 
     return { operation, context: action.context };
+  }
+
+  /**
+   * Create an entry for each given source, in a batch per distinct source.
+   * @param sources Query sources.
+   * @param createBatch A function to create a new batch.
+   */
+  protected createBatchEntries<Q, A>(
+    sources: IQuerySourceWrapper[],
+    createBatch: () => QueryBatch<Q, A>,
+  ): IQueryBatchEntry<Q, A>[] {
+    const batches = new Map<IQuerySourceWrapper, QueryBatch<Q, A>>();
+    return sources.map((source) => {
+      let batch = batches.get(source);
+      if (!batch) {
+        batch = createBatch();
+        batches.set(source, batch);
+      }
+      return batch.createEntry();
+    });
   }
 
   /**
@@ -316,6 +341,9 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
     askOperation: Algebra.Ask,
     context: IActionContext,
   ): Promise<boolean> {
+    // The answer may depend on other operations that wait until the batch of COUNT queries is sent.
+    context.get(KeysQueryOperation.countBatchEntry)?.release();
+
     let askContext = context;
     let timeout: Promise<boolean> | undefined;
     let timeoutHandle: NodeJS.Timeout | undefined;
@@ -371,4 +399,9 @@ export interface IActorOptimizeQueryOperationPruneEmptySourceOperationsArgs exte
    * @default {true}
    */
   batchAskQueries?: boolean;
+  /**
+   * If the COUNT queries to a source should be batched in a single request.
+   * @default {true}
+   */
+  batchCountQueries?: boolean;
 }

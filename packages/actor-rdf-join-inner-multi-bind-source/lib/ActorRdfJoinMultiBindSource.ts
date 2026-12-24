@@ -39,6 +39,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
 
   public readonly selectivityModifier: number;
   public readonly blockSize: number;
+  public readonly maxBlockSize: number;
   public readonly maxBlockBindings: number;
   public readonly maxActiveBlocks: number;
   public readonly minMaxCardinalityRatio: number;
@@ -54,9 +55,10 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     });
     this.selectivityModifier = args.selectivityModifier;
     this.blockSize = args.blockSize;
+    this.maxBlockSize = args.maxBlockSize ?? 256;
     this.maxBlockBindings = args.maxBlockBindings ?? 1024;
-    this.maxActiveBlocks = args.maxActiveBlocks ?? 64;
-    this.minMaxCardinalityRatio = args.minMaxCardinalityRatio ?? 60;
+    this.maxActiveBlocks = args.maxActiveBlocks ?? 8;
+    this.minMaxCardinalityRatio = args.minMaxCardinalityRatio ?? 4;
     this.mediatorJoinEntriesSort = args.mediatorJoinEntriesSort;
     this.mediatorJoin = args.mediatorJoin;
   }
@@ -206,13 +208,14 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
   /**
    * Split bindings into blocks to send to the sources of the given operations.
    * As the sources receive the distinct values of the variables of these operations,
-   * a block holds the bindings of at most blockSize distinct values of these variables.
+   * a block holds the bindings of a limited number of distinct values of these variables.
    * Bindings that do not bind all these variables count as distinct, as they are sent as a whole.
    * @param bindings The bindings.
    * @param metadata The metadata of the bindings.
    * @param operations The operations to which the bindings will be sent.
-   * @param blockSize The maximum number of distinct values per block.
+   * @param blockSize The maximum number of distinct values in the first block.
    * @param maxBlockBindings The maximum number of bindings per block.
+   * @param maxBlockSize The maximum number of distinct values per block, up to which this doubles with each block.
    * @return The blocks of bindings.
    */
   public static createBlocks(
@@ -221,6 +224,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     operations: Algebra.Operation[],
     blockSize: number,
     maxBlockBindings: number,
+    maxBlockSize?: number,
   ): AsyncIterator<AsyncIterator<RDF.Bindings>> {
     const variables = new Set(operations
       .flatMap(operation => algebraUtils.inScopeVariables(operation).map(variable => variable.value)));
@@ -234,6 +238,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       binding => ActorRdfJoinMultiBindSource.getKey(binding, keyVariables),
       // Blocks are created as they are needed, so the bindings are not read far ahead
       { autoStart: false, maxBufferSize: 1 },
+      maxBlockSize,
     );
   }
 
@@ -271,13 +276,15 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       entry.output.bindingsStream.close();
     }
 
-    // Slice the smallest stream into blocks, so we avoid blocking too long.
+    // Slice the smallest stream into blocks, so we avoid blocking too long, unless all bindings fit into one block.
+    const { type: cardinalityType, value: cardinality } = smallestMetadata.cardinality;
     const chunkedStreams = ActorRdfJoinMultiBindSource.createBlocks(
       smallestStream.bindingsStream,
       smallestMetadata,
       targets.map(target => target.operation),
-      this.blockSize,
+      cardinalityType === 'exact' && cardinality <= this.maxBlockSize ? this.maxBlockSize : this.blockSize,
       this.maxBlockBindings,
+      this.maxBlockSize,
     );
 
     // For each chunk, pass the query and the bindings to the sources for execution.
@@ -395,21 +402,25 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       }];
     } else if (this.mediatorJoin) {
       // Otherwise, bind on the first remaining operation that shares a variable with the first one,
+      // and that has many more results than the number of bindings to send to all of its sources,
       // and join the result with the other operations.
       const firstVariables = new Set(metadatas[0].variables.map(variable => variable.variable.value));
-      bindIndex = remainingEntries.findIndex(entry => entry.metadata.variables
-        .some(variable => firstVariables.has(variable.variable.value)) &&
-        ActorRdfJoinMultiBindSource.getBindTargets(entry.operation));
-      if (bindIndex < 0) {
+      const bindCandidates = remainingEntries.map(entry => entry.metadata.variables
+        .some(variable => firstVariables.has(variable.variable.value)) ?
+        ActorRdfJoinMultiBindSource.getBindTargets(entry.operation) :
+        undefined);
+      if (!bindCandidates.some(Boolean)) {
         return failTest(`Actor ${this.name} found no remaining operation with sources that shares variables to bind on`);
       }
-      targets = ActorRdfJoinMultiBindSource.getBindTargets(remainingEntries[bindIndex].operation)!;
-
-      // As in the bind join, only bind if the smallest stream is much smaller than the largest stream.
-      if (metadatas[0].cardinality.value * this.minMaxCardinalityRatio >
-        Math.max(...metadatas.map(metadata => metadata.cardinality.value))) {
-        return failTest(`Actor ${this.name} can only bind across sources if the smallest stream is much smaller than largest stream`);
+      // If the number of bindings is unknown, rely on the order of the entries.
+      const bindingsCount = metadatas[0].cardinality.value;
+      bindIndex = bindCandidates.findIndex((candidate, i) => candidate && (!Number.isFinite(bindingsCount) ||
+        bindingsCount * candidate.length * this.minMaxCardinalityRatio <=
+        remainingEntries[i].metadata.cardinality.value));
+      if (bindIndex < 0) {
+        return failTest(`Actor ${this.name} can only bind across sources if the smallest stream is much smaller than the stream to bind on`);
       }
+      targets = bindCandidates[bindIndex]!;
     } else if (sources.some(source => !source)) {
       return failTest(`Actor ${this.name} can not bind on remaining operations without source annotation`);
     } else {
@@ -466,10 +477,16 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    */
   selectivityModifier: number;
   /**
-   * The maximum amount of bindings to send to the source per block.
+   * The maximum amount of bindings to send to the source in the first block.
    * @default {25}
    */
   blockSize: number;
+  /**
+   * The maximum amount of bindings to send to the source per block, up to which this amount doubles with each block.
+   * @range {integer}
+   * @default {256}
+   */
+  maxBlockSize?: number;
   /**
    * The maximum amount of bindings to scan to ensure distinctness within a block.
    * @default {1024}
@@ -478,13 +495,15 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
   /**
    * The maximum number of blocks that are read in parallel.
    * @range {integer}
-   * @default {64}
+   * @default {8}
    */
   maxActiveBlocks?: number;
   /**
-   * The minimum ratio between the largest and smallest stream to bind on operations of different sources.
+   * The minimum ratio between the number of results of an operation,
+   * and the number of bindings that must be sent to all sources of this operation,
+   * to bind on it if the remaining operations have different sources.
    * @range {double}
-   * @default {60}
+   * @default {4}
    */
   minMaxCardinalityRatio?: number;
   /**

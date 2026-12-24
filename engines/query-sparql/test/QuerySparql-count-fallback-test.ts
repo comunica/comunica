@@ -165,8 +165,9 @@ describe('System test: QuerySparql over SPARQL endpoints that fail COUNT queries
       expect(expectedBindings).toHaveLength(4);
       await expect(queryBindings()).resolves.toEqualBindingsArray([ ...expectedBindings ], true);
 
-      // A COUNT query is sent for each pattern
-      expect(countQueries('count')).toEqual({ [PEOPLE_ENDPOINT]: 3, [PLACES_ENDPOINT]: 3 });
+      // The COUNT queries for all patterns are sent in a single batch, and separately if this batch fails
+      expect(countQueries('count')).toEqual(Object.fromEntries(ENDPOINTS
+        .map(endpoint => [ endpoint, failingEndpoints.includes(endpoint) ? 4 : 1 ])));
       expect(countQueries('ask')).toEqual(expectedAskQueries());
 
       // Patterns are only sent to endpoints that have results for them

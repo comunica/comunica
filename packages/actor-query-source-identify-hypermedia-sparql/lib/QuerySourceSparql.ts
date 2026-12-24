@@ -9,6 +9,7 @@ import type {
   FragmentSelectorShape,
   IActionContext,
   IAskBatchQuery,
+  ICountBatchQuery,
   IDataset,
   IPhysicalQueryPlanNode,
   IQueryBindingsOptions,
@@ -20,6 +21,7 @@ import type {
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { ChunkedIterator } from '@comunica/utils-iterator';
 import { MetadataValidationState, onFirstMetadataRequest } from '@comunica/utils-metadata';
 import {
   canExpressionBeUndef,
@@ -31,18 +33,22 @@ import {
 import type * as RDF from '@rdfjs/types';
 import { Parser as SparqlParser } from '@traqula/parser-sparql-1-2';
 import type { AsyncIterator } from 'asynciterator';
-import { ArrayIterator, TransformIterator, wrap } from 'asynciterator';
+import { ArrayIterator, TransformIterator, UnionIterator, wrap } from 'asynciterator';
 import type { ISparqlEndpointFetcherRequestOptions } from 'fetch-sparql-endpoint';
-import { SparqlEndpointFetcher } from 'fetch-sparql-endpoint';
 import { LRUCache } from 'lru-cache';
 import { uniqTerms } from 'rdf-terms';
 import type { BindMethod } from './ActorQuerySourceIdentifyHypermediaSparql';
+import { SparqlSolutionsFetcher } from './SparqlSolutionsFetcher';
 
 export class QuerySourceSparql implements IQuerySource {
   /**
    * The query format that endpoints advertise via the `Accept-Query` header when they support HTTP QUERY (RFC 10008).
    */
   public static readonly MEDIATYPE_SPARQL_QUERY = 'application/sparql-query';
+  /**
+   * The maximum number of bindings to join with in a single HTTP GET request, as URLs are limited in length.
+   */
+  public static readonly MAX_JOIN_BINDINGS_HTTP_GET = 25;
   private static sparqlQueryParser: SparqlParser | undefined;
 
   public readonly referenceValue: string;
@@ -53,6 +59,7 @@ export class QuerySourceSparql implements IQuerySource {
   private readonly mediatorHttp: MediatorHttp;
   private readonly mediatorQuerySerialize: MediatorQuerySerialize;
   private readonly bindMethod: BindMethod;
+  private readonly forceHttpGet: boolean;
   private readonly countTimeout: number;
   private readonly cardinalityCountQueries: boolean;
   private readonly cardinalityEstimateConstruction: boolean;
@@ -66,7 +73,7 @@ export class QuerySourceSparql implements IQuerySource {
   private readonly algebraFactory: AlgebraFactory;
   private readonly bindingsFactory: BindingsFactory;
 
-  private readonly endpointFetcher: SparqlEndpointFetcher;
+  private readonly endpointFetcher: SparqlSolutionsFetcher;
   private readonly cache: LRUCache<string, QueryResultCardinality> | undefined;
   private readonly pendingCounts = new Map<string, Promise<QueryResultCardinality>>();
 
@@ -76,6 +83,10 @@ export class QuerySourceSparql implements IQuerySource {
   private readonly httpRequestsByPlanNode = new WeakMap<IPhysicalQueryPlanNode, number>();
   private httpQueryMethodRejected = false;
   private readonly countAvoidance?: ICountAvoidance;
+  /**
+   * If the endpoint failed to answer a batch of COUNT queries, after which they are sent separately.
+   */
+  private countBatchFailed = false;
 
   public constructor(
     url: string,
@@ -106,6 +117,7 @@ export class QuerySourceSparql implements IQuerySource {
     this.mediatorHttp = mediatorHttp;
     this.mediatorQuerySerialize = mediatorQuerySerialize;
     this.bindMethod = bindMethod;
+    this.forceHttpGet = forceHttpGet;
     this.dataFactory = dataFactory;
     this.algebraFactory = algebraFactory;
     this.bindingsFactory = bindingsFactory;
@@ -119,7 +131,7 @@ export class QuerySourceSparql implements IQuerySource {
       method = 'QUERY';
     }
 
-    this.endpointFetcher = new SparqlEndpointFetcher({
+    this.endpointFetcher = new SparqlSolutionsFetcher({
       method,
       prefixVariableQuestionMark: true,
       dataFactory,
@@ -290,6 +302,47 @@ export class QuerySourceSparql implements IQuerySource {
       return empty;
     }
 
+    if (options?.joinBindings && this.forceHttpGet) {
+      return this.queryBindingsInChunks(operationIn, context, options.joinBindings);
+    }
+    return this.queryBindingsAtOnce(operationIn, context, options);
+  }
+
+  /**
+   * Join an operation with bindings in multiple requests, which each have a limited number of bindings.
+   * @param operation The operation.
+   * @param context The action context.
+   * @param joinBindings The bindings to join with.
+   */
+  protected queryBindingsInChunks(
+    operation: Algebra.Operation,
+    context: IActionContext,
+    joinBindings: NonNullable<IQueryBindingsOptions['joinBindings']>,
+  ): BindingsStream {
+    const { bindings, metadata } = joinBindings;
+    const chunks = new ChunkedIterator<RDF.Bindings>(
+      bindings.clone(),
+      QuerySourceSparql.MAX_JOIN_BINDINGS_HTTP_GET,
+      { autoStart: false },
+    );
+    const results: BindingsStream = new UnionIterator<RDF.Bindings>(
+      chunks.map(chunk => this
+        .queryBindingsAtOnce(operation, context, { joinBindings: { bindings: chunk, metadata }})),
+      { autoStart: false },
+    );
+    onFirstMetadataRequest(results, () => {
+      const allBindings = { bindings: bindings.clone(), metadata };
+      this.determineMetadata(results, context, QuerySourceSparql
+        .addBindingsToOperation(this.algebraFactory, this.bindMethod, operation, allBindings));
+    });
+    return results;
+  }
+
+  protected queryBindingsAtOnce(
+    operationIn: Algebra.Operation,
+    context: IActionContext,
+    options?: IQueryBindingsOptions,
+  ): BindingsStream {
     // If bindings are passed, modify the operations
     let operationPromise: Promise<Algebra.Operation>;
     if (options?.joinBindings) {
@@ -476,17 +529,19 @@ export class QuerySourceSparql implements IQuerySource {
    * @return An abort signal, or undefined if a signal is undefined, as that one is never aborted.
    */
   public static abortSignalOfAll(signals: (AbortSignal | undefined)[]): AbortSignal | undefined {
-    if (signals.some(signal => !signal)) {
+    // Signals may be shared, and call a listener only once
+    const distinctSignals = new Set(signals);
+    if (distinctSignals.has(undefined)) {
       return undefined;
     }
     const abortController = new AbortController();
-    let pending = signals.length;
+    let pending = distinctSignals.size;
     const onAbort = (): void => {
       if (--pending === 0) {
         abortController.abort();
       }
     };
-    for (const signal of <AbortSignal[]> signals) {
+    for (const signal of <Set<AbortSignal>> distinctSignals) {
       if (signal.aborted) {
         onAbort();
       } else {
@@ -554,9 +609,15 @@ export class QuerySourceSparql implements IQuerySource {
         }
 
         // Identical COUNT queries that are still being sent share one request.
+        const batchEntry = context.get(KeysQueryOperation.countBatchEntry);
         let pendingCount = this.pendingCounts.get(countQuery);
-        if (!pendingCount) {
-          pendingCount = this.sendCountQuery(context, operation, countQuery);
+        if (pendingCount) {
+          // The pending COUNT query may be in the same batch, which is only sent once this entry is released.
+          batchEntry?.release();
+        } else {
+          pendingCount = batchEntry ?
+            batchEntry.fill({ operation, query: countQuery, context }, queries => this.sendCountQueries(queries)) :
+            this.sendCountQuery(context, operation, countQuery);
           this.pendingCounts.set(countQuery, pendingCount);
           const removePendingCount = (): void => {
             this.pendingCounts.delete(countQuery);
@@ -581,6 +642,65 @@ export class QuerySourceSparql implements IQuerySource {
   }
 
   /**
+   * Send the given COUNT queries of a batch, in a single SELECT query if there are multiple.
+   * COUNT queries that are not answered by that query are sent separately,
+   * so that a COUNT query that is too expensive does not influence the others.
+   * @param batch The COUNT queries.
+   * @return The cardinality for each COUNT query.
+   */
+  protected async sendCountQueries(batch: ICountBatchQuery[]): Promise<QueryResultCardinality[]> {
+    const cardinalities: (QueryResultCardinality | undefined)[] = batch.length > 1 && !this.countBatchFailed ?
+      await this.sendCountQueriesAsUnion(batch) :
+        [];
+    return Promise.all(batch.map(({ context, operation, query }, index) =>
+      cardinalities[index] ?? this.sendCountQuery(context, operation, query)));
+  }
+
+  /**
+   * Send the given COUNT queries in a single SELECT query, which has one solution per COUNT query.
+   * @param batch The COUNT queries.
+   * @return The cardinality for each COUNT query, or undefined for those that were not answered.
+   */
+  protected async sendCountQueriesAsUnion(batch: ICountBatchQuery[]): Promise<(QueryResultCardinality | undefined)[]> {
+    const variables = batch.map((_, index) => this.dataFactory.variable(`count${index}`));
+    const query = await this.operationToQuery(this.algebraFactory.createProject(
+      this.algebraFactory.createUnion(batch.map(({ operation }, index) => this.createCountOperation(
+        this.dataFactory,
+        this.algebraFactory,
+        operation,
+        variables[index],
+      ))),
+      variables,
+    ));
+
+    // Each COUNT query may be aborted, so only abort the request once all of them are aborted.
+    const abortSignal = QuerySourceSparql
+      .abortSignalOfAll(batch.map(({ context }) => context.get(KeysHttp.httpAbortSignal)));
+    const context = abortSignal ?
+      batch[0].context.set(KeysHttp.httpAbortSignal, abortSignal) :
+      batch[0].context.delete(KeysHttp.httpAbortSignal);
+
+    const cardinalities: (QueryResultCardinality | undefined)[] = [];
+    try {
+      const bindingsStream = await this
+        .queryBindingsRemote(this.url, query, variables, this.getCountContext(context), variables);
+      await new Promise<void>((resolve, reject) => {
+        bindingsStream
+          .on('data', (bindings: Bindings) => {
+            for (const [ index, variable ] of variables.entries()) {
+              cardinalities[index] ??= this.getCountCardinality(bindings.get(variable), batch[index].query);
+            }
+          })
+          .on('error', reject)
+          .on('end', resolve);
+      });
+    } catch {
+      this.countBatchFailed ||= !abortSignal?.aborted;
+    }
+    return cardinalities;
+  }
+
+  /**
    * Send a COUNT query, and determine the cardinality from its result.
    * If the request fails or the result is invalid, the cardinality is infinite.
    * @param context The context of the query that needs the COUNT.
@@ -592,15 +712,11 @@ export class QuerySourceSparql implements IQuerySource {
     operation: Algebra.Operation,
     countQuery: string,
   ): Promise<QueryResultCardinality> {
-    // On timeout, the request is aborted, so that it does not keep occupying the endpoint.
-    const httpTimeout = context.get(KeysHttp.httpTimeout);
-    const countContext = context
-      .set(KeysHttp.httpTimeout, httpTimeout ? Math.min(httpTimeout, this.countTimeout) : this.countTimeout)
-      .set(KeysHttp.httpBodyTimeout, true);
     const varCount = this.dataFactory.variable('count');
     let bindingsStream: BindingsStream;
     try {
-      bindingsStream = await this.queryBindingsRemote(this.url, countQuery, [ varCount ], countContext, []);
+      bindingsStream = await this
+        .queryBindingsRemote(this.url, countQuery, [ varCount ], this.getCountContext(context), []);
     } catch {
       this.activateCountAvoidance(context, operation);
       return { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url };
@@ -608,21 +724,8 @@ export class QuerySourceSparql implements IQuerySource {
     return new Promise<QueryResultCardinality>((resolve) => {
       bindingsStream
         .on('data', (bindings: Bindings) => {
-          const count = bindings.get(varCount);
-          const cardinality: QueryResultCardinality = {
-            type: 'estimate',
-            value: Number.POSITIVE_INFINITY,
-            dataset: this.url,
-          };
-          if (count) {
-            const cardinalityValue: number = Number.parseInt(count.value, 10);
-            if (!Number.isNaN(cardinalityValue)) {
-              cardinality.type = 'exact';
-              cardinality.value = cardinalityValue;
-              this.cache?.set(countQuery, cardinality);
-            }
-          }
-          resolve(cardinality);
+          resolve(this.getCountCardinality(bindings.get(varCount), countQuery) ??
+            { type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         })
         .on('error', () => {
           resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
@@ -632,6 +735,34 @@ export class QuerySourceSparql implements IQuerySource {
           resolve({ type: 'estimate', value: Number.POSITIVE_INFINITY, dataset: this.url });
         });
     });
+  }
+
+  /**
+   * Obtain the context for sending a COUNT query.
+   * On timeout, the request is aborted, so that it does not keep occupying the endpoint.
+   * @param context The context of the query that needs the COUNT.
+   */
+  protected getCountContext(context: IActionContext): IActionContext {
+    const httpTimeout = context.get(KeysHttp.httpTimeout);
+    return context
+      .set(KeysHttp.httpTimeout, httpTimeout ? Math.min(httpTimeout, this.countTimeout) : this.countTimeout)
+      .set(KeysHttp.httpBodyTimeout, true);
+  }
+
+  /**
+   * Determine the cardinality from the answer to a COUNT query, and cache it.
+   * @param count The answer to the COUNT query, if any.
+   * @param countQuery The COUNT query.
+   * @return The cardinality, or undefined if the answer is not valid.
+   */
+  protected getCountCardinality(count: RDF.Term | undefined, countQuery: string): QueryResultCardinality | undefined {
+    const value = Number.parseInt(count?.value ?? '', 10);
+    if (Number.isNaN(value)) {
+      return undefined;
+    }
+    const cardinality: QueryResultCardinality = { type: 'exact', value, dataset: this.url };
+    this.cache?.set(countQuery, cardinality);
+    return cardinality;
   }
 
   /**
@@ -899,7 +1030,24 @@ export class QuerySourceSparql implements IQuerySource {
     algebraFactory: AlgebraFactory,
     operation: Algebra.Operation,
   ): Promise<string> {
-    return this.operationToQuery(algebraFactory.createProject(
+    return this.operationToQuery(this
+      .createCountOperation(dataFactory, algebraFactory, operation, dataFactory.variable('count')));
+  }
+
+  /**
+   * Create an operation that counts the number of results of the given operation.
+   * @param dataFactory The data factory.
+   * @param algebraFactory The algebra factory.
+   * @param operation A query operation.
+   * @param variable The variable to bind the count to.
+   */
+  protected createCountOperation(
+    dataFactory: ComunicaDataFactory,
+    algebraFactory: AlgebraFactory,
+    operation: Algebra.Operation,
+    variable: RDF.Variable,
+  ): Algebra.Operation {
+    return algebraFactory.createProject(
       algebraFactory.createExtend(
         algebraFactory.createGroup(
           operation,
@@ -911,11 +1059,11 @@ export class QuerySourceSparql implements IQuerySource {
             false,
           ) ],
         ),
-        dataFactory.variable('count'),
+        variable,
         algebraFactory.createTermExpression(dataFactory.variable('var0')),
       ),
-      [ dataFactory.variable('count') ],
-    ));
+      [ variable ],
+    );
   }
 
   /**
@@ -1086,35 +1234,24 @@ export class QuerySourceSparql implements IQuerySource {
 
     // Abort request if its results are not fully consumed (e.g., with a LIMIT)
     const abortController = new AbortController();
-    const rawStream = await this.endpointFetcher.fetchBindings(
+    return this.endpointFetcher.fetchSolutions<RDF.Bindings>(
       endpoint,
       query,
       this.getRequestOptions(QuerySourceSparql.withAbortSignal(context, abortController.signal)),
-    );
-    let ended = false;
-    rawStream.on('end', () => {
-      ended = true;
-    });
-    rawStream.on('close', () => {
-      if (!ended) {
-        rawStream.on('error', () => {
-          // Do nothing
-        });
-        abortController.abort();
-      }
-    });
-
-    const wrapped = wrap<any>(rawStream, { autoStart: false, maxBufferSize: Number.POSITIVE_INFINITY });
-    return wrapped.map<RDF.Bindings>((rawData: Record<string, RDF.Term>) => {
-      const bindings = variables.map((variable) => {
-        const value = rawData[`?${variable.value}`];
-        if (!undefVariablesSet.has(variable.value) && !value) {
-          Actor.getContextLogger(this.context)?.warn(`The endpoint ${endpoint} failed to provide a binding for ${variable.value}.`);
+      (getTerm) => {
+        const bindings: [RDF.Variable, RDF.Term][] = [];
+        for (const variable of variables) {
+          const term = getTerm(variable.value);
+          if (term) {
+            bindings.push([ variable, term ]);
+          } else if (!undefVariablesSet.has(variable.value)) {
+            Actor.getContextLogger(this.context)?.warn(`The endpoint ${endpoint} failed to provide a binding for ${variable.value}.`);
+          }
         }
-        return <[RDF.Variable, RDF.Term]>[ variable, value ];
-      }).filter(([ _, v ]) => Boolean(v));
-      return this.bindingsFactory.bindings(bindings);
-    });
+        return this.bindingsFactory.bindings(bindings);
+      },
+      () => abortController.abort(),
+    );
   }
 
   /**

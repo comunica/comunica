@@ -36,23 +36,24 @@ function contextWithAbortSignal(context: ActionContext): any {
 }
 
 /**
- * Match a context that equals the given context, extended with an ASK batch entry.
- * @param context The expected context without ASK batch entry.
+ * Match a context that equals the given context, extended with ASK and COUNT batch entries.
+ * @param context The expected context without batch entries.
  */
-function contextWithAskBatchEntry(context: ActionContext): any {
+function contextWithBatchEntries(context: ActionContext): any {
   return {
     asymmetricMatch(actual: ActionContext): boolean {
-      if (!actual.get(KeysQueryOperation.askBatchEntry)) {
+      if (!actual.get(KeysQueryOperation.askBatchEntry) || !actual.get(KeysQueryOperation.countBatchEntry)) {
         return false;
       }
       try {
-        expect(actual.delete(KeysQueryOperation.askBatchEntry)).toEqual(context);
+        expect(actual.delete(KeysQueryOperation.askBatchEntry).delete(KeysQueryOperation.countBatchEntry))
+          .toEqual(context);
         return true;
       } catch {
         return false;
       }
     },
-    toString: () => 'contextWithAskBatchEntry',
+    toString: () => 'contextWithBatchEntries',
   };
 }
 
@@ -380,11 +381,11 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
           expect(source1.source.queryBindings).toHaveBeenCalledTimes(2);
           expect(source1.source.queryBindings).toHaveBeenCalledWith(
             AF.createPattern(DF.variable('s'), DF.namedNode('p1'), DF.variable('o')),
-            contextWithAskBatchEntry(ctx),
+            contextWithBatchEntries(ctx),
           );
           expect(source1.source.queryBindings).toHaveBeenCalledWith(
             AF.createPattern(DF.variable('s'), DF.namedNode('empty'), DF.variable('o')),
-            contextWithAskBatchEntry(ctx),
+            contextWithBatchEntries(ctx),
           );
         });
 
@@ -1063,6 +1064,95 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
             const { operation: opOut } = await actor.run({ operation: opIn, context: ctx });
             expect(opOut).toEqual(AF.createProject(AF.createGroup(nonEmptyPattern(), [], [ count ]), [ variable ]));
           });
+        });
+      });
+
+      describe('with batched COUNT queries', () => {
+        let sendCounts: jest.Mock;
+        let sendAsks: jest.Mock;
+        let sourceCount: IQuerySourceWrapper;
+
+        function pattern(predicate: string): Algebra.Pattern {
+          const operation = AF.createPattern(DF.namedNode('s'), DF.namedNode(predicate), DF.namedNode('o'));
+          return assignOperationSource(operation, sourceCount);
+        }
+
+        beforeEach(() => {
+          sendCounts = jest.fn(async(queries: any[]) => queries.map(({ operation }) => ({
+            type: operation.predicate.value === 'estimate' ? 'estimate' : 'exact',
+            value: operation.predicate.value === 'empty' ? 0 : 10,
+          })));
+          sendAsks = jest.fn(async(queries: any[]) => queries.map(() => false));
+          sourceCount = <any> { source: {
+            getSelectorShape: async() => ({ type: 'operation', operation: { operationType: 'wildcard' }}),
+            queryBindings: jest.fn((operation: Algebra.Pattern, context: IActionContext) => {
+              const bindingsStream = new ArrayIterator<RDF.Bindings>([], { autoStart: false });
+              (operation.predicate.value === 'known' ?
+                Promise.resolve({ type: 'exact', value: 1 }) :
+                  (context.get(KeysQueryOperation.countBatchEntry)?.fill(<any> { operation, context }, sendCounts) ??
+                  sendCounts([{ operation, context }]).then((answers: any) => answers[0])))
+                .then((cardinality: any) => bindingsStream.setProperty('metadata', { cardinality }));
+              return bindingsStream;
+            }),
+            queryBoolean: async(operation: Algebra.Ask, context: IActionContext) => context
+              .getSafe(KeysQueryOperation.askBatchEntry).fill({ operation, context }, sendAsks),
+          }};
+        });
+
+        it('should send the COUNT queries of a source in a single batch', async() => {
+          const { operation: opOut } = await actor.run({
+            operation: AF.createUnion([ pattern('p1'), pattern('empty'), pattern('known') ]),
+            context: ctx,
+          });
+          expect(opOut).toEqual(AF.createUnion([ pattern('p1'), pattern('known') ]));
+          expect(sendCounts).toHaveBeenCalledTimes(1);
+          expect(sendCounts.mock.calls[0][0]).toHaveLength(2);
+        });
+
+        it('should verify estimates in a single batch of ASK queries afterwards', async() => {
+          const { operation: opOut } = await actor.run({
+            operation: AF.createUnion([ pattern('p1'), pattern('estimate'), pattern('estimate') ]),
+            context: ctx,
+          });
+          expect(opOut).toEqual(pattern('p1'));
+          expect(sendCounts).toHaveBeenCalledTimes(1);
+          expect(sendAsks).toHaveBeenCalledTimes(1);
+          expect(sendAsks.mock.calls[0][0]).toHaveLength(2);
+        });
+
+        it('should not wait for COUNT queries of operations that are checked with ASK queries', async() => {
+          actor = new ActorOptimizeQueryOperationPruneEmptySourceOperations({
+            name: 'actor',
+            bus,
+            useAskIfSupported: true,
+            askTimeout: 0,
+          });
+          // Only one of the operations can be sent as ASK query
+          let calls = 0;
+          sourceCount.source.getSelectorShape = async() => ({
+            type: 'operation',
+            operation: calls++ === 0 ?
+                { operationType: 'wildcard' } :
+                { operationType: 'type', type: Algebra.Types.PATTERN },
+          });
+          const { operation: opOut } = await actor.run({
+            operation: AF.createUnion([ pattern('p1'), pattern('p2') ]),
+            context: ctx,
+          });
+          expect(opOut).toEqual(pattern('p2'));
+          expect(sendAsks).toHaveBeenCalledTimes(1);
+          expect(sendCounts).toHaveBeenCalledTimes(1);
+        });
+
+        it('should send separate COUNT queries if batching is disabled', async() => {
+          actor = new ActorOptimizeQueryOperationPruneEmptySourceOperations({
+            name: 'actor',
+            bus,
+            useAskIfSupported: false,
+            batchCountQueries: false,
+          });
+          await actor.run({ operation: AF.createUnion([ pattern('p1'), pattern('p2') ]), context: ctx });
+          expect(sendCounts).toHaveBeenCalledTimes(2);
         });
       });
 
