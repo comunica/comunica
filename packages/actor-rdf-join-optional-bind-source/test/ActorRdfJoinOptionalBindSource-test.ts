@@ -137,6 +137,15 @@ describe('ActorRdfJoinOptionalBindSource', () => {
     });
   });
 
+  describe('getKey', () => {
+    it('should distinguish quoted triples with the same string', () => {
+      const [ s, p ] = [ DF.namedNode('s'), DF.namedNode('p') ];
+      const keys = [ DF.quad(s, p, DF.variable('o')), DF.quad(s, p, DF.namedNode('?o')) ]
+        .map(a => ActorRdfJoinOptionalBindSource.getKey(BF.fromRecord({ a }), [ DF.variable('a') ]));
+      expect(keys[0]).not.toEqual(keys[1]);
+    });
+  });
+
   describe('test', () => {
     it('should reject a right operation with the target of a SERVICE SILENT clause as source', async() => {
       const action = createAction([]);

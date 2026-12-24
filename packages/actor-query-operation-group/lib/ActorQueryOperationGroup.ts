@@ -12,7 +12,7 @@ import type {
   IQueryOperationResult,
   MetadataVariable,
 } from '@comunica/types';
-import { Algebra } from '@comunica/utils-algebra';
+import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { ClosableTransformIterator } from '@comunica/utils-iterator';
 import { dropOrder } from '@comunica/utils-metadata';
@@ -41,13 +41,18 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
   /**
    * Check if the given group operation only counts all bindings of its input, without grouping.
    * @param operation A group operation.
+   * @param inputVariables The variables of the input. If given, counting the bindings of a variable is considered
+   * to count all bindings if this variable is always bound.
    */
-  public static isCountAll(operation: Algebra.Group): boolean {
-    return operation.variables.length === 0 &&
-      operation.aggregates.length === 1 &&
-      operation.aggregates[0].aggregator === 'count' &&
-      !operation.aggregates[0].distinct &&
-      operation.aggregates[0].expression.subType === 'wildcard';
+  public static isCountAll(operation: Algebra.Group, inputVariables?: MetadataVariable[]): boolean {
+    if (operation.variables.length > 0 || operation.aggregates.length !== 1) {
+      return false;
+    }
+    const { aggregator, distinct, expression } = operation.aggregates[0];
+    return aggregator === 'count' && !distinct &&
+      (isKnownSubType(expression, Algebra.ExpressionTypes.WILDCARD) ||
+        (isKnownSubType(expression, Algebra.ExpressionTypes.TERM) && Boolean(inputVariables
+          ?.some(({ variable, canBeUndef }) => !canBeUndef && variable.equals(expression.term)))));
   }
 
   public async runOperation(operation: Algebra.Group, context: IActionContext):
@@ -57,11 +62,10 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
 
     // Get result stream for the input query
     const { input, aggregates } = operation;
-    const countAll = ActorQueryOperationGroup.isCountAll(operation);
     const outputRaw = await this.mediatorQueryOperation.mediate({
       operation: input,
       context: context.delete(KeysQueryOperation.limitIndicator)
-        .set(KeysQueryOperation.exactCardinalityIndicator, countAll),
+        .set(KeysQueryOperation.exactCardinalityIndicator, ActorQueryOperationGroup.isCountAll(operation)),
     });
     const output = getSafeBindings(outputRaw);
 
@@ -76,9 +80,10 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
     const metadataInner = await output.metadata();
     const variablesInner = metadataInner.variables.map(v => v.variable);
 
-    // If a count-star without grouping was requested,
+    // If a count of all bindings without grouping was requested,
     // we use the metadata's cardinality if it is exact, which is much cheaper.
-    if (countAll && metadataInner.cardinality.type === 'exact') {
+    if (metadataInner.cardinality.type === 'exact' &&
+      ActorQueryOperationGroup.isCountAll(operation, metadataInner.variables)) {
       output.bindingsStream.destroy();
       const count = dataFactory.literal(
         String(metadataInner.cardinality.value),
