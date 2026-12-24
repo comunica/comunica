@@ -54,10 +54,7 @@ export interface IRdfJsSourceExtended extends RDF.Source {
      */
     indexDistinctObjectCounts?: boolean;
     /**
-     * If this is true, `matchBindings` accepts the `offset` and `limit` options,
-     * with which it skips that many bindings and produces at most that many others,
-     * of all bindings of the pattern in some order that does not change between calls.
-     * Sources that would need to produce the skipped bindings should not set this.
+     * If this is true, `matchBindings` accepts the `offset` and `limit` options.
      */
     offsetLimit?: boolean;
     /**
