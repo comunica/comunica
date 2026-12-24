@@ -288,10 +288,11 @@ IQueryOperationResultBindings
       });
 
       it.each([
-        [ 'a local pattern', FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')), 0, 3.48 ],
+        [ 'a local pattern', FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')), 0, 78.48 ],
+        [ 'a remote pattern', FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')), 20, 3.48 ],
         [ 'a local join', FACTORY.createJoin([]), 0, 303.48 ],
         [ 'a remote join', FACTORY.createJoin([]), 20, 3.48 ],
-      ])('should only add the cost of sub-queries for %s if needed', async(_, operation, requestTime, iterations) => {
+      ])('should only add the cost of evaluation for %s if local', async(_, operation, requestTime, iterations) => {
         const metadata: MetadataBindings = {
           state: new MetadataValidationState(),
           cardinality: { type: 'estimate', value: 3 },
