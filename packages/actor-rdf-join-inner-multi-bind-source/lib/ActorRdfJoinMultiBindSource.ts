@@ -56,7 +56,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     this.blockSize = args.blockSize;
     this.maxBlockBindings = args.maxBlockBindings ?? 1024;
     this.maxActiveBlocks = args.maxActiveBlocks ?? 64;
-    this.minMaxCardinalityRatio = args.minMaxCardinalityRatio ?? 60;
+    this.minMaxCardinalityRatio = args.minMaxCardinalityRatio ?? 4;
     this.mediatorJoinEntriesSort = args.mediatorJoinEntriesSort;
     this.mediatorJoin = args.mediatorJoin;
   }
@@ -395,21 +395,25 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       }];
     } else if (this.mediatorJoin) {
       // Otherwise, bind on the first remaining operation that shares a variable with the first one,
+      // and that has many more results than the number of bindings to send to all of its sources,
       // and join the result with the other operations.
       const firstVariables = new Set(metadatas[0].variables.map(variable => variable.variable.value));
-      bindIndex = remainingEntries.findIndex(entry => entry.metadata.variables
-        .some(variable => firstVariables.has(variable.variable.value)) &&
-        ActorRdfJoinMultiBindSource.getBindTargets(entry.operation));
-      if (bindIndex < 0) {
+      const bindCandidates = remainingEntries.map(entry => entry.metadata.variables
+        .some(variable => firstVariables.has(variable.variable.value)) ?
+        ActorRdfJoinMultiBindSource.getBindTargets(entry.operation) :
+        undefined);
+      if (!bindCandidates.some(Boolean)) {
         return failTest(`Actor ${this.name} found no remaining operation with sources that shares variables to bind on`);
       }
-      targets = ActorRdfJoinMultiBindSource.getBindTargets(remainingEntries[bindIndex].operation)!;
-
-      // As in the bind join, only bind if the smallest stream is much smaller than the largest stream.
-      if (metadatas[0].cardinality.value * this.minMaxCardinalityRatio >
-        Math.max(...metadatas.map(metadata => metadata.cardinality.value))) {
-        return failTest(`Actor ${this.name} can only bind across sources if the smallest stream is much smaller than largest stream`);
+      // If the number of bindings is unknown, rely on the order of the entries.
+      const bindingsCount = metadatas[0].cardinality.value;
+      bindIndex = bindCandidates.findIndex((candidate, i) => candidate && (!Number.isFinite(bindingsCount) ||
+        bindingsCount * candidate.length * this.minMaxCardinalityRatio <=
+        remainingEntries[i].metadata.cardinality.value));
+      if (bindIndex < 0) {
+        return failTest(`Actor ${this.name} can only bind across sources if the smallest stream is much smaller than the stream to bind on`);
       }
+      targets = bindCandidates[bindIndex]!;
     } else if (sources.some(source => !source)) {
       return failTest(`Actor ${this.name} can not bind on remaining operations without source annotation`);
     } else {
@@ -482,9 +486,11 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    */
   maxActiveBlocks?: number;
   /**
-   * The minimum ratio between the largest and smallest stream to bind on operations of different sources.
+   * The minimum ratio between the number of results of an operation,
+   * and the number of bindings that must be sent to all sources of this operation,
+   * to bind on it if the remaining operations have different sources.
    * @range {double}
-   * @default {60}
+   * @default {4}
    */
   minMaxCardinalityRatio?: number;
   /**
