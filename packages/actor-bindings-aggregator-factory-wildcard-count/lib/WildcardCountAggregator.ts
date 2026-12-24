@@ -14,10 +14,6 @@ export class WildcardCountAggregator extends AggregateEvaluator implements IBind
     super(evaluator, distinct, throwError);
   }
 
-  public createEmpty(): WildcardCountAggregator {
-    return new WildcardCountAggregator(this.evaluator, this.distinct, this.throwError);
-  }
-
   public putTerm(_term: RDF.Term): void {
     // Do nothing, not needed
   }

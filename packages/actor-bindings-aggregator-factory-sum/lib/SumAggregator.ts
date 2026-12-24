@@ -20,10 +20,6 @@ export class SumAggregator extends AggregateEvaluator {
     super(evaluator, distinct, throwError);
   }
 
-  public createEmpty(): SumAggregator {
-    return new SumAggregator(this.evaluator, this.distinct, this.dataFactory, this.additionFunction, this.throwError);
-  }
-
   public override emptyValueTerm(): RDF.Term {
     return typedLiteral('0', TypeURL.XSD_INTEGER);
   }

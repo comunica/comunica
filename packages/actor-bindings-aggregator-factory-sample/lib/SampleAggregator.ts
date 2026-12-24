@@ -10,10 +10,6 @@ export class SampleAggregator extends AggregateEvaluator implements IBindingsAgg
     super(evaluator, distinct, throwError);
   }
 
-  public createEmpty(): SampleAggregator {
-    return new SampleAggregator(this.evaluator, this.distinct, this.throwError);
-  }
-
   public putTerm(term: RDF.Term): void {
     // First value is our sample
     if (this.state === undefined) {

@@ -328,26 +328,11 @@ describe('ActorQueryOperationGroup', () => {
           result: async() => termInt(String(count)),
         };
       };
-      const createReusableAggregator = (): any =>
-        ({ ...createAggregator(), createEmpty: createReusableAggregator });
-      class CustomAggregator {
-        public putBindingsSynchronously: any;
-        public result: any;
-        public createEmpty = createReusableAggregator;
-
-        public constructor() {
-          Object.assign(this, createAggregator());
-        }
-      }
+      const createOutput = (): any => ({ ...createAggregator(), createAggregator });
 
       it.each([
-        [ 'once if they can be reused', [ createReusableAggregator, createReusableAggregator ], 2 ],
-        [ 'for every group if one can not be reused', [ createReusableAggregator, createAggregator ], 6 ],
-        [
-          'for every group if createEmpty is inherited from another class',
-          [ createReusableAggregator, () => new CustomAggregator() ],
-          6,
-        ],
+        [ 'once if they can be created', [ createOutput, createOutput ], 2 ],
+        [ 'for every group if one can not be created', [ createOutput, createAggregator ], 6 ],
       ])('should set up aggregators %s', async(_, create, mediations) => {
         const mediator = {
           mediate: jest.fn(async({ expr }: any) => create[expr === operation.aggregates[0] ? 0 : 1]()),
