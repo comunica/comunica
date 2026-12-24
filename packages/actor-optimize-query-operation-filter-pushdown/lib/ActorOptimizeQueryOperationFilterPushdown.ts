@@ -273,6 +273,32 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
   }
 
   /**
+   * Check if the given operations are connected through their in-scope variables,
+   * so that joining them does not produce a cartesian product.
+   * @param operations Operations.
+   */
+  public static areConnected(operations: Algebra.Operation[]): boolean {
+    const operationVariables = operations
+      .map(operation => new Set(algebraUtils.inScopeVariables(operation).map(variable => variable.value)));
+    const connectedVariables = new Set(operationVariables[0]);
+    const remaining = operationVariables.slice(1);
+    let added = true;
+    while (added) {
+      added = false;
+      for (let i = remaining.length - 1; i >= 0; i--) {
+        if ([ ...remaining[i] ].some(variable => connectedVariables.has(variable))) {
+          for (const variable of remaining[i]) {
+            connectedVariables.add(variable);
+          }
+          remaining.splice(i, 1);
+          added = true;
+        }
+      }
+    }
+    return remaining.length === 0;
+  }
+
+  /**
    * Check if each expression variable either is bound by the given join entry in every solution,
    * or is not bound by the other join entries.
    * @param inputs The entries of a join.
@@ -387,10 +413,13 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
           .map(input => this.filterPushdown(expression, expressionVariables, input, factory, context)[1])));
         joins.push(...operation.input.filter(input => !pushable.includes(input)));
       } else {
-        joins.push(factory.createFilter(
-          factory.createJoin(operation.input.filter(input => !notOverlapping.includes(input)), false),
-          expression,
-        ));
+        const overlapping = operation.input.filter(input => !notOverlapping.includes(input));
+        // A sub-join of entries without shared variables is a cartesian product,
+        // which the other entries could otherwise have connected.
+        if (!ActorOptimizeQueryOperationFilterPushdown.areConnected(overlapping)) {
+          return [ false, factory.createFilter(operation, expression) ];
+        }
+        joins.push(factory.createFilter(factory.createJoin(overlapping, false), expression));
         joins.push(...notOverlapping);
       }
 
