@@ -295,7 +295,6 @@ describe('ActorQueryOperationGroup', () => {
           mediatorBindingsAggregatorFactory,
           context,
           BF,
-          [ DF.variable('x') ],
       );
       await expect(temp.collectResults()).resolves.toBeTruthy();
       await expect(temp.collectResults()).rejects.toThrow('collectResult');
@@ -308,11 +307,64 @@ describe('ActorQueryOperationGroup', () => {
           mediatorBindingsAggregatorFactory,
           context,
           BF,
-          [ DF.variable('x') ],
       );
       await expect(temp.collectResults()).resolves.toBeTruthy();
       await expect(temp.consumeBindings(BF.bindings([[ DF.variable('x'), DF.literal('aaa') ]])))
         .rejects.toThrow('collectResult');
+    });
+
+    describe('for aggregators that are not synchronous', () => {
+      let puts: ((error?: Error) => void)[];
+      let groups: GroupsState;
+
+      beforeEach(async() => {
+        puts = [];
+        groups = new GroupsState(
+          <Algebra.Group> constructCase({ aggregates: [ countY ]}).op.operation,
+          <any> {
+            mediate: async() => ({
+              putBindings: () => new Promise<void>((resolve, reject) => {
+                puts.push(error => error ? reject(error) : resolve());
+              }),
+              result: async() => termInt(String(puts.length)),
+            }),
+          },
+          context,
+          BF,
+        );
+        await groups.consumeBindings(BF.bindings());
+      });
+
+      it('should only wait once many puts are pending', async() => {
+        for (let i = 1; i < GroupsState.MAX_PENDING_PUTS - 1; i++) {
+          expect(groups.consumeBindings(BF.bindings())).toBeUndefined();
+        }
+        const waiting = groups.consumeBindings(BF.bindings());
+        expect(waiting).toBeInstanceOf(Promise);
+
+        for (const put of puts) {
+          put();
+        }
+        await expect(waiting).resolves.toBeUndefined();
+        expect(groups.consumeBindings(BF.bindings())).toBeUndefined();
+      });
+
+      it('should wait for pending puts before collecting results', async() => {
+        const results = groups.collectResults();
+        await expect(Promise.race([ results, new Promise(resolve => setImmediate(resolve, 'pending')) ]))
+          .resolves.toBe('pending');
+
+        puts[0]();
+        await expect(results).resolves.toEqualBindingsArray([
+          BF.bindings([[ DF.variable('count'), termInt('1') ]]),
+        ]);
+      });
+
+      it('should reject when collecting results if a put rejected', async() => {
+        puts[0](new Error('put error'));
+        await new Promise(setImmediate);
+        await expect(groups.collectResults()).rejects.toThrow('put error');
+      });
     });
   });
 
@@ -1026,6 +1078,26 @@ describe('ActorQueryOperationGroup', () => {
         output.bindingsStream.destroy();
         expect(input.destroyed).toBe(true);
       });
+    });
+
+    it('should not read more bindings while its groups can not accept them', async() => {
+      const { op, actor } = constructCase({
+        inputBindings: [ '1', '2', '3' ].map(value => BF.bindings([[ DF.variable('y'), DF.literal(value) ]])),
+        aggregates: [ countY ],
+      });
+      let accept: () => void;
+      const consumeBindings = jest.spyOn(GroupsState.prototype, 'consumeBindings')
+        .mockImplementation(() => new Promise((resolve) => {
+          accept = resolve;
+        }));
+      const result = arrayifyStream((<any> await actor.run(op, undefined)).bindingsStream);
+      for (let i = 1; i <= 3; i++) {
+        await new Promise(setImmediate);
+        expect(consumeBindings).toHaveBeenCalledTimes(i);
+        accept!();
+      }
+      await expect(result).resolves.toHaveLength(1);
+      consumeBindings.mockRestore();
     });
 
     it('should reject in case something unexpected happens when collecting results', async() => {
