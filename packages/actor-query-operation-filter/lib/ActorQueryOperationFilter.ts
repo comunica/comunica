@@ -136,7 +136,7 @@ export interface IActorQueryOperationFilterSparqleeArgs extends IActorQueryOpera
   mediatorExpressionEvaluatorFactory: MediatorExpressionEvaluatorFactory;
   // TODO: in next major, make mandatory.
   /**
-   * A mediator for the semi-joins and anti-joins into which EXISTS and NOT EXISTS are decorrelated.
+   * A mediator for the inner and minus joins into which EXISTS and NOT EXISTS are decorrelated.
    */
   mediatorJoin?: MediatorRdfJoin;
 }

@@ -25,28 +25,25 @@ export async function getCorrelatedVariables(
   context: IActionContext,
 ): Promise<RDF.Variable[] | undefined> {
   if (!isKnownSubType(expression, Algebra.ExpressionTypes.EXISTENCE) ||
-    context.has(KeysExpressionEvaluator.existenceResolver)) {
-    return;
-  }
-  const certainVariables = getCertainVariablesIfDecorrelatable(expression.input);
-  if (!certainVariables) {
+    context.has(KeysExpressionEvaluator.existenceResolver) || !canDecorrelate(expression.input)) {
     return;
   }
   const patternVariables = algebraUtils.inScopeVariables(expression.input);
+  const boundVariables = algebraUtils.getBoundVariableNames(expression.input);
   const correlatedVariables = (await input.metadata()).variables
     .filter(({ variable }) => patternVariables.some(other => other.equals(variable)));
-  if (correlatedVariables.every(({ variable, canBeUndef }) =>
-    !canBeUndef && certainVariables.some(other => other.equals(variable)))) {
+  if (correlatedVariables.every(({ variable, canBeUndef }) => !canBeUndef && boundVariables.has(variable.value))) {
     return correlatedVariables.map(({ variable }) => variable);
   }
 }
 
 /**
- * Decorrelate a filter over EXISTS into a semi-join, which is an inner join with the distinct solutions of its pattern
- * projected onto the correlated variables, or a filter over NOT EXISTS into an anti-join, which is MINUS.
+ * Decorrelate a filter over EXISTS into an inner join,
+ * or a filter over NOT EXISTS into a MINUS.
  * @param operation The filter operation.
  * @param input The bindings that are filtered.
- * @param correlatedVariables The correlated variables, which must not be empty for MINUS to be an anti-join.
+ * @param correlatedVariables The correlated variables,
+ * which must not be empty, as MINUS would otherwise keep all bindings.
  * @param mediatorQueryOperation A mediator for evaluating the pattern.
  * @param mediatorJoin A mediator for joining.
  * @param context The action context.
@@ -114,31 +111,26 @@ async function getInputCardinality(
  * Determine if joining with the solutions of an operation is equivalent to evaluating it in correlation with each
  * binding, which is how EXISTS is defined.
  * @param operation The operation inside EXISTS.
- * @return The certain variables of the operation, which are bound in all its solutions,
- * or undefined if it can not be decorrelated.
  */
-export function getCertainVariablesIfDecorrelatable(operation: Algebra.Operation): RDF.Variable[] | undefined {
+export function canDecorrelate(operation: Algebra.Operation): boolean {
   if (isKnownOperation(operation, Algebra.Types.PATTERN)) {
-    return algebraUtils.inScopeVariables(operation);
+    return true;
   }
   if (isKnownOperation(operation, Algebra.Types.JOIN)) {
-    const inputs = operation.input.map(input => getCertainVariablesIfDecorrelatable(input));
-    return inputs.includes(undefined) ? undefined : <RDF.Variable[]> inputs.flat();
+    return operation.input.every(input => canDecorrelate(input));
   }
   // Patterns over multiple sources are unions of patterns
-  if (isKnownOperation(operation, Algebra.Types.UNION) &&
-    operation.input.every(input => isKnownOperation(input, Algebra.Types.PATTERN))) {
-    const [ first, ...others ] = operation.input.map(input => algebraUtils.inScopeVariables(input));
-    return first?.filter(variable => others.every(other => other.some(otherVar => otherVar.equals(variable))));
+  if (isKnownOperation(operation, Algebra.Types.UNION)) {
+    return operation.input.length > 0 &&
+      operation.input.every(input => isKnownOperation(input, Algebra.Types.PATTERN));
   }
-  if (isKnownOperation(operation, Algebra.Types.FILTER) && !hasExistence(operation.expression)) {
+  if (isKnownOperation(operation, Algebra.Types.FILTER)) {
     // In correlated evaluation, the expression can also use variables of the filtered bindings
-    const variables = getCertainVariablesIfDecorrelatable(operation.input);
-    return variables && getExpressionVariables(operation.expression)
-      .every(variable => variables.some(other => other.equals(variable))) ?
-      variables :
-      undefined;
+    const boundVariables = algebraUtils.getBoundVariableNames(operation.input);
+    return !hasExistence(operation.expression) && canDecorrelate(operation.input) &&
+      getExpressionVariables(operation.expression).every(variable => boundVariables.has(variable.value));
   }
+  return false;
 }
 
 function hasExistence(expression: Algebra.Expression): boolean {

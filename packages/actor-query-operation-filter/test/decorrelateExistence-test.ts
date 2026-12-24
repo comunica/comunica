@@ -9,11 +9,7 @@ import { assignOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { ArrayIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
-import {
-  decorrelateExistence,
-  getCertainVariablesIfDecorrelatable,
-  getCorrelatedVariables,
-} from '../lib/decorrelateExistence';
+import { canDecorrelate, decorrelateExistence, getCorrelatedVariables } from '../lib/decorrelateExistence';
 
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);
@@ -37,61 +33,42 @@ function createOutput(variables: MetadataVariable[], cardinality: number): IQuer
 }
 
 describe('decorrelateExistence', () => {
-  describe('getCertainVariablesIfDecorrelatable', () => {
-    it('should return the variables of a pattern', () => {
-      expect(getCertainVariablesIfDecorrelatable(pattern(a, b, g))).toEqual([ a, b, g ]);
+  describe('canDecorrelate', () => {
+    it('should accept patterns', () => {
+      expect(canDecorrelate(pattern(a, b, g))).toBe(true);
     });
 
-    it('should return the variables of all inputs of a join', () => {
-      expect(getCertainVariablesIfDecorrelatable(AF.createJoin([ pattern(a, b), pattern(b, c) ])))
-        .toEqual([ a, b, b, c ]);
+    it('should accept joins over operations that can be decorrelated', () => {
+      expect(canDecorrelate(AF.createJoin([ pattern(a, b), pattern(b, c) ]))).toBe(true);
+      expect(canDecorrelate(AF.createJoin([ pattern(a, b), AF.createValues([], []) ]))).toBe(false);
     });
 
-    it('should not accept joins over other operations', () => {
-      expect(getCertainVariablesIfDecorrelatable(AF.createJoin([ pattern(a, b), AF.createValues([], []) ])))
-        .toBeUndefined();
-    });
-
-    it('should return the variables that all inputs of a union have', () => {
-      expect(getCertainVariablesIfDecorrelatable(AF.createUnion([ pattern(a, b), pattern(c, b) ])))
-        .toEqual([ b ]);
-    });
-
-    it('should not accept unions without inputs or over other operations', () => {
-      expect(getCertainVariablesIfDecorrelatable(AF.createUnion([]))).toBeUndefined();
-      expect(getCertainVariablesIfDecorrelatable(
-        AF.createUnion([ pattern(a, b), AF.createJoin([ pattern(a, b), pattern(b, c) ]) ]),
-      )).toBeUndefined();
+    it('should accept unions of patterns', () => {
+      expect(canDecorrelate(AF.createUnion([ pattern(a, b), pattern(c, b) ]))).toBe(true);
+      expect(canDecorrelate(AF.createUnion([]))).toBe(false);
+      expect(canDecorrelate(AF.createUnion([ pattern(a, b), AF.createJoin([ pattern(a, b), pattern(b, c) ]) ])))
+        .toBe(false);
     });
 
     it('should accept filters of which the input binds all variables', () => {
-      expect(getCertainVariablesIfDecorrelatable(AF.createFilter(pattern(a, b), isEqual(a, b)))).toEqual([ a, b ]);
-    });
-
-    it('should not accept filters with variables that their input does not bind', () => {
-      expect(getCertainVariablesIfDecorrelatable(AF.createFilter(pattern(a, b), isEqual(a, c)))).toBeUndefined();
-    });
-
-    it('should not accept filters over other operations', () => {
-      expect(getCertainVariablesIfDecorrelatable(AF.createFilter(AF.createValues([ a ], []), isEqual(a, a))))
-        .toBeUndefined();
+      expect(canDecorrelate(AF.createFilter(pattern(a, b), isEqual(a, b)))).toBe(true);
+      expect(canDecorrelate(AF.createFilter(pattern(a, b), isEqual(a, c)))).toBe(false);
+      expect(canDecorrelate(AF.createFilter(AF.createValues([ a ], []), isEqual(a, a)))).toBe(false);
     });
 
     it('should not accept filters with nested existence expressions', () => {
       const existence = AF.createExistenceExpression(false, pattern(a, b));
-      expect(getCertainVariablesIfDecorrelatable(AF.createFilter(pattern(a, b), existence))).toBeUndefined();
-      expect(getCertainVariablesIfDecorrelatable(AF.createFilter(
-        pattern(a, b),
-        AF.createOperatorExpression('!', [ existence ]),
-      ))).toBeUndefined();
-      expect(getCertainVariablesIfDecorrelatable(AF.createFilter(
+      expect(canDecorrelate(AF.createFilter(pattern(a, b), existence))).toBe(false);
+      expect(canDecorrelate(AF.createFilter(pattern(a, b), AF.createOperatorExpression('!', [ existence ]))))
+        .toBe(false);
+      expect(canDecorrelate(AF.createFilter(
         pattern(a, b),
         AF.createNamedExpression(DF.namedNode('ex:f'), [ existence ]),
-      ))).toBeUndefined();
+      ))).toBe(false);
     });
 
     it('should not accept other operations', () => {
-      expect(getCertainVariablesIfDecorrelatable(AF.createLeftJoin(pattern(a, b), pattern(b, c)))).toBeUndefined();
+      expect(canDecorrelate(AF.createLeftJoin(pattern(a, b), pattern(b, c)))).toBe(false);
     });
   });
 
@@ -126,7 +103,7 @@ describe('decorrelateExistence', () => {
       )).resolves.toBeUndefined();
     });
 
-    it('should not accept correlated variables that can be undefined', async() => {
+    it('should not accept correlated variables that can be undefined or are not always bound', async() => {
       await expect(getCorrelatedVariables(AF.createExistenceExpression(false, pattern(c, b)), input, context))
         .resolves.toBeUndefined();
       await expect(getCorrelatedVariables(
@@ -176,7 +153,7 @@ describe('decorrelateExistence', () => {
       mediateJoin = jest.fn(async() => joined);
     });
 
-    it('should decorrelate EXISTS into a semi-join', async() => {
+    it('should decorrelate EXISTS into an inner join', async() => {
       const { input, output } = join(false, pattern(a, b), 10);
       await expect(output).resolves.toBe(joined);
       const distinct = AF.createDistinct(AF.createProject(pattern(a, b), [ a ]));
@@ -188,7 +165,7 @@ describe('decorrelateExistence', () => {
       });
     });
 
-    it('should decorrelate NOT EXISTS into an anti-join', async() => {
+    it('should decorrelate NOT EXISTS into a minus join', async() => {
       const { input, output } = join(true, pattern(a, b), 10);
       await expect(output).resolves.toBe(joined);
       expect(mediateJoin).toHaveBeenCalledWith({
