@@ -1,5 +1,5 @@
 import { ActorRdfJoin } from '@comunica/bus-rdf-join';
-import type { Bindings, TermsOrder } from '@comunica/types';
+import type { Bindings, LogicalJoinType, TermsOrder } from '@comunica/types';
 import { compareTerms, isSeekableBindingsStream } from '@comunica/utils-iterator';
 import type * as RDF from '@rdfjs/types';
 import { AsyncIterator } from 'asynciterator';
@@ -43,6 +43,9 @@ const EMITTING = 2;
  * A side that can skip ahead is only asked to, once it has fallen behind the other side a number of times in a
  * row. A skip has a fixed cost, which is only worth paying for a gap that is longer than a few bindings, and
  * gaps are usually short when the keys of both sides interleave closely.
+ *
+ * For an optional join, bindings from `streamed` without a match are emitted as they are.
+ * For a minus join, only those are emitted, which requires that the join key covers all shared variables.
  */
 export class MergeJoinIterator extends AsyncIterator<Bindings> {
   /**
@@ -60,6 +63,8 @@ export class MergeJoinIterator extends AsyncIterator<Bindings> {
   private runIndex = 0;
   private phase: number = SEEKING;
   private readonly seekAfterBehind: number;
+  private readonly logicalType: LogicalJoinType;
+  private streamedMatched = false;
   private streamedBehind = 0;
   private bufferedBehind = 0;
 
@@ -68,18 +73,21 @@ export class MergeJoinIterator extends AsyncIterator<Bindings> {
    * @param buffered The side to buffer runs of equal keys from.
    * @param compareKeys Compares the join keys of two bindings.
    * @param seekAfterBehind The number of times in a row that a side must fall behind before it is asked to skip.
+   * @param logicalType The type of join, in which `streamed` is the left side of optional and minus joins.
    */
   public constructor(
     streamed: AsyncIterator<Bindings>,
     buffered: AsyncIterator<Bindings>,
     compareKeys: (left: Bindings, right: Bindings) => number,
     seekAfterBehind = MergeJoinIterator.SEEK_AFTER_BEHIND,
+    logicalType: LogicalJoinType = 'inner',
   ) {
     super();
     this.streamed = streamed;
     this.buffered = buffered;
     this.compareKeys = compareKeys;
     this.seekAfterBehind = seekAfterBehind;
+    this.logicalType = logicalType;
 
     for (const source of [ streamed, buffered ]) {
       source.on('error', error => this.destroy(error));
@@ -148,6 +156,15 @@ export class MergeJoinIterator extends AsyncIterator<Bindings> {
     }
   }
 
+  /**
+   * Take the binding currently held for the streamed side, to emit it without a match.
+   */
+  protected takeStreamed(): Bindings {
+    const item = <Bindings> this.streamedItem;
+    this.streamedItem = undefined;
+    return item;
+  }
+
   public override read(): Bindings | null {
     while (!this.done) {
       if (this.phase === EMITTING) {
@@ -155,8 +172,12 @@ export class MergeJoinIterator extends AsyncIterator<Bindings> {
         while (this.runIndex < this.run.length) {
           const joined = ActorRdfJoin.joinBindings(<Bindings> this.streamedItem, this.run[this.runIndex++]);
           if (joined !== null) {
+            this.streamedMatched = true;
             return joined;
           }
+        }
+        if (this.streamedItem && !this.streamedMatched && this.logicalType === 'optional') {
+          return this.takeStreamed();
         }
         this.streamedItem = undefined;
         const next = this.readSide(true);
@@ -167,6 +188,7 @@ export class MergeJoinIterator extends AsyncIterator<Bindings> {
           this.phase = SEEKING;
         } else {
           this.runIndex = 0;
+          this.streamedMatched = false;
         }
         continue;
       }
@@ -184,6 +206,7 @@ export class MergeJoinIterator extends AsyncIterator<Bindings> {
         }
         this.phase = EMITTING;
         this.runIndex = 0;
+        this.streamedMatched = false;
         continue;
       }
 
@@ -195,21 +218,30 @@ export class MergeJoinIterator extends AsyncIterator<Bindings> {
       if (buffered === PENDING) {
         return null;
       }
-      if (streamed === null || buffered === null) {
+      if (streamed === null || (buffered === null && this.logicalType === 'inner')) {
         this.close();
         return null;
       }
 
-      const comparison = this.compareKeys(streamed, buffered);
+      const comparison = buffered === null ? -1 : this.compareKeys(streamed, buffered);
       if (comparison < 0) {
-        this.advance(true, buffered);
-        continue;
+        if (this.logicalType === 'inner') {
+          this.advance(true, buffered!);
+          continue;
+        }
+        this.bufferedBehind = 0;
+        return this.takeStreamed();
       }
       if (comparison > 0) {
         this.advance(false, streamed);
         continue;
       }
-      this.run = [ buffered ];
+      if (this.logicalType === 'minus') {
+        this.streamedItem = undefined;
+        this.bufferedBehind = 0;
+        continue;
+      }
+      this.run = [ buffered! ];
       this.bufferedItem = undefined;
       this.streamedBehind = 0;
       this.bufferedBehind = 0;

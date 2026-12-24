@@ -30,9 +30,7 @@ export class ActorBindingsAggregatorFactoryCount extends ActorBindingsAggregator
 
   public async run({ context, expr }: IActionBindingsAggregatorFactory):
   Promise<IActorBindingsAggregatorFactoryOutput> {
-    return new CountAggregator(
-      await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context }),
-      expr.distinct,
-    );
+    const evaluator = await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context });
+    return this.createOutput(() => new CountAggregator(evaluator, expr.distinct));
   }
 }

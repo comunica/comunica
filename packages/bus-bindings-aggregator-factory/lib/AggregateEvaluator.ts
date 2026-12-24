@@ -70,17 +70,49 @@ export abstract class AggregateEvaluator {
         return;
       }
 
-      // Handle DISTINCT before putting the term
-      if (!this.distinct || !this.variableValues.has(RdfString.termToString(term))) {
-        this.putTerm(term);
-        if (this.distinct) {
-          this.variableValues.add(RdfString.termToString(term));
-        }
-      }
+      this.putEvaluatedTerm(term);
     } catch (error: unknown) {
-      if (!this.isSkippableEvaluationError(error)) {
-        this.safeThrow(error);
+      this.handleEvaluationError(error);
+    }
+  }
+
+  /**
+   * Like `putBindings`, but without promises.
+   * @param bindings
+   * @returns False if `putBindings` must be called instead, in which case nothing has been put.
+   */
+  public putBindingsSynchronously(bindings: RDF.Bindings): boolean {
+    // Subclasses that only override `putBindings` must still receive all bindings through it
+    if (!this.evaluator.evaluateSynchronously || this.putBindings !== AggregateEvaluator.prototype.putBindings) {
+      return false;
+    }
+    if (!this.errorOccurred) {
+      try {
+        this.putEvaluatedTerm(this.evaluator.evaluateSynchronously(bindings));
+      } catch (error: unknown) {
+        this.handleEvaluationError(error);
       }
+    }
+    return true;
+  }
+
+  private putEvaluatedTerm(term: RDF.Term): void {
+    // Handle DISTINCT before putting the term
+    if (this.distinct) {
+      const termString = RdfString.termToString(term);
+      if (this.variableValues.has(termString)) {
+        return;
+      }
+      this.putTerm(term);
+      this.variableValues.add(termString);
+    } else {
+      this.putTerm(term);
+    }
+  }
+
+  private handleEvaluationError(error: unknown): void {
+    if (!this.isSkippableEvaluationError(error)) {
+      this.safeThrow(error);
     }
   }
 
