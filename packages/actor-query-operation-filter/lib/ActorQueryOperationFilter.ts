@@ -1,6 +1,7 @@
 import type { MediatorExpressionEvaluatorFactory } from '@comunica/bus-expression-evaluator-factory';
 import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-operation';
 import { ActorQueryOperationTypedMediated } from '@comunica/bus-query-operation';
+import type { MediatorRdfJoin } from '@comunica/bus-rdf-join';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
 import type {
@@ -15,16 +16,19 @@ import { bindingsToString } from '@comunica/utils-bindings-factory';
 import { isExpressionError } from '@comunica/utils-expression-evaluator';
 import { setCardinalityType } from '@comunica/utils-metadata';
 import { getExpressionBoundVariables, getSafeBindings, validateQueryOutput } from '@comunica/utils-query-operation';
+import { decorrelateExistence, getCorrelatedVariables } from './decorrelateExistence';
 
 /**
  * A comunica Filter Sparqlee Query Operation Actor.
  */
 export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<Algebra.Filter> {
   private readonly mediatorExpressionEvaluatorFactory: MediatorExpressionEvaluatorFactory;
+  private readonly mediatorJoin: MediatorRdfJoin | undefined;
 
   public constructor(args: IActorQueryOperationFilterSparqleeArgs) {
     super(args, Algebra.Types.FILTER);
     this.mediatorExpressionEvaluatorFactory = args.mediatorExpressionEvaluatorFactory;
+    this.mediatorJoin = args.mediatorJoin;
   }
 
   public async testOperation(): Promise<TestResult<IActorTest>> {
@@ -36,6 +40,21 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
     const outputRaw = await this.mediatorQueryOperation.mediate({ operation: operation.input, context });
     const output = getSafeBindings(outputRaw);
     validateQueryOutput(output, 'bindings');
+
+    const correlatedVariables = await getCorrelatedVariables(operation.expression, output, context);
+    if (this.mediatorJoin && correlatedVariables && correlatedVariables.length > 0) {
+      const joined = await decorrelateExistence(
+        operation,
+        output,
+        correlatedVariables,
+        this.mediatorQueryOperation,
+        this.mediatorJoin,
+        context,
+      );
+      if (joined) {
+        return joined;
+      }
+    }
 
     const evaluator = await this.mediatorExpressionEvaluatorFactory
       .mediate({ algExpr: operation.expression, context });
@@ -85,9 +104,15 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
       return { type: 'bindings', bindingsStream, metadata };
     }
 
+    // Without correlated variables, EXISTS has the same result for all bindings
+    let existence: Promise<boolean> | undefined;
+    const evaluate = correlatedVariables?.length === 0 ?
+        (item: Bindings) => existence ??= evaluator.evaluateAsEBV(item) :
+        (item: Bindings) => evaluator.evaluateAsEBV(item);
+
     const transform = async(item: Bindings, next: any, push: (bindings: Bindings) => void): Promise<void> => {
       try {
-        const result = await evaluator.evaluateAsEBV(item);
+        const result = await evaluate(item);
         if (result) {
           push(item);
         }
@@ -109,4 +134,9 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
 
 export interface IActorQueryOperationFilterSparqleeArgs extends IActorQueryOperationTypedMediatedArgs {
   mediatorExpressionEvaluatorFactory: MediatorExpressionEvaluatorFactory;
+  // TODO: in next major, make mandatory.
+  /**
+   * A mediator for the inner and minus joins into which EXISTS and NOT EXISTS are decorrelated.
+   */
+  mediatorJoin?: MediatorRdfJoin;
 }
