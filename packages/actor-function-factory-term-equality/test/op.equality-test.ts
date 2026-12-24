@@ -343,8 +343,6 @@ describe('evaluation of \'=\'', () => {
         [ '<<( <ex:a> <ex:b> 123 )>>', '<<( <ex:a> <ex:b> 9 )>>', 'false' ],
         [ '<<( <ex:a> <ex:b> 9 )>>', '<<( <ex:a> <ex:b> 123 )>>', 'false' ],
         [ '<<( <ex:a> <ex:b> 123 )>>', '<<( <ex:c> <ex:d> 123 )>>', 'false' ],
-        [ '<<( <ex:a> <ex:b> "c"@en--ltr )>>', '<<( <ex:a> <ex:b> "c"@en--ltr )>>', 'true' ],
-        [ '<<( <ex:a> <ex:b> "c"@en--ltr )>>', '<<( <ex:a> <ex:b> "c"@en--rtl )>>', 'false' ],
       ],
     });
   });

@@ -45,11 +45,11 @@ export class TermFunctionEquality extends TermFunctionBase {
           false,
         )
         .stringTest(() => (left, right) => left === right)
-        // Different string types always differ in language or direction, so datatypes need no comparison.
+        // An xsd:string, rdf:langString, and rdf:dirLangString always differ in language or direction.
         .set(
           [ TypeAlias.SPARQL_STRINGLY, TypeAlias.SPARQL_STRINGLY ],
-          () => ([ left, right ]: Literal<string>[]) => bool(left.str() === right.str() &&
-            left.language === right.language && left.direction === right.direction),
+          () => ([ left, right ]: Literal<string>[]) => bool(left.language === right.language &&
+            left.direction === right.direction && left.str() === right.str()),
         )
         .set(
           [ TypeURL.XSD_BOOLEAN, TypeURL.XSD_BOOLEAN ],
