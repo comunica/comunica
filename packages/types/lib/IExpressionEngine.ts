@@ -1,4 +1,4 @@
-import type { Algebra } from '@comunica/utils-algebra';
+import type * as Algebra from './Algebra';
 import type { IBindingsAggregator, IExpressionEvaluator, ITermComparator } from './ExpressionEvaluator';
 import type { IActionContext } from './IActionContext';
 

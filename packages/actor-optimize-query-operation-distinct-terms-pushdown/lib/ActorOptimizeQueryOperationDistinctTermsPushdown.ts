@@ -7,16 +7,23 @@ import { KeysInitQuery } from '@comunica/context-entries';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
 import type { FragmentSelectorShape, IQuerySourceWrapper } from '@comunica/types';
-import { Algebra, AlgebraFactory, algebraTransformer, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
+import {
+  Algebra,
+  AlgebraFactory,
+  algebraTransformer,
+  algebraUtils,
+  isKnownOperation,
+  isKnownSubType,
+} from '@comunica/utils-algebra';
 import { assignOperationSource, doesShapeAcceptOperation, getOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { QuadTermName } from 'rdf-terms';
-import { QUAD_TERM_NAMES } from 'rdf-terms';
+import { getTerms, getTermsNested, getVariables, QUAD_TERM_NAMES, uniqTerms } from 'rdf-terms';
 
 /**
  * A comunica Distinct Terms Optimize Query Operation Actor.
  *
- * This actor rewrites SELECT DISTINCT queries to use the DistinctTerms operator
+ * This actor rewrites SELECT DISTINCT and COUNT(DISTINCT ?variable) queries to use the DistinctTerms operator
  * when querying a single source that supports it.
  */
 export class ActorOptimizeQueryOperationDistinctTermsPushdown extends ActorOptimizeQueryOperation {
@@ -25,7 +32,7 @@ export class ActorOptimizeQueryOperationDistinctTermsPushdown extends ActorOptim
   }
 
   public async run(action: IActionOptimizeQueryOperation): Promise<IActorOptimizeQueryOperationOutput> {
-    if (!algebraUtils.hasOperationType(action.operation, [ Algebra.Types.DISTINCT ])) {
+    if (!algebraUtils.hasOperationType(action.operation, [ Algebra.Types.DISTINCT, Algebra.Types.GROUP ])) {
       return { operation: action.operation, context: action.context };
     }
     const dataFactory = action.context.getSafe(KeysInitQuery.dataFactory);
@@ -46,44 +53,60 @@ export class ActorOptimizeQueryOperationDistinctTermsPushdown extends ActorOptim
       return shape;
     };
 
+    const createDistinctTerms = async(
+      input: Algebra.Operation,
+      variables: RDF.Variable[],
+    ): Promise<Algebra.DistinctTerms | undefined> => {
+      // Unwrap joins with only one input
+      const pattern = isKnownOperation(input, Algebra.Types.JOIN) && input.input.length === 1 ? input.input[0] : input;
+      const source = getOperationSource(pattern);
+      if (!source || !isKnownOperation(pattern, Algebra.Types.PATTERN)) {
+        return;
+      }
+
+      // Check if the variables can be mapped to quad terms
+      const termsMapping = this.mapVariablesToTerms(variables, pattern);
+      if (!termsMapping) {
+        return;
+      }
+
+      // Check if the source supports this operation
+      const distinctTermsOp = algebraFactory.createDistinctTerms(variables, termsMapping, this.getTermFilters(pattern));
+      if (!doesShapeAcceptOperation(await getSelectorShape(source), distinctTermsOp)) {
+        return;
+      }
+
+      return assignOperationSource(distinctTermsOp, source);
+    };
+
     const operation = await algebraTransformer().transformNodeAsync(action.operation, {
       [Algebra.Types.DISTINCT]: {
         preVisitor: () => ({ continue: false }),
-        transform: async(operation: Algebra.Distinct) => {
-          // Check if the Project wraps a Distinct Pattern
-          let source: IQuerySourceWrapper | undefined;
-          // If we have a JOIN with only one input, rewrite it to bring the sole JOIN child upwards one level.
-          if (isKnownOperation(operation.input, Algebra.Types.PROJECT) &&
-            isKnownOperation(operation.input.input, Algebra.Types.JOIN) &&
-            operation.input.input.input.length === 1) {
-            operation.input.input = operation.input.input.input[0];
-          }
-          if (!isKnownOperation(operation.input, Algebra.Types.PROJECT) ||
-            !isKnownOperation(operation.input.input, Algebra.Types.PATTERN) ||
-            // eslint-disable-next-line no-cond-assign
-            !(source = getOperationSource(operation.input.input))) {
+        transform: async(operation: Algebra.Distinct) => isKnownOperation(operation.input, Algebra.Types.PROJECT) ?
+          await createDistinctTerms(operation.input.input, operation.input.variables) ?? operation :
+          operation,
+      },
+      [Algebra.Types.GROUP]: {
+        transform: async(operation: Algebra.Group) => {
+          // COUNT(DISTINCT ?variable) without grouping counts all distinct terms
+          const { variables, aggregates: [ aggregate ] } = operation;
+          if (variables.length > 0 || operation.aggregates.length !== 1 ||
+            aggregate.aggregator !== 'count' || !aggregate.distinct ||
+            !isKnownSubType(aggregate.expression, Algebra.ExpressionTypes.TERM) ||
+            aggregate.expression.term.termType !== 'Variable') {
             return operation;
           }
-
-          // Check if the projected variables can be mapped to quad terms
-          const termsMapping = this.mapVariablesToTerms(operation.input.variables, operation.input.input);
-          if (!termsMapping) {
-            return operation;
-          }
-
-          // Create the DistinctTerms operator (replaces the entire DISTINCT(PROJECT(PATTERN))
-          const distinctTermsOp = algebraFactory.createDistinctTerms(
-            operation.input.variables,
-            termsMapping,
-            this.getTermFilters(operation.input.input),
-          );
-
-          // Check if the source supports this operation
-          if (!doesShapeAcceptOperation(await getSelectorShape(source), distinctTermsOp)) {
-            return operation;
-          }
-
-          return assignOperationSource(distinctTermsOp, source);
+          const distinctTerms = await createDistinctTerms(operation.input, [ aggregate.expression.term ]);
+          return distinctTerms ?
+            algebraFactory.createGroup(distinctTerms, [], [
+              algebraFactory.createBoundAggregate(
+                aggregate.variable,
+                aggregate.aggregator,
+                algebraFactory.createWildcardExpression(),
+                false,
+              ),
+            ]) :
+            operation;
         },
       },
     });
@@ -112,7 +135,8 @@ export class ActorOptimizeQueryOperationDistinctTermsPushdown extends ActorOptim
   }
 
   /**
-   * Map projected variables to quad term positions
+   * Map projected variables to quad term positions.
+   * Returns undefined if the distinct terms of the pattern can not be expressed as a DistinctTerms operator.
    */
   private mapVariablesToTerms(
     variables: RDF.Variable[],
@@ -125,6 +149,16 @@ export class ActorOptimizeQueryOperationDistinctTermsPushdown extends ActorOptim
       { term: pattern.object, position: 'object' },
       { term: pattern.graph, position: 'graph' },
     ];
+
+    // The operator can not express variables that occur multiple times or inside triple terms
+    if (uniqTerms(getVariables(getTerms(pattern))).length < getVariables(getTermsNested(pattern)).length) {
+      return undefined;
+    }
+
+    // The operator can not express that only named graphs must be considered if the graph is not one of its terms
+    if (pattern.graph.termType === 'Variable' && !variables.some(variable => variable.equals(pattern.graph))) {
+      return undefined;
+    }
 
     // Map each projected variable to its position in the pattern
     for (const variable of variables) {

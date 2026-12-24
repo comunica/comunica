@@ -1,6 +1,6 @@
-import type { Algebra } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
 import type { LRUCache } from 'lru-cache';
+import type * as Algebra from './Algebra';
 import type { ComunicaDataFactory } from './ComunicaDataFactory';
 import type { IActionContext } from './IActionContext';
 
@@ -152,6 +152,13 @@ export interface IBindingsAggregator {
    * @param bindings the bindings to put.
    */
   putBindings: (bindings: RDF.Bindings) => Promise<void>;
+
+  /**
+   * Registers bindings to the aggregator like `putBindings`, but without promises.
+   * @param bindings the bindings to put.
+   * @returns False if this is not possible without promises, in which case `putBindings` must be called instead.
+   */
+  putBindingsSynchronously?: (bindings: RDF.Bindings) => boolean;
 
   /**
    * Request the result term of aggregating the bindings you have put in the aggregator.
