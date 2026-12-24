@@ -39,6 +39,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
 
   public readonly selectivityModifier: number;
   public readonly blockSize: number;
+  public readonly maxBlockSize: number;
   public readonly maxBlockBindings: number;
   public readonly maxActiveBlocks: number;
   public readonly minMaxCardinalityRatio: number;
@@ -54,8 +55,9 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     });
     this.selectivityModifier = args.selectivityModifier;
     this.blockSize = args.blockSize;
+    this.maxBlockSize = args.maxBlockSize ?? 256;
     this.maxBlockBindings = args.maxBlockBindings ?? 1024;
-    this.maxActiveBlocks = args.maxActiveBlocks ?? 64;
+    this.maxActiveBlocks = args.maxActiveBlocks ?? 8;
     this.minMaxCardinalityRatio = args.minMaxCardinalityRatio ?? 4;
     this.mediatorJoinEntriesSort = args.mediatorJoinEntriesSort;
     this.mediatorJoin = args.mediatorJoin;
@@ -206,13 +208,14 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
   /**
    * Split bindings into blocks to send to the sources of the given operations.
    * As the sources receive the distinct values of the variables of these operations,
-   * a block holds the bindings of at most blockSize distinct values of these variables.
+   * a block holds the bindings of a limited number of distinct values of these variables.
    * Bindings that do not bind all these variables count as distinct, as they are sent as a whole.
    * @param bindings The bindings.
    * @param metadata The metadata of the bindings.
    * @param operations The operations to which the bindings will be sent.
-   * @param blockSize The maximum number of distinct values per block.
+   * @param blockSize The maximum number of distinct values in the first block.
    * @param maxBlockBindings The maximum number of bindings per block.
+   * @param maxBlockSize The maximum number of distinct values per block, up to which this doubles with each block.
    * @return The blocks of bindings.
    */
   public static createBlocks(
@@ -221,6 +224,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     operations: Algebra.Operation[],
     blockSize: number,
     maxBlockBindings: number,
+    maxBlockSize?: number,
   ): AsyncIterator<AsyncIterator<RDF.Bindings>> {
     const variables = new Set(operations
       .flatMap(operation => algebraUtils.inScopeVariables(operation).map(variable => variable.value)));
@@ -234,6 +238,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       binding => ActorRdfJoinMultiBindSource.getKey(binding, keyVariables),
       // Blocks are created as they are needed, so the bindings are not read far ahead
       { autoStart: false, maxBufferSize: 1 },
+      maxBlockSize,
     );
   }
 
@@ -271,13 +276,15 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       entry.output.bindingsStream.close();
     }
 
-    // Slice the smallest stream into blocks, so we avoid blocking too long.
+    // Slice the smallest stream into blocks, so we avoid blocking too long, unless all bindings fit into one block.
+    const { type: cardinalityType, value: cardinality } = smallestMetadata.cardinality;
     const chunkedStreams = ActorRdfJoinMultiBindSource.createBlocks(
       smallestStream.bindingsStream,
       smallestMetadata,
       targets.map(target => target.operation),
-      this.blockSize,
+      cardinalityType === 'exact' && cardinality <= this.maxBlockSize ? this.maxBlockSize : this.blockSize,
       this.maxBlockBindings,
+      this.maxBlockSize,
     );
 
     // For each chunk, pass the query and the bindings to the sources for execution.
@@ -470,10 +477,16 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    */
   selectivityModifier: number;
   /**
-   * The maximum amount of bindings to send to the source per block.
+   * The maximum amount of bindings to send to the source in the first block.
    * @default {25}
    */
   blockSize: number;
+  /**
+   * The maximum amount of bindings to send to the source per block, up to which this amount doubles with each block.
+   * @range {integer}
+   * @default {256}
+   */
+  maxBlockSize?: number;
   /**
    * The maximum amount of bindings to scan to ensure distinctness within a block.
    * @default {1024}
@@ -482,7 +495,7 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
   /**
    * The maximum number of blocks that are read in parallel.
    * @range {integer}
-   * @default {64}
+   * @default {8}
    */
   maxActiveBlocks?: number;
   /**

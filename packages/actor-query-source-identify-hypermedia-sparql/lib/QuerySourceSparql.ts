@@ -20,6 +20,7 @@ import type {
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { ChunkedIterator } from '@comunica/utils-iterator';
 import { MetadataValidationState, onFirstMetadataRequest } from '@comunica/utils-metadata';
 import {
   canExpressionBeUndef,
@@ -31,7 +32,7 @@ import {
 import type * as RDF from '@rdfjs/types';
 import { Parser as SparqlParser } from '@traqula/parser-sparql-1-2';
 import type { AsyncIterator, TransformIteratorOptions } from 'asynciterator';
-import { ArrayIterator, TransformIterator, wrap } from 'asynciterator';
+import { ArrayIterator, TransformIterator, UnionIterator, wrap } from 'asynciterator';
 import type { ISparqlEndpointFetcherRequestOptions } from 'fetch-sparql-endpoint';
 import { SparqlEndpointFetcher } from 'fetch-sparql-endpoint';
 import { LRUCache } from 'lru-cache';
@@ -43,6 +44,10 @@ export class QuerySourceSparql implements IQuerySource {
    * The query format that endpoints advertise via the `Accept-Query` header when they support HTTP QUERY (RFC 10008).
    */
   public static readonly MEDIATYPE_SPARQL_QUERY = 'application/sparql-query';
+  /**
+   * The maximum number of bindings to join with in a single HTTP GET request, as URLs are limited in length.
+   */
+  public static readonly MAX_JOIN_BINDINGS_HTTP_GET = 25;
   private static sparqlQueryParser: SparqlParser | undefined;
 
   public readonly referenceValue: string;
@@ -53,6 +58,7 @@ export class QuerySourceSparql implements IQuerySource {
   private readonly mediatorHttp: MediatorHttp;
   private readonly mediatorQuerySerialize: MediatorQuerySerialize;
   private readonly bindMethod: BindMethod;
+  private readonly forceHttpGet: boolean;
   private readonly countTimeout: number;
   private readonly cardinalityCountQueries: boolean;
   private readonly cardinalityEstimateConstruction: boolean;
@@ -106,6 +112,7 @@ export class QuerySourceSparql implements IQuerySource {
     this.mediatorHttp = mediatorHttp;
     this.mediatorQuerySerialize = mediatorQuerySerialize;
     this.bindMethod = bindMethod;
+    this.forceHttpGet = forceHttpGet;
     this.dataFactory = dataFactory;
     this.algebraFactory = algebraFactory;
     this.bindingsFactory = bindingsFactory;
@@ -311,6 +318,47 @@ export class QuerySourceSparql implements IQuerySource {
       return empty;
     }
 
+    if (options?.joinBindings && this.forceHttpGet) {
+      return this.queryBindingsInChunks(operationIn, context, options.joinBindings);
+    }
+    return this.queryBindingsAtOnce(operationIn, context, options);
+  }
+
+  /**
+   * Join an operation with bindings in multiple requests, which each have a limited number of bindings.
+   * @param operation The operation.
+   * @param context The action context.
+   * @param joinBindings The bindings to join with.
+   */
+  protected queryBindingsInChunks(
+    operation: Algebra.Operation,
+    context: IActionContext,
+    joinBindings: NonNullable<IQueryBindingsOptions['joinBindings']>,
+  ): BindingsStream {
+    const { bindings, metadata } = joinBindings;
+    const chunks = new ChunkedIterator<RDF.Bindings>(
+      bindings.clone(),
+      QuerySourceSparql.MAX_JOIN_BINDINGS_HTTP_GET,
+      { autoStart: false },
+    );
+    const results: BindingsStream = new UnionIterator<RDF.Bindings>(
+      chunks.map(chunk => this
+        .queryBindingsAtOnce(operation, context, { joinBindings: { bindings: chunk, metadata }})),
+      { autoStart: false },
+    );
+    onFirstMetadataRequest(results, () => {
+      const allBindings = { bindings: bindings.clone(), metadata };
+      this.determineMetadata(results, context, QuerySourceSparql
+        .addBindingsToOperation(this.algebraFactory, this.bindMethod, operation, allBindings));
+    });
+    return results;
+  }
+
+  protected queryBindingsAtOnce(
+    operationIn: Algebra.Operation,
+    context: IActionContext,
+    options?: IQueryBindingsOptions,
+  ): BindingsStream {
     // If bindings are passed, modify the operations
     let operationPromise: Promise<Algebra.Operation>;
     if (options?.joinBindings) {

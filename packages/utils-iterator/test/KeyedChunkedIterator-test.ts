@@ -1,13 +1,19 @@
 import { ArrayIterator } from 'asynciterator';
 import { KeyedChunkedIterator } from '../lib/KeyedChunkedIterator';
 
-async function getChunks(items: string[], blockSize: number, maxChunkSize: number): Promise<string[][]> {
+async function getChunks(
+  items: string[],
+  blockSize: number,
+  maxChunkSize: number,
+  maxBlockSize?: number,
+): Promise<string[][]> {
   const chunks = new KeyedChunkedIterator(
     new ArrayIterator(items, { autoStart: false }),
     blockSize,
     maxChunkSize,
     item => item.startsWith('_') ? undefined : item[0],
     { autoStart: false },
+    maxBlockSize,
   );
   return Promise.all((await chunks.toArray()).map(chunk => chunk.toArray()));
 }
@@ -39,6 +45,17 @@ describe('KeyedChunkedIterator', () => {
     await expect(getChunks([ 'a1', 'b1', 'c1' ], 3, 2)).resolves.toEqual([
       [ 'a1', 'b1' ],
       [ 'c1' ],
+    ]);
+  });
+
+  it('doubles the number of distinct keys per chunk up to the maximum block size', async() => {
+    const items = [ ...'abcdefghijkl' ];
+    await expect(getChunks(items, 1, 10, 3)).resolves.toEqual([
+      [ 'a' ],
+      [ 'b', 'c' ],
+      [ 'd', 'e', 'f' ],
+      [ 'g', 'h', 'i' ],
+      [ 'j', 'k', 'l' ],
     ]);
   });
 
