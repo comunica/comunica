@@ -45,4 +45,72 @@ describe('aggregate evaluator', () => {
     await Promise.all([ evaluator.putBindings(BF.bindings()), evaluator.putBindings(BF.bindings()) ]);
     await expect(evaluator.result()).resolves.toBeUndefined();
   });
+
+  it('does not put bindings synchronously if the expression can not be evaluated synchronously', async() => {
+    const evaluator = new EmptyEvaluator(<any> { context: getMockEEActionContext() }, false);
+    jest.spyOn(evaluator, 'putTerm');
+    expect(evaluator.putBindingsSynchronously(BF.bindings())).toBe(false);
+    expect(evaluator.putTerm).not.toHaveBeenCalled();
+  });
+
+  describe('with an expression that can be evaluated synchronously', () => {
+    const bindings = BF.bindings([[ DF.variable('x'), termInt('1') ]]);
+
+    async function createEvaluator(distinct: boolean, throwError?: boolean): Promise<EmptyEvaluator> {
+      const evaluator = new EmptyEvaluator(await getMockEEFactory().run({
+        algExpr: makeAggregate('sum').expression,
+        context: getMockEEActionContext(),
+      }, undefined), distinct, throwError);
+      jest.spyOn(evaluator, 'putTerm');
+      return evaluator;
+    }
+
+    it('puts all terms', async() => {
+      const evaluator = await createEvaluator(false);
+      expect(evaluator.putBindingsSynchronously(bindings)).toBe(true);
+      expect(evaluator.putBindingsSynchronously(bindings)).toBe(true);
+      expect(evaluator.putTerm).toHaveBeenCalledTimes(2);
+    });
+
+    it('puts distinct terms once, also when mixed with asynchronous puts', async() => {
+      const evaluator = await createEvaluator(true);
+      evaluator.putBindingsSynchronously(bindings);
+      evaluator.putBindingsSynchronously(bindings);
+      await evaluator.putBindings(bindings);
+      expect(evaluator.putTerm).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not put bindings if only putBindings is overridden', async() => {
+      const evaluator = await createEvaluator(false);
+      evaluator.putBindings = async() => {};
+      expect(evaluator.putBindingsSynchronously(bindings)).toBe(false);
+      expect(evaluator.putTerm).not.toHaveBeenCalled();
+    });
+
+    it('skips unbound variables', async() => {
+      const evaluator = await createEvaluator(false);
+      evaluator.putBindingsSynchronously(BF.bindings());
+      evaluator.putBindingsSynchronously(bindings);
+      expect(evaluator.putTerm).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores all bindings after an error', async() => {
+      const evaluator = await createEvaluator(false);
+      jest.mocked(evaluator.putTerm).mockImplementationOnce(() => {
+        throw new Error('put error');
+      });
+      evaluator.putBindingsSynchronously(bindings);
+      evaluator.putBindingsSynchronously(bindings);
+      expect(evaluator.putTerm).toHaveBeenCalledTimes(1);
+      await expect(evaluator.result()).resolves.toBeUndefined();
+    });
+
+    it('throws errors if requested', async() => {
+      const evaluator = await createEvaluator(false, true);
+      jest.mocked(evaluator.putTerm).mockImplementationOnce(() => {
+        throw new Error('put error');
+      });
+      expect(() => evaluator.putBindingsSynchronously(bindings)).toThrow('put error');
+    });
+  });
 });
