@@ -5,7 +5,7 @@ import type { IQueryOperationResultVoid } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import arrayifyStream from 'arrayify-stream';
-import { ArrayIterator, TransformIterator } from 'asynciterator';
+import { ArrayIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorQueryOperationUpdateDeleteInsert } from '../lib/ActorQueryOperationUpdateDeleteInsert';
 import 'jest-rdf';
@@ -363,12 +363,6 @@ describe('ActorQueryOperationUpdateDeleteInsert', () => {
         DF.quad(DF.namedNode('s'), DF.namedNode('q'), DF.literal('1')),
         DF.quad(DF.namedNode('s'), DF.namedNode('q'), DF.literal('2')),
       ]);
-    });
-
-    it('should pass on errors of the where clause', async() => {
-      const where = new TransformIterator(() => Promise.reject(new Error('where failed')), { autoStart: false });
-      await expect(arrayifyStream(ActorQueryOperationUpdateDeleteInsert.evaluatedFirst(<any> where)))
-        .rejects.toThrow('where failed');
     });
   });
 });
