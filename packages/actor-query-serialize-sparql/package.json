@@ -44,8 +44,8 @@
     "@comunica/bus-query-serialize": "^5.6.1",
     "@comunica/core": "^5.6.1",
     "@comunica/utils-algebra": "^5.6.1",
-    "@traqula/algebra-sparql-1-2": "^1.6.0",
-    "@traqula/core": "^1.6.0",
-    "@traqula/generator-sparql-1-2": "^1.6.0"
+    "@traqula/algebra-sparql-1-2": "^1.8.0",
+    "@traqula/core-ast": "^1.8.0",
+    "@traqula/generator-sparql-1-2": "^1.8.0"
   }
 }

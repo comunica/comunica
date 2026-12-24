@@ -1319,6 +1319,28 @@ sources:
           pattern (ex:s2 ex:p2 ?o2 ex:g2)`);
     });
 
+    it('for repeated bind joins with repeated occurrences', () => {
+      const pattern = factory.createPattern(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.variable('o'));
+      const joinNode = factory.createJoin([]);
+      logOperation('join', undefined, joinNode, undefined, 'actor-join', {});
+      const bindNode = {};
+      logOperation('bindings', undefined, bindNode, joinNode, 'actor-bind', {}, true);
+      for (let i = 0; i < 2; i++) {
+        const subJoinNode = {};
+        logOperation('join', undefined, subJoinNode, bindNode, 'actor-join', {});
+        const subBindNode = {};
+        logOperation('bindings', undefined, subBindNode, subJoinNode, 'actor-bind', {}, true);
+        logOperation('pattern', undefined, { ...pattern }, subBindNode, 'actor-pattern', {});
+        logOperation('pattern', undefined, { ...pattern }, subBindNode, 'actor-pattern', {});
+      }
+
+      expect(logger.toCompactString(true)).toBe(`join
+  bindings
+    join compacted-occurrences:2
+      bindings
+        pattern (ex:s ex:p ?o) compacted-occurrences:2`);
+    });
+
     it('for two patterns with the same source', () => {
       const source = <IQuerySource> { toString: () => 'SRC' };
       const parent = factory.createPattern(

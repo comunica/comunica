@@ -321,16 +321,33 @@ describe('ActorQueryOperationGroup', () => {
       const createAggregator = (): any => {
         let count = 0;
         return {
-          putBindingsSynchronously: () => count++,
+          putBindingsSynchronously() {
+            count++;
+            return true;
+          },
           result: async() => termInt(String(count)),
         };
       };
       const createReusableAggregator = (): any =>
         ({ ...createAggregator(), createEmpty: createReusableAggregator });
+      class CustomAggregator {
+        public putBindingsSynchronously: any;
+        public result: any;
+        public createEmpty = createReusableAggregator;
+
+        public constructor() {
+          Object.assign(this, createAggregator());
+        }
+      }
 
       it.each([
         [ 'once if they can be reused', [ createReusableAggregator, createReusableAggregator ], 2 ],
         [ 'for every group if one can not be reused', [ createReusableAggregator, createAggregator ], 6 ],
+        [
+          'for every group if createEmpty is inherited from another class',
+          [ createReusableAggregator, () => new CustomAggregator() ],
+          6,
+        ],
       ])('should set up aggregators %s', async(_, create, mediations) => {
         const mediator = {
           mediate: jest.fn(async({ expr }: any) => create[expr === operation.aggregates[0] ? 0 : 1]()),
@@ -424,6 +441,10 @@ describe('ActorQueryOperationGroup', () => {
         BF.bindings([[ DF.variable('x'), DF.literal('2') ]]),
         BF.bindings([[ DF.variable('x'), DF.literal('2') ]]),
       ];
+      const countX: any = {
+        ...countAll,
+        expression: { type: 'expression', subType: 'term', term: DF.variable('x') },
+      };
       const inputOp: any = { type: Algebra.Types.PATTERN };
 
       it('should use an exact cardinality of a pattern without consuming it', async() => {
@@ -452,6 +473,30 @@ describe('ActorQueryOperationGroup', () => {
           termOrder: undefined,
           canSeek: undefined,
         });
+      });
+
+      it.each([
+        [ 'use an exact cardinality for a variable that is always bound', false, '10' ],
+        [ 'count the bindings of a variable that can be undefined', true, '3' ],
+      ])('should %s', async(_, canBeUndef, expected) => {
+        const { actor, op, mediatorQueryOperation } = constructCase({
+          inputBindings,
+          inputVariables: [ 'x' ],
+          aggregates: [ countX ],
+          inputOp,
+        });
+        const mediate = mediatorQueryOperation.mediate;
+        mediatorQueryOperation.mediate = async(arg: any) => ({
+          ...await mediate(arg),
+          metadata: async() => ({
+            cardinality: { type: 'exact', value: 10 },
+            variables: [{ variable: DF.variable('x'), canBeUndef }],
+          }),
+        });
+        const output = <any> await actor.run(op, undefined);
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([[ DF.variable('c'), termInt(expected) ]]),
+        ]);
       });
 
       it('should count the bindings of a pattern for an estimated cardinality', async() => {
@@ -500,10 +545,16 @@ describe('ActorQueryOperationGroup', () => {
         expect(ActorQueryOperationGroup.isCountAll(group([], [ countAll, countAll ]))).toBe(false);
         expect(ActorQueryOperationGroup.isCountAll(group([], [{ ...countAll, distinct: true }]))).toBe(false);
         expect(ActorQueryOperationGroup.isCountAll(group([], [{ ...countAll, aggregator: 'sum' }]))).toBe(false);
-        expect(ActorQueryOperationGroup.isCountAll(group([], [{
-          ...countAll,
-          expression: { type: 'expression', subType: 'term', term: DF.variable('x') },
-        }]))).toBe(false);
+        expect(ActorQueryOperationGroup.isCountAll(group([], [ countX ]))).toBe(false);
+      });
+
+      it('should apply to counts of variables that are always bound', () => {
+        const x = DF.variable('x');
+        const group: any = { variables: [], aggregates: [ countX ]};
+        expect(ActorQueryOperationGroup.isCountAll(group, [{ variable: x, canBeUndef: false }])).toBe(true);
+        expect(ActorQueryOperationGroup.isCountAll(group, [{ variable: x, canBeUndef: true }])).toBe(false);
+        expect(ActorQueryOperationGroup.isCountAll(group, [{ variable: DF.variable('y'), canBeUndef: false }]))
+          .toBe(false);
       });
 
       it.each([

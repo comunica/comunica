@@ -91,8 +91,10 @@ export class GroupsState {
     }
     const aggregators: Record<string, IBindingsAggregator> = {};
     for (const variable in this.templateAggregators) {
-      const aggregator = this.templateAggregators[variable].createEmpty?.();
-      if (!aggregator) {
+      const template = this.templateAggregators[variable];
+      const aggregator = template.createEmpty?.();
+      // Subclasses can inherit a `createEmpty` that creates an aggregator of their superclass
+      if (aggregator?.constructor !== template.constructor) {
         return;
       }
       aggregators[variable] = aggregator;
@@ -113,9 +115,7 @@ export class GroupsState {
     // Distinct handling is done in the aggregator.
     for (const variable in group.aggregators) {
       const aggregator = group.aggregators[variable];
-      if (aggregator.putBindingsSynchronously) {
-        aggregator.putBindingsSynchronously(bindings);
-      } else {
+      if (!aggregator.putBindingsSynchronously?.(bindings)) {
         const put = aggregator.putBindings(bindings);
         // Rejections are handled once all pending puts are awaited
         put.catch(() => {});

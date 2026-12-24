@@ -9,7 +9,9 @@ import {
   getMockEEFactory,
   getMockExpression,
 } from '@comunica/utils-jest';
+import type * as RDF from '@rdfjs/types';
 import { DataFactory } from 'rdf-data-factory';
+import { ExpressionEvaluator } from '../lib';
 
 const DF = new DataFactory();
 const AF = new AlgebraFactory(DF);
@@ -64,6 +66,19 @@ describe('ActorExpressionEvaluatorFactoryDefault', () => {
         algExpr: AF.createTermExpression(DF.namedNode('ex:a')),
       }, undefined);
       expect(evaluator.evaluateSynchronously!(BF.bindings())).toEqual(DF.namedNode('ex:a'));
+    });
+
+    it('should not evaluate synchronously if a subclass overrides evaluate', async() => {
+      class CustomEvaluator extends ExpressionEvaluator {
+        public override async evaluate(): Promise<RDF.Term> {
+          return DF.namedNode('ex:custom');
+        }
+      }
+      const { context, expr } = <ExpressionEvaluator> await actor.run({
+        context: getMockEEActionContext(),
+        algExpr: AF.createTermExpression(DF.variable('a')),
+      }, undefined);
+      expect(new CustomEvaluator(context, expr, <any> {}, <any> {}, BF).evaluateSynchronously).toBeUndefined();
     });
 
     it('should not evaluate existence expressions synchronously', async() => {
