@@ -10,6 +10,7 @@ export class ExpressionEvaluator implements IExpressionEvaluator {
   private readonly internalEvaluator: InternalEvaluator;
   public readonly evaluateSynchronously?: (mapping: RDF.Bindings) => RDF.Term;
   public readonly evaluateAsEBVSynchronously?: (mapping: RDF.Bindings) => boolean;
+
   public constructor(
     public readonly context: IActionContext,
     public readonly expr: Expression,
@@ -20,10 +21,15 @@ export class ExpressionEvaluator implements IExpressionEvaluator {
     this.internalEvaluator =
       new InternalEvaluator(context, mediatorFunctionFactory, mediatorQueryOperation, bindingsFactory);
     if (InternalEvaluator.isSynchronous(expr)) {
-      this.evaluateSynchronously = mapping => this.internalEvaluator
-        .evaluateExpressionSynchronously(this.expr, mapping).toRDF(this.context.getSafe(KeysInitQuery.dataFactory));
-      this.evaluateAsEBVSynchronously = mapping => this.internalEvaluator
-        .evaluateExpressionSynchronously(this.expr, mapping).coerceEBV();
+      // Subclasses that override `evaluate` or `evaluateAsEBV` must still receive all bindings through them
+      if (this.evaluate === ExpressionEvaluator.prototype.evaluate) {
+        this.evaluateSynchronously = mapping => this.internalEvaluator
+          .evaluateExpressionSynchronously(this.expr, mapping).toRDF(this.context.getSafe(KeysInitQuery.dataFactory));
+      }
+      if (this.evaluateAsEBV === ExpressionEvaluator.prototype.evaluateAsEBV) {
+        this.evaluateAsEBVSynchronously = mapping => this.internalEvaluator
+          .evaluateExpressionSynchronously(this.expr, mapping).coerceEBV();
+      }
     }
   }
 
