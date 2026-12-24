@@ -1277,6 +1277,19 @@ describe('QuerySourceRdfJs', () => {
         expect(shape.children).toContainEqual({ type: 'operation', operation: { operationType: 'type', type: 'join' }});
       });
 
+      it('should slice the bindings of joins for sources that skip to offsets', async() => {
+        (<any> store).features.offsetLimit = true;
+        source = new QuerySourceRdfJs(store, DF, BF);
+        matchBgp.mockReturnValue(new ArrayIterator([[ s1, x1 ], [ s1, x2 ], [ o1, x2 ]], { autoStart: false }));
+        const join = <Algebra.Join> {
+          ...AF.createJoin([ AF.createPattern(s, p, o), AF.createPattern(o, q, x) ], false),
+          metadata: { unusedVariables: [ 'o' ]},
+        };
+        const data = source.queryBindings(AF.createSlice(join, 1, 1), ctx);
+        await expect(data).toEqualBindingsStream([ BF.fromRecord({ s: s1, x: x2 }) ]);
+        await expect(metadataOf(data)).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 1 }});
+      });
+
       it('should pass nested joins of patterns at once, without the variables only used within them', async() => {
         const patterns = [ AF.createPattern(s, p, o), AF.createPattern(o, q, x) ];
         const join = <Algebra.Join> {
