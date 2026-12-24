@@ -1,5 +1,5 @@
-import type { Algebra } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
+import type * as Algebra from './Algebra';
 import type { BindingsStream } from './Bindings';
 import type { IActionContext } from './IActionContext';
 import type { QueryResultCardinality } from './IMetadata';

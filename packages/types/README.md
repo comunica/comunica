@@ -2,7 +2,8 @@
 
 [![npm version](https://badge.fury.io/js/%40comunica%2Ftypes.svg)](https://www.npmjs.com/package/@comunica/types)
 
-A collection of reusable Comunica Typescript interfaces and types.
+A collection of reusable Comunica Typescript interfaces and types,
+including the `Algebra` types of [the algebra used by Comunica](https://github.com/comunica/comunica/tree/master/packages/utils-algebra#additional-info).
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).

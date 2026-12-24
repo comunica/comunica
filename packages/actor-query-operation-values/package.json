@@ -49,6 +49,6 @@
     "@comunica/utils-algebra": "^5.6.1",
     "@comunica/utils-bindings-factory": "^5.6.1",
     "@comunica/utils-metadata": "^5.6.1",
-    "asynciterator": "^3.12.0"
+    "asynciterator": "^3.12.3"
   }
 }

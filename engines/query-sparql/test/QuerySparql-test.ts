@@ -1091,6 +1091,38 @@ SELECT ?person ?label WHERE {
       });
     });
 
+    describe('variables that a query does not use', () => {
+      it('are passed to RDF/JS sources that support not binding them', async() => {
+        const store = RdfStore.createDefault();
+        store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:name'), DF.literal('A')));
+        store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:knows'), DF.namedNode('ex:b')));
+        store.addQuad(DF.quad(DF.namedNode('ex:b'), DF.namedNode('ex:name'), DF.literal('B')));
+        // A source that does not bind the unused variables it gets
+        const options: any[] = [];
+        const source = {
+          features: { ...store.features, unusedVariables: true },
+          match: store.match.bind(store),
+          matchBindings(bindingsFactory: any, subject: any, predicate: any, object: any, graph: any, option?: any) {
+            options.push(option);
+            return store.matchBindings(bindingsFactory, subject, predicate, object, graph)
+              .map(bindings => (option?.unusedVariables ?? [])
+                .reduce((result: RDF.Bindings, variable: RDF.Variable) => result.delete(variable), bindings));
+          },
+        };
+        const result = <QueryBindings> await engine.query(`SELECT ?person WHERE {
+      ?person <ex:name> ?name.
+      ?person <ex:knows> ?other.
+    }`, { sources: [ source ]});
+        const bindings = await arrayifyStream(await result.execute());
+        expect(bindings).toEqualBindingsArray([ BF.fromRecord({ person: DF.namedNode('ex:a') }) ]);
+        // The name and the other person are not used elsewhere, unlike the person
+        expect(options).toEqual(expect.arrayContaining([
+          { unusedVariables: [ DF.variable('name') ]},
+          { unusedVariables: [ DF.variable('other') ]},
+        ]));
+      });
+    });
+
     describe('two-pattern query on a raw RDF document', () => {
       it('with results', async() => {
         const result = <QueryBindings> await engine.query(`SELECT ?name WHERE {
@@ -2828,6 +2860,18 @@ WHERE { }
         expect(bindings[0].get('a')).toEqualRdfTerm(DF.namedNode('ex:s1'));
         expect(bindings[0].get('o')).toEqualRdfTerm(DF.namedNode('ex:o1'));
       });
+    });
+
+    it('should end a UNION over a hash join without results', async() => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:n3'), DF.namedNode('ex:q'), DF.namedNode('ex:n0')));
+      store.addQuad(DF.quad(DF.namedNode('ex:n1'), DF.namedNode('ex:p'), DF.namedNode('ex:n0')));
+      store.addQuad(DF.quad(DF.namedNode('ex:n2'), DF.namedNode('ex:p'), DF.namedNode('ex:n0')));
+
+      const bindingsStream = await engine.queryBindings(`SELECT * {
+        { ?d <ex:q> ?b } UNION { ?c <ex:p> ?c . ?d <ex:p> ?c }
+      }`, { sources: [ store ]});
+      await expect(bindingsStream.toArray()).resolves.toHaveLength(1);
     });
 
     describe('count distinct with UNION and partially unbound variables', () => {
@@ -4729,6 +4773,29 @@ CONSTRUCT {
       ]);
 
       expect(matchDistinctTermsSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [ 'a repeated variable', '?s ?p ?s', [ 'ex:a' ]],
+      [ 'a graph variable', 'GRAPH ?g { ?s ?p ?o }', [ 'ex:c' ]],
+      [ 'a triple term with variables', '?s ?p <<( ?a ?b ?c )>>', [ 'ex:b' ]],
+    ])('should not ignore %s in SELECT DISTINCT over a single triple pattern', async(_, pattern, expected) => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:a')));
+      store.addQuad(DF.quad(
+        DF.namedNode('ex:b'),
+        DF.namedNode('ex:p'),
+        DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:b')),
+      ));
+      store.addQuad(DF.quad(
+        DF.namedNode('ex:c'),
+        DF.namedNode('ex:p'),
+        DF.namedNode('ex:a'),
+        DF.namedNode('ex:g'),
+      ));
+      const bindings = await (await engine
+        .queryBindings(`SELECT DISTINCT ?s { ${pattern} }`, { sources: [ store ]})).toArray();
+      expect(bindings.map(entry => entry.get('s')!.value)).toEqual(expected);
     });
 
     it('should not optimize SELECT DISTINCT with multiple sources', async() => {

@@ -3,6 +3,17 @@ import type { EventEmitter } from 'node:events';
 import type * as RDF from '@rdfjs/types';
 import type { QuadTermName } from 'rdf-terms';
 
+/**
+ * Options for producing bindings, which sources only receive if they declare the corresponding feature.
+ */
+export interface IRdfJsBindingsOptions {
+  /**
+   * Variables of the pattern of which their values must not be bound.
+   * Only passed if the source declares the `unusedVariables` feature.
+   */
+  unusedVariables?: RDF.Variable[];
+}
+
 export interface IRdfJsSourceExtended extends RDF.Source {
   /**
    * If false, this source certainly contains no blank nodes.
@@ -38,6 +49,11 @@ export interface IRdfJsSourceExtended extends RDF.Source {
      * This is only used if `indexDistinctObjectCounts` is true as well.
      */
     indexDistinctSubjectCounts?: boolean;
+    /**
+     * If this is true, `matchBindings` and `getBindings` accept the `unusedVariables` option,
+     * and do not bind those variables.
+     */
+    unusedVariables?: boolean;
   };
 
   /**
@@ -64,6 +80,7 @@ export interface IRdfJsSourceExtended extends RDF.Source {
    * @param predicate The predicate, which can be a variable.
    * @param object The object, which can be a variable.
    * @param graph The graph, which can be a variable.
+   * @param options Options, if the source declares the features they need.
    */
   matchBindings?: (
     bindingsFactory: RDF.BindingsFactory,
@@ -71,6 +88,7 @@ export interface IRdfJsSourceExtended extends RDF.Source {
     predicate: RDF.Term,
     object: RDF.Term,
     graph: RDF.Term,
+    options?: IRdfJsBindingsOptions,
   ) => EventEmitter;
 
   /**
@@ -86,6 +104,7 @@ export interface IRdfJsSourceExtended extends RDF.Source {
    * @param predicate The predicate, which can be a variable.
    * @param object The object, which can be a variable.
    * @param graph The graph, which can be a variable.
+   * @param options Options, if the source declares the features they need.
    */
   getBindings?: (
     bindingsFactory: RDF.BindingsFactory,
@@ -93,6 +112,7 @@ export interface IRdfJsSourceExtended extends RDF.Source {
     predicate: RDF.Term,
     object: RDF.Term,
     graph: RDF.Term,
+    options?: IRdfJsBindingsOptions,
   ) => RDF.Bindings[];
 
   matchNodes?: (graph: RDF.Term) => EventEmitter;
