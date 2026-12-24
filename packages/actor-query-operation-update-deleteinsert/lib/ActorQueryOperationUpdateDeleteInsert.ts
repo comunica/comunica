@@ -1,4 +1,4 @@
-import { BindingsToQuadsIterator } from '@comunica/actor-query-operation-construct';
+import { QuadTemplateInstantiator } from '@comunica/actor-query-operation-construct';
 import type { MediatorMergeBindingsContext } from '@comunica/bus-merge-bindings-context';
 import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-operation';
 import {
@@ -23,7 +23,7 @@ export class ActorQueryOperationUpdateDeleteInsert extends ActorQueryOperationTy
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
 
   /**
-   * @deprecated Blank nodes are localized with fresh blank nodes by {@link BindingsToQuadsIterator}.
+   * @deprecated Blank nodes are localized with fresh blank nodes by {@link QuadTemplateInstantiator}.
    * TODO(next major): remove.
    */
   protected blankNodeCounter = 0;
@@ -55,10 +55,12 @@ export class ActorQueryOperationUpdateDeleteInsert extends ActorQueryOperationTy
     let quadStreamInsert: AsyncIterator<RDF.Quad> | undefined;
     let quadStreamDelete: AsyncIterator<RDF.Quad> | undefined;
     if (operation.insert) {
-      quadStreamInsert = new BindingsToQuadsIterator(dataFactory, operation.insert, whereBindings.clone());
+      quadStreamInsert = new QuadTemplateInstantiator(dataFactory, operation.insert)
+        .instantiateStream(whereBindings.clone());
     }
     if (operation.delete) {
-      quadStreamDelete = new BindingsToQuadsIterator(dataFactory, operation.delete, whereBindings.clone());
+      quadStreamDelete = new QuadTemplateInstantiator(dataFactory, operation.delete)
+        .instantiateStream(whereBindings.clone());
     }
 
     // Evaluate the required modifications

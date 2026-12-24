@@ -11,7 +11,7 @@ import { Algebra, AlgebraFactory, algebraTransformer, algebraUtils, isKnownOpera
 import { assignOperationSource, doesShapeAcceptOperation, getOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { QuadTermName } from 'rdf-terms';
-import { QUAD_TERM_NAMES } from 'rdf-terms';
+import { getTerms, getTermsNested, getVariables, QUAD_TERM_NAMES, uniqTerms } from 'rdf-terms';
 
 /**
  * A comunica Distinct Terms Optimize Query Operation Actor.
@@ -112,7 +112,8 @@ export class ActorOptimizeQueryOperationDistinctTermsPushdown extends ActorOptim
   }
 
   /**
-   * Map projected variables to quad term positions
+   * Map projected variables to quad term positions.
+   * Returns undefined if the distinct terms of the pattern can not be expressed as a DistinctTerms operator.
    */
   private mapVariablesToTerms(
     variables: RDF.Variable[],
@@ -125,6 +126,16 @@ export class ActorOptimizeQueryOperationDistinctTermsPushdown extends ActorOptim
       { term: pattern.object, position: 'object' },
       { term: pattern.graph, position: 'graph' },
     ];
+
+    // The operator can not express variables that occur multiple times or inside triple terms
+    if (uniqTerms(getVariables(getTerms(pattern))).length < getVariables(getTermsNested(pattern)).length) {
+      return undefined;
+    }
+
+    // The operator can not express that only named graphs must be considered if the graph is not one of its terms
+    if (pattern.graph.termType === 'Variable' && !variables.some(variable => variable.equals(pattern.graph))) {
+      return undefined;
+    }
 
     // Map each projected variable to its position in the pattern
     for (const variable of variables) {
