@@ -4798,6 +4798,32 @@ CONSTRUCT {
       expect(bindings.map(entry => entry.get('s')!.value)).toEqual(expected);
     });
 
+    it.each([
+      [ 'COUNT(?s)', '?s ?p ?o', '4' ],
+      [ 'COUNT(?o2)', '?s ?p ?o OPTIONAL { ?o <ex:p> ?o2 }', '1' ],
+      [ 'COUNT(DISTINCT ?s)', '?s ?p ?o', '3' ],
+      [ 'COUNT(DISTINCT ?s)', '?s <ex:p> ?o', '2' ],
+      [ 'COUNT(DISTINCT ?s)', '?s ?p ?s', '1' ],
+      [ 'COUNT(DISTINCT ?s)', 'GRAPH ?g { ?s ?p ?o }', '1' ],
+      [ 'COUNT(DISTINCT ?g)', 'GRAPH ?g { ?s ?p ?o }', '1' ],
+      [ 'COUNT(DISTINCT ?x)', '?s ?p ?o', '0' ],
+    ])('should evaluate %s over { %s }', async(count, pattern, expected) => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:b')));
+      store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:c')));
+      store.addQuad(DF.quad(DF.namedNode('ex:b'), DF.namedNode('ex:p'), DF.namedNode('ex:c')));
+      store.addQuad(DF.quad(DF.namedNode('ex:d'), DF.namedNode('ex:q'), DF.namedNode('ex:d')));
+      store.addQuad(DF.quad(
+        DF.namedNode('ex:e'),
+        DF.namedNode('ex:p'),
+        DF.namedNode('ex:c'),
+        DF.namedNode('ex:g'),
+      ));
+      const bindings = await (await engine
+        .queryBindings(`SELECT (${count} AS ?count) { ${pattern} }`, { sources: [ store ]})).toArray();
+      expect(bindings.map(entry => entry.get('count')!.value)).toEqual([ expected ]);
+    });
+
     it('should not optimize SELECT DISTINCT with multiple sources', async() => {
       const store1 = RdfStore.createDefault();
       store1.addQuad(DF.quad(DF.namedNode('ex:s1'), DF.namedNode('ex:p1'), DF.namedNode('ex:o1')));
