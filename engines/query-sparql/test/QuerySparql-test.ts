@@ -2830,6 +2830,18 @@ WHERE { }
       });
     });
 
+    it('should end a UNION over a hash join without results', async() => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:n3'), DF.namedNode('ex:q'), DF.namedNode('ex:n0')));
+      store.addQuad(DF.quad(DF.namedNode('ex:n1'), DF.namedNode('ex:p'), DF.namedNode('ex:n0')));
+      store.addQuad(DF.quad(DF.namedNode('ex:n2'), DF.namedNode('ex:p'), DF.namedNode('ex:n0')));
+
+      const bindingsStream = await engine.queryBindings(`SELECT * {
+        { ?d <ex:q> ?b } UNION { ?c <ex:p> ?c . ?d <ex:p> ?c }
+      }`, { sources: [ store ]});
+      await expect(bindingsStream.toArray()).resolves.toHaveLength(1);
+    });
+
     describe('count distinct with UNION and partially unbound variables', () => {
       it('should correctly count distinct values when a variable is only bound in one UNION branch', async() => {
         // Regression test: COUNT(DISTINCT ?x) should ignore bindings where ?x is unbound
@@ -4729,6 +4741,29 @@ CONSTRUCT {
       ]);
 
       expect(matchDistinctTermsSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [ 'a repeated variable', '?s ?p ?s', [ 'ex:a' ]],
+      [ 'a graph variable', 'GRAPH ?g { ?s ?p ?o }', [ 'ex:c' ]],
+      [ 'a triple term with variables', '?s ?p <<( ?a ?b ?c )>>', [ 'ex:b' ]],
+    ])('should not ignore %s in SELECT DISTINCT over a single triple pattern', async(_, pattern, expected) => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:a')));
+      store.addQuad(DF.quad(
+        DF.namedNode('ex:b'),
+        DF.namedNode('ex:p'),
+        DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:b')),
+      ));
+      store.addQuad(DF.quad(
+        DF.namedNode('ex:c'),
+        DF.namedNode('ex:p'),
+        DF.namedNode('ex:a'),
+        DF.namedNode('ex:g'),
+      ));
+      const bindings = await (await engine
+        .queryBindings(`SELECT DISTINCT ?s { ${pattern} }`, { sources: [ store ]})).toArray();
+      expect(bindings.map(entry => entry.get('s')!.value)).toEqual(expected);
     });
 
     it('should not optimize SELECT DISTINCT with multiple sources', async() => {
