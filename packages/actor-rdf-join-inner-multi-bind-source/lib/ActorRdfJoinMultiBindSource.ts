@@ -29,7 +29,7 @@ import {
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator, TransformIterator, UnionIterator } from 'asynciterator';
-import { termToString } from 'rdf-string';
+import { termsToUniqueKey } from 'rdf-string';
 
 /**
  * A comunica Inner Multi Bind Source RDF Join Actor.
@@ -136,15 +136,15 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
         .map(({ variable }) => variable)
         .filter(variable => variables.has(variable.value));
       const keys = bindingsWithoutBlankNodes.map(binding => ActorRdfJoinMultiBindSource.getKey(binding, keyVariables));
-      if (keys.every(Boolean)) {
+      if (keys.every(key => key !== undefined)) {
         const bindingsByKey = new Map<string, RDF.Bindings[]>();
         const keyBindings: RDF.Bindings[] = [];
         for (const [ index, binding ] of bindingsWithoutBlankNodes.entries()) {
-          const bindingsOfKey = bindingsByKey.get(keys[index]!);
+          const bindingsOfKey = bindingsByKey.get(keys[index]);
           if (bindingsOfKey) {
             bindingsOfKey.push(binding);
           } else {
-            bindingsByKey.set(keys[index]!, [ binding ]);
+            bindingsByKey.set(keys[index], [ binding ]);
             keyBindings.push(binding
               .filter((_, variable) => keyVariables.some(keyVariable => keyVariable.equals(variable))));
           }
@@ -199,7 +199,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
   public static getKey(binding: RDF.Bindings, keyVariables: RDF.Variable[]): string | undefined {
     const terms = keyVariables.map(variable => binding.get(variable));
     if (terms.every(Boolean)) {
-      return JSON.stringify(terms.map(term => termToString(term)));
+      return termsToUniqueKey(terms);
     }
   }
 

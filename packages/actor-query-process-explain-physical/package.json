@@ -48,6 +48,6 @@
     "@comunica/utils-algebra": "^5.6.1",
     "@comunica/utils-iterator": "^5.6.1",
     "@rdfjs/types": "*",
-    "rdf-string": "^2.0.1"
+    "rdf-string": "^2.1.0"
   }
 }
