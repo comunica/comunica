@@ -1,6 +1,7 @@
 import type { MediatorExpressionEvaluatorFactory } from '@comunica/bus-expression-evaluator-factory';
 import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-operation';
 import { ActorQueryOperationTypedMediated } from '@comunica/bus-query-operation';
+import type { MediatorRdfJoin } from '@comunica/bus-rdf-join';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
 import type {
@@ -15,22 +16,19 @@ import { bindingsToString } from '@comunica/utils-bindings-factory';
 import { isExpressionError } from '@comunica/utils-expression-evaluator';
 import { setCardinalityType } from '@comunica/utils-metadata';
 import { getExpressionBoundVariables, getSafeBindings, validateQueryOutput } from '@comunica/utils-query-operation';
-import { ExistenceIndex } from './ExistenceIndex';
+import { getSharedVariables, joinExistence } from './joinExistence';
 
 /**
  * A comunica Filter Sparqlee Query Operation Actor.
  */
 export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<Algebra.Filter> {
-  /**
-   * The number of bindings for which EXISTS expressions are evaluated before considering to index their pattern.
-   */
-  public static readonly INDEX_EXISTENCE_AFTER = 100;
-
   private readonly mediatorExpressionEvaluatorFactory: MediatorExpressionEvaluatorFactory;
+  private readonly mediatorJoin: MediatorRdfJoin | undefined;
 
   public constructor(args: IActorQueryOperationFilterSparqleeArgs) {
     super(args, Algebra.Types.FILTER);
     this.mediatorExpressionEvaluatorFactory = args.mediatorExpressionEvaluatorFactory;
+    this.mediatorJoin = args.mediatorJoin;
   }
 
   public async testOperation(): Promise<TestResult<IActorTest>> {
@@ -42,6 +40,21 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
     const outputRaw = await this.mediatorQueryOperation.mediate({ operation: operation.input, context });
     const output = getSafeBindings(outputRaw);
     validateQueryOutput(output, 'bindings');
+
+    const existenceVariables = await getSharedVariables(operation.expression, output, context);
+    if (this.mediatorJoin && existenceVariables && existenceVariables.length > 0) {
+      const joined = await joinExistence(
+        operation,
+        output,
+        existenceVariables,
+        this.mediatorQueryOperation,
+        this.mediatorJoin,
+        context,
+      );
+      if (joined) {
+        return joined;
+      }
+    }
 
     const evaluator = await this.mediatorExpressionEvaluatorFactory
       .mediate({ algExpr: operation.expression, context });
@@ -91,16 +104,15 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
       return { type: 'bindings', bindingsStream, metadata };
     }
 
-    let evaluations = 0;
-    let existenceIndex: ExistenceIndex | undefined;
+    // Without shared variables, EXISTS has the same result for all bindings
+    let existence: Promise<boolean> | undefined;
+    const evaluate = existenceVariables?.length === 0 ?
+        (item: Bindings) => existence ??= evaluator.evaluateAsEBV(item) :
+        (item: Bindings) => evaluator.evaluateAsEBV(item);
+
     const transform = async(item: Bindings, next: any, push: (bindings: Bindings) => void): Promise<void> => {
       try {
-        // Creating an index delays the next results, so it is only worth it if many bindings are consumed
-        if (++evaluations === ActorQueryOperationFilter.INDEX_EXISTENCE_AFTER) {
-          existenceIndex = await ExistenceIndex
-            .create(operation.expression, output, this.mediatorQueryOperation, context);
-        }
-        const result = existenceIndex ? existenceIndex.evaluate(item) : await evaluator.evaluateAsEBV(item);
+        const result = await evaluate(item);
         if (result) {
           push(item);
         }
@@ -122,4 +134,9 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
 
 export interface IActorQueryOperationFilterSparqleeArgs extends IActorQueryOperationTypedMediatedArgs {
   mediatorExpressionEvaluatorFactory: MediatorExpressionEvaluatorFactory;
+  // TODO: in next major, make mandatory.
+  /**
+   * A mediator for joining with the patterns of EXISTS expressions.
+   */
+  mediatorJoin?: MediatorRdfJoin;
 }
