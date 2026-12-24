@@ -34,7 +34,7 @@ export class GroupsState {
   public static readonly MAX_PENDING_PUTS = 256;
 
   private readonly groups: Map<BindingsHash, IGroup> = new Map();
-  private aggregatorOutputs: Record<string, IActorBindingsAggregatorFactoryOutput> | undefined;
+  private aggregatorCreators: Record<string, () => IBindingsAggregator> | undefined;
   private pendingPuts: Promise<void>[] = [];
   private resultHasBeenCalled = false;
 
@@ -89,29 +89,29 @@ export class GroupsState {
    * Create aggregators for a new group with the functions that were obtained for an earlier group.
    */
   private createAggregators(): Record<string, IBindingsAggregator> | undefined {
-    if (!this.aggregatorOutputs) {
+    if (!this.aggregatorCreators) {
       return;
     }
     const aggregators: Record<string, IBindingsAggregator> = {};
-    for (const variable in this.aggregatorOutputs) {
-      const aggregator = this.aggregatorOutputs[variable].createAggregator?.();
-      // TODO: in next major, remove this, as aggregators can then always be created
-      if (!aggregator) {
-        return;
-      }
-      aggregators[variable] = aggregator;
+    for (const variable in this.aggregatorCreators) {
+      aggregators[variable] = this.aggregatorCreators[variable]();
     }
     return aggregators;
   }
 
   private async mediateAggregators(): Promise<Record<string, IBindingsAggregator>> {
-    this.aggregatorOutputs = Object.fromEntries(await Promise.all(this.pattern.aggregates.map(
+    const outputs = Object.fromEntries(await Promise.all(this.pattern.aggregates.map(
       async(aggregate): Promise<[string, IActorBindingsAggregatorFactoryOutput]> => [
         aggregate.variable.value,
         await this.mediatorBindingsAggregatorFactory.mediate({ expr: aggregate, context: this.context }),
       ],
     )));
-    return this.aggregatorOutputs;
+    // TODO: in next major, remove this check, as aggregators can then always be created
+    if (Object.values(outputs).every(output => output.createAggregator)) {
+      this.aggregatorCreators = Object.fromEntries(Object.entries(outputs)
+        .map(([ variable, output ]) => [ variable, output.createAggregator! ]));
+    }
+    return outputs;
   }
 
   private putBindings(group: IGroup, bindings: Bindings): Promise<void> | undefined {
