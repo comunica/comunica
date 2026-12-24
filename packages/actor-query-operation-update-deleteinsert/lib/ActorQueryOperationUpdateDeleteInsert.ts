@@ -10,6 +10,7 @@ import type { IActorTest, TestResult } from '@comunica/core';
 import type { IQueryOperationResult, BindingsStream, IActionContext, ComunicaDataFactory } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { bufferAll } from '@comunica/utils-iterator';
 import { getSafeBindings, testReadOnly } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
@@ -45,10 +46,10 @@ export class ActorQueryOperationUpdateDeleteInsert extends ActorQueryOperationTy
   Promise<IQueryOperationResult> {
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
     const bindingsFactory = await BindingsFactory.create(this.mediatorMergeBindingsContext, context, dataFactory);
-    // Evaluate the where clause
+    // Evaluate the WHERE clause before the destination changes, as SPARQL 1.1 Update prescribes
     const whereBindings: BindingsStream = operation.where ?
-      getSafeBindings(await this.mediatorQueryOperation
-        .mediate({ operation: operation.where, context })).bindingsStream :
+      bufferAll(getSafeBindings(await this.mediatorQueryOperation
+        .mediate({ operation: operation.where, context })).bindingsStream) :
       new ArrayIterator<RDF.Bindings>([ bindingsFactory.bindings() ], { autoStart: false });
 
     // Construct triples using the result based on the pattern.

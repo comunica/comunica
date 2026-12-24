@@ -1227,6 +1227,43 @@ SELECT ?person ?label WHERE {
       });
     });
 
+    it('should not share values or errors between the aggregates of different groups', async() => {
+      const integer = (value: string) => DF.literal(value, DF.namedNode('http://www.w3.org/2001/XMLSchema#integer'));
+      const decimal = (value: string) => DF.literal(value, DF.namedNode('http://www.w3.org/2001/XMLSchema#decimal'));
+      const names = [ 'group', 'count', 'countAll', 'sum', 'avg', 'min', 'max', 'sample', 'concat' ];
+      const expected = (...values: (RDF.Term | undefined)[]) => BF.bindings(values
+        .flatMap((value, i): [RDF.Variable, RDF.Term][] => value ? [[ DF.variable(names[i]), value ]] : []));
+      await expect((await engine.queryBindings(`
+        SELECT ?group (COUNT(DISTINCT ?v) AS ?count) (COUNT(DISTINCT *) AS ?countAll) (SUM(DISTINCT ?v) AS ?sum)
+          (AVG(DISTINCT ?v) AS ?avg) (MIN(DISTINCT ?v) AS ?min) (MAX(DISTINCT ?v) AS ?max)
+          (SAMPLE(DISTINCT ?v) AS ?sample) (GROUP_CONCAT(DISTINCT ?v) AS ?concat) {
+          VALUES (?group ?v) { ("error" <ex:a>) ("first" 1) ("first" 2) ("second" 1) ("second" 1) ("second" 2) }
+        } GROUP BY ?group`, { sources: [ new Store() ]})).toArray()).resolves.toEqualBindingsArray([
+        expected(
+          DF.literal('error'),
+          integer('1'),
+          integer('1'),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          DF.namedNode('ex:a'),
+          DF.literal('ex:a'),
+        ),
+        ...[ 'first', 'second' ].map(group => expected(
+          DF.literal(group),
+          integer('2'),
+          integer('2'),
+          integer('3'),
+          decimal('1.5'),
+          integer('1'),
+          integer('2'),
+          integer('1'),
+          DF.literal('1 2'),
+        )),
+      ]);
+    });
+
     describe('join with an aggregate subquery', () => {
       it('should keep the single result of an aggregate without GROUP BY over an empty pattern', async() => {
         const store = new Store([
@@ -2023,6 +2060,19 @@ SELECT ?person ?name ?book ?title {
     });
 
     describe('property paths', () => {
+      it('should join a negated property set with a variable named like an internal one', async() => {
+        const store = new Store([
+          DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o')),
+          DF.quad(DF.namedNode('ex:o'), DF.namedNode('ex:q'), DF.namedNode('ex:z')),
+        ]);
+        await expect(engine.queryBindings(`SELECT ?b { ?x !<ex:q> ?y . ?y <ex:q>* ?b }`, {
+          sources: [ store ],
+        })).resolves.toEqualBindingsStream([
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:o') ]]),
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:z') ]]),
+        ]);
+      });
+
       it.each([
         [ '?x ex:a? ?y . ?x ex:b ?z', 12 ],
         [ '?x (^ex:a)+ ?y . ?y ex:b ?z', 12 ],
@@ -2860,6 +2910,42 @@ WHERE { }
         expect(bindings[0].get('a')).toEqualRdfTerm(DF.namedNode('ex:s1'));
         expect(bindings[0].get('o')).toEqualRdfTerm(DF.namedNode('ex:o1'));
       });
+    });
+
+    it.each([
+      [ 'EXISTS', [ 'ex:s0', 'ex:s150' ]],
+      [ 'NOT EXISTS', [ 'ex:s1', 'ex:s2', 'ex:s299' ]],
+    ])('should evaluate %s over many bindings', async(operator, expected) => {
+      const store = RdfStore.createDefault();
+      for (let i = 0; i < 300; i++) {
+        store.addQuad(DF.quad(DF.namedNode(`ex:s${i}`), DF.namedNode('ex:p'), DF.literal(`${i}`)));
+        if (i % 150 === 0) {
+          store.addQuad(DF.quad(DF.namedNode(`ex:s${i}`), DF.namedNode('ex:q'), DF.namedNode('ex:o')));
+          store.addQuad(DF.quad(DF.namedNode('ex:o'), DF.namedNode('ex:r'), DF.literal(`${i}`)));
+        }
+      }
+      const bindings = await (await engine.queryBindings(`SELECT ?s {
+        ?s <ex:p> ?o FILTER ${operator} { ?s <ex:q> ?x . ?x <ex:r> ?y }
+      }`, { sources: [ store ]})).toArray();
+      const subjects = bindings.map(entry => entry.get('s')!.value);
+      expect(subjects).toHaveLength(operator === 'EXISTS' ? 2 : 298);
+      expect(subjects).toEqual(expect.arrayContaining(expected));
+    });
+
+    it.each([
+      [ 'EXISTS', '<ex:q>', 2 ],
+      [ 'EXISTS', '<ex:r>', 0 ],
+      [ 'NOT EXISTS', '<ex:q>', 0 ],
+      [ 'NOT EXISTS', '<ex:r>', 2 ],
+    ])('should evaluate %s without correlated variables over %s', async(operator, predicate, count) => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:s1'), DF.namedNode('ex:p'), DF.namedNode('ex:o')));
+      store.addQuad(DF.quad(DF.namedNode('ex:s2'), DF.namedNode('ex:p'), DF.namedNode('ex:o')));
+      store.addQuad(DF.quad(DF.namedNode('ex:s3'), DF.namedNode('ex:q'), DF.namedNode('ex:o')));
+      await expect((await engine.queryBindings(
+        `SELECT ?s { ?s <ex:p> ?o FILTER ${operator} { ?x ${predicate} ?y } }`,
+        { sources: [ store ]},
+      )).toArray()).resolves.toHaveLength(count);
     });
 
     it('should end a UNION over a hash join without results', async() => {
@@ -4059,6 +4145,23 @@ CONSTRUCT {
           store.countQuads(DF.namedNode('ex:o'), DF.namedNode('ex:a'), DF.namedNode('ex:thing'), DF.defaultGraph()),
         )
           .toBe(1);
+      });
+
+      it('with insert where that matches the triples it inserts on a single source', async() => {
+        // A store with live indexes, of which a lookup sees triples that are inserted while it runs
+        const store = RdfStore.createDefault();
+        for (let i = 0; i < 200; i++) {
+          store.addQuad(DF.quad(DF.namedNode(`ex:s${i}`), DF.namedNode('ex:p'), DF.namedNode(`ex:o${i}`)));
+        }
+
+        // The WHERE clause is evaluated before the insertion, so it does not match the inserted triples again
+        const result = <RDF.QueryVoid> await engine.query(`INSERT { ?o <ex:p> ?next }
+          WHERE { ?s <ex:p> ?o BIND(IRI(CONCAT(STR(?o), "x")) AS ?next) }`, {
+          sources: [ store ],
+        });
+        await result.execute();
+
+        expect(store.size).toBe(400);
       });
 
       it('with insert where on two sources', async() => {

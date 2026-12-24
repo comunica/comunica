@@ -417,8 +417,14 @@ describe('getBoundVariableNames', () => {
       .toEqual(new Set([ 'a', 'b' ]));
   });
 
-  it('should be empty for other operations', () => {
+  it('should handle a union with the variables of all its inputs', () => {
     expect(getBoundVariableNames(AF.createUnion([ patternA, patternB ])))
+      .toEqual(new Set([ 'b' ]));
+    expect(getBoundVariableNames(AF.createUnion([]))).toEqual(new Set());
+  });
+
+  it('should be empty for other operations', () => {
+    expect(getBoundVariableNames(AF.createValues([ DF.variable('a') ], [])))
       .toEqual(new Set());
   });
 });
