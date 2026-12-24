@@ -202,6 +202,41 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
         ]));
       });
 
+      it('for an operation with nested conjunctive filters', async() => {
+        const operationIn = AF.createFilter(
+          AF.createJoin([
+            AF.createPattern(DF.variable('s1'), DF.namedNode('p'), DF.namedNode('o')),
+            AF.createPattern(DF.variable('s2'), DF.namedNode('p'), DF.namedNode('o')),
+            AF.createPattern(DF.variable('s3'), DF.namedNode('p'), DF.namedNode('o')),
+          ]),
+          AF.createOperatorExpression('&&', [
+            AF.createOperatorExpression('&&', [
+              AF.createTermExpression(DF.variable('s1')),
+              AF.createTermExpression(DF.variable('s2')),
+            ]),
+            AF.createTermExpression(DF.variable('s3')),
+          ]),
+        );
+        const { operation: operationOut } = await actor.run({
+          context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }),
+          operation: operationIn,
+        });
+        expect(operationOut).toEqual(AF.createJoin([
+          AF.createFilter(
+            AF.createPattern(DF.variable('s3'), DF.namedNode('p'), DF.namedNode('o')),
+            AF.createTermExpression(DF.variable('s3')),
+          ),
+          AF.createFilter(
+            AF.createPattern(DF.variable('s2'), DF.namedNode('p'), DF.namedNode('o')),
+            AF.createTermExpression(DF.variable('s2')),
+          ),
+          AF.createFilter(
+            AF.createPattern(DF.variable('s1'), DF.namedNode('p'), DF.namedNode('o')),
+            AF.createTermExpression(DF.variable('s1')),
+          ),
+        ]));
+      });
+
       it('for an operation with conjunctive filter with splitConjunctive false', async() => {
         actor = new ActorOptimizeQueryOperationFilterPushdown({
           name: 'actor',

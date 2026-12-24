@@ -59,8 +59,9 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
           // Split conjunctive filters into separate filters
           if (isKnownSubType(filterOp.expression, Algebra.ExpressionTypes.OPERATOR) &&
             filterOp.expression.operator === '&&') {
-            this.logDebug(action.context, `Split conjunctive filter into ${filterOp.expression.args.length} nested filters`);
-            return filterOp.expression.args
+            const conjuncts = ActorOptimizeQueryOperationFilterPushdown.getConjuncts(filterOp.expression);
+            this.logDebug(action.context, `Split conjunctive filter into ${conjuncts.length} nested filters`);
+            return conjuncts
               .reduce((operation, expression) => algebraFactory.createFilter(operation, expression), filterOp.input);
           }
           return filterOp;
@@ -219,6 +220,17 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       [Algebra.Types.NPS]: { visitor: sourceAdder },
     });
     return [ ...sources ];
+  }
+
+  /**
+   * Get the conjuncts of an expression, flattening nested conjunctions.
+   * @param expression An expression.
+   */
+  public static getConjuncts(expression: Algebra.Expression): Algebra.Expression[] {
+    if (isKnownSubType(expression, Algebra.ExpressionTypes.OPERATOR) && expression.operator === '&&') {
+      return expression.args.flatMap(arg => ActorOptimizeQueryOperationFilterPushdown.getConjuncts(arg));
+    }
+    return [ expression ];
   }
 
   /**
