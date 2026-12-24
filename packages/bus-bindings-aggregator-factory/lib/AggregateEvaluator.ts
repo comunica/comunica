@@ -22,13 +22,6 @@ export abstract class AggregateEvaluator {
   protected readonly superTypeProvider: ISuperTypeProvider;
   protected readonly termTransformer: Eval.TermTransformer;
 
-  /**
-   * Like `putBindings`, but without promises.
-   * This is only present if the expression can be evaluated synchronously.
-   * Classes that override `putBindings` must also override this.
-   */
-  public readonly putBindingsSynchronously?: (bindings: RDF.Bindings) => void;
-
   protected constructor(
     protected readonly evaluator: IExpressionEvaluator,
     protected readonly distinct: boolean,
@@ -39,19 +32,6 @@ export abstract class AggregateEvaluator {
     this.termTransformer = new Eval.TermTransformer(this.superTypeProvider);
 
     this.variableValues = new BigSet();
-
-    const { evaluateSynchronously } = evaluator;
-    if (evaluateSynchronously) {
-      this.putBindingsSynchronously = (bindings) => {
-        if (!this.errorOccurred) {
-          try {
-            this.putEvaluatedTerm(evaluateSynchronously(bindings));
-          } catch (error: unknown) {
-            this.handleEvaluationError(error);
-          }
-        }
-      };
-    }
   }
 
   protected abstract putTerm(term: RDF.Term): void;
@@ -94,6 +74,26 @@ export abstract class AggregateEvaluator {
     } catch (error: unknown) {
       this.handleEvaluationError(error);
     }
+  }
+
+  /**
+   * Like `putBindings`, but without promises.
+   * @param bindings
+   * @returns False if `putBindings` must be called instead, in which case nothing has been put.
+   */
+  public putBindingsSynchronously(bindings: RDF.Bindings): boolean {
+    // Subclasses that only override `putBindings` must still receive all bindings through it
+    if (!this.evaluator.evaluateSynchronously || this.putBindings !== AggregateEvaluator.prototype.putBindings) {
+      return false;
+    }
+    if (!this.errorOccurred) {
+      try {
+        this.putEvaluatedTerm(this.evaluator.evaluateSynchronously(bindings));
+      } catch (error: unknown) {
+        this.handleEvaluationError(error);
+      }
+    }
+    return true;
   }
 
   private putEvaluatedTerm(term: RDF.Term): void {

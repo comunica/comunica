@@ -83,9 +83,7 @@ export class GroupsState {
     // Distinct handling is done in the aggregator.
     for (const variable in group.aggregators) {
       const aggregator = group.aggregators[variable];
-      if (aggregator.putBindingsSynchronously) {
-        aggregator.putBindingsSynchronously(bindings);
-      } else {
+      if (!aggregator.putBindingsSynchronously?.(bindings)) {
         const put = aggregator.putBindings(bindings);
         // Rejections are handled once all pending puts are awaited
         put.catch(() => {});

@@ -20,7 +20,9 @@ export class ExpressionEvaluator implements IExpressionEvaluator {
   ) {
     this.internalEvaluator =
       new InternalEvaluator(context, mediatorFunctionFactory, mediatorQueryOperation, bindingsFactory);
-    if (expr.expressionType === ExpressionType.Term || expr.expressionType === ExpressionType.Variable) {
+    // Subclasses that override `evaluate` must still receive all bindings through it
+    if (this.evaluate === ExpressionEvaluator.prototype.evaluate &&
+      (expr.expressionType === ExpressionType.Term || expr.expressionType === ExpressionType.Variable)) {
       this.evaluateSynchronously = mapping => this.internalEvaluator.evaluateDirectly(this.expr, mapping)!
         .toRDF(this.context.getSafe(KeysInitQuery.dataFactory));
     }

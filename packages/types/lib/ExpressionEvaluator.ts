@@ -147,10 +147,10 @@ export interface IBindingsAggregator {
 
   /**
    * Registers bindings to the aggregator like `putBindings`, but without promises.
-   * This is only present if the aggregator can register bindings synchronously.
    * @param bindings the bindings to put.
+   * @returns False if this is not possible without promises, in which case `putBindings` must be called instead.
    */
-  putBindingsSynchronously?: (bindings: RDF.Bindings) => void;
+  putBindingsSynchronously?: (bindings: RDF.Bindings) => boolean;
 
   /**
    * Request the result term of aggregating the bindings you have put in the aggregator.
