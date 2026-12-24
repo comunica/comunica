@@ -2060,6 +2060,19 @@ SELECT ?person ?name ?book ?title {
     });
 
     describe('property paths', () => {
+      it('should join a negated property set with a variable named like an internal one', async() => {
+        const store = new Store([
+          DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o')),
+          DF.quad(DF.namedNode('ex:o'), DF.namedNode('ex:q'), DF.namedNode('ex:z')),
+        ]);
+        await expect(engine.queryBindings(`SELECT ?b { ?x !<ex:q> ?y . ?y <ex:q>* ?b }`, {
+          sources: [ store ],
+        })).resolves.toEqualBindingsStream([
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:o') ]]),
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:z') ]]),
+        ]);
+      });
+
       it.each([
         [ '?x ex:a? ?y . ?x ex:b ?z', 12 ],
         [ '?x (^ex:a)+ ?y . ?y ex:b ?z', 12 ],
