@@ -665,7 +665,7 @@ jobs:
       matrix:
         # The web benchmark is omitted on pull requests, as its query set varies across runs,
         # which makes its totals incomparable between two runs.
-        benchmark: ${{ github.event_name == 'pull_request' && fromJSON('["watdiv-file", "watdiv-tpf", "bsbm-file", "bsbm-file-10k", "bsbm-tpf", "ldbc-snb-file", "ldbc-snb-bi-file", "sparqloscope-file", "largerdfbench-file"]') || fromJSON('["watdiv-file", "watdiv-tpf", "bsbm-file", "bsbm-file-10k", "bsbm-tpf", "ldbc-snb-file", "ldbc-snb-bi-file", "sparqloscope-file", "largerdfbench-file", "web"]') }}
+        benchmark: ${{ github.event_name == 'pull_request' && fromJSON('["watdiv-file", "watdiv-tpf", "bsbm-file", "bsbm-file-10k", "bsbm-tpf", "ldbc-snb-file", "ldbc-snb-bi-file", "sparqloscope-file", "largerdfbench-file", "fedshop-file"]') || fromJSON('["watdiv-file", "watdiv-tpf", "bsbm-file", "bsbm-file-10k", "bsbm-tpf", "ldbc-snb-file", "ldbc-snb-bi-file", "sparqloscope-file", "largerdfbench-file", "fedshop-file", "web"]') }}
         include:
           - benchmark: largerdfbench-file-ask
             directory: largerdfbench-file
@@ -673,10 +673,19 @@ jobs:
           - benchmark: largerdfbench-file-void
             directory: largerdfbench-file
             combination: 2
+          - benchmark: fedshop-file-ask
+            directory: fedshop-file
+            combination: 1
+            # Excludes q03 and q06, which take 40 s per instance in this mode and would exceed the job timeout
+            filter: '^(?!q0[36]$)'
+          - benchmark: fedshop-file-void
+            directory: fedshop-file
+            combination: 2
     env:
       BENCHMARK_BASE: ${{ github.event_name == 'pull_request' }}
       BENCHMARK_DIRECTORY: ${{ matrix.directory || matrix.benchmark }}
       BENCHMARK_COMBINATION: ${{ matrix.combination || 0 }}
+      BENCHMARK_FILTER: ${{ matrix.filter }}
     steps:
       - name: Ensure line endings are consistent
         run: git config --global core.autocrlf input
@@ -715,7 +724,7 @@ jobs:
       - name: Run benchmarks
         run: cd head/performance/benchmark-$BENCHMARK_DIRECTORY/ && yarn run performance:ci
       - name: Measure ingestion of the base commit
-        if: env.BENCHMARK_BASE == 'true' && contains(matrix.benchmark, '-file') && matrix.benchmark != 'ldbc-snb-bi-file' && env.BENCHMARK_DIRECTORY != 'largerdfbench-file' && hashFiles(format('base/performance/benchmark-{0}/package.json', matrix.benchmark)) != ''
+        if: env.BENCHMARK_BASE == 'true' && contains(matrix.benchmark, '-file') && matrix.benchmark != 'ldbc-snb-bi-file' && env.BENCHMARK_DIRECTORY != 'largerdfbench-file' && env.BENCHMARK_DIRECTORY != 'fedshop-file' && hashFiles(format('base/performance/benchmark-{0}/package.json', matrix.benchmark)) != ''
         working-directory: head
         run: >-
           node --max-old-space-size=8192 packages/utils-monorepo/bin/performance-ingestion.js
@@ -725,8 +734,8 @@ jobs:
           ../base/performance/benchmark-${{ matrix.benchmark }}/combinations/combination_0/output/ingestion.json
       - name: Measure ingestion
         # Excludes ldbc-snb-bi-file, as it shares its dataset with ldbc-snb-file,
-        # and largerdfbench-file, as it has no single dataset
-        if: contains(matrix.benchmark, '-file') && matrix.benchmark != 'ldbc-snb-bi-file' && env.BENCHMARK_DIRECTORY != 'largerdfbench-file'
+        # and largerdfbench-file and fedshop-file, as they have no single dataset
+        if: contains(matrix.benchmark, '-file') && matrix.benchmark != 'ldbc-snb-bi-file' && env.BENCHMARK_DIRECTORY != 'largerdfbench-file' && env.BENCHMARK_DIRECTORY != 'fedshop-file'
         working-directory: head
         run: >-
           node --max-old-space-size=8192 packages/utils-monorepo/bin/performance-ingestion.js
@@ -824,17 +833,29 @@ jobs:
           path: performance/benchmark-largerdfbench-file/combinations/combination_2/output/
       - uses: actions/download-artifact@v8
         with:
+          name: performance-benchmark-fedshop-file
+          path: performance/benchmark-fedshop-file/combinations/combination_0/output/
+      - uses: actions/download-artifact@v8
+        with:
+          name: performance-benchmark-fedshop-file-ask
+          path: performance/benchmark-fedshop-file/combinations/combination_1/output/
+      - uses: actions/download-artifact@v8
+        with:
+          name: performance-benchmark-fedshop-file-void
+          path: performance/benchmark-fedshop-file/combinations/combination_2/output/
+      - uses: actions/download-artifact@v8
+        with:
           name: performance-benchmark-web
           path: performance/benchmark-web/combinations/combination_0/output/
       - name: Process benchmark detailed results
-        run: npx -p @rubensworks/process-sparql-benchmark-results psbr csv ghbench performance/benchmark-watdiv-file/combinations/combination_0/output/ performance/benchmark-watdiv-tpf/combinations/combination_0/output/ performance/benchmark-bsbm-file/combinations/combination_0/output/ performance/benchmark-bsbm-file-10k/combinations/combination_0/output/ performance/benchmark-bsbm-tpf/combinations/combination_0/output/ performance/benchmark-ldbc-snb-file/combinations/combination_0/output/ performance/benchmark-ldbc-snb-bi-file/combinations/combination_0/output/ performance/benchmark-sparqloscope-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_1/output/ performance/benchmark-largerdfbench-file/combinations/combination_2/output/ performance/benchmark-web/combinations/combination_0/output/ --overrideCombinationLabels WatDiv-File,WatDiv-TPF,BSBM-File,BSBM-File-10k,BSBM-TPF,LDBC-SNB-File,LDBC-SNB-BI-File,Sparqloscope-File,LargeRDFBench-File,LargeRDFBench-File-ASK,LargeRDFBench-File-VoID,Web --total false --detailed true --failures --name ghbench-detail.json
+        run: npx -p @rubensworks/process-sparql-benchmark-results psbr csv ghbench performance/benchmark-watdiv-file/combinations/combination_0/output/ performance/benchmark-watdiv-tpf/combinations/combination_0/output/ performance/benchmark-bsbm-file/combinations/combination_0/output/ performance/benchmark-bsbm-file-10k/combinations/combination_0/output/ performance/benchmark-bsbm-tpf/combinations/combination_0/output/ performance/benchmark-ldbc-snb-file/combinations/combination_0/output/ performance/benchmark-ldbc-snb-bi-file/combinations/combination_0/output/ performance/benchmark-sparqloscope-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_1/output/ performance/benchmark-largerdfbench-file/combinations/combination_2/output/ performance/benchmark-fedshop-file/combinations/combination_0/output/ performance/benchmark-fedshop-file/combinations/combination_1/output/ performance/benchmark-fedshop-file/combinations/combination_2/output/ performance/benchmark-web/combinations/combination_0/output/ --overrideCombinationLabels WatDiv-File,WatDiv-TPF,BSBM-File,BSBM-File-10k,BSBM-TPF,LDBC-SNB-File,LDBC-SNB-BI-File,Sparqloscope-File,LargeRDFBench-File,LargeRDFBench-File-ASK,LargeRDFBench-File-VoID,FedShop-File,FedShop-File-ASK,FedShop-File-VoID,Web --total false --detailed true --failures --name ghbench-detail.json
       - name: Process benchmark total results
-        run: npx -p @rubensworks/process-sparql-benchmark-results psbr csv ghbench performance/benchmark-watdiv-file/combinations/combination_0/output/ performance/benchmark-watdiv-tpf/combinations/combination_0/output/ performance/benchmark-bsbm-file/combinations/combination_0/output/ performance/benchmark-bsbm-file-10k/combinations/combination_0/output/ performance/benchmark-bsbm-tpf/combinations/combination_0/output/ performance/benchmark-ldbc-snb-file/combinations/combination_0/output/ performance/benchmark-ldbc-snb-bi-file/combinations/combination_0/output/ performance/benchmark-sparqloscope-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_1/output/ performance/benchmark-largerdfbench-file/combinations/combination_2/output/ performance/benchmark-web/combinations/combination_0/output/ --overrideCombinationLabels WatDiv-File,WatDiv-TPF,BSBM-File,BSBM-File-10k,BSBM-TPF,LDBC-SNB-File,LDBC-SNB-BI-File,Sparqloscope-File,LargeRDFBench-File,LargeRDFBench-File-ASK,LargeRDFBench-File-VoID,Web --total true --detailed false --name ghbench-total.json
+        run: npx -p @rubensworks/process-sparql-benchmark-results psbr csv ghbench performance/benchmark-watdiv-file/combinations/combination_0/output/ performance/benchmark-watdiv-tpf/combinations/combination_0/output/ performance/benchmark-bsbm-file/combinations/combination_0/output/ performance/benchmark-bsbm-file-10k/combinations/combination_0/output/ performance/benchmark-bsbm-tpf/combinations/combination_0/output/ performance/benchmark-ldbc-snb-file/combinations/combination_0/output/ performance/benchmark-ldbc-snb-bi-file/combinations/combination_0/output/ performance/benchmark-sparqloscope-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_1/output/ performance/benchmark-largerdfbench-file/combinations/combination_2/output/ performance/benchmark-fedshop-file/combinations/combination_0/output/ performance/benchmark-fedshop-file/combinations/combination_1/output/ performance/benchmark-fedshop-file/combinations/combination_2/output/ performance/benchmark-web/combinations/combination_0/output/ --overrideCombinationLabels WatDiv-File,WatDiv-TPF,BSBM-File,BSBM-File-10k,BSBM-TPF,LDBC-SNB-File,LDBC-SNB-BI-File,Sparqloscope-File,LargeRDFBench-File,LargeRDFBench-File-ASK,LargeRDFBench-File-VoID,FedShop-File,FedShop-File-ASK,FedShop-File-VoID,Web --total true --detailed false --name ghbench-total.json
       - name: Process benchmark ingestion results
         run: jq -s 'add' performance/*/combinations/combination_0/output/ingestion.json > ghbench-ingestion.json
       - name: Process benchmark HTTP request results
         run: |
-          npx ts-node --transpile-only -O '{"rootDir":"."}' packages/utils-monorepo/bin/performance-requests.ts ghbench-requests.json WatDiv-File,WatDiv-TPF,BSBM-File,BSBM-File-10k,BSBM-TPF,LDBC-SNB-File,LDBC-SNB-BI-File,Sparqloscope-File,LargeRDFBench-File,LargeRDFBench-File-ASK,LargeRDFBench-File-VoID performance/benchmark-watdiv-file/combinations/combination_0/output/ performance/benchmark-watdiv-tpf/combinations/combination_0/output/ performance/benchmark-bsbm-file/combinations/combination_0/output/ performance/benchmark-bsbm-file-10k/combinations/combination_0/output/ performance/benchmark-bsbm-tpf/combinations/combination_0/output/ performance/benchmark-ldbc-snb-file/combinations/combination_0/output/ performance/benchmark-ldbc-snb-bi-file/combinations/combination_0/output/ performance/benchmark-sparqloscope-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_1/output/ performance/benchmark-largerdfbench-file/combinations/combination_2/output/
+          npx ts-node --transpile-only -O '{"rootDir":"."}' packages/utils-monorepo/bin/performance-requests.ts ghbench-requests.json WatDiv-File,WatDiv-TPF,BSBM-File,BSBM-File-10k,BSBM-TPF,LDBC-SNB-File,LDBC-SNB-BI-File,Sparqloscope-File,LargeRDFBench-File,LargeRDFBench-File-ASK,LargeRDFBench-File-VoID,FedShop-File,FedShop-File-ASK,FedShop-File-VoID performance/benchmark-watdiv-file/combinations/combination_0/output/ performance/benchmark-watdiv-tpf/combinations/combination_0/output/ performance/benchmark-bsbm-file/combinations/combination_0/output/ performance/benchmark-bsbm-file-10k/combinations/combination_0/output/ performance/benchmark-bsbm-tpf/combinations/combination_0/output/ performance/benchmark-ldbc-snb-file/combinations/combination_0/output/ performance/benchmark-ldbc-snb-bi-file/combinations/combination_0/output/ performance/benchmark-sparqloscope-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_1/output/ performance/benchmark-largerdfbench-file/combinations/combination_2/output/ performance/benchmark-fedshop-file/combinations/combination_0/output/ performance/benchmark-fedshop-file/combinations/combination_1/output/ performance/benchmark-fedshop-file/combinations/combination_2/output/
           jq 'map(select(.name | contains(" - ") | not))' ghbench-requests.json > ghbench-requests-total.json
           jq 'map(select((.name | contains(" - ")) and .value != null))' ghbench-requests.json > ghbench-requests-detail.json
       - name: Determine benchmark detailed results target directory name
@@ -1008,6 +1029,18 @@ jobs:
           path: performance/benchmark-largerdfbench-file/combinations/combination_2/output/
       - uses: actions/download-artifact@v8
         with:
+          name: performance-benchmark-fedshop-file
+          path: performance/benchmark-fedshop-file/combinations/combination_0/output/
+      - uses: actions/download-artifact@v8
+        with:
+          name: performance-benchmark-fedshop-file-ask
+          path: performance/benchmark-fedshop-file/combinations/combination_1/output/
+      - uses: actions/download-artifact@v8
+        with:
+          name: performance-benchmark-fedshop-file-void
+          path: performance/benchmark-fedshop-file/combinations/combination_2/output/
+      - uses: actions/download-artifact@v8
+        with:
           name: performance-benchmark-base-watdiv-file
           path: base/performance/benchmark-watdiv-file/combinations/combination_0/output/
       - uses: actions/download-artifact@v8
@@ -1062,8 +1095,26 @@ jobs:
         with:
           name: performance-benchmark-base-largerdfbench-file-void
           path: base/performance/benchmark-largerdfbench-file/combinations/combination_2/output/
+      - uses: actions/download-artifact@v8
+        # Missing when the benchmark is new in the pull request
+        continue-on-error: true
+        with:
+          name: performance-benchmark-base-fedshop-file
+          path: base/performance/benchmark-fedshop-file/combinations/combination_0/output/
+      - uses: actions/download-artifact@v8
+        # Missing when the benchmark is new in the pull request
+        continue-on-error: true
+        with:
+          name: performance-benchmark-base-fedshop-file-ask
+          path: base/performance/benchmark-fedshop-file/combinations/combination_1/output/
+      - uses: actions/download-artifact@v8
+        # Missing when the benchmark is new in the pull request
+        continue-on-error: true
+        with:
+          name: performance-benchmark-base-fedshop-file-void
+          path: base/performance/benchmark-fedshop-file/combinations/combination_2/output/
       - name: Process benchmark detailed results
-        run: npx -p @rubensworks/process-sparql-benchmark-results psbr csv ghbench performance/benchmark-watdiv-file/combinations/combination_0/output/ performance/benchmark-watdiv-tpf/combinations/combination_0/output/ performance/benchmark-bsbm-file/combinations/combination_0/output/ performance/benchmark-bsbm-file-10k/combinations/combination_0/output/ performance/benchmark-bsbm-tpf/combinations/combination_0/output/ performance/benchmark-ldbc-snb-file/combinations/combination_0/output/ performance/benchmark-ldbc-snb-bi-file/combinations/combination_0/output/ performance/benchmark-sparqloscope-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_1/output/ performance/benchmark-largerdfbench-file/combinations/combination_2/output/ --overrideCombinationLabels WatDiv-File,WatDiv-TPF,BSBM-File,BSBM-File-10k,BSBM-TPF,LDBC-SNB-File,LDBC-SNB-BI-File,Sparqloscope-File,LargeRDFBench-File,LargeRDFBench-File-ASK,LargeRDFBench-File-VoID --total false --detailed true --failures --name ghbench-detail.json
+        run: npx -p @rubensworks/process-sparql-benchmark-results psbr csv ghbench performance/benchmark-watdiv-file/combinations/combination_0/output/ performance/benchmark-watdiv-tpf/combinations/combination_0/output/ performance/benchmark-bsbm-file/combinations/combination_0/output/ performance/benchmark-bsbm-file-10k/combinations/combination_0/output/ performance/benchmark-bsbm-tpf/combinations/combination_0/output/ performance/benchmark-ldbc-snb-file/combinations/combination_0/output/ performance/benchmark-ldbc-snb-bi-file/combinations/combination_0/output/ performance/benchmark-sparqloscope-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_1/output/ performance/benchmark-largerdfbench-file/combinations/combination_2/output/ performance/benchmark-fedshop-file/combinations/combination_0/output/ performance/benchmark-fedshop-file/combinations/combination_1/output/ performance/benchmark-fedshop-file/combinations/combination_2/output/ --overrideCombinationLabels WatDiv-File,WatDiv-TPF,BSBM-File,BSBM-File-10k,BSBM-TPF,LDBC-SNB-File,LDBC-SNB-BI-File,Sparqloscope-File,LargeRDFBench-File,LargeRDFBench-File-ASK,LargeRDFBench-File-VoID,FedShop-File,FedShop-File-ASK,FedShop-File-VoID --total false --detailed true --failures --name ghbench-detail.json
       - name: Determine base commit benchmark results
         # Benchmarks that are new in the pull request have no base results
         run: |
@@ -1093,6 +1144,18 @@ jobs:
             dirs="$dirs base/performance/benchmark-largerdfbench-file/combinations/combination_2/output/"
             labels="$labels,LargeRDFBench-File-VoID"
           fi
+          if [ -f base/performance/benchmark-fedshop-file/combinations/combination_0/output/query-times.csv ]; then
+            dirs="$dirs base/performance/benchmark-fedshop-file/combinations/combination_0/output/"
+            labels="$labels,FedShop-File"
+          fi
+          if [ -f base/performance/benchmark-fedshop-file/combinations/combination_1/output/query-times.csv ]; then
+            dirs="$dirs base/performance/benchmark-fedshop-file/combinations/combination_1/output/"
+            labels="$labels,FedShop-File-ASK"
+          fi
+          if [ -f base/performance/benchmark-fedshop-file/combinations/combination_2/output/query-times.csv ]; then
+            dirs="$dirs base/performance/benchmark-fedshop-file/combinations/combination_2/output/"
+            labels="$labels,FedShop-File-VoID"
+          fi
           echo "BASE_BENCHMARK_DIRS=$dirs" >> $GITHUB_ENV
           echo "BASE_BENCHMARK_LABELS=$labels" >> $GITHUB_ENV
       - name: Process base commit benchmark detailed results
@@ -1108,7 +1171,7 @@ jobs:
         run: |
           set -eu
           requests() { npx ts-node --transpile-only -O '{"rootDir":"."}' packages/utils-monorepo/bin/performance-requests.ts "$@"; }
-          requests ghbench-requests.json WatDiv-File,WatDiv-TPF,BSBM-File,BSBM-File-10k,BSBM-TPF,LDBC-SNB-File,LDBC-SNB-BI-File,Sparqloscope-File,LargeRDFBench-File,LargeRDFBench-File-ASK,LargeRDFBench-File-VoID performance/benchmark-watdiv-file/combinations/combination_0/output/ performance/benchmark-watdiv-tpf/combinations/combination_0/output/ performance/benchmark-bsbm-file/combinations/combination_0/output/ performance/benchmark-bsbm-file-10k/combinations/combination_0/output/ performance/benchmark-bsbm-tpf/combinations/combination_0/output/ performance/benchmark-ldbc-snb-file/combinations/combination_0/output/ performance/benchmark-ldbc-snb-bi-file/combinations/combination_0/output/ performance/benchmark-sparqloscope-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_1/output/ performance/benchmark-largerdfbench-file/combinations/combination_2/output/
+          requests ghbench-requests.json WatDiv-File,WatDiv-TPF,BSBM-File,BSBM-File-10k,BSBM-TPF,LDBC-SNB-File,LDBC-SNB-BI-File,Sparqloscope-File,LargeRDFBench-File,LargeRDFBench-File-ASK,LargeRDFBench-File-VoID,FedShop-File,FedShop-File-ASK,FedShop-File-VoID performance/benchmark-watdiv-file/combinations/combination_0/output/ performance/benchmark-watdiv-tpf/combinations/combination_0/output/ performance/benchmark-bsbm-file/combinations/combination_0/output/ performance/benchmark-bsbm-file-10k/combinations/combination_0/output/ performance/benchmark-bsbm-tpf/combinations/combination_0/output/ performance/benchmark-ldbc-snb-file/combinations/combination_0/output/ performance/benchmark-ldbc-snb-bi-file/combinations/combination_0/output/ performance/benchmark-sparqloscope-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_0/output/ performance/benchmark-largerdfbench-file/combinations/combination_1/output/ performance/benchmark-largerdfbench-file/combinations/combination_2/output/ performance/benchmark-fedshop-file/combinations/combination_0/output/ performance/benchmark-fedshop-file/combinations/combination_1/output/ performance/benchmark-fedshop-file/combinations/combination_2/output/
           requests ghbench-base-requests.json $BASE_BENCHMARK_LABELS $BASE_BENCHMARK_DIRS
       - name: Assemble the comparison comment
         # Posted by the performance-comment workflow, as this job
