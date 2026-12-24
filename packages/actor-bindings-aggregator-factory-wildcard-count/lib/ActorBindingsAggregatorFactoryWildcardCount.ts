@@ -27,9 +27,7 @@ export class ActorBindingsAggregatorFactoryWildcardCount extends ActorBindingsAg
 
   public async run({ context, expr }: IActionBindingsAggregatorFactory):
   Promise<IActorBindingsAggregatorFactoryOutput> {
-    return new WildcardCountAggregator(
-      await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context }),
-      expr.distinct,
-    );
+    const evaluator = await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context });
+    return this.createOutput(() => new WildcardCountAggregator(evaluator, expr.distinct));
   }
 }

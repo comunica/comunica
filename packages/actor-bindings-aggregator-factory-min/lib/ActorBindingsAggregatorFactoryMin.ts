@@ -35,10 +35,8 @@ export class ActorBindingsAggregatorFactoryMin extends ActorBindingsAggregatorFa
 
   public async run({ context, expr }: IActionBindingsAggregatorFactory):
   Promise<IActorBindingsAggregatorFactoryOutput> {
-    return new MinAggregator(
-      await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context }),
-      expr.distinct,
-      await this.mediatorTermComparatorFactory.mediate({ context }),
-    );
+    const evaluator = await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context });
+    const orderByEvaluator = await this.mediatorTermComparatorFactory.mediate({ context });
+    return this.createOutput(() => new MinAggregator(evaluator, expr.distinct, orderByEvaluator));
   }
 }
