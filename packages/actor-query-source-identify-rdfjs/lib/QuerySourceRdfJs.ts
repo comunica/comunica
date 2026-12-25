@@ -92,7 +92,7 @@ export class QuerySourceRdfJs implements IQuerySource {
    * Keyed on the query execution scope from the context, so that entries are dropped as soon as that
    * execution is garbage-collected, and are never reused across query executions.
    */
-  private readonly cardinalityCache = new WeakMap<object, Map<string, number>>();
+  private readonly cardinalityCache = new WeakMap<object, Map<string, RDF.QueryResultCardinality>>();
 
   public constructor(
     source: RDF.Source | RDF.DatasetCore,
@@ -548,7 +548,7 @@ export class QuerySourceRdfJs implements IQuerySource {
    * Returns undefined if the context carries no query execution scope, in which case nothing is cached.
    * @param context The action context.
    */
-  protected getCardinalityCache(context: IActionContext): Map<string, number> | undefined {
+  protected getCardinalityCache(context: IActionContext): Map<string, RDF.QueryResultCardinality> | undefined {
     const scope = context.get(KeysInitQuery.queryExecutionScope);
     if (!scope) {
       return undefined;
@@ -634,8 +634,10 @@ export class QuerySourceRdfJs implements IQuerySource {
     // Check if we're running in union default graph mode
     operation = this.toUnionDefaultGraph(operation, Boolean(context.get(KeysQueryOperation.unionDefaultGraph)));
 
-    let cardinality: number;
-    if ('countQuads' in this.source && this.source.countQuads) {
+    let cardinality: RDF.QueryResultCardinality;
+    const counter = (<IRdfJsSourceExtended> this.source).countQuadsCardinality ??
+      (<IRdfJsSourceExtended> this.source).countQuads;
+    if (counter) {
       // If the source provides a dedicated method for determining cardinality, use that.
       // Bind joins re-evaluate the same patterns once per binding, so identical counts are reused
       // within a query execution instead of being recomputed over the source.
@@ -649,7 +651,7 @@ export class QuerySourceRdfJs implements IQuerySource {
       const cacheKey = cache && QuerySourceRdfJs.getCardinalityCacheKey(subject, predicate, object, graph);
       const cached = cacheKey === undefined ? undefined : cache!.get(cacheKey);
       if (cached === undefined) {
-        cardinality = await this.source.countQuads(subject, predicate, object, graph);
+        cardinality = await this.countQuads(subject, predicate, object, graph);
         if (cacheKey !== undefined) {
           cache!.set(cacheKey, cardinality);
         }
@@ -661,7 +663,7 @@ export class QuerySourceRdfJs implements IQuerySource {
       // WARNING: we can NOT reuse the original data stream here,
       // because we may lose data elements due to things happening async.
       let i = 0;
-      cardinality = await new Promise((resolve, reject) => {
+      const value = await new Promise<number>((resolve, reject) => {
         let matches = this.source.match(
           QuerySourceRdfJs.nullifyVariables(operation.subject, quotedTripleFiltering),
           QuerySourceRdfJs.nullifyVariables(operation.predicate, quotedTripleFiltering),
@@ -684,6 +686,7 @@ export class QuerySourceRdfJs implements IQuerySource {
           }
         });
       });
+      cardinality = { type: 'exact', value };
     }
 
     // If `match` would require filtering afterwards, our count will be an over-estimate.
@@ -698,7 +701,7 @@ export class QuerySourceRdfJs implements IQuerySource {
         ...extraMetadata,
         variables: variables.map((variable) => {
           const distinctValues = this
-            .getDistinctValues(operation, variable.variable, cardinality, quotedTripleFiltering);
+            .getDistinctValues(operation, variable.variable, cardinality.value, quotedTripleFiltering);
           return distinctValues === undefined ? variable : { ...variable, distinctValues };
         }),
       };
@@ -707,14 +710,37 @@ export class QuerySourceRdfJs implements IQuerySource {
     const metadata: Record<string, any> = {
       state: new MetadataValidationState(),
       cardinality: {
-        type: wouldRequirePostFiltering || forceEstimateCardinality ? 'estimate' : 'exact',
-        value: cardinality,
+        type: wouldRequirePostFiltering || forceEstimateCardinality || cardinality.type === 'estimate' ?
+          'estimate' :
+          'exact',
+        value: cardinality.value,
       },
       // Force requestTime to zero, since this will be free for future calls, as we're fully indexed at this stage.
       requestTime: 0,
       ...extraMetadata,
     };
     it.setProperty('metadata', slice ? QuerySourceRdfJs.sliceMetadata(<MetadataBindings> metadata, slice) : metadata);
+  }
+
+  /**
+   * Count the quads matching the given pattern with the source, which must have `countQuadsCardinality`
+   * or `countQuads`.
+   * @param subject   An optional subject.
+   * @param predicate An optional predicate.
+   * @param object    An optional object.
+   * @param graph     An optional graph.
+   */
+  protected async countQuads(
+    subject?: RDF.Term,
+    predicate?: RDF.Term,
+    object?: RDF.Term,
+    graph?: RDF.Term,
+  ): Promise<RDF.QueryResultCardinality> {
+    const source = <IRdfJsSourceExtended> this.source;
+    if (source.countQuadsCardinality) {
+      return source.countQuadsCardinality(subject, predicate, object, graph);
+    }
+    return { type: 'exact', value: await source.countQuads!(subject, predicate, object, graph) };
   }
 
   public queryQuads(
