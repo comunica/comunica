@@ -1,0 +1,19 @@
+{
+  "name": "source-index-experiment",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@comunica/query-sparql": "^5.6.1",
+    "@comunica/utils-algebra": "^5.6.1",
+    "@traqula/algebra-sparql-1-2": "^1.8.0",
+    "@traqula/parser-sparql-1-2": "^1.8.0",
+    "@traqula/rules-sparql-1-2": "^1.8.0",
+    "n3": "^1.26.0",
+    "rdf-data-factory": "^2.0.2"
+  },
+  "devDependencies": {
+    "@types/n3": "^1.26.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  }
+}
