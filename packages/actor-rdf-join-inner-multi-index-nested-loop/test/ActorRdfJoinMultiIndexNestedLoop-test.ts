@@ -218,11 +218,22 @@ describe('ActorRdfJoinMultiIndexNestedLoop', () => {
       const filter = filterOf(entries, [ 'd' ]);
       const filtered = ActorRdfJoinMultiIndexNestedLoop.getLookupOrder(entries, 0, 1, [ filter ]);
       expect(filtered.order).toEqual([ 2, 1 ]);
-      expect(filtered.iterations).toBeCloseTo(10 + 10 * (1 + (1 / 3)) + (10 / 3) * (1 + 1));
-      expect(filtered.cardinality).toBeCloseTo(10 / 3);
+      expect(filtered.iterations).toBeCloseTo(10 + 10 * (1 + 0.9) + 9 * (1 + 1));
+      expect(filtered.cardinality).toBeCloseTo(9);
       // Filters on the first entry reduce its bindings
       expect(ActorRdfJoinMultiIndexNestedLoop.getLookupOrder(entries, 0, 1, [ filterOf(entries, [ 'a' ]) ]).cardinality)
-        .toBeCloseTo(10 / 3);
+        .toBeCloseTo(9);
+    });
+
+    it('do not make lookups with clearly more results come first', async() => {
+      const entries = await Promise.all([
+        entry(pattern('?a', 'ex:p', '?b'), metadata(10, [ 'a' ])),
+        entry(pattern('?a', 'ex:q', '?c'), metadata(10, [ 'a', 'c' ])),
+        // Each ?a has two ?d values, so this lookup has twice as many results
+        entry(pattern('?a', 'ex:r', '?d'), metadata(20, [ 'a', 'd' ], {}, { a: 10 })),
+      ].map(async joinEntry => withMetadata(joinEntry, await joinEntry.output.metadata())));
+      const filtered = ActorRdfJoinMultiIndexNestedLoop.getLookupOrder(entries, 0, 1, [ filterOf(entries, [ 'd' ]) ]);
+      expect(filtered.order).toEqual([ 1, 2 ]);
     });
 
     it('drop bindings before further lookups when joining', async() => {

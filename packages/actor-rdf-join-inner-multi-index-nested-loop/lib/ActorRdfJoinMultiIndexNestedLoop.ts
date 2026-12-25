@@ -36,8 +36,9 @@ import { IndexNestedLoopIterator } from './IndexNestedLoopIterator';
 export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoinMultiIndexNestedLoopTestSideData> {
   /**
    * The share of bindings that is assumed to pass a filter.
+   * Filters often keep most bindings, so this only lets filters decide between orders of about the same cost.
    */
-  public static readonly FILTER_SELECTIVITY = 1 / 3;
+  public static readonly FILTER_SELECTIVITY = 0.9;
   public readonly lookupCost: number;
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
 
