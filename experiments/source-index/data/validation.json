@@ -1,0 +1,60 @@
+{
+ "summary": [
+  [
+   "Unique triple patterns in the workload",
+   1065
+  ],
+  [
+   "Sampled (pattern, source) pairs that variant D excludes, answered by the endpoint",
+   496
+  ],
+  [
+   "Of those, pairs where the endpoint does have a match (index false negatives)",
+   0
+  ],
+  [
+   "Sampled pairs with a bound subject or object that variant D keeps, answered by the endpoint",
+   494
+  ],
+  [
+   "Of those, pairs where the endpoint has no match (index false positives)",
+   427
+  ],
+  [
+   "Of those false positives, pairs that variant H already removes",
+   164
+  ],
+  [
+   "Pairs with a real match that variant H wrongly removes",
+   0
+  ],
+  [
+   "Ground-truth patterns that variant H sends away from their own endpoint (unique), answered",
+   19
+  ],
+  [
+   "Of those, the endpoint really has a match (index error)",
+   2
+  ],
+  [
+   "Of those, the endpoint has no match (stale query or virtual predicate)",
+   17
+  ],
+  [
+   "ASK queries that failed or timed out",
+   14
+  ]
+ ],
+ "falseNegatives": [],
+ "missedWithMatch": [
+  {
+   "ask": "ASK { ?s <http://string-db.org/rdf/interaction/physical-highest-confidence-cutoff> ?o }",
+   "source": "sparql.string-db.org/sparql"
+  },
+  {
+   "ask": "ASK { ?s <http://purl.org/pav/version> ?o }",
+   "source": "sparql.uniprot.org/sparql"
+  }
+ ],
+ "wronglyRemovedByH": []
+}

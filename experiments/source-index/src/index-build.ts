@@ -21,6 +21,9 @@ export interface Source {
   eo?: string[];
   // "class predicate" pairs.
   pairs?: string[];
+  // Common prefix of all subject and object IRIs per predicate, from their lexical minimum and maximum.
+  rs?: Record<string, string>;
+  ro?: Record<string, string>;
 }
 
 export function namespaceOf(iri: string): string {
@@ -53,6 +56,18 @@ export function collapse(namespaces: Iterable<string>): string[] {
 }
 
 const complete = (res?: Outcome): res is Outcome => res?.status === 'ok' && !res.truncated;
+
+export function commonPrefix(a: string, b: string): string {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) {
+    i++;
+  }
+  return a.slice(0, i);
+}
+
+const rangePrefixes = (res: Outcome): Record<string, string> => Object.fromEntries(
+  (res.rows as [string, string, string][]).map(([ p, low, high ]) => [ p, commonPrefix(low, high) ]),
+);
 
 function prefixesByPredicate(res: Outcome): { perPredicate: Record<string, string[]>; all: string[] } {
   const grouped: Record<string, string[]> = {};
@@ -90,6 +105,12 @@ export function toSource(crawl: CrawlResult): Source {
   if (complete(q.G)) {
     source.pairs = q.G.rows!.map(row => `${row[0]} ${row[1]}`);
   }
+  if (complete(q.RS)) {
+    source.rs = rangePrefixes(q.RS);
+  }
+  if (complete(q.RO)) {
+    source.ro = rangePrefixes(q.RO);
+  }
   return source;
 }
 
@@ -120,6 +141,8 @@ if (import.meta.main) {
     sourcePrefixes: Object.fromEntries(sources.filter(s => s.es && s.eo).map(s => [ id.get(s)!, [ s.es, s.eo ]])),
     predicatePrefixes: invert(sources, s => s.fs && s.fo && Object.keys({ ...s.fs, ...s.fo })
       .map(p => [ p, [ id.get(s)!, s.fs![p] ?? [], s.fo![p] ?? [] ]])),
+    predicateRanges: invert(sources, s => s.rs && s.ro && Object.keys({ ...s.rs, ...s.ro })
+      .map(p => [ p, [ id.get(s)!, s.rs![p] ?? null, s.ro![p] ?? null ]])),
     classPredicatePairs: invert(sources, s => s.pairs?.map(pair => [ pair, id.get(s)! ])),
   };
   const sizes = Object.fromEntries(Object.entries(layers).map(([ name, layer ]) => {
@@ -131,5 +154,5 @@ if (import.meta.main) {
   console.table(sizes);
   const has = (pick: (s: Source) => unknown): number => sources.filter(s => pick(s) !== undefined).length;
   console.log('complete layers:', { pred: has(s => s.pred), cls: has(s => s.cls), fs: has(s => s.fs), fo: has(s => s.fo),
-    es: has(s => s.es), eo: has(s => s.eo), pairs: has(s => s.pairs) });
+    es: has(s => s.es), eo: has(s => s.eo), pairs: has(s => s.pairs), rs: has(s => s.rs), ro: has(s => s.ro) });
 }

@@ -1,7 +1,7 @@
 // Extracts index material from each live endpoint: one request at a time per host, resumable per endpoint.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { gzipSync } from 'node:zlib';
+import { existsSync, globSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import type { Kind, Outcome } from './client.ts';
 import { EndpointClient, pool, sleep, USER_AGENT } from './client.ts';
 import type { Seed } from './seeds.ts';
@@ -23,6 +23,11 @@ export const QUERIES: Record<string, [string, [string, Kind][]]> = {
     [[ 'ns', 'str' ], [ 'n', 'int' ]]],
   G: [ 'SELECT ?c ?p (COUNT(*) AS ?n) WHERE { ?s a ?c . ?s ?p ?o } GROUP BY ?c ?p',
     [[ 'c', 'uri' ], [ 'p', 'uri' ], [ 'n', 'int' ]]],
+  // Lexical range of subject and object IRIs per predicate: a cheaper stand-in for the prefix scans.
+  RS: [ 'SELECT ?p (MIN(STR(?x)) AS ?lo) (MAX(STR(?x)) AS ?hi) WHERE { ?x ?p ?o FILTER(isIRI(?x)) } GROUP BY ?p',
+    [[ 'p', 'uri' ], [ 'lo', 'str' ], [ 'hi', 'str' ]]],
+  RO: [ 'SELECT ?p (MIN(STR(?x)) AS ?lo) (MAX(STR(?x)) AS ?hi) WHERE { ?s ?p ?x FILTER(isIRI(?x)) } GROUP BY ?p',
+    [[ 'p', 'uri' ], [ 'lo', 'str' ], [ 'hi', 'str' ]]],
 };
 const OUT_DIR = 'data/crawl';
 
@@ -126,6 +131,40 @@ async function extract(client: EndpointClient, key: string, seed: Seed): Promise
   const summary = Object.entries(queries)
     .map(([ name, res ]) => `${name}:${res.status.slice(0, 4)}${res.truncated ? '~' : ''}`).join(' ');
   console.log(`${key}  ${result.duration.toFixed(0)}s  ${summary}`);
+}
+
+// Runs extra queries on endpoints that were crawled before and that could finish a predicate scan.
+async function addQueries(client: EndpointClient, names: string[]): Promise<void> {
+  const byHost = new Map<string, string[]>();
+  for (const file of globSync(`${OUT_DIR}/*.json.gz`)) {
+    const host = new URL((JSON.parse(gunzipSync(readFileSync(file)).toString()) as CrawlResult).url).host;
+    byHost.set(host, [ ...byHost.get(host) ?? [], file ]);
+  }
+  await pool([ ...byHost.values() ], 24, async(files) => {
+    for (const file of files) {
+      const result = JSON.parse(gunzipSync(readFileSync(file)).toString()) as CrawlResult;
+      const todo = names.filter(name => !(name in result.queries));
+      if (todo.length === 0 || ![ result.queries.P1, result.queries.P2 ].some(complete)) {
+        continue;
+      }
+      for (const name of todo) {
+        const res = await client.select(result.url, QUERIES[name][0], QUERIES[name][1]);
+        delete res.finalUrl;
+        result.queries[name] = res;
+        await sleep(1_000);
+      }
+      writeFileSync(`${file}.tmp`, gzipSync(JSON.stringify(result)));
+      renameSync(`${file}.tmp`, file);
+      console.log(`${result.key}  ${todo.map(name => `${name}:${result.queries[name].status.slice(0, 4)}` +
+        `:${result.queries[name].elapsed.toFixed(0)}s`).join(' ')}`);
+    }
+  });
+}
+
+if (import.meta.main && process.argv[2] === '--add') {
+  await addQueries(new EndpointClient(), process.argv[3].split(','));
+  console.log('DONE');
+  process.exit(0);
 }
 
 if (import.meta.main) {

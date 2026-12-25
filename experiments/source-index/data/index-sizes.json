@@ -1,0 +1,37 @@
+{
+ "vocabulary": {
+  "entries": 4551,
+  "bytes": 246865,
+  "gzipBytes": 61297
+ },
+ "predicate": {
+  "entries": 137207,
+  "bytes": 8851342,
+  "gzipBytes": 1162553
+ },
+ "class": {
+  "entries": 460743,
+  "bytes": 26937226,
+  "gzipBytes": 2318195
+ },
+ "sourcePrefixes": {
+  "entries": 41,
+  "bytes": 13446,
+  "gzipBytes": 2625
+ },
+ "predicatePrefixes": {
+  "entries": 6301,
+  "bytes": 1431435,
+  "gzipBytes": 153648
+ },
+ "predicateRanges": {
+  "entries": 23169,
+  "bytes": 3881633,
+  "gzipBytes": 339854
+ },
+ "classPredicatePairs": {
+  "entries": 109796,
+  "bytes": 10944935,
+  "gzipBytes": 851928
+ }
+}

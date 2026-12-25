@@ -3,11 +3,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { keyOf } from './client.ts';
 import type { Source } from './index-build.ts';
-import { authorityOf, namespaceOf } from './index-build.ts';
+import { authorityOf, commonPrefix, namespaceOf } from './index-build.ts';
 import type { Pattern, Query, Term } from './workload.ts';
 
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
-type PrefixMode = 'source' | 'pred' | 'predAuth';
+type PrefixMode = 'source' | 'pred' | 'predAuth' | 'range' | 'best';
 type Position = 's' | 'o';
 
 export interface Variant {
@@ -18,6 +18,7 @@ export interface Variant {
   cls?: boolean;
   prefix?: PrefixMode;
   pairs?: boolean;
+  local?: boolean;
 }
 
 export const VARIANTS: Variant[] = [
@@ -28,36 +29,56 @@ export const VARIANTS: Variant[] = [
   { name: 'E', label: 'D + IRI prefixes per source', pred: true, cls: true, prefix: 'source' },
   { name: 'Fa', label: 'D + IRI authorities per predicate', pred: true, cls: true, prefix: 'predAuth' },
   { name: 'F', label: 'D + IRI prefixes per predicate', pred: true, cls: true, prefix: 'pred' },
+  { name: 'R', label: 'D + IRI range per predicate', pred: true, cls: true, prefix: 'range' },
+  { name: 'H', label: 'D + prefixes where available, else range', pred: true, cls: true, prefix: 'best' },
   { name: 'G', label: 'D + class-predicate pairs', pred: true, cls: true, pairs: true },
+  { name: 'L', label: 'D + locality heuristic', pred: true, cls: true, local: true },
+  { name: 'HL', label: 'H + locality heuristic', pred: true, cls: true, prefix: 'best', local: true },
 ];
 
 interface Prepared extends Source {
   predNs?: Set<string>;
   clsNs?: Set<string>;
   pairSet?: Set<string>;
+  rsAll?: string;
+  roAll?: string;
 }
 
-function predicatesOf(p: Term): string[] | undefined {
+export function predicatesOf(p: Term): string[] | undefined {
   if (p.t === 'iri') {
     return [ p.v as string ];
   }
   return p.t === 'alt' ? p.v as string[] : undefined;
 }
 
-function isTyped(pattern: Pattern): boolean {
+export function isTyped(pattern: Pattern): boolean {
   const predicates = predicatesOf(pattern.p);
   return predicates?.length === 1 && predicates[0] === RDF_TYPE && pattern.o.t === 'iri';
 }
 
 // IRI prefixes that a source can bind at one position of a pattern. The empty prefix means "anything".
 function prefixesAt(source: Prepared, pattern: Pattern, position: Position, mode: PrefixMode): string[] {
-  const sourceLevel = (position === 's' ? source.es : source.eo) ?? [ '' ];
-  const perPredicate = position === 's' ? source.fs : source.fo;
+  const subject = position === 's';
+  const exact = subject ? source.fs : source.fo;
+  const range = subject ? source.rs : source.ro;
+  const rangeAll = subject ? source.rsAll : source.roAll;
+  const exactAll = subject ? source.es : source.eo;
   const predicates = predicatesOf(pattern.p);
-  if (mode === 'source' || !predicates || !perPredicate) {
-    return sourceLevel;
+  if (mode === 'source') {
+    return exactAll ?? [ '' ];
   }
-  const prefixes = [ ...new Set(predicates.flatMap(p => perPredicate[p] ?? [])) ];
+  if (mode === 'range' || (mode === 'best' && !exact)) {
+    if (!range) {
+      return mode === 'best' && exactAll ? exactAll : [ '' ];
+    }
+    return predicates ?
+        [ ...new Set(predicates.flatMap(p => Object.hasOwn(range, p) ? [ range[p] ] : [])) ] :
+        [ rangeAll! ];
+  }
+  if (!predicates || !exact) {
+    return exactAll ?? [ '' ];
+  }
+  const prefixes = [ ...new Set(predicates.flatMap(p => exact[p] ?? [])) ];
   return mode === 'predAuth' ? [ ...new Set(prefixes.map(authorityOf)) ] : prefixes;
 }
 
@@ -65,7 +86,7 @@ function overlaps(a: string[], b: string[]): boolean {
   return a.some(x => b.some(y => x.startsWith(y) || y.startsWith(x)));
 }
 
-function matches(source: Prepared, pattern: Pattern, variant: Variant): boolean {
+export function matches(source: Prepared, pattern: Pattern, variant: Variant): boolean {
   const predicates = predicatesOf(pattern.p);
   const typed = isTyped(pattern);
   if (variant.vocab) {
@@ -163,6 +184,31 @@ function prunePairs(query: Query, candidates: Set<number>[], sources: Prepared[]
   }
 }
 
+// Unsound by design: when some source can answer both sides of a join, assume the join happens inside it.
+function pruneLocal(query: Query, candidates: Set<number>[]): void {
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const pattern of query.patterns) {
+      for (const position of [ 's', 'o' ] as const) {
+        if (pattern[position].t !== 'var') {
+          continue;
+        }
+        for (const otherId of pattern.ctx) {
+          const other = query.patterns[otherId];
+          const joins = ([ 's', 'o' ] as const).some(otherPosition => other[otherPosition].t === 'var' &&
+            other[otherPosition].v === pattern[position].v && !(position === 'o' && otherPosition === 'o'));
+          const shared = [ ...candidates[pattern.id] ].filter(source => candidates[otherId].has(source));
+          if (joins && shared.length > 0 && shared.length < candidates[pattern.id].size) {
+            candidates[pattern.id] = new Set(shared);
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+}
+
 export function select(query: Query, sources: Prepared[], variant: Variant): Set<number>[] {
   const candidates = query.patterns.map((pattern) => {
     const set = new Set<number>();
@@ -179,6 +225,9 @@ export function select(query: Query, sources: Prepared[], variant: Variant): Set
   if (variant.pairs) {
     prunePairs(query, candidates, sources);
   }
+  if (variant.local) {
+    pruneLocal(query, candidates);
+  }
   return candidates;
 }
 
@@ -188,6 +237,8 @@ export function prepare(sources: Source[]): Prepared[] {
     predNs: source.pred && new Set(Object.keys(source.pred).map(namespaceOf)),
     clsNs: source.cls && new Set(Object.keys(source.cls).map(namespaceOf)),
     pairSet: source.pairs && new Set(source.pairs),
+    rsAll: source.rs && Object.values(source.rs).reduce(commonPrefix, Object.values(source.rs)[0] ?? ''),
+    roAll: source.ro && Object.values(source.ro).reduce(commonPrefix, Object.values(source.ro)[0] ?? ''),
   }));
 }
 
@@ -205,6 +256,8 @@ if (import.meta.main) {
   const workload: Query[] = JSON.parse(readFileSync('data/workload.json', 'utf8'));
   const universes: Record<string, Prepared[]> = {
     all,
+    listed: all.filter(source => source.pred && source.cls),
+    ranged: all.filter(source => source.pred && source.cls && source.rs && source.ro),
     complete: all.filter(source => source.pred && source.cls && source.fs && source.fo),
   };
   const output: Record<string, unknown> = {};
