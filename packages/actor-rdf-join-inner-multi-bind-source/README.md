@@ -55,5 +55,5 @@ After installing, this package can be added to your engine's configuration as fo
 * `selectivityModifier`: Multiplier for selectivity values. _(defaults to `0.0001`)_
 * `blockSize`: The maximum amount of bindings to send to the source per block. _(defaults to `25`)_
 * `maxBlockBindings`: The maximum amount of bindings to scan to ensure distinctness within a block. _(defaults to `1024`)_
-* `minMaxCardinalityRatio`: For binding on operations of different sources, the minimum ratio between the cardinality of the operation to bind on, and the number of bindings that are sent, which is the cardinality of the smallest stream times the number of sources. This represents how much more expensive it is to send a binding than to receive one. _(defaults to `4`)_
+* `minMaxCardinalityRatio`: When binding across sources, only bind on an operation if it has at least this many times more results than the bindings that would be sent to all its sources. _(defaults to `4`)_
 * `mediatorJoin`: A mediator over the [RDF Join bus](https://github.com/comunica/comunica/tree/master/packages/bus-rdf-join). _(defaults to `urn:comunica:default:rdf-join/mediators#main`)_

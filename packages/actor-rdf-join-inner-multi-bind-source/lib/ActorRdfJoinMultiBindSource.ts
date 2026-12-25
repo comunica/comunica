@@ -486,9 +486,8 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    */
   maxActiveBlocks?: number;
   /**
-   * The minimum ratio between the number of results of an operation,
-   * and the number of bindings that must be sent to all sources of this operation,
-   * to bind on it if the remaining operations have different sources.
+   * When binding across sources, only bind on an operation if it has at least this many times more results
+   * than the bindings that would be sent to all its sources.
    * @range {double}
    * @default {4}
    */
