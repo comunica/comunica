@@ -335,13 +335,29 @@ export class QuerySourceRdfJs implements IQuerySource {
         const variables = getVariables(operation)
           .filter(variable => !unusedVariables.some(unused => unused.equals(variable)))
           .map(variable => ({ variable, canBeUndef: false }));
-        this.setMetadata(it, pattern, context, forceEstimateCardinality, {
-          variables,
-          ...order.length > 0 && {
-            termOrder: order.map(([ , variable ]) => ({ term: variable, direction: <const> 'asc' })),
-            canSeek: Boolean(seekTo),
-          },
-        }, sourceSlice).catch(error => it.destroy(error));
+        const compute = (): void => {
+          this.setMetadata(it, pattern, context, forceEstimateCardinality, {
+            variables,
+            ...order.length > 0 && {
+              termOrder: order.map(([ , variable ]) => ({ term: variable, direction: <const> 'asc' })),
+              canSeek: Boolean(seekTo),
+            },
+          }, sourceSlice).catch(error => it.destroy(error));
+        };
+        if (process.env.COMUNICA_LAZY_METADATA) {
+          // Prototype: only count once someone asks for the metadata.
+          const getProperty = it.getProperty.bind(it);
+          let requested = false;
+          it.getProperty = <any> ((name: string, callback?: (value: any) => void) => {
+            if (name === 'metadata' && !requested) {
+              requested = true;
+              compute();
+            }
+            return getProperty(name, callback);
+          });
+        } else {
+          compute();
+        }
       }
 
       return slice && !sourceSlice ? QuerySourceRdfJs.sliceBindings(it, slice) : it;

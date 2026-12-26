@@ -370,6 +370,65 @@ describe('ActorRdfJoinMultiIndexNestedLoop', () => {
     });
   });
 
+  describe('with asynchronous lookups', () => {
+    let asyncSource: IQuerySourceWrapper;
+    let queryBindings: jest.Mock;
+
+    beforeEach(() => {
+      (<any> ActorRdfJoinMultiIndexNestedLoop).ASYNC_CONCURRENCY = 4;
+      queryBindings = jest.fn((operation: Algebra.Pattern) => new ArrayIterator(
+        store.getBindings(BF, operation.subject, operation.predicate, operation.object, DF.defaultGraph()),
+        { autoStart: false },
+      ));
+      asyncSource = <any> {
+        source: {
+          getSelectorShape: async() => ({ type: 'operation', operation: { operationType: 'wildcard' }}),
+          queryBindings,
+        },
+      };
+    });
+
+    afterEach(() => {
+      (<any> ActorRdfJoinMultiIndexNestedLoop).ASYNC_CONCURRENCY = 0;
+    });
+
+    it('should look up entries over sources without synchronous lookups', async() => {
+      const entries = reviewEntries();
+      entries[0] = entry(
+        pattern('?review', 'ex:reviewer', '?reviewer', asyncSource),
+        await entries[0].output.metadata(),
+      );
+      entries[2] = entry(pattern('?reviewer', 'ex:name', '?name', asyncSource), await entries[2].output.metadata());
+      await expect(ActorRdfJoinMultiIndexNestedLoop.canLookUp(entries[0], context)).resolves.toBe(true);
+      const action: IActionRdfJoin = { type: 'inner', entries, context };
+      const result = await actor.run(action, (await actor.test(action)).getSideData());
+      await expect(result.bindingsStream).toEqualBindingsStream([
+        BF.bindings([
+          [ DF.variable('review'), DF.namedNode('ex:review1') ],
+          [ DF.variable('reviewer'), DF.namedNode('ex:person1') ],
+          [ DF.variable('name'), DF.namedNode('ex:name1') ],
+        ]),
+      ]);
+      // Starts from the name pattern, so ex:person1 is looked up once.
+      expect(queryBindings).toHaveBeenCalledTimes(1);
+    });
+
+    it('should look up synchronously if all sources support it', async() => {
+      const entries = reviewEntries();
+      const queryBindingsSynchronous = jest.spyOn(<any> source.source, 'queryBindingsSynchronous');
+      const action: IActionRdfJoin = { type: 'inner', entries, context };
+      const result = await actor.run(action, (await actor.test(action)).getSideData());
+      await expect(result.bindingsStream).toEqualBindingsStream([
+        BF.bindings([
+          [ DF.variable('review'), DF.namedNode('ex:review1') ],
+          [ DF.variable('reviewer'), DF.namedNode('ex:person1') ],
+          [ DF.variable('name'), DF.namedNode('ex:name1') ],
+        ]),
+      ]);
+      expect(queryBindingsSynchronous).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('run', () => {
     it('should join the first entry with lookups of the others', async() => {
       const entries = reviewEntries();

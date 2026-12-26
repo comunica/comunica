@@ -1786,6 +1786,29 @@ describe('QuerySourceRdfJs', () => {
       expect(countQuads).toHaveBeenCalledTimes(2);
     });
 
+    describe('with COMUNICA_LAZY_METADATA', () => {
+      beforeEach(() => {
+        process.env.COMUNICA_LAZY_METADATA = '1';
+      });
+
+      afterEach(() => {
+        delete process.env.COMUNICA_LAZY_METADATA;
+      });
+
+      it('should only count once the metadata is requested', async() => {
+        const countQuads = jest.spyOn(<any> store, 'countQuads');
+        const data = source.queryBindings(pattern, ctx);
+        expect(data.getProperty('other')).toBeUndefined();
+        expect(countQuads).not.toHaveBeenCalled();
+
+        await expect(cardinalityOf(data)).resolves.toBe(2);
+        await expect(cardinalityOf(data)).resolves.toBe(2);
+        await expect(data.toArray()).resolves.toHaveLength(2);
+
+        expect(countQuads).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('should not cache patterns that are cheap to count', async() => {
       const countQuads = jest.spyOn(<any> store, 'countQuads');
       const scoped = new ActionContext({ [KeysInitQuery.queryExecutionScope.name]: {}});
