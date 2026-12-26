@@ -262,8 +262,7 @@ export function getPredicateTriples(dataset: IVoidDataset, predicate: RDF.NamedN
  * Returns 0 when class partitions are available but the specified class is not.
  * Falls back to estimation using void:entities and void:classes on the dataset,
  * and finally total dataset triple count as upper bound.
- * These fallbacks also apply to a class partition without void:entities,
- * as such a partition states that the class occurs, but not how often.
+ * These fallbacks also apply to a class partition without void:entities.
  */
 export function getClassPartitionEntities(dataset: IVoidDataset, object: RDF.NamedNode | RDF.BlankNode): number {
   if (dataset.classPartitions) {
