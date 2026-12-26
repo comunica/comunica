@@ -272,7 +272,7 @@ describe('ActorRdfJoinOptionalIndexNestedLoop', () => {
         BF.bindings([[ DF.variable('review'), DF.namedNode('ex:review2') ]]),
       ]);
       expect(queryBindingsSynchronous)
-        .toHaveBeenCalledWith(expect.anything(), context.merge(new ActionContext({ x: 'y' })));
+        .toHaveBeenCalledWith(expect.anything(), context.merge(new ActionContext({ x: 'y' })), undefined);
     });
   });
 });

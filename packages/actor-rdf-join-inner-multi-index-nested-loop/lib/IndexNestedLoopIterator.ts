@@ -1,4 +1,4 @@
-import type { Bindings, BindingsStream, IActionContext, IQuerySource } from '@comunica/types';
+import type { Bindings, BindingsStream, IActionContext, IQueryBindingsOptions, IQuerySource } from '@comunica/types';
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
@@ -53,6 +53,7 @@ export class IndexNestedLoopIterator extends AsyncIterator<Bindings> {
     private readonly algebraFactory: AlgebraFactory,
     private readonly bindingsFactory?: BindingsFactory,
     private readonly filters: ((bindings: Bindings) => boolean)[][] = [],
+    private readonly options?: IQueryBindingsOptions,
   ) {
     super();
     input.on('error', error => this.destroy(error));
@@ -120,7 +121,7 @@ export class IndexNestedLoopIterator extends AsyncIterator<Bindings> {
     }
     const { operation, source, context, optional = false } = this.lookups[this.levels.length];
     const bound = this.bindOperation(operation, bindings);
-    const results = source.queryBindingsSynchronous?.(bound, context);
+    const results = source.queryBindingsSynchronous?.(bound, context, this.options);
     if (results) {
       this.levels.push({ parent: bindings, results, index: 0, optional, produced: false });
       return;
@@ -130,7 +131,7 @@ export class IndexNestedLoopIterator extends AsyncIterator<Bindings> {
     const level: ILevel = { parent: bindings, results: [], index: 0, optional, produced: false };
     this.levels.push(level);
     this.pending = true;
-    const stream = source.queryBindings(bound, context);
+    const stream = source.queryBindings(bound, context, this.options);
     this.pendingStream = stream;
     stream.on('data', (result: Bindings) => level.results.push(result));
     stream.on('error', error => this.destroy(error));

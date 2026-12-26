@@ -122,6 +122,7 @@ export interface IQuerySource {
   queryBindingsSynchronous?: (
     operation: Algebra.Operation,
     context: IActionContext,
+    options?: IQueryBindingsOptions,
   ) => Bindings[] | undefined;
 
   /**
@@ -137,7 +138,25 @@ export interface IQuerySource {
   queryBindingsBatch?: (
     operations: Algebra.Operation[],
     context: IActionContext,
+    options?: IQueryBindingsOptions,
   ) => Bindings[][] | Promise<Bindings[][]> | undefined;
+
+  /**
+   * Decodes the given terms of this source that were produced with the `encodedTerms` option,
+   * so that their values can be read. Other terms are ignored.
+   *
+   * This is optional, for sources that can produce encoded terms.
+   *
+   * @param terms The terms to decode.
+   * @return A promise if data had to be loaded, or undefined.
+   */
+  decodeTerms?: (terms: RDF.Term[]) => Promise<void> | undefined;
+
+  /**
+   * If the given term is an encoded term of this source, of which the value is not read without decoding it.
+   * Encoded terms of a source are never skolemized.
+   */
+  isEncodedTerm?: (term: RDF.Term) => boolean;
 
   /**
    * If this source may currently return blank nodes.
@@ -240,6 +259,12 @@ export interface IQueryBindingsOptions {
    * which means that a projection and filtering step might be needed beforehand.
    */
   filterBindings?: { bindings: BindingsStream; metadata: MetadataBindings };
+  /**
+   * If the source may produce encoded terms, which are compared by their ids in the source,
+   * and of which values can only be read once they are passed to `decodeTerms`.
+   * Encoded terms can be bound in operations of the same source without being decoded.
+   */
+  encodedTerms?: boolean;
 }
 
 /**

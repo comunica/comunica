@@ -1799,6 +1799,115 @@ describe('QuerySourceRdfJs', () => {
     });
   });
 
+  describe('encoded terms', () => {
+    const pattern = AF.createPattern(DF.namedNode('s1'), DF.namedNode('p'), DF.variable('o'));
+    const options = { encodedTerms: true };
+    let rdfStore: RdfStore;
+    let matchBindings: jest.SpyInstance;
+    let getBindings: jest.SpyInstance;
+
+    beforeEach(() => {
+      rdfStore = <RdfStore> store;
+      rdfStore.addQuad(DF.quad(DF.namedNode('s1'), DF.namedNode('p'), DF.namedNode('o1')));
+      (<any> rdfStore.features).encodedTerms = true;
+      matchBindings = jest.spyOn(rdfStore, 'matchBindings');
+      getBindings = jest.spyOn(<any> rdfStore, 'getBindings');
+      Object.assign(rdfStore, {
+        getBindingsBatch: jest.fn((bindingsFactory: any, patterns: RDF.Term[][], ...rest: any[]) =>
+          patterns.map(terms => (<any> rdfStore).getBindings(bindingsFactory, ...terms, ...rest))),
+      });
+    });
+
+    afterEach(() => {
+      (<any> QuerySourceRdfJs).LAZY_TERMS = false;
+    });
+
+    it('should be requested from sources that support them', async() => {
+      await expect(source.queryBindings(pattern, ctx, options)).toEqualBindingsStream([
+        BF.bindings([[ DF.variable('o'), DF.namedNode('o1') ]]),
+      ]);
+      expect(matchBindings.mock.calls[0][5]).toEqual(options);
+      expect(source.queryBindingsSynchronous(pattern, ctx, options)).toHaveLength(1);
+      expect(getBindings.mock.calls[0][5]).toEqual(options);
+      expect(source.queryBindingsBatch([ pattern ], ctx, options)).toHaveLength(1);
+      expect((<any> rdfStore).getBindingsBatch.mock.calls[0][2]).toEqual(options);
+    });
+
+    it('should be requested together with slices', async() => {
+      (<any> rdfStore.features).offsetLimit = true;
+      source = new QuerySourceRdfJs(store, DF, BF);
+      source.queryBindings(AF.createSlice(pattern, 1, 2), ctx, options);
+      expect(matchBindings.mock.calls[0][5]).toEqual({ offset: 1, limit: 2, encodedTerms: true });
+    });
+
+    it('should not be requested if not asked for', () => {
+      source.queryBindings(pattern, ctx);
+      expect(matchBindings.mock.calls[0]).toHaveLength(5);
+      source.queryBindingsSynchronous(pattern, ctx);
+      expect(getBindings.mock.calls[0]).toHaveLength(5);
+    });
+
+    it('should not be requested from sources that do not support them', () => {
+      (<any> rdfStore.features).encodedTerms = false;
+      source.queryBindings(pattern, ctx, options);
+      expect(matchBindings.mock.calls[0]).toHaveLength(5);
+      source = new QuerySourceRdfJs(new Store(), DF, BF);
+      expect((<any> source).encodedTerms(options)).toBe(false);
+    });
+
+    it('should be requested from sources with lazy terms if enabled', () => {
+      (<any> QuerySourceRdfJs).LAZY_TERMS = true;
+      source.queryBindings(pattern, ctx);
+      expect(matchBindings.mock.calls[0]).toHaveLength(5);
+      (<any> rdfStore.features).lazyTerms = true;
+      source.queryBindings(pattern, ctx);
+      expect(matchBindings.mock.calls[1][5]).toEqual(options);
+    });
+
+    it('should be decoded by sources that decode them', async() => {
+      const terms = [ DF.namedNode('a') ];
+      expect(source.decodeTerms(terms)).toBeUndefined();
+      expect(source.isEncodedTerm(terms[0])).toBe(false);
+      const decodeTerms = jest.fn(async() => {});
+      const isEncodedTerm = jest.fn(() => true);
+      Object.assign(rdfStore, { decodeTerms, isEncodedTerm });
+      await expect(source.decodeTerms(terms)).resolves.toBeUndefined();
+      expect(decodeTerms).toHaveBeenCalledWith(terms);
+      expect(source.isEncodedTerm(terms[0])).toBe(true);
+      Object.assign(rdfStore, { isEncodedTerm: undefined });
+      expect(source.isEncodedTerm(terms[0])).toBe(false);
+    });
+
+    it('should report the order of scans in the encoding of the source', async() => {
+      const scope = {};
+      const compare = (): number => 0;
+      (<any> store).matchBindings = () => {
+        const it: any = new ArrayIterator([], { autoStart: false });
+        it.resultOrder = [ 'subject', 'object' ];
+        it.resultOrderComparator = { scope, compare };
+        return it;
+      };
+      const data = source.queryBindings(
+        AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o')),
+        ctx,
+      );
+      const metadata: any = await new Promise(resolve => data.getProperty('metadata', resolve));
+      expect(metadata).toMatchObject({
+        idOrder: {
+          scope,
+          compare,
+          order: [
+            { term: DF.variable('s'), direction: 'asc' },
+            { term: DF.variable('o'), direction: 'asc' },
+          ],
+        },
+        canSeek: false,
+      });
+      expect(metadata.termOrder).toBeUndefined();
+      await expect(data).toEqualBindingsStream([]);
+    });
+  });
+
   describe('request time estimates', () => {
     const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'));
 

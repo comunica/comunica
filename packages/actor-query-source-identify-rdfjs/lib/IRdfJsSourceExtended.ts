@@ -22,6 +22,11 @@ export interface IRdfJsBindingsOptions {
    * Only passed if the source declares the `offsetLimit` feature.
    */
   limit?: number;
+  /**
+   * If terms may be produced as encoded terms, which `decodeTerms` decodes.
+   * Only passed if the source declares the `encodedTerms` feature.
+   */
+  encodedTerms?: boolean;
 }
 
 export interface IRdfJsSourceExtended extends RDF.Source {
@@ -62,7 +67,27 @@ export interface IRdfJsSourceExtended extends RDF.Source {
      * and do not bind those variables.
      */
     unusedVariables?: boolean;
+    /**
+     * If this is true, `matchBindings`, `getBindings` and `getBindingsBatch` accept the `encodedTerms` option,
+     * and `decodeTerms` decodes those terms.
+     */
+    encodedTerms?: boolean;
+    /**
+     * If encoded terms decode synchronously once their values are read.
+     */
+    lazyTerms?: boolean;
   };
+
+  /**
+   * Decodes the given encoded terms of this source, so that their values can be read.
+   * @return A promise if data had to be loaded, or undefined.
+   */
+  decodeTerms?: (terms: RDF.Term[]) => Promise<void> | undefined;
+
+  /**
+   * If the given term is an encoded term of this source.
+   */
+  isEncodedTerm?: (term: RDF.Term) => boolean;
 
   /**
    * Return the number of quads matching the given pattern.

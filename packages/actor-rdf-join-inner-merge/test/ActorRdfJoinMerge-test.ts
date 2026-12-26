@@ -149,6 +149,68 @@ describe('ActorRdfJoinMerge', () => {
     });
   });
 
+  describe('getMergeOrder', () => {
+    // An id order that is the reverse of the term order
+    const scope = {};
+    const compare = (left: RDF.Term, right: RDF.Term): number => right.value.localeCompare(left.value);
+    function idMetadata(variables: MetadataVariable[], idScope = scope): MetadataBindings {
+      return { ...metadata(1, variables), idOrder: { scope: idScope, compare, order: ORDER_A_ASC }};
+    }
+
+    it('merges in the term order if the entries have one', () => {
+      const merge = ActorRdfJoinMerge.getMergeOrder([
+        { ...idMetadata([ VAR_A ]), termOrder: ORDER_A_ASC },
+        { ...idMetadata([ VAR_A ]), termOrder: ORDER_A_ASC },
+      ]);
+      expect(merge.mergeKey).toEqual(ORDER_A_ASC);
+      expect(merge.idOrder).toBeUndefined();
+    });
+
+    it('merges in the id order of entries in the same one', () => {
+      const merge = ActorRdfJoinMerge.getMergeOrder([ idMetadata([ VAR_A, VAR_B ]), idMetadata([ VAR_A ]) ]);
+      expect(merge.mergeKey).toEqual(ORDER_A_ASC);
+      expect(merge.compare).toBe(compare);
+      expect(merge.idOrder?.scope).toBe(scope);
+    });
+
+    it('does not merge entries in different id orders, or in an id order and no order', () => {
+      expect(ActorRdfJoinMerge.getMergeOrder([ idMetadata([ VAR_A ]), idMetadata([ VAR_A ], {}) ]).mergeKey)
+        .toEqual([]);
+      expect(ActorRdfJoinMerge.getMergeOrder([ idMetadata([ VAR_A ]), metadata(1, [ VAR_A ]) ]).mergeKey)
+        .toEqual([]);
+      expect(ActorRdfJoinMerge.getMergeOrder([ metadata(1, [ VAR_A ]), idMetadata([ VAR_A ]) ]).mergeKey)
+        .toEqual([]);
+    });
+
+    it('merges entries in an id order with its comparator, and declares that order as its output', async() => {
+      const action: IActionRdfJoin = {
+        type: 'inner',
+        entries: [
+          entry([ '3', '2', '1' ].map(value => BF.bindings([
+            [ DF.variable('a'), DF.literal(value) ],
+            [ DF.variable('b'), DF.literal(`l${value}`) ],
+          ])), idMetadata([ VAR_A, VAR_B ])),
+          entry([ '3', '1' ].map(value => BF.bindings([
+            [ DF.variable('a'), DF.literal(value) ],
+            [ DF.variable('c'), DF.literal(`r${value}`) ],
+          ])), idMetadata([ VAR_A, VAR_C ])),
+        ],
+        context,
+      };
+      const sideData = (await actor.test(action)).getSideData();
+      const output = await actor.run(action, sideData);
+      await expect(arrayifyStream(output.bindingsStream)).resolves.toEqualBindingsArray([ '3', '1' ]
+        .map(value => BF.bindings([
+          [ DF.variable('a'), DF.literal(value) ],
+          [ DF.variable('b'), DF.literal(`l${value}`) ],
+          [ DF.variable('c'), DF.literal(`r${value}`) ],
+        ])));
+      const result = await output.metadata();
+      expect(result.termOrder).toBeUndefined();
+      expect(result.idOrder).toEqual({ scope, compare, order: ORDER_A_ASC });
+    });
+  });
+
   describe('test', () => {
     it('rejects entries that are not sorted on a shared variable', async() => {
       const action: IActionRdfJoin = {

@@ -9,6 +9,7 @@ import type {
   FragmentSelectorShape,
   IActionContext,
   IQuerySource,
+  IQueryBindingsOptions,
   MetadataBindings,
   MetadataVariable,
   QuerySourceReference,
@@ -31,6 +32,10 @@ import type { IRdfJsBindingsOptions, IRdfJsSourceExtended } from './IRdfJsSource
 interface IOrderedBindingsScan {
   resultOrder: QuadTermName[];
   seekTo?: (component: QuadTermName, term: RDF.Term) => void;
+  /**
+   * If set, the scan is not in the term order, but in an order of the source's own encoding of terms.
+   */
+  resultOrderComparator?: { scope: object; compare: (left: RDF.Term, right: RDF.Term) => number };
 }
 
 /**
@@ -44,6 +49,7 @@ function getOrderedScan(stream: EventEmitter & Partial<IOrderedBindingsScan>): I
   return {
     resultOrder: stream.resultOrder,
     seekTo: typeof stream.seekTo === 'function' ? stream.seekTo : undefined,
+    resultOrderComparator: stream.resultOrderComparator,
   };
 }
 
@@ -186,7 +192,11 @@ export class QuerySourceRdfJs implements IQuerySource {
     return 0;
   }
 
-  public queryBindings(operation: Algebra.Operation, context: IActionContext): BindingsStream {
+  public queryBindings(
+    operation: Algebra.Operation,
+    context: IActionContext,
+    options?: IQueryBindingsOptions,
+  ): BindingsStream {
     if (isKnownOperation(operation, TypesComunica.NODES) &&
       'matchNodes' in this.source && this.source.matchNodes) {
       const rawStream = this.source.matchNodes(operation.graph);
@@ -258,7 +268,7 @@ export class QuerySourceRdfJs implements IQuerySource {
         throw new Error('Attempted to pass slice operation to QuerySourceRdfJs without offsetLimit support');
       }
       if (isKnownOperation(operation.input, Algebra.Types.PATTERN)) {
-        return this.queryPattern(operation.input, context, operation);
+        return this.queryPattern(operation.input, context, operation, options);
       }
       // Slices of the other operations that this source accepts are applied to their bindings
       return QuerySourceRdfJs.sliceBindings(this.queryBindings(operation.input, context), operation);
@@ -267,7 +277,7 @@ export class QuerySourceRdfJs implements IQuerySource {
     if (!isKnownOperation(operation, Algebra.Types.PATTERN)) {
       throw new Error(`Attempted to pass non-pattern operation '${operation.type}' to QuerySourceRdfJs`);
     }
-    return this.queryPattern(operation, context);
+    return this.queryPattern(operation, context, undefined, options);
   }
 
   /**
@@ -276,7 +286,12 @@ export class QuerySourceRdfJs implements IQuerySource {
    * @param context The action context.
    * @param slice A slice of the bindings, only given if the source accepts offsets and limits.
    */
-  protected queryPattern(operation: Algebra.Pattern, context: IActionContext, slice?: Algebra.Slice): BindingsStream {
+  protected queryPattern(
+    operation: Algebra.Pattern,
+    context: IActionContext,
+    slice?: Algebra.Slice,
+    options?: IQueryBindingsOptions,
+  ): BindingsStream {
     // Check if we're running in union default graph mode
     const unionDefaultGraph = Boolean(context.get(KeysQueryOperation.unionDefaultGraph));
     const pattern = this.toUnionDefaultGraph(operation, unionDefaultGraph);
@@ -293,7 +308,7 @@ export class QuerySourceRdfJs implements IQuerySource {
         pattern.predicate,
         pattern.object,
         pattern.graph,
-        ...QuerySourceRdfJs.bindingsOptions(unusedVariables, sourceSlice),
+        ...QuerySourceRdfJs.bindingsOptions(unusedVariables, sourceSlice, this.encodedTerms(options)),
       );
       let it: AsyncIterator<RDF.Bindings> = rawStream instanceof AsyncIterator ?
         rawStream :
@@ -338,8 +353,16 @@ export class QuerySourceRdfJs implements IQuerySource {
         const compute = (): void => {
           this.setMetadata(it, pattern, context, forceEstimateCardinality, {
             variables,
-            ...order.length > 0 && {
+            ...order.length > 0 && !scan?.resultOrderComparator && {
               termOrder: order.map(([ , variable ]) => ({ term: variable, direction: <const> 'asc' })),
+              canSeek: Boolean(seekTo),
+            },
+            ...order.length > 0 && scan?.resultOrderComparator && {
+              idOrder: {
+                scope: scan.resultOrderComparator.scope,
+                compare: scan.resultOrderComparator.compare,
+                order: order.map(([ , variable ]) => ({ term: variable, direction: <const> 'asc' })),
+              },
               canSeek: Boolean(seekTo),
             },
           }, sourceSlice).catch(error => it.destroy(error));
@@ -483,19 +506,45 @@ export class QuerySourceRdfJs implements IQuerySource {
   protected static bindingsOptions(
     unusedVariables: RDF.Variable[],
     slice?: Algebra.Slice,
+    encodedTerms = false,
   ): [ IRdfJsBindingsOptions ] | [] {
     const options: IRdfJsBindingsOptions = {
       ...unusedVariables.length > 0 && { unusedVariables },
       ...slice && { offset: slice.start, ...slice.length !== undefined && { limit: slice.length }},
+      ...encodedTerms && { encodedTerms },
     };
     return Object.keys(options).length > 0 ? [ options ] : [];
+  }
+
+  /**
+   * If encoded terms are requested and the source can produce them.
+   */
+  protected encodedTerms(options: IQueryBindingsOptions | undefined): boolean {
+    const features = 'features' in this.source ? this.source.features : undefined;
+    // Prototype: terms that decode once read can be used anywhere
+    return Boolean(features?.encodedTerms &&
+      (Boolean(options?.encodedTerms) || (QuerySourceRdfJs.LAZY_TERMS && features.lazyTerms)));
+  }
+
+  public static readonly LAZY_TERMS = Boolean(process.env.COMUNICA_ENCODED_TERMS);
+
+  public decodeTerms(terms: RDF.Term[]): Promise<void> | undefined {
+    return 'decodeTerms' in this.source && this.source.decodeTerms ? this.source.decodeTerms(terms) : undefined;
+  }
+
+  public isEncodedTerm(term: RDF.Term): boolean {
+    return 'isEncodedTerm' in this.source && Boolean(this.source.isEncodedTerm?.(term));
   }
 
   public canContainBlankNodes(): boolean {
     return !('hasBlankNodes' in this.source && this.source.hasBlankNodes === false);
   }
 
-  public queryBindingsSynchronous(operation: Algebra.Operation, context: IActionContext): Bindings[] | undefined {
+  public queryBindingsSynchronous(
+    operation: Algebra.Operation,
+    context: IActionContext,
+    options?: IQueryBindingsOptions,
+  ): Bindings[] | undefined {
     if (!isKnownOperation(operation, Algebra.Types.PATTERN) || !('getBindings' in this.source) ||
       !this.source.getBindings || QuerySourceRdfJs.hasQuotedVariables(operation)) {
       return undefined;
@@ -512,7 +561,7 @@ export class QuerySourceRdfJs implements IQuerySource {
       operation.predicate,
       operation.object,
       graph,
-      ...QuerySourceRdfJs.bindingsOptions(this.getUnusedVariables(operation)),
+      ...QuerySourceRdfJs.bindingsOptions(this.getUnusedVariables(operation), undefined, this.encodedTerms(options)),
     );
     return this.applyGraphSemantics(bindings, graph, unionDefaultGraph);
   }
@@ -536,6 +585,7 @@ export class QuerySourceRdfJs implements IQuerySource {
   public queryBindingsBatch(
     operations: Algebra.Operation[],
     context: IActionContext,
+    options?: IQueryBindingsOptions,
   ): Bindings[][] | Promise<Bindings[][]> | undefined {
     if (!('getBindingsBatch' in this.source) || !this.source.getBindingsBatch || operations.some(operation =>
       !isKnownOperation(operation, Algebra.Types.PATTERN) || QuerySourceRdfJs.hasQuotedVariables(operation))) {
@@ -553,7 +603,7 @@ export class QuerySourceRdfJs implements IQuerySource {
     const batches = this.source.getBindingsBatch(
       this.bindingsFactory,
       patterns.map((pattern, i) => [ pattern.subject, pattern.predicate, pattern.object, graphs[i] ]),
-      ...QuerySourceRdfJs.bindingsOptions(this.getUnusedVariables(patterns[0])),
+      ...QuerySourceRdfJs.bindingsOptions(this.getUnusedVariables(patterns[0]), undefined, this.encodedTerms(options)),
     );
     const finish = (results: RDF.Bindings[][]): Bindings[][] => results
       .map((bindings, i) => this.applyGraphSemantics(bindings, graphs[i], unionDefaultGraph));

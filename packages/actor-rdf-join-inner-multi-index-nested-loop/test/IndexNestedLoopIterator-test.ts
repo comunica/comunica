@@ -102,6 +102,7 @@ describe('IndexNestedLoopIterator', () => {
     expect(syncSource.queryBindingsSynchronous).toHaveBeenCalledWith(
       AF.createPattern(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.variable('y')),
       context,
+      undefined,
     );
   });
 
@@ -129,7 +130,7 @@ describe('IndexNestedLoopIterator', () => {
     expect(source.queryBindingsSynchronous).toHaveBeenCalledWith(AF.createJoin([
       AF.createPattern(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.variable('y')),
       AF.createPattern(DF.variable('y'), DF.namedNode('ex:q'), DF.variable('z')),
-    ]), context);
+    ]), context, undefined);
   });
 
   it('falls back to the bindings stream when a synchronous lookup is not possible', async() => {

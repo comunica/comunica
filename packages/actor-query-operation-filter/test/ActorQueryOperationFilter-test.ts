@@ -264,6 +264,62 @@ describe('ActorQueryOperationFilter', () => {
       expect(filters[0].test(BF.bindings())).toBe(true);
     });
 
+    it('should compare variables with IRIs without reading values if enabled', async() => {
+      (<any> ActorQueryOperationFilter).IRI_COMPARISONS = true;
+      try {
+        const mediate = jest.spyOn(mediatorQueryOperation, 'mediate');
+        const join = AF.createJoin([ AF.createBgp([]) ]);
+        const op = {
+          operation: AF.createFilter(join, parse('?a = <ex:a> && <ex:b> = ?b && ?c = "1"')),
+          context,
+        };
+        await actor.run(op, undefined);
+        const filters: IJoinFilter[] = (<any> mediate.mock.calls[0][0]).context.get(KeysQueryOperation.joinFilters);
+        expect(filters.map(filter => filter.readsValues)).toEqual([ false, false, undefined ]);
+        expect(filters.map(filter => filter.variables)).toEqual([
+          [ DF.variable('a') ],
+          [ DF.variable('b') ],
+          [ DF.variable('c') ],
+        ]);
+        const [ equal ] = filters;
+        expect(equal.join).toBe(join);
+        expect(equal.test(BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a') ]]))).toBe(true);
+        expect(equal.test(BF.bindings([[ DF.variable('a'), DF.literal('ex:a') ]]))).toBe(false);
+        // Errors are left to the filter afterwards
+        expect(equal.test(BF.bindings())).toBe(true);
+      } finally {
+        (<any> ActorQueryOperationFilter).IRI_COMPARISONS = false;
+      }
+    });
+
+    it('should compare variables with IRIs by inequality', () => {
+      const unequal = ActorQueryOperationFilter.getIriComparison(parse('<ex:b> != ?b'), AF.createJoin([]))!;
+      expect(unequal.readsValues).toBe(false);
+      expect(unequal.test(BF.bindings([[ DF.variable('b'), DF.namedNode('ex:b') ]]))).toBe(false);
+      expect(unequal.test(BF.bindings([[ DF.variable('b'), DF.namedNode('ex:c') ]]))).toBe(true);
+      expect(unequal.test(BF.bindings([[ DF.variable('b'), DF.literal('ex:b') ]]))).toBe(true);
+    });
+
+    it.each([
+      '?a < <ex:a>',
+      '?a = "1"',
+      '?a = ?b',
+      '<ex:a> = <ex:b>',
+      'sameTerm(?a, <ex:a>)',
+      'str(?a) = <ex:a>',
+    ])('should not compare %s as a variable with an IRI', (expression) => {
+      expect(ActorQueryOperationFilter.getIriComparison(parse(expression), AF.createJoin([]))).toBeUndefined();
+    });
+
+    it('should not compare operators with other numbers of arguments', () => {
+      const expression = AF.createOperatorExpression('=', [
+        AF.createTermExpression(DF.variable('a')),
+        AF.createTermExpression(DF.namedNode('ex:a')),
+        AF.createTermExpression(DF.namedNode('ex:a')),
+      ]);
+      expect(ActorQueryOperationFilter.getIriComparison(expression, AF.createJoin([]))).toBeUndefined();
+    });
+
     it('should keep the join filters of filters around it', async() => {
       const mediate = jest.spyOn(mediatorQueryOperation, 'mediate');
       const outer = <IJoinFilter> <any> {};

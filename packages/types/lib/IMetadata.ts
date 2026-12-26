@@ -78,11 +78,35 @@ export interface IMetadata<OrderItemsType extends RDF.Variable | RDF.QuadTermNam
 }
 
 export type TermsOrder<OrderItemsType> = { term: OrderItemsType; direction: 'asc' | 'desc' }[];
+
+/**
+ * An order of terms by a source's own encoding of them.
+ */
+export interface IIdOrder<OrderItemsType> {
+  /**
+   * Identifies the order.
+   */
+  scope: unknown;
+  /**
+   * Compare two terms in this order.
+   */
+  compare: (left: RDF.Term, right: RDF.Term) => number;
+  /**
+   * The variables that the bindings are sorted on.
+   */
+  order: TermsOrder<OrderItemsType>;
+}
 export type MetadataBindings = IMetadata<RDF.Variable> & {
   /**
    * The list of variables for which bindings are provided in the bindings stream.
    */
   variables: MetadataVariable[];
+  /**
+   * Prototype: the order of the bindings in an order of a source's own encoding of terms, such as dictionary ids,
+   * rather than in the term order.
+   * Only streams of which the order has the same scope are in the same order, which `compare` compares terms in.
+   */
+  idOrder?: IIdOrder<RDF.Variable>;
 };
 export type MetadataVariable = {
   /**
