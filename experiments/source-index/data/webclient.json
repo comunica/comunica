@@ -1,0 +1,1370 @@
+[
+ {
+  "name": "Airports in Italy",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "All common interests of Ruben V and Ruben T",
+  "datasources": [
+   "https://ruben.verborgh.org/profile/",
+   "https://www.rubensworks.net/",
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   null,
+   null,
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 86,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 86,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "All interests of Ruben",
+  "datasources": [
+   "https://ruben.verborgh.org/profile/",
+   "https://dbpedia.org/sparql"
+  ],
+  "intended": [
+   null,
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 86,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 86,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Artists born in York",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 5,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Artists influenced by Picasso",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 4,
+    "maxPerPattern": 3,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 4,
+    "maxPerPattern": 3,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Authors of books",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 3,
+    "maxPerPattern": 3,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 3,
+    "maxPerPattern": 3,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Award ceremonies in Dutch speaking countries",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 3,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Bands Michael Jackson wrote a song for",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Belgian software",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Books by San Franciscans in Harvard Library",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en",
+   "//data.linkeddatafragments.org/viaf",
+   "//data.linkeddatafragments.org/harvard"
+  ],
+  "intended": [
+   "dbpedia.org/sparql",
+   null,
+   null
+  ],
+  "patterns": 7,
+  "v": {
+   "D": {
+    "sources": 94,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 94,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 25,
+    "maxPerPattern": 25,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Carpenters killed by crucifixion",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 0,
+    "maxPerPattern": 0,
+    "empty": 2,
+    "intendedKept": false
+   },
+   "H": {
+    "sources": 0,
+    "maxPerPattern": 0,
+    "empty": 2,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 0,
+    "maxPerPattern": 0,
+    "empty": 2,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Chain of in-laws from Brad Pitt",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 1,
+  "v": {
+   "D": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Claimants of the disputed Spratly Islands (RDF 1.2)",
+  "datasources": [
+   "https://raw.githubusercontent.com/rubensworks/rdf-12-examples/refs/heads/master/territories/data.ttl",
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   null,
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Closed stations that have been reopened after 2000",
+  "datasources": [
+   "https://graph.irail.be/sncb/connections",
+   "https://query.wikidata.org/bigdata/ldf"
+  ],
+  "intended": [
+   null,
+   "query.wikidata.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Death causes of male American actors",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 40,
+    "maxPerPattern": 40,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 27,
+    "maxPerPattern": 27,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Desserts made with plants",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Devices with the same OS as the Raspberry Pi",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Directors of movies starring Brad Pitt",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 5,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Disputed territories and claimants (RDF 1.2)",
+  "datasources": [
+   "https://raw.githubusercontent.com/rubensworks/rdf-12-examples/refs/heads/master/territories/data.ttl",
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   null,
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Events that took place in the Trentino region",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 105,
+    "maxPerPattern": 105,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 95,
+    "maxPerPattern": 88,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Explore object types",
+  "datasources": [],
+  "intended": [],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 103,
+    "maxPerPattern": 101,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "H": {
+    "sources": 103,
+    "maxPerPattern": 101,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 101,
+    "maxPerPattern": 101,
+    "empty": 0,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Find all classes extending dcat:Dataset",
+  "datasources": [
+   "//data.linkeddatafragments.org/lov"
+  ],
+  "intended": [
+   "lov.okfn.org/dataset/lov/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 73,
+    "maxPerPattern": 71,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 64,
+    "maxPerPattern": 57,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 41,
+    "maxPerPattern": 41,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Find all proteins linked to arachidonate (CHEBI:32395)",
+  "datasources": [
+   "https://sparql.uniprot.org/sparql",
+   "https://sparql.rhea-db.org/sparql"
+  ],
+  "intended": [
+   "sparql.uniprot.org/sparql",
+   "sparql.rhea-db.org/sparql"
+  ],
+  "patterns": 13,
+  "v": {
+   "D": {
+    "sources": 69,
+    "maxPerPattern": 67,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 69,
+    "maxPerPattern": 67,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Find Anime TV series and their available streaming services",
+  "datasources": [
+   "https://data.betweenourworlds.org/2018-06",
+   "https://dbpedia.org/sparql"
+  ],
+  "intended": [
+   null,
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 6,
+  "v": {
+   "D": {
+    "sources": 52,
+    "maxPerPattern": 44,
+    "empty": 2,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 0,
+    "maxPerPattern": 0,
+    "empty": 6,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 0,
+    "maxPerPattern": 0,
+    "empty": 6,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Find your own vocabularies",
+  "datasources": [
+   "//data.linkeddatafragments.org/lov"
+  ],
+  "intended": [
+   "lov.okfn.org/dataset/lov/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 82,
+    "maxPerPattern": 66,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 82,
+    "maxPerPattern": 66,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 14,
+    "maxPerPattern": 14,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Foreign titles of Natalie Portman movies",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Indian dishes that have ingredients in common with Belgian dishes",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 6,
+  "v": {
+   "D": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "List things and their labels",
+  "datasources": [],
+  "intended": [],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 94,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "H": {
+    "sources": 94,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 94,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Movies from directors who have directed movies with Brad Pitt",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Other bands of Queen members",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "People on DBpedia younger than Ruben Verborgh born in the same place",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en",
+   "https://ruben.verborgh.org/profile/"
+  ],
+  "intended": [
+   "dbpedia.org/sparql",
+   null
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 3,
+    "maxPerPattern": 3,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 3,
+    "maxPerPattern": 3,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "People who have something in common with Jesus",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 52,
+    "maxPerPattern": 40,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 52,
+    "maxPerPattern": 40,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 30,
+    "maxPerPattern": 26,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Places that have something to do with Barack Obama",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 105,
+    "maxPerPattern": 105,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 88,
+    "maxPerPattern": 88,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 4,
+    "maxPerPattern": 4,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Publications by Anne De Paepe",
+  "datasources": [
+   "//data.linkeddatafragments.org/ugent-biblio"
+  ],
+  "intended": [
+   null
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 77,
+    "maxPerPattern": 67,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "H": {
+    "sources": 77,
+    "maxPerPattern": 67,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Publications by Thomson and Thompson",
+  "datasources": [
+   "//data.linkeddatafragments.org/ugent-biblio"
+  ],
+  "intended": [
+   null
+  ],
+  "patterns": 7,
+  "v": {
+   "D": {
+    "sources": 74,
+    "maxPerPattern": 67,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "H": {
+    "sources": 74,
+    "maxPerPattern": 67,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Select all Rhea reactions linked to protein sequences (enzymes and transporters) in UniProtKB",
+  "datasources": [
+   "https://sparql.uniprot.org/sparql",
+   "https://sparql.rhea-db.org/sparql"
+  ],
+  "intended": [
+   "sparql.uniprot.org/sparql",
+   "sparql.rhea-db.org/sparql"
+  ],
+  "patterns": 5,
+  "v": {
+   "D": {
+    "sources": 4,
+    "maxPerPattern": 4,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 4,
+    "maxPerPattern": 4,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Select all Rhea reactions used in UniProtKB/Swiss-Prot for a given organism (NCBI taxonomy ID)",
+  "datasources": [
+   "https://sparql.uniprot.org/sparql",
+   "https://sparql.rhea-db.org/sparql"
+  ],
+  "intended": [
+   "sparql.uniprot.org/sparql",
+   "sparql.rhea-db.org/sparql"
+  ],
+  "patterns": 8,
+  "v": {
+   "D": {
+    "sources": 8,
+    "maxPerPattern": 6,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 8,
+    "maxPerPattern": 6,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Show 100 triples",
+  "datasources": [],
+  "intended": [],
+  "patterns": 1,
+  "v": {
+   "D": {
+    "sources": 105,
+    "maxPerPattern": 105,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "H": {
+    "sources": 105,
+    "maxPerPattern": 105,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 105,
+    "maxPerPattern": 105,
+    "empty": 0,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Soccer players born in their club's city",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 7,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Spouses and children of Bruce Willis",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "The missing link between Vermeersch and Mortier",
+  "datasources": [
+   "//data.linkeddatafragments.org/ugent-biblio"
+  ],
+  "intended": [
+   null
+  ],
+  "patterns": 7,
+  "v": {
+   "D": {
+    "sources": 66,
+    "maxPerPattern": 60,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "H": {
+    "sources": 66,
+    "maxPerPattern": 60,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 38,
+    "maxPerPattern": 38,
+    "empty": 0,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "The names of cats in DBpedia and Wikidata",
+  "datasources": [
+   "https://dbpedia.org/sparql",
+   "https://query.wikidata.org/sparql"
+  ],
+  "intended": [
+   "dbpedia.org/sparql",
+   "query.wikidata.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 3,
+    "maxPerPattern": 3,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Which licenses are used",
+  "datasources": [
+   "//data.linkeddatafragments.org/lov"
+  ],
+  "intended": [
+   "lov.okfn.org/dataset/lov/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 82,
+    "maxPerPattern": 66,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 82,
+    "maxPerPattern": 66,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 43,
+    "maxPerPattern": 43,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Women in Greek mythology",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 91,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 89,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Works by Cubists",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en",
+   "//data.linkeddatafragments.org/viaf"
+  ],
+  "intended": [
+   "dbpedia.org/sparql",
+   null
+  ],
+  "patterns": 6,
+  "v": {
+   "D": {
+    "sources": 88,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 88,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ }
+]

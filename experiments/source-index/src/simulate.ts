@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { keyOf } from './client.ts';
 import type { Source } from './index-build.ts';
-import { authorityOf, commonPrefix, namespaceOf } from './index-build.ts';
+import { authorityOf, commonPrefix, keyIndex, namespaceOf } from './index-build.ts';
 import type { Pattern, Query, Term } from './workload.ts';
 
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
@@ -262,7 +262,7 @@ if (import.meta.main) {
   };
   const output: Record<string, unknown> = {};
   for (const [ universeName, sources ] of Object.entries(universes)) {
-    const index = new Map(sources.map((source, i) => [ source.key, i ]));
+    const index = keyIndex(sources);
     const patternSizes: Record<string, number[]> = {};
     const fanOut: Record<string, Record<string, number>> = {};
     const misses: unknown[] = [];

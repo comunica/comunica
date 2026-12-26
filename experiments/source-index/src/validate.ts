@@ -64,7 +64,7 @@ const seenMisses = new Set<string>();
 for (const query of workload) {
   for (const pattern of query.patterns) {
     const key = truthKey(query, pattern);
-    const source = sources.findIndex(candidate => candidate.key === key);
+    const source = sources.findIndex(candidate => candidate.key === key || candidate.aliases?.includes(key!));
     const id = `${source} ${toAsk(pattern)}`;
     if (source >= 0 && !seenMisses.has(id) && !matches(sources[source], pattern, variant('H'))) {
       seenMisses.add(id);

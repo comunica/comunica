@@ -103,41 +103,43 @@ Sizes of each layer as inverted JSON over the sources where that layer is comple
 
 | Layer | Keys | JSON | Gzipped |
 |---|---|---|---|
-| vocabulary | 4551 | 246.9 kB | 61.3 kB |
-| predicate | 137207 | 8.9 MB | 1.2 MB |
-| class | 460743 | 26.9 MB | 2.3 MB |
-| sourcePrefixes | 41 | 13.4 kB | 2.6 kB |
-| predicatePrefixes | 6301 | 1.4 MB | 153.6 kB |
-| predicateRanges | 23169 | 3.9 MB | 339.9 kB |
-| classPredicatePairs | 109796 | 10.9 MB | 851.9 kB |
+| vocabulary | 4551 | 249.1 kB | 61.4 kB |
+| predicate | 137207 | 8.1 MB | 1.0 MB |
+| class | 460743 | 27.2 MB | 2.2 MB |
+| sourcePrefixes | 40 | 13.4 kB | 2.6 kB |
+| predicatePrefixes | 6301 | 1.2 MB | 137.2 kB |
+| predicateRanges | 23169 | 2.9 MB | 290.0 kB |
+| classPredicatePairs | 109796 | 10.8 MB | 843.8 kB |
 
 ## 4. How widely are predicates, classes and namespaces shared?
 
+6 endpoints serve the same data as another endpoint under a second URL. They are merged, which leaves 139 sources. Sections 4 to 9 use the merged sources.
+
 | Item | Distinct | In 1 source | In 2 to 5 | In 6 to 20 | In more than 20 | Sources with layer |
 |---|---|---|---|---|---|---|
-| Predicates | 137207 | 37.0% | 62.6% | 0.2% | 0.1% | 113 |
-| Classes | 460743 | 76.6% | 23.3% | 0.1% | 0.0% | 127 |
-| Vocabulary namespaces | 1213 | 60.8% | 34.3% | 3.4% | 1.6% | 113 |
+| Predicates | 137207 | 94.0% | 5.7% | 0.2% | 0.1% | 107 |
+| Classes | 460743 | 77.5% | 22.5% | 0.0% | 0.0% | 121 |
+| Vocabulary namespaces | 1213 | 76.3% | 19.2% | 3.1% | 1.5% | 107 |
 
 Most widely used predicates:
 
 | Predicate | Sources | % of sources with predicate layer |
 |---|---|---|
-| `http://www.w3.org/1999/02/22-rdf-syntax-ns#type` | 109 | 96.5% |
-| `http://www.w3.org/2000/01/rdf-schema#label` | 92 | 81.4% |
-| `http://www.w3.org/2000/01/rdf-schema#comment` | 86 | 76.1% |
-| `http://purl.org/dc/terms/modified` | 80 | 70.8% |
-| `http://www.w3.org/2000/01/rdf-schema#subClassOf` | 77 | 68.1% |
-| `http://www.w3.org/2004/02/skos/core#prefLabel` | 72 | 63.7% |
-| `http://www.w3.org/2000/01/rdf-schema#domain` | 70 | 61.9% |
-| `http://www.w3.org/2000/01/rdf-schema#range` | 70 | 61.9% |
-| `http://www.w3.org/2000/01/rdf-schema#subPropertyOf` | 69 | 61.1% |
-| `http://purl.org/dc/terms/title` | 69 | 61.1% |
-| `http://purl.org/dc/terms/created` | 67 | 59.3% |
-| `http://www.w3.org/2004/02/skos/core#altLabel` | 67 | 59.3% |
-| `http://www.w3.org/2002/07/owl#sameAs` | 66 | 58.4% |
-| `http://www.w3.org/1999/02/22-rdf-syntax-ns#first` | 65 | 57.5% |
-| `http://www.w3.org/1999/02/22-rdf-syntax-ns#rest` | 65 | 57.5% |
+| `http://www.w3.org/1999/02/22-rdf-syntax-ns#type` | 103 | 96.3% |
+| `http://www.w3.org/2000/01/rdf-schema#label` | 86 | 80.4% |
+| `http://www.w3.org/2000/01/rdf-schema#comment` | 80 | 74.8% |
+| `http://purl.org/dc/terms/modified` | 76 | 71.0% |
+| `http://www.w3.org/2000/01/rdf-schema#subClassOf` | 72 | 67.3% |
+| `http://www.w3.org/2004/02/skos/core#prefLabel` | 68 | 63.6% |
+| `http://purl.org/dc/terms/title` | 67 | 62.6% |
+| `http://www.w3.org/2000/01/rdf-schema#range` | 65 | 60.7% |
+| `http://www.w3.org/2000/01/rdf-schema#domain` | 65 | 60.7% |
+| `http://www.w3.org/2000/01/rdf-schema#subPropertyOf` | 64 | 59.8% |
+| `http://purl.org/dc/terms/created` | 64 | 59.8% |
+| `http://www.w3.org/2004/02/skos/core#altLabel` | 62 | 57.9% |
+| `http://purl.org/dc/terms/creator` | 61 | 57.0% |
+| `http://purl.org/dc/terms/description` | 61 | 57.0% |
+| `http://www.w3.org/2002/07/owl#sameAs` | 61 | 57.0% |
 
 Subject IRI space: among 25 sources with a usable source-level subject prefix list, a source shares subject prefixes with a median of 2 other sources (p90 11, max 20).
 
@@ -145,41 +147,41 @@ Subject IRI space: among 25 sources with a usable source-level subject prefix li
 
 ### Universe 1: all crawled sources (a source with an incomplete layer matches everything for that layer)
 
-145 sources. 517 of 1323 queries have all their ground-truth endpoints in this universe; the tables below cover only those.
+139 sources. 517 of 1323 queries have all their ground-truth endpoints in this universe; the tables below cover only those.
 
 **All answerable queries** (517 queries): candidate sources per query.
 
 | Variant | Median | Mean | p90 | Max | Queries with at most 5 | At most 15 | Pattern-source pairs (mean) | Ground-truth sources missed | Of which in queries that D gets right |
 |---|---|---|---|---|---|---|---|---|---|
-| A: Baseline (no index) | 145 | 145.0 | 145 | 145 | 0.0% | 0.0% | 1098 | 0 of 3914 (0.0%) | 0 |
-| B: Vocabulary namespaces | 135 | 116.1 | 143 | 145 | 0.0% | 0.0% | 449 | 19 of 3914 (0.5%) | 0 |
-| C: Predicates | 141 | 120.0 | 143 | 145 | 0.0% | 0.0% | 477 | 27 of 3914 (0.7%) | 0 |
-| D: Predicates + classes | 109 | 99.7 | 136 | 145 | 0.0% | 0.0% | 384 | 27 of 3914 (0.7%) | 0 |
-| E: D + IRI prefixes per source | 109 | 98.6 | 135 | 145 | 0.0% | 0.0% | 381 | 27 of 3914 (0.7%) | 0 |
-| Fa: D + IRI authorities per predicate | 109 | 97.1 | 135 | 145 | 0.0% | 0.0% | 376 | 27 of 3914 (0.7%) | 0 |
-| F: D + IRI prefixes per predicate | 109 | 97.1 | 135 | 145 | 0.0% | 0.0% | 376 | 27 of 3914 (0.7%) | 0 |
-| R: D + IRI range per predicate | 109 | 97.7 | 135 | 145 | 0.0% | 0.0% | 377 | 30 of 3914 (0.8%) | 2 |
-| H: D + prefixes where available, else range | 109 | 96.0 | 135 | 145 | 0.0% | 0.0% | 372 | 30 of 3914 (0.8%) | 2 |
-| G: D + class-predicate pairs | 109 | 91.7 | 135 | 145 | 0.0% | 0.0% | 367 | 27 of 3914 (0.7%) | 0 |
-| L: D + locality heuristic | 34 | 43.2 | 109 | 145 | 0.0% | 0.6% | 226 | 425 of 3914 (10.9%) | 333 |
-| HL: H + locality heuristic | 34 | 40.7 | 81 | 145 | 0.0% | 0.6% | 221 | 435 of 3914 (11.1%) | 343 |
+| A: Baseline (no index) | 139 | 139.0 | 139 | 139 | 0.0% | 0.0% | 1052 | 0 of 3914 (0.0%) | 0 |
+| B: Vocabulary namespaces | 129 | 111.1 | 137 | 139 | 0.0% | 0.0% | 434 | 19 of 3914 (0.5%) | 0 |
+| C: Predicates | 135 | 114.9 | 137 | 139 | 0.0% | 0.0% | 460 | 27 of 3914 (0.7%) | 0 |
+| D: Predicates + classes | 104 | 95.4 | 130 | 139 | 0.0% | 0.0% | 372 | 27 of 3914 (0.7%) | 0 |
+| E: D + IRI prefixes per source | 104 | 94.4 | 129 | 139 | 0.0% | 0.0% | 369 | 27 of 3914 (0.7%) | 0 |
+| Fa: D + IRI authorities per predicate | 104 | 92.9 | 129 | 139 | 0.0% | 0.0% | 364 | 27 of 3914 (0.7%) | 0 |
+| F: D + IRI prefixes per predicate | 104 | 92.9 | 129 | 139 | 0.0% | 0.0% | 364 | 27 of 3914 (0.7%) | 0 |
+| R: D + IRI range per predicate | 104 | 93.6 | 130 | 139 | 0.0% | 0.0% | 365 | 30 of 3914 (0.8%) | 2 |
+| H: D + prefixes where available, else range | 104 | 91.9 | 129 | 139 | 0.0% | 0.0% | 361 | 30 of 3914 (0.8%) | 2 |
+| G: D + class-predicate pairs | 104 | 88.0 | 129 | 139 | 0.0% | 0.0% | 356 | 27 of 3914 (0.7%) | 0 |
+| L: D + locality heuristic | 34 | 41.7 | 104 | 139 | 0.0% | 0.6% | 220 | 425 of 3914 (10.9%) | 333 |
+| HL: H + locality heuristic | 34 | 39.4 | 77 | 139 | 0.0% | 0.6% | 216 | 435 of 3914 (11.1%) | 343 |
 
 **Answerable federated queries** (83 queries): candidate sources per query.
 
 | Variant | Median | Mean | p90 | Max | Queries with at most 5 | At most 15 | Pattern-source pairs (mean) | Ground-truth sources missed | Of which in queries that D gets right |
 |---|---|---|---|---|---|---|---|---|---|
-| A: Baseline (no index) | 145 | 145.0 | 145 | 145 | 0.0% | 0.0% | 2054 | 0 of 1176 (0.0%) | 0 |
-| B: Vocabulary namespaces | 136 | 127.0 | 140 | 145 | 0.0% | 0.0% | 739 | 18 of 1176 (1.5%) | 0 |
-| C: Predicates | 141 | 126.4 | 143 | 145 | 0.0% | 0.0% | 785 | 20 of 1176 (1.7%) | 0 |
-| D: Predicates + classes | 124 | 111.3 | 133 | 145 | 0.0% | 0.0% | 646 | 20 of 1176 (1.7%) | 0 |
-| E: D + IRI prefixes per source | 124 | 110.6 | 132 | 145 | 0.0% | 0.0% | 644 | 20 of 1176 (1.7%) | 0 |
-| Fa: D + IRI authorities per predicate | 124 | 109.6 | 131 | 145 | 0.0% | 0.0% | 640 | 20 of 1176 (1.7%) | 0 |
-| F: D + IRI prefixes per predicate | 124 | 109.6 | 131 | 145 | 0.0% | 0.0% | 640 | 20 of 1176 (1.7%) | 0 |
-| R: D + IRI range per predicate | 124 | 110.0 | 131 | 145 | 0.0% | 0.0% | 641 | 22 of 1176 (1.9%) | 2 |
-| H: D + prefixes where available, else range | 124 | 108.9 | 131 | 145 | 0.0% | 0.0% | 636 | 22 of 1176 (1.9%) | 2 |
-| G: D + class-predicate pairs | 124 | 105.1 | 133 | 145 | 0.0% | 0.0% | 623 | 20 of 1176 (1.7%) | 0 |
-| L: D + locality heuristic | 35 | 47.5 | 109 | 145 | 0.0% | 3.6% | 383 | 397 of 1176 (33.8%) | 333 |
-| HL: H + locality heuristic | 35 | 46.0 | 85 | 145 | 0.0% | 3.6% | 378 | 407 of 1176 (34.6%) | 343 |
+| A: Baseline (no index) | 139 | 139.0 | 139 | 139 | 0.0% | 0.0% | 1969 | 0 of 1176 (0.0%) | 0 |
+| B: Vocabulary namespaces | 130 | 121.6 | 134 | 139 | 0.0% | 0.0% | 718 | 18 of 1176 (1.5%) | 0 |
+| C: Predicates | 135 | 121.0 | 137 | 139 | 0.0% | 0.0% | 761 | 20 of 1176 (1.7%) | 0 |
+| D: Predicates + classes | 118 | 106.4 | 127 | 139 | 0.0% | 0.0% | 629 | 20 of 1176 (1.7%) | 0 |
+| E: D + IRI prefixes per source | 118 | 105.7 | 126 | 139 | 0.0% | 0.0% | 626 | 20 of 1176 (1.7%) | 0 |
+| Fa: D + IRI authorities per predicate | 118 | 104.7 | 125 | 139 | 0.0% | 0.0% | 622 | 20 of 1176 (1.7%) | 0 |
+| F: D + IRI prefixes per predicate | 118 | 104.7 | 125 | 139 | 0.0% | 0.0% | 622 | 20 of 1176 (1.7%) | 0 |
+| R: D + IRI range per predicate | 118 | 105.2 | 125 | 139 | 0.0% | 0.0% | 624 | 22 of 1176 (1.9%) | 2 |
+| H: D + prefixes where available, else range | 118 | 104.0 | 125 | 139 | 0.0% | 0.0% | 619 | 22 of 1176 (1.9%) | 2 |
+| G: D + class-predicate pairs | 118 | 100.5 | 127 | 139 | 0.0% | 0.0% | 607 | 20 of 1176 (1.7%) | 0 |
+| L: D + locality heuristic | 34 | 45.9 | 104 | 139 | 0.0% | 3.6% | 375 | 397 of 1176 (33.8%) | 333 |
+| HL: H + locality heuristic | 34 | 44.5 | 81 | 139 | 0.0% | 3.6% | 371 | 407 of 1176 (34.6%) | 343 |
 
 Ground-truth endpoints per answerable query: median 1, max 3.
 
@@ -187,33 +189,33 @@ Ground-truth endpoints per answerable query: median 1, max 3.
 
 | Collection | Queries | A | B | C | D | E | Fa | F | R | H | G | L | HL |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Bgee | 26 | 145 | 136 | 143 | 125 | 125 | 125 | 125 | 125 | 125 | 66 | 18 | 18 |
-| Cellosaurus | 70 | 145 | 141 | 141 | 141 | 141 | 141 | 141 | 141 | 141 | 141 | 34 | 34 |
-| HAMAP | 3 | 145 | 49 | 35 | 35 | 35 | 35 | 35 | 35 | 35 | 35 | 35 | 35 |
-| MetaNetX | 13 | 145 | 136 | 143 | 128 | 128 | 128 | 128 | 128 | 128 | 128 | 33 | 33 |
-| OMA | 14 | 145 | 136 | 143 | 96 | 96 | 96 | 96 | 96 | 96 | 66 | 33 | 33 |
-| Rhea | 123 | 145 | 135 | 109 | 109 | 109 | 107 | 107 | 109 | 104 | 109 | 36 | 36 |
-| SPHN-FDP | 3 | 145 | 130 | 141 | 80 | 80 | 79 | 79 | 78 | 78 | 67 | 37 | 33 |
-| SwissLipids | 31 | 145 | 135 | 124 | 124 | 124 | 124 | 124 | 124 | 124 | 124 | 45 | 45 |
-| UniProt | 212 | 145 | 135 | 141 | 96 | 96 | 96 | 96 | 96 | 96 | 61 | 21 | 21 |
-| emi | 22 | 145 | 138 | 143 | 126 | 126 | 126 | 126 | 126 | 126 | 125 | 35 | 35 |
+| Bgee | 26 | 139 | 130 | 137 | 119 | 119 | 119 | 119 | 119 | 119 | 64 | 18 | 18 |
+| Cellosaurus | 70 | 139 | 135 | 135 | 135 | 135 | 135 | 135 | 135 | 135 | 135 | 34 | 34 |
+| HAMAP | 3 | 139 | 47 | 34 | 34 | 34 | 34 | 34 | 34 | 34 | 34 | 34 | 34 |
+| MetaNetX | 13 | 139 | 130 | 137 | 122 | 122 | 122 | 122 | 122 | 122 | 122 | 33 | 33 |
+| OMA | 14 | 139 | 130 | 137 | 93 | 93 | 93 | 93 | 93 | 93 | 64 | 33 | 33 |
+| Rhea | 123 | 139 | 129 | 104 | 104 | 104 | 102 | 102 | 104 | 99 | 104 | 35 | 35 |
+| SPHN-FDP | 3 | 139 | 124 | 135 | 79 | 79 | 78 | 78 | 77 | 75 | 66 | 36 | 33 |
+| SwissLipids | 31 | 139 | 129 | 118 | 118 | 118 | 118 | 118 | 118 | 118 | 118 | 43 | 43 |
+| UniProt | 212 | 139 | 129 | 135 | 93 | 93 | 93 | 93 | 93 | 93 | 59 | 20 | 20 |
+| emi | 22 | 139 | 132 | 137 | 120 | 120 | 120 | 120 | 120 | 120 | 119 | 34 | 34 |
 
 **Per triple pattern** (all queries, including those aimed at endpoints outside the universe): candidate sources.
 
 | Variant | Median | p90 | Patterns sent to more than half of all sources |
 |---|---|---|---|
-| A | 145 | 145 | 100.0% |
-| B | 32 | 135 | 13.4% |
-| C | 33 | 124 | 19.2% |
-| D | 32 | 101 | 12.3% |
-| E | 32 | 101 | 12.1% |
-| Fa | 32 | 89 | 12.1% |
-| F | 32 | 89 | 12.1% |
-| R | 32 | 94 | 11.9% |
-| H | 32 | 80 | 11.9% |
-| G | 32 | 73 | 10.2% |
+| A | 139 | 139 | 100.0% |
+| B | 32 | 129 | 13.4% |
+| C | 33 | 118 | 19.2% |
+| D | 32 | 99 | 12.3% |
+| E | 32 | 96 | 12.2% |
+| Fa | 32 | 84 | 12.1% |
+| F | 32 | 84 | 12.1% |
+| R | 32 | 90 | 11.9% |
+| H | 32 | 76 | 11.9% |
+| G | 32 | 72 | 10.2% |
 | L | 32 | 35 | 1.9% |
-| HL | 32 | 35 | 1.7% |
+| HL | 32 | 34 | 1.7% |
 
 Predicates of patterns that still fan out to more than half of all sources under variant D:
 
@@ -278,41 +280,41 @@ Ground-truth misses by variant and endpoint:
 
 ### Universe 2: only sources with complete predicate and class lists
 
-110 sources. 465 of 1323 queries have all their ground-truth endpoints in this universe; the tables below cover only those.
+104 sources. 465 of 1323 queries have all their ground-truth endpoints in this universe; the tables below cover only those.
 
 **All answerable queries** (465 queries): candidate sources per query.
 
 | Variant | Median | Mean | p90 | Max | Queries with at most 5 | At most 15 | Pattern-source pairs (mean) | Ground-truth sources missed | Of which in queries that D gets right |
 |---|---|---|---|---|---|---|---|---|---|
-| A: Baseline (no index) | 110 | 110.0 | 110 | 110 | 0.0% | 0.0% | 808 | 0 of 3414 (0.0%) | 0 |
-| B: Vocabulary namespaces | 101 | 79.9 | 108 | 110 | 4.5% | 21.5% | 206 | 19 of 3414 (0.6%) | 0 |
-| C: Predicates | 106 | 84.9 | 108 | 110 | 8.4% | 11.8% | 228 | 27 of 3414 (0.8%) | 0 |
-| D: Predicates + classes | 75 | 63.5 | 104 | 110 | 14.2% | 24.7% | 143 | 27 of 3414 (0.8%) | 0 |
-| E: D + IRI prefixes per source | 72 | 62.0 | 104 | 110 | 14.6% | 25.2% | 139 | 53 of 3414 (1.6%) | 0 |
-| Fa: D + IRI authorities per predicate | 71 | 59.6 | 100 | 110 | 14.8% | 25.4% | 131 | 53 of 3414 (1.6%) | 0 |
-| F: D + IRI prefixes per predicate | 71 | 59.6 | 100 | 110 | 14.8% | 25.4% | 131 | 53 of 3414 (1.6%) | 0 |
-| R: D + IRI range per predicate | 65 | 59.2 | 99 | 110 | 14.8% | 25.4% | 128 | 56 of 3414 (1.6%) | 2 |
-| H: D + prefixes where available, else range | 65 | 57.1 | 99 | 110 | 14.8% | 25.4% | 123 | 56 of 3414 (1.6%) | 2 |
-| G: D + class-predicate pairs | 75 | 55.3 | 104 | 110 | 14.4% | 26.0% | 128 | 27 of 3414 (0.8%) | 0 |
-| L: D + locality heuristic | 3 | 15.5 | 75 | 110 | 77.4% | 81.3% | 38 | 139 of 3414 (4.1%) | 96 |
-| HL: H + locality heuristic | 3 | 12.8 | 47 | 110 | 77.4% | 82.8% | 34 | 171 of 3414 (5.0%) | 106 |
+| A: Baseline (no index) | 104 | 104.0 | 104 | 104 | 0.0% | 0.0% | 764 | 0 of 3414 (0.0%) | 0 |
+| B: Vocabulary namespaces | 95 | 75.1 | 102 | 104 | 4.9% | 21.9% | 192 | 19 of 3414 (0.6%) | 0 |
+| C: Predicates | 100 | 79.9 | 102 | 104 | 10.1% | 11.8% | 211 | 27 of 3414 (0.8%) | 0 |
+| D: Predicates + classes | 70 | 59.4 | 98 | 104 | 17.4% | 24.7% | 131 | 27 of 3414 (0.8%) | 0 |
+| E: D + IRI prefixes per source | 68 | 57.9 | 98 | 104 | 17.8% | 25.2% | 127 | 53 of 3414 (1.6%) | 0 |
+| Fa: D + IRI authorities per predicate | 67 | 55.6 | 94 | 104 | 18.1% | 25.4% | 120 | 53 of 3414 (1.6%) | 0 |
+| F: D + IRI prefixes per predicate | 67 | 55.5 | 94 | 104 | 18.1% | 25.4% | 120 | 53 of 3414 (1.6%) | 0 |
+| R: D + IRI range per predicate | 60 | 55.3 | 93 | 104 | 18.1% | 25.4% | 118 | 56 of 3414 (1.6%) | 2 |
+| H: D + prefixes where available, else range | 60 | 53.2 | 93 | 104 | 18.1% | 25.4% | 112 | 56 of 3414 (1.6%) | 2 |
+| G: D + class-predicate pairs | 69 | 51.8 | 98 | 104 | 17.6% | 26.2% | 117 | 27 of 3414 (0.8%) | 0 |
+| L: D + locality heuristic | 2 | 14.0 | 70 | 104 | 80.0% | 81.3% | 33 | 139 of 3414 (4.1%) | 96 |
+| HL: H + locality heuristic | 2 | 11.5 | 43 | 104 | 80.0% | 82.8% | 28 | 171 of 3414 (5.0%) | 106 |
 
 **Answerable federated queries** (53 queries): candidate sources per query.
 
 | Variant | Median | Mean | p90 | Max | Queries with at most 5 | At most 15 | Pattern-source pairs (mean) | Ground-truth sources missed | Of which in queries that D gets right |
 |---|---|---|---|---|---|---|---|---|---|
-| A: Baseline (no index) | 110 | 110.0 | 110 | 110 | 0.0% | 0.0% | 1588 | 0 of 765 (0.0%) | 0 |
-| B: Vocabulary namespaces | 101 | 89.8 | 105 | 110 | 0.0% | 9.4% | 295 | 18 of 765 (2.4%) | 0 |
-| C: Predicates | 106 | 89.5 | 108 | 110 | 3.8% | 11.3% | 346 | 20 of 765 (2.6%) | 0 |
-| D: Predicates + classes | 90 | 76.2 | 100 | 110 | 3.8% | 11.3% | 201 | 20 of 765 (2.6%) | 0 |
-| E: D + IRI prefixes per source | 90 | 72.0 | 97 | 110 | 7.5% | 15.1% | 192 | 46 of 765 (6.0%) | 0 |
-| Fa: D + IRI authorities per predicate | 90 | 70.5 | 96 | 110 | 7.5% | 15.1% | 186 | 46 of 765 (6.0%) | 0 |
-| F: D + IRI prefixes per predicate | 90 | 70.5 | 96 | 110 | 7.5% | 15.1% | 186 | 46 of 765 (6.0%) | 0 |
-| R: D + IRI range per predicate | 90 | 71.1 | 96 | 110 | 7.5% | 15.1% | 188 | 48 of 765 (6.3%) | 2 |
-| H: D + prefixes where available, else range | 90 | 69.3 | 96 | 110 | 7.5% | 15.1% | 181 | 48 of 765 (6.3%) | 2 |
-| G: D + class-predicate pairs | 85 | 71.3 | 100 | 110 | 3.8% | 13.2% | 184 | 20 of 765 (2.6%) | 0 |
-| L: D + locality heuristic | 4 | 18.3 | 75 | 110 | 69.8% | 81.1% | 59 | 120 of 765 (15.7%) | 96 |
-| HL: H + locality heuristic | 4 | 16.0 | 75 | 110 | 69.8% | 81.1% | 52 | 152 of 765 (19.9%) | 106 |
+| A: Baseline (no index) | 104 | 104.0 | 104 | 104 | 0.0% | 0.0% | 1501 | 0 of 765 (0.0%) | 0 |
+| B: Vocabulary namespaces | 95 | 84.5 | 99 | 104 | 0.0% | 9.4% | 273 | 18 of 765 (2.4%) | 0 |
+| C: Predicates | 100 | 84.3 | 102 | 104 | 3.8% | 11.3% | 320 | 20 of 765 (2.6%) | 0 |
+| D: Predicates + classes | 84 | 71.3 | 94 | 104 | 3.8% | 11.3% | 183 | 20 of 765 (2.6%) | 0 |
+| E: D + IRI prefixes per source | 84 | 67.3 | 91 | 104 | 7.5% | 15.1% | 175 | 46 of 765 (6.0%) | 0 |
+| Fa: D + IRI authorities per predicate | 84 | 65.8 | 90 | 104 | 7.5% | 15.1% | 168 | 46 of 765 (6.0%) | 0 |
+| F: D + IRI prefixes per predicate | 84 | 65.8 | 90 | 104 | 7.5% | 15.1% | 168 | 46 of 765 (6.0%) | 0 |
+| R: D + IRI range per predicate | 84 | 66.5 | 90 | 104 | 7.5% | 15.1% | 171 | 48 of 765 (6.3%) | 2 |
+| H: D + prefixes where available, else range | 84 | 64.7 | 90 | 104 | 7.5% | 15.1% | 164 | 48 of 765 (6.3%) | 2 |
+| G: D + class-predicate pairs | 80 | 66.8 | 94 | 104 | 3.8% | 13.2% | 167 | 20 of 765 (2.6%) | 0 |
+| L: D + locality heuristic | 3 | 16.5 | 70 | 104 | 75.5% | 81.1% | 49 | 120 of 765 (15.7%) | 96 |
+| HL: H + locality heuristic | 3 | 14.4 | 70 | 104 | 75.5% | 81.1% | 43 | 152 of 765 (19.9%) | 106 |
 
 Ground-truth endpoints per answerable query: median 1, max 3.
 
@@ -320,32 +322,32 @@ Ground-truth endpoints per answerable query: median 1, max 3.
 
 | Collection | Queries | A | B | C | D | E | Fa | F | R | H | G | L | HL |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Bgee | 26 | 110 | 101 | 108 | 90 | 90 | 90 | 90 | 90 | 90 | 31 | 1 | 1 |
-| Cellosaurus | 70 | 110 | 106 | 106 | 106 | 106 | 85 | 85 | 86 | 84 | 106 | 2 | 2 |
-| HAMAP | 3 | 110 | 17 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
-| MetaNetX | 13 | 110 | 101 | 108 | 94 | 94 | 94 | 94 | 48 | 43 | 94 | 1 | 1 |
-| OMA | 14 | 110 | 101 | 108 | 61 | 61 | 61 | 61 | 61 | 61 | 31 | 1 | 1 |
-| Rhea | 123 | 110 | 101 | 75 | 75 | 75 | 73 | 73 | 75 | 70 | 75 | 4 | 4 |
-| SPHN-FDP | 3 | 110 | 95 | 106 | 45 | 45 | 44 | 44 | 43 | 43 | 32 | 15 | 10 |
-| UniProt | 203 | 110 | 101 | 106 | 61 | 61 | 61 | 61 | 61 | 61 | 27 | 2 | 2 |
-| emi | 10 | 110 | 102 | 108 | 91 | 91 | 91 | 91 | 91 | 91 | 90 | 1 | 1 |
+| Bgee | 26 | 104 | 95 | 102 | 84 | 84 | 84 | 84 | 84 | 84 | 29 | 1 | 1 |
+| Cellosaurus | 70 | 104 | 100 | 100 | 100 | 100 | 79 | 79 | 81 | 78 | 100 | 2 | 2 |
+| HAMAP | 3 | 104 | 15 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| MetaNetX | 13 | 104 | 95 | 102 | 88 | 88 | 88 | 88 | 45 | 40 | 88 | 1 | 1 |
+| OMA | 14 | 104 | 95 | 102 | 58 | 58 | 58 | 58 | 58 | 58 | 29 | 1 | 1 |
+| Rhea | 123 | 104 | 95 | 70 | 70 | 70 | 68 | 68 | 70 | 65 | 70 | 3 | 3 |
+| SPHN-FDP | 3 | 104 | 89 | 100 | 44 | 44 | 43 | 43 | 42 | 41 | 31 | 14 | 9 |
+| UniProt | 203 | 104 | 95 | 100 | 58 | 58 | 58 | 58 | 58 | 58 | 25 | 1 | 1 |
+| emi | 10 | 104 | 96 | 102 | 85 | 85 | 85 | 85 | 85 | 85 | 84 | 1 | 1 |
 
 **Per triple pattern** (all queries, including those aimed at endpoints outside the universe): candidate sources.
 
 | Variant | Median | p90 | Patterns sent to more than half of all sources |
 |---|---|---|---|
-| A | 110 | 110 | 100.0% |
-| B | 1 | 101 | 13.4% |
-| C | 1 | 90 | 18.2% |
-| D | 1 | 68 | 11.3% |
-| E | 0 | 40 | 9.3% |
-| Fa | 0 | 33 | 7.5% |
-| F | 0 | 33 | 7.5% |
-| R | 0 | 31 | 8.5% |
-| H | 0 | 31 | 6.5% |
-| G | 1 | 40 | 9.5% |
-| L | 1 | 4 | 3.1% |
-| HL | 0 | 4 | 0.9% |
+| A | 104 | 104 | 100.0% |
+| B | 1 | 95 | 13.4% |
+| C | 1 | 84 | 18.2% |
+| D | 1 | 66 | 11.3% |
+| E | 0 | 38 | 9.3% |
+| Fa | 0 | 32 | 6.9% |
+| F | 0 | 32 | 6.9% |
+| R | 0 | 29 | 8.5% |
+| H | 0 | 28 | 6.5% |
+| G | 1 | 39 | 9.5% |
+| L | 1 | 3 | 3.1% |
+| HL | 0 | 3 | 0.9% |
 
 Predicates of patterns that still fan out to more than half of all sources under variant D:
 
@@ -410,24 +412,24 @@ Ground-truth misses by variant and endpoint:
 
 ### Universe 3: only sources that also have complete IRI ranges per predicate
 
-62 sources. 193 of 1323 queries have all their ground-truth endpoints in this universe; the tables below cover only those.
+58 sources. 193 of 1323 queries have all their ground-truth endpoints in this universe; the tables below cover only those.
 
 **All answerable queries** (193 queries): candidate sources per query.
 
 | Variant | Median | Mean | p90 | Max | Queries with at most 5 | At most 15 | Pattern-source pairs (mean) | Ground-truth sources missed | Of which in queries that D gets right |
 |---|---|---|---|---|---|---|---|---|---|
-| A: Baseline (no index) | 62 | 62.0 | 62 | 62 | 0.0% | 0.0% | 383 | 0 of 1193 (0.0%) | 0 |
-| B: Vocabulary namespaces | 55 | 48.6 | 60 | 62 | 11.9% | 13.5% | 128 | 2 of 1193 (0.2%) | 0 |
-| C: Predicates | 42 | 42.5 | 60 | 62 | 11.9% | 11.9% | 101 | 5 of 1193 (0.4%) | 0 |
-| D: Predicates + classes | 40 | 40.6 | 60 | 62 | 13.5% | 13.5% | 95 | 5 of 1193 (0.4%) | 0 |
-| E: D + IRI prefixes per source | 40 | 38.1 | 60 | 62 | 14.0% | 14.0% | 89 | 14 of 1193 (1.2%) | 0 |
-| Fa: D + IRI authorities per predicate | 31 | 28.3 | 50 | 62 | 18.7% | 18.7% | 60 | 14 of 1193 (1.2%) | 0 |
-| F: D + IRI prefixes per predicate | 31 | 28.2 | 50 | 62 | 18.7% | 18.7% | 60 | 14 of 1193 (1.2%) | 0 |
-| R: D + IRI range per predicate | 21 | 24.0 | 48 | 62 | 18.7% | 22.3% | 49 | 19 of 1193 (1.6%) | 0 |
-| H: D + prefixes where available, else range | 11 | 17.7 | 42 | 62 | 21.2% | 67.9% | 36 | 19 of 1193 (1.6%) | 0 |
-| G: D + class-predicate pairs | 40 | 39.9 | 60 | 62 | 15.0% | 15.0% | 94 | 5 of 1193 (0.4%) | 0 |
-| L: D + locality heuristic | 1 | 11.5 | 40 | 60 | 69.9% | 70.5% | 24 | 11 of 1193 (0.9%) | 0 |
-| HL: H + locality heuristic | 1 | 6.9 | 21 | 60 | 74.1% | 88.1% | 16 | 20 of 1193 (1.7%) | 0 |
+| A: Baseline (no index) | 58 | 58.0 | 58 | 58 | 0.0% | 0.0% | 359 | 0 of 1193 (0.0%) | 0 |
+| B: Vocabulary namespaces | 51 | 45.2 | 56 | 58 | 11.9% | 13.5% | 119 | 2 of 1193 (0.2%) | 0 |
+| C: Predicates | 38 | 39.0 | 56 | 58 | 11.9% | 11.9% | 92 | 5 of 1193 (0.4%) | 0 |
+| D: Predicates + classes | 36 | 37.2 | 56 | 58 | 13.5% | 13.5% | 87 | 5 of 1193 (0.4%) | 0 |
+| E: D + IRI prefixes per source | 36 | 34.7 | 56 | 58 | 14.0% | 14.0% | 81 | 14 of 1193 (1.2%) | 0 |
+| Fa: D + IRI authorities per predicate | 28 | 25.1 | 46 | 58 | 18.7% | 18.7% | 53 | 14 of 1193 (1.2%) | 0 |
+| F: D + IRI prefixes per predicate | 28 | 25.0 | 46 | 58 | 18.7% | 18.7% | 53 | 14 of 1193 (1.2%) | 0 |
+| R: D + IRI range per predicate | 19 | 21.8 | 44 | 58 | 18.7% | 26.4% | 44 | 19 of 1193 (1.6%) | 0 |
+| H: D + prefixes where available, else range | 9 | 15.5 | 39 | 58 | 21.2% | 67.9% | 31 | 19 of 1193 (1.6%) | 0 |
+| G: D + class-predicate pairs | 36 | 36.5 | 56 | 58 | 15.0% | 15.0% | 86 | 5 of 1193 (0.4%) | 0 |
+| L: D + locality heuristic | 1 | 10.5 | 36 | 56 | 69.9% | 70.5% | 22 | 11 of 1193 (0.9%) | 0 |
+| HL: H + locality heuristic | 1 | 6.0 | 20 | 56 | 75.6% | 88.1% | 15 | 20 of 1193 (1.7%) | 0 |
 
 **Answerable federated queries**: only 1 queries, too few to report.
 
@@ -437,27 +439,27 @@ Ground-truth endpoints per answerable query: median 1, max 2.
 
 | Collection | Queries | A | B | C | D | E | Fa | F | R | H | G | L | HL |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Cellosaurus | 70 | 62 | 60 | 60 | 60 | 60 | 31 | 31 | 26 | 25 | 60 | 1 | 1 |
-| HAMAP | 3 | 62 | 9 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
-| MetaNetX | 13 | 62 | 55 | 60 | 50 | 50 | 50 | 50 | 9 | 5 | 50 | 1 | 1 |
-| Rhea | 107 | 62 | 55 | 40 | 40 | 38 | 27 | 27 | 22 | 11 | 40 | 1 | 1 |
+| Cellosaurus | 70 | 58 | 56 | 56 | 56 | 56 | 28 | 28 | 24 | 23 | 56 | 1 | 1 |
+| HAMAP | 3 | 58 | 8 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| MetaNetX | 13 | 58 | 51 | 56 | 46 | 46 | 46 | 46 | 8 | 4 | 46 | 1 | 1 |
+| Rhea | 107 | 58 | 51 | 36 | 36 | 34 | 23 | 23 | 20 | 9 | 36 | 1 | 1 |
 
 **Per triple pattern** (all queries, including those aimed at endpoints outside the universe): candidate sources.
 
 | Variant | Median | p90 | Patterns sent to more than half of all sources |
 |---|---|---|---|
-| A | 62 | 62 | 100.0% |
-| B | 0 | 55 | 13.4% |
-| C | 0 | 46 | 17.2% |
-| D | 0 | 36 | 10.3% |
-| E | 0 | 1 | 5.5% |
-| Fa | 0 | 1 | 2.8% |
-| F | 0 | 1 | 2.8% |
-| R | 0 | 1 | 1.8% |
-| H | 0 | 1 | 1.5% |
-| G | 0 | 20 | 8.8% |
-| L | 0 | 1 | 5.3% |
-| HL | 0 | 1 | 0.9% |
+| A | 58 | 58 | 100.0% |
+| B | 0 | 51 | 13.4% |
+| C | 0 | 42 | 17.2% |
+| D | 0 | 35 | 10.3% |
+| E | 0 | 1 | 3.6% |
+| Fa | 0 | 1 | 2.7% |
+| F | 0 | 1 | 2.7% |
+| R | 0 | 1 | 1.7% |
+| H | 0 | 1 | 1.4% |
+| G | 0 | 19 | 8.8% |
+| L | 0 | 1 | 4.7% |
+| HL | 0 | 1 | 0.7% |
 
 Predicates of patterns that still fan out to more than half of all sources under variant D:
 
@@ -483,7 +485,7 @@ Predicates of patterns that still fan out to more than half of all sources under
 | `http://www.w3.org/2004/02/skos/core#prefLabel` | 6 |
 | `http://www.w3.org/2000/01/rdf-schema#comment` | 2 |
 | `http://www.w3.org/2000/01/rdf-schema#subPropertyOf` | 2 |
-| `http://www.w3.org/2002/07/owl#sameAs` | 2 |
+| `http://www.w3.org/1999/02/22-rdf-syntax-ns#rest` | 1 |
 
 Ground-truth misses by variant and endpoint:
 
@@ -522,24 +524,24 @@ Ground-truth misses by variant and endpoint:
 
 ### Universe 4: only sources that also have complete IRI prefixes per predicate
 
-40 sources. 73 of 1323 queries have all their ground-truth endpoints in this universe; the tables below cover only those.
+39 sources. 73 of 1323 queries have all their ground-truth endpoints in this universe; the tables below cover only those.
 
 **All answerable queries** (73 queries): candidate sources per query.
 
 | Variant | Median | Mean | p90 | Max | Queries with at most 5 | At most 15 | Pattern-source pairs (mean) | Ground-truth sources missed | Of which in queries that D gets right |
 |---|---|---|---|---|---|---|---|---|---|
-| A: Baseline (no index) | 40 | 40.0 | 40 | 40 | 0.0% | 0.0% | 267 | 0 of 487 (0.0%) | 0 |
-| B: Vocabulary namespaces | 36 | 27.8 | 38 | 40 | 19.2% | 23.3% | 82 | 0 of 487 (0.0%) | 0 |
-| C: Predicates | 38 | 26.5 | 38 | 40 | 23.3% | 23.3% | 68 | 0 of 487 (0.0%) | 0 |
-| D: Predicates + classes | 27 | 25.5 | 38 | 40 | 23.3% | 23.3% | 64 | 0 of 487 (0.0%) | 0 |
-| E: D + IRI prefixes per source | 27 | 25.5 | 38 | 40 | 23.3% | 23.3% | 61 | 0 of 487 (0.0%) | 0 |
-| Fa: D + IRI authorities per predicate | 7 | 10.1 | 25 | 40 | 41.1% | 80.8% | 21 | 0 of 487 (0.0%) | 0 |
-| F: D + IRI prefixes per predicate | 7 | 9.7 | 25 | 40 | 47.9% | 82.2% | 20 | 0 of 487 (0.0%) | 0 |
-| R: D + IRI range per predicate | 16 | 13.9 | 28 | 40 | 35.6% | 49.3% | 29 | 0 of 487 (0.0%) | 0 |
-| H: D + prefixes where available, else range | 7 | 9.7 | 25 | 40 | 47.9% | 82.2% | 20 | 0 of 487 (0.0%) | 0 |
-| G: D + class-predicate pairs | 27 | 25.4 | 38 | 40 | 23.3% | 23.3% | 63 | 0 of 487 (0.0%) | 0 |
-| L: D + locality heuristic | 1 | 6.0 | 17 | 38 | 71.2% | 87.7% | 16 | 0 of 487 (0.0%) | 0 |
-| HL: H + locality heuristic | 1 | 4.1 | 14 | 38 | 86.3% | 91.8% | 12 | 0 of 487 (0.0%) | 0 |
+| A: Baseline (no index) | 39 | 39.0 | 39 | 39 | 0.0% | 0.0% | 260 | 0 of 487 (0.0%) | 0 |
+| B: Vocabulary namespaces | 35 | 27.0 | 37 | 39 | 23.3% | 23.3% | 79 | 0 of 487 (0.0%) | 0 |
+| C: Predicates | 37 | 25.7 | 37 | 39 | 23.3% | 23.3% | 66 | 0 of 487 (0.0%) | 0 |
+| D: Predicates + classes | 26 | 24.8 | 37 | 39 | 23.3% | 23.3% | 62 | 0 of 487 (0.0%) | 0 |
+| E: D + IRI prefixes per source | 26 | 24.8 | 37 | 39 | 23.3% | 23.3% | 59 | 0 of 487 (0.0%) | 0 |
+| Fa: D + IRI authorities per predicate | 6 | 9.5 | 24 | 39 | 47.9% | 82.2% | 20 | 0 of 487 (0.0%) | 0 |
+| F: D + IRI prefixes per predicate | 6 | 9.1 | 24 | 39 | 47.9% | 82.2% | 19 | 0 of 487 (0.0%) | 0 |
+| R: D + IRI range per predicate | 15 | 13.3 | 27 | 39 | 35.6% | 56.2% | 27 | 0 of 487 (0.0%) | 0 |
+| H: D + prefixes where available, else range | 6 | 9.1 | 24 | 39 | 47.9% | 82.2% | 19 | 0 of 487 (0.0%) | 0 |
+| G: D + class-predicate pairs | 26 | 24.7 | 37 | 39 | 23.3% | 24.7% | 61 | 0 of 487 (0.0%) | 0 |
+| L: D + locality heuristic | 1 | 5.7 | 16 | 37 | 71.2% | 89.0% | 15 | 0 of 487 (0.0%) | 0 |
+| HL: H + locality heuristic | 1 | 3.9 | 13 | 37 | 86.3% | 91.8% | 11 | 0 of 487 (0.0%) | 0 |
 
 **Answerable federated queries**: only 0 queries, too few to report.
 
@@ -549,24 +551,24 @@ Ground-truth endpoints per answerable query: median 1, max 1.
 
 | Collection | Queries | A | B | C | D | E | Fa | F | R | H | G | L | HL |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Cellosaurus | 70 | 40 | 38 | 38 | 38 | 38 | 7 | 7 | 16 | 7 | 38 | 1 | 1 |
-| HAMAP | 3 | 40 | 6 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| Cellosaurus | 70 | 39 | 37 | 37 | 37 | 37 | 6 | 6 | 15 | 6 | 37 | 1 | 1 |
+| HAMAP | 3 | 39 | 5 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
 
 **Per triple pattern** (all queries, including those aimed at endpoints outside the universe): candidate sources.
 
 | Variant | Median | p90 | Patterns sent to more than half of all sources |
 |---|---|---|---|
-| A | 40 | 40 | 100.0% |
-| B | 0 | 33 | 13.3% |
-| C | 0 | 27 | 13.5% |
-| D | 0 | 20 | 6.5% |
+| A | 39 | 39 | 100.0% |
+| B | 0 | 32 | 13.3% |
+| C | 0 | 26 | 13.5% |
+| D | 0 | 19 | 6.5% |
 | E | 0 | 0 | 1.8% |
 | Fa | 0 | 0 | 0.6% |
 | F | 0 | 0 | 0.6% |
 | R | 0 | 0 | 1.0% |
 | H | 0 | 0 | 0.6% |
-| G | 0 | 14 | 5.2% |
-| L | 0 | 8 | 4.2% |
+| G | 0 | 13 | 5.2% |
+| L | 0 | 7 | 4.2% |
 | HL | 0 | 0 | 0.3% |
 
 Predicates of patterns that still fan out to more than half of all sources under variant D:
@@ -644,3 +646,214 @@ Ground-truth misses by variant and endpoint:
 | Of those, the endpoint really has a match (index error) | 2 |
 | Of those, the endpoint has no match (stale query or virtual predicate) | 17 |
 | ASK queries that failed or timed out | 14 |
+
+## 7. Running the queries through Comunica
+
+Comunica 5.6.1 as shipped.
+
+98 queries (53 federated) were run with a timeout of 45 seconds per run. SERVICE clauses were removed, so every run is a query plus a list of sources.
+
+| Reference run (query as written, at its own endpoint) | Queries |
+|---|---|
+| ok | 72 |
+| timeout | 15 |
+| error | 11 |
+
+9 reference runs returned no rows and are left out, because an empty answer matches trivially. The remaining 63 queries are compared below. Modes: `oracle` = stock Comunica on the ground-truth endpoints; `list` = stock Comunica on the sources the index selects; `pattern` = each pattern assigned only to the sources the index selects for it; `local` = as `pattern`, with the unsound locality heuristic. In the last three modes a failing endpoint counts as empty.
+
+**Queries written for one endpoint** (40 queries)
+
+| Runs | Count | Same rows | Same rows, with duplicates | All rows, plus extra rows | Some rows | No correct row | Timeout | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| oracle | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | n/a | n/a |
+| list | 40 | 0 | 0 | 0 | 0 | 5 | 35 | 0 | 0 | 476 | 29.7 |
+| pattern | 40 | 1 | 0 | 0 | 0 | 10 | 29 | 0 | 0 | 642 | 5.8 |
+| local | 40 | 9 | 0 | 0 | 0 | 8 | 20 | 1 | 2 | 40 | 2.2 |
+
+**Federated queries** (23 queries)
+
+| Runs | Count | Same rows | Same rows, with duplicates | All rows, plus extra rows | Some rows | No correct row | Timeout | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| oracle | 23 | 1 | 0 | 0 | 0 | 9 | 13 | 0 | 0 | 299 | 0.5 |
+| list | 21 | 0 | 0 | 0 | 0 | 4 | 17 | 0 | 0 | 446 | 18.4 |
+| pattern | 21 | 0 | 0 | 0 | 0 | 5 | 16 | 0 | 0 | 566 | 3.5 |
+| local | 21 | 2 | 0 | 0 | 0 | 8 | 10 | 0 | 1 | 61 | 0.5 |
+
+**Federated queries that stock Comunica answers on the ground-truth endpoints** (1 queries)
+
+| Runs | Count | Same rows | Same rows, with duplicates | All rows, plus extra rows | Some rows | No correct row | Timeout | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| list | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 2191 | n/a |
+| pattern | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 623 | n/a |
+| local | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 10.2 |
+
+| Sources the index selects per query | Queries |
+|---|---|
+| 0 | 2 |
+| 1 | 0 |
+| 2 to 10 | 9 |
+| 11 to 50 | 16 |
+| more than 50 | 36 |
+
+**By number of sources the index selects for the query** (mode `pattern`)
+
+| Runs | Count | Same rows | Same rows, with duplicates | All rows, plus extra rows | Some rows | No correct row | Timeout | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 sources | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | n/a | n/a |
+| 2 to 10 sources | 9 | 0 | 0 | 0 | 0 | 1 | 8 | 0 | 0 | 222 | 0.4 |
+| more than 10 sources | 52 | 1 | 0 | 0 | 0 | 14 | 37 | 0 | 0 | 660 | 4.2 |
+
+**By number of sources the index selects for the query** (mode `list`)
+
+| Runs | Count | Same rows | Same rows, with duplicates | All rows, plus extra rows | Some rows | No correct row | Timeout | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 sources | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | n/a | n/a |
+| 2 to 10 sources | 9 | 0 | 0 | 0 | 0 | 1 | 8 | 0 | 0 | 209 | 0.8 |
+| more than 10 sources | 52 | 0 | 0 | 0 | 0 | 8 | 44 | 0 | 0 | 476 | 29.7 |
+
+Endpoints that failed during a run on more than one endpoint: median 5 of 58 contacted, maximum 78.
+
+## 7b. The same runs with endpoint self-descriptions hidden
+
+Same queries, but Comunica cannot read the service description of an endpoint. With it, Comunica drops UniProt for patterns such as `?x a up:Protein` without querying it.
+
+98 queries (53 federated) were run with a timeout of 45 seconds per run. SERVICE clauses were removed, so every run is a query plus a list of sources.
+
+| Reference run (query as written, at its own endpoint) | Queries |
+|---|---|
+| ok | 70 |
+| error | 14 |
+| timeout | 14 |
+
+6 reference runs returned no rows and are left out, because an empty answer matches trivially. The remaining 64 queries are compared below. Modes: `oracle` = stock Comunica on the ground-truth endpoints; `list` = stock Comunica on the sources the index selects; `pattern` = each pattern assigned only to the sources the index selects for it; `local` = as `pattern`, with the unsound locality heuristic. In the last three modes a failing endpoint counts as empty.
+
+**Queries written for one endpoint** (40 queries)
+
+| Runs | Count | Same rows | Same rows, with duplicates | All rows, plus extra rows | Some rows | No correct row | Timeout | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| oracle | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | n/a | n/a |
+| list | 40 | 0 | 0 | 0 | 0 | 2 | 38 | 0 | 0 | 246 | 16.0 |
+| pattern | 40 | 0 | 0 | 0 | 0 | 4 | 36 | 0 | 0 | 154 | 16.3 |
+| local | 40 | 9 | 1 | 0 | 0 | 7 | 21 | 0 | 2 | 39 | 3.4 |
+
+**Federated queries** (24 queries)
+
+| Runs | Count | Same rows | Same rows, with duplicates | All rows, plus extra rows | Some rows | No correct row | Timeout | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| oracle | 24 | 1 | 0 | 0 | 0 | 6 | 15 | 0 | 2 | 195 | 0.9 |
+| list | 22 | 0 | 0 | 0 | 0 | 0 | 22 | 0 | 0 | 250 | n/a |
+| pattern | 22 | 0 | 0 | 0 | 0 | 2 | 20 | 0 | 0 | 161 | 7.4 |
+| local | 22 | 4 | 0 | 0 | 1 | 3 | 14 | 0 | 0 | 55 | 4.6 |
+
+**Federated queries that stock Comunica answers on the ground-truth endpoints** (1 queries)
+
+| Runs | Count | Same rows | Same rows, with duplicates | All rows, plus extra rows | Some rows | No correct row | Timeout | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| list | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 608 | n/a |
+| pattern | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 12 | n/a |
+| local | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0.2 |
+
+| Sources the index selects per query | Queries |
+|---|---|
+| 0 | 2 |
+| 1 | 0 |
+| 2 to 10 | 9 |
+| 11 to 50 | 16 |
+| more than 50 | 37 |
+
+**By number of sources the index selects for the query** (mode `pattern`)
+
+| Runs | Count | Same rows | Same rows, with duplicates | All rows, plus extra rows | Some rows | No correct row | Timeout | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 sources | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | n/a | n/a |
+| 2 to 10 sources | 9 | 0 | 0 | 0 | 0 | 2 | 7 | 0 | 0 | 222 | 2.4 |
+| more than 10 sources | 53 | 0 | 0 | 0 | 0 | 4 | 49 | 0 | 0 | 145 | 16.3 |
+
+**By number of sources the index selects for the query** (mode `list`)
+
+| Runs | Count | Same rows | Same rows, with duplicates | All rows, plus extra rows | Some rows | No correct row | Timeout | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 sources | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | n/a | n/a |
+| 2 to 10 sources | 9 | 0 | 0 | 0 | 0 | 1 | 8 | 0 | 0 | 427 | 1.9 |
+| more than 10 sources | 53 | 0 | 0 | 0 | 0 | 1 | 52 | 0 | 0 | 240 | 16.0 |
+
+Endpoints that failed during a run on more than one endpoint: median 3 of 40 contacted, maximum 10.
+
+## 8. Example queries of the Comunica web client
+
+45 SPARQL examples from query.comunica.dev. DBpedia's endpoint is included with its class list only, because its predicate scan cannot be completed; its predicates therefore match everything.
+
+| Coverage | Examples |
+|---|---|
+| All datasources have an endpoint in the index | 30 |
+| Some datasources have an endpoint in the index | 9 |
+| No datasource (generic query) | 3 |
+| No datasource has an endpoint in the index | 3 |
+
+**End to end** (17 examples that Comunica answers with at least one row on the intended endpoints; that run is the reference)
+
+| Runs | Count | Same rows | Same rows, with duplicates | All rows, plus extra rows | Some rows | No correct row | Timeout | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| list | 17 | 3 | 0 | 0 | 1 | 0 | 13 | 0 | 0 | 152 | 0.6 |
+| pattern | 17 | 4 | 0 | 0 | 1 | 1 | 11 | 0 | 0 | 114 | 4.1 |
+| local | 17 | 11 | 0 | 0 | 1 | 0 | 5 | 0 | 0 | 2 | 1.3 |
+
+| Example | Patterns | Sources (D) | Sources (H) | Sources (HL) | Intended endpoint kept | oracle | list | pattern | local |
+|---|---|---|---|---|---|---|---|---|---|
+| Airports in Italy | 2 | 2 | 2 | 1 | yes | ok, 16 rows | Same rows | Same rows | Same rows |
+| Artists born in York | 5 | 85 | 85 | 1 | yes | ok, 73 rows | Timeout | Timeout | Same rows |
+| Artists influenced by Picasso | 3 | 4 | 4 | 1 | yes | error, 0 rows | Error | Error | Error |
+| Authors of books | 2 | 3 | 3 | 2 | yes | ok, 100 rows | Some rows | Some rows | Some rows |
+| Award ceremonies in Dutch speaking countries | 3 | 3 | 2 | 1 | yes | ok, 24 rows | Same rows | Same rows | Same rows |
+| Bands Michael Jackson wrote a song for | 3 | 85 | 85 | 1 | yes | ok, 0 rows | Same rows | Same rows | Same rows |
+| Belgian software | 3 | 85 | 85 | 1 | yes | ok, 7 rows | Timeout | Timeout | Same rows |
+| Carpenters killed by crucifixion | 2 | 0 | 0 | 0 | no | ok, 0 rows |  |  |  |
+| Chain of in-laws from Brad Pitt | 1 | 1 | 1 | 1 | yes | ok, 1 rows | Same rows | Same rows | Same rows |
+| Death causes of male American actors | 2 | 40 | 27 | 1 | yes | ok, 29 rows | Timeout | Timeout | Same rows |
+| Desserts made with plants | 3 | 2 | 1 | 1 | yes | ok, 0 rows | Same rows | Same rows | Same rows |
+| Devices with the same OS as the Raspberry Pi | 3 | 2 | 2 | 1 | yes | ok, 0 rows | Same rows | Same rows | Same rows |
+| Directors of movies starring Brad Pitt | 5 | 85 | 85 | 1 | yes | ok, 56 rows | Timeout | Timeout | Same rows |
+| Events that took place in the Trentino region | 3 | 105 | 95 | 2 | yes | ok, 63 rows | Timeout | Timeout | Timeout |
+| Find all classes extending dcat:Dataset | 2 | 73 | 64 | 41 | yes | ok, 5 rows | Timeout | No correct row | Timeout |
+| Find all proteins linked to arachidonate (CHEBI:32395) | 13 | 69 | 69 | 2 | yes | timeout, 821 rows | Timeout | Timeout | Timeout |
+| Find your own vocabularies | 4 | 82 | 82 | 14 | yes | ok, 0 rows | Timeout | Same rows | Same rows |
+| Foreign titles of Natalie Portman movies | 4 | 85 | 85 | 1 | yes | ok, 54 rows | Timeout | Same rows | Same rows |
+| Indian dishes that have ingredients in common with Belgian dishes | 6 | 2 | 2 | 1 | yes | ok, 0 rows | Timeout | Timeout | Same rows |
+| Movies from directors who have directed movies with Brad Pitt | 4 | 85 | 85 | 1 | yes | ok, 840 rows | Timeout | Timeout | Same rows |
+| Other bands of Queen members | 4 | 85 | 85 | 1 | yes | ok, 69 rows | Timeout | Timeout | Same rows |
+| People who have something in common with Jesus | 3 | 52 | 52 | 30 | yes | ok, 1000 rows | Timeout | Timeout | Timeout |
+| Places that have something to do with Barack Obama | 2 | 105 | 88 | 4 | yes | ok, 1682 rows | Timeout | Timeout | Timeout |
+| Select all Rhea reactions linked to protein sequences (enzymes and transporters) in UniProtKB | 5 | 4 | 4 | 2 | yes | timeout, 0 rows | Timeout | Timeout | Timeout |
+| Select all Rhea reactions used in UniProtKB/Swiss-Prot for a given organism (NCBI taxonomy ID) | 8 | 8 | 8 | 2 | yes | timeout, 0 rows | Timeout | Timeout | Timeout |
+| Soccer players born in their club's city | 7 | 85 | 85 | 1 | yes | timeout, 2517 rows | Timeout | Timeout | Not comparable |
+| Spouses and children of Bruce Willis | 2 | 85 | 85 | 1 | yes | ok, 1 rows | Timeout | Timeout | Same rows |
+| The names of cats in DBpedia and Wikidata | 4 | 85 | 85 | 3 | yes | timeout, 20 rows | Timeout | Timeout | Timeout |
+| Which licenses are used | 2 | 82 | 82 | 43 | yes | ok, 77 rows | Timeout | Timeout | Timeout |
+| Women in Greek mythology | 4 | 91 | 89 | 1 | yes | ok, 0 rows | Timeout | Timeout | Same rows |
+
+## 9. Ranking the candidate sources
+
+451 queries whose ground-truth endpoints are all kept by variant D, over 104 sources. PageRank uses a link graph from IRI prefixes, which only 65 sources have. Ties count as the worst position.
+
+**Per pattern** (2411 patterns with at least 2 candidates, 24.3 on average): position of the ground-truth endpoint.
+
+| Ranking | First | In top 3 | In top 5 | Median position |
+|---|---|---|---|---|
+| Triples with the predicate or class | 33.6% | 53.2% | 68.7% | 3 |
+| Source size (triples) | 4.2% | 52.7% | 66.3% | 3 |
+| PageRank | 29.7% | 51.8% | 67.3% | 3 |
+| Query coverage (patterns the source can match) | 49.9% | 94.2% | 96.8% | 2 |
+| Query coverage, then PageRank | 80.7% | 95.0% | 97.3% | 1 |
+| Query coverage, then source size | 52.4% | 94.9% | 96.8% | 1 |
+| Query coverage, then random | 64.7% | 95.4% | 96.9% | 1 |
+
+**Per query**: how many top-ranked sources are needed to include every ground-truth endpoint.
+
+| Ranking | Top 1 | Top 3 | Top 5 | Top 10 | Median |
+|---|---|---|---|---|---|
+| Source size (triples) | 1.1% | 8.2% | 16.2% | 24.4% | 48 |
+| PageRank | 5.0% | 7.3% | 15.5% | 35.1% | 34 |
+| Query coverage (patterns the source can match) | 45.6% | 86.8% | 92.7% | 93.4% | 2 |
+| Query coverage, then PageRank | 74.0% | 87.7% | 93.2% | 94.8% | 1 |
+| Query coverage, then source size | 47.6% | 87.9% | 92.7% | 93.4% | 2 |
+| Query coverage, then random | 62.0% | 89.3% | 92.9% | 93.4% | 1 |

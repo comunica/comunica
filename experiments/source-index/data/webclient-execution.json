@@ -1,0 +1,2611 @@
+[
+ {
+  "name": "Airports in Italy",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 944,
+    "rows": 16,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 943
+   },
+   "pattern": {
+    "status": "ok",
+    "ms": 2308,
+    "rows": 16,
+    "requests": 6,
+    "hosts": 2,
+    "firstMs": 2306,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "local": {
+    "status": "ok",
+    "ms": 207,
+    "rows": 16,
+    "requests": 2,
+    "hosts": 1,
+    "firstMs": 179,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "list": {
+    "status": "ok",
+    "ms": 331,
+    "rows": 16,
+    "requests": 4,
+    "hosts": 2,
+    "firstMs": 330,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   }
+  }
+ },
+ {
+  "name": "All common interests of Ruben V and Ruben T",
+  "datasources": [
+   "https://ruben.verborgh.org/profile/",
+   "https://www.rubensworks.net/",
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   null,
+   null,
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 86,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 86,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "All interests of Ruben",
+  "datasources": [
+   "https://ruben.verborgh.org/profile/",
+   "https://dbpedia.org/sparql"
+  ],
+  "intended": [
+   null,
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 86,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 86,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Artists born in York",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 5,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 726,
+    "rows": 73,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 722
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45003,
+    "rows": 0,
+    "requests": 84,
+    "hosts": 74,
+    "failedHosts": 68
+   },
+   "local": {
+    "status": "ok",
+    "ms": 4147,
+    "rows": 73,
+    "requests": 5,
+    "hosts": 5,
+    "firstMs": 4146,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45001,
+    "rows": 0,
+    "requests": 102,
+    "hosts": 75,
+    "failedHosts": 10
+   }
+  }
+ },
+ {
+  "name": "Artists influenced by Picasso",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 4,
+    "maxPerPattern": 3,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 4,
+    "maxPerPattern": 3,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "error",
+    "ms": 1,
+    "rows": 0,
+    "requests": 0,
+    "hosts": 0,
+    "error": "Query result type 'bindings' was expected, while 'quads' was found."
+   },
+   "pattern": {
+    "status": "error",
+    "ms": 808,
+    "rows": 0,
+    "requests": 7,
+    "hosts": 4,
+    "error": "Query result type 'bindings' was expected, while 'quads' was found.",
+    "failedHosts": 0
+   },
+   "local": {
+    "status": "error",
+    "ms": 1,
+    "rows": 0,
+    "requests": 0,
+    "hosts": 0,
+    "error": "Query result type 'bindings' was expected, while 'quads' was found.",
+    "failedHosts": 0
+   },
+   "list": {
+    "status": "error",
+    "ms": 425,
+    "rows": 0,
+    "requests": 6,
+    "hosts": 4,
+    "error": "Query result type 'bindings' was expected, while 'quads' was found.",
+    "failedHosts": 0
+   }
+  }
+ },
+ {
+  "name": "Authors of books",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 3,
+    "maxPerPattern": 3,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 3,
+    "maxPerPattern": 3,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 222,
+    "rows": 100,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 216
+   },
+   "pattern": {
+    "status": "ok",
+    "ms": 1279,
+    "rows": 100,
+    "requests": 10,
+    "hosts": 3,
+    "firstMs": 852,
+    "failedHosts": 0,
+    "recall": 0.24,
+    "extra": 76,
+    "exact": false,
+    "distinctRecall": 0.24,
+    "distinctExtra": 76,
+    "distinctExact": false
+   },
+   "local": {
+    "status": "ok",
+    "ms": 1083,
+    "rows": 100,
+    "requests": 4,
+    "hosts": 2,
+    "firstMs": 431,
+    "failedHosts": 0,
+    "recall": 0.27,
+    "extra": 73,
+    "exact": false,
+    "distinctRecall": 0.27,
+    "distinctExtra": 73,
+    "distinctExact": false
+   },
+   "list": {
+    "status": "ok",
+    "ms": 1010,
+    "rows": 100,
+    "requests": 6,
+    "hosts": 3,
+    "firstMs": 497,
+    "failedHosts": 0,
+    "recall": 0.25,
+    "extra": 75,
+    "exact": false,
+    "distinctRecall": 0.25,
+    "distinctExtra": 75,
+    "distinctExact": false
+   }
+  }
+ },
+ {
+  "name": "Award ceremonies in Dutch speaking countries",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 3,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 444,
+    "rows": 24,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 443
+   },
+   "pattern": {
+    "status": "ok",
+    "ms": 4083,
+    "rows": 24,
+    "requests": 12,
+    "hosts": 2,
+    "firstMs": 3813,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "local": {
+    "status": "ok",
+    "ms": 119,
+    "rows": 24,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 118,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "list": {
+    "status": "ok",
+    "ms": 573,
+    "rows": 24,
+    "requests": 13,
+    "hosts": 2,
+    "firstMs": 349,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   }
+  }
+ },
+ {
+  "name": "Bands Michael Jackson wrote a song for",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 164,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1
+   },
+   "pattern": {
+    "status": "ok",
+    "ms": 36015,
+    "rows": 0,
+    "requests": 90,
+    "hosts": 70,
+    "failedHosts": 1,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "local": {
+    "status": "ok",
+    "ms": 142,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "list": {
+    "status": "ok",
+    "ms": 18190,
+    "rows": 0,
+    "requests": 95,
+    "hosts": 74,
+    "failedHosts": 5,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   }
+  }
+ },
+ {
+  "name": "Belgian software",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 5550,
+    "rows": 7,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 5549
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45000,
+    "rows": 21,
+    "requests": 105,
+    "hosts": 71,
+    "firstMs": 4973,
+    "failedHosts": 4
+   },
+   "local": {
+    "status": "ok",
+    "ms": 6088,
+    "rows": 7,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 6087,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45002,
+    "rows": 21,
+    "requests": 183,
+    "hosts": 75,
+    "firstMs": 6498,
+    "failedHosts": 6
+   }
+  }
+ },
+ {
+  "name": "Books by San Franciscans in Harvard Library",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en",
+   "//data.linkeddatafragments.org/viaf",
+   "//data.linkeddatafragments.org/harvard"
+  ],
+  "intended": [
+   "dbpedia.org/sparql",
+   null,
+   null
+  ],
+  "patterns": 7,
+  "v": {
+   "D": {
+    "sources": 94,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 94,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 25,
+    "maxPerPattern": 25,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Carpenters killed by crucifixion",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 0,
+    "maxPerPattern": 0,
+    "empty": 2,
+    "intendedKept": false
+   },
+   "H": {
+    "sources": 0,
+    "maxPerPattern": 0,
+    "empty": 2,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 0,
+    "maxPerPattern": 0,
+    "empty": 2,
+    "intendedKept": false
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 345,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1
+   }
+  }
+ },
+ {
+  "name": "Chain of in-laws from Brad Pitt",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 1,
+  "v": {
+   "D": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 335,
+    "rows": 1,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 335
+   },
+   "list": {
+    "status": "ok",
+    "ms": 111,
+    "rows": 1,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 110,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "local": {
+    "status": "ok",
+    "ms": 111,
+    "rows": 1,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 110,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "pattern": {
+    "status": "ok",
+    "ms": 111,
+    "rows": 1,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 110,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   }
+  }
+ },
+ {
+  "name": "Claimants of the disputed Spratly Islands (RDF 1.2)",
+  "datasources": [
+   "https://raw.githubusercontent.com/rubensworks/rdf-12-examples/refs/heads/master/territories/data.ttl",
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   null,
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Closed stations that have been reopened after 2000",
+  "datasources": [
+   "https://graph.irail.be/sncb/connections",
+   "https://query.wikidata.org/bigdata/ldf"
+  ],
+  "intended": [
+   null,
+   "query.wikidata.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Death causes of male American actors",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 40,
+    "maxPerPattern": 40,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 27,
+    "maxPerPattern": 27,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 376,
+    "rows": 29,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 374
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45003,
+    "rows": 9,
+    "requests": 149,
+    "hosts": 24,
+    "firstMs": 38300,
+    "failedHosts": 3
+   },
+   "local": {
+    "status": "ok",
+    "ms": 197,
+    "rows": 29,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 196,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45002,
+    "rows": 3,
+    "requests": 206,
+    "hosts": 25,
+    "firstMs": 5445,
+    "failedHosts": 3
+   }
+  }
+ },
+ {
+  "name": "Desserts made with plants",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 167,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1
+   },
+   "list": {
+    "status": "ok",
+    "ms": 111,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "local": {
+    "status": "ok",
+    "ms": 111,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "pattern": {
+    "status": "ok",
+    "ms": 111,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   }
+  }
+ },
+ {
+  "name": "Devices with the same OS as the Raspberry Pi",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 260,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1
+   },
+   "pattern": {
+    "status": "ok",
+    "ms": 615,
+    "rows": 0,
+    "requests": 5,
+    "hosts": 2,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "local": {
+    "status": "ok",
+    "ms": 114,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "list": {
+    "status": "ok",
+    "ms": 396,
+    "rows": 0,
+    "requests": 5,
+    "hosts": 2,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   }
+  }
+ },
+ {
+  "name": "Directors of movies starring Brad Pitt",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 5,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 2269,
+    "rows": 56,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 2268
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45002,
+    "rows": 0,
+    "requests": 149,
+    "hosts": 71,
+    "failedHosts": 7
+   },
+   "local": {
+    "status": "ok",
+    "ms": 3154,
+    "rows": 56,
+    "requests": 5,
+    "hosts": 5,
+    "firstMs": 3153,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45005,
+    "rows": 51,
+    "requests": 431,
+    "hosts": 75,
+    "firstMs": 30013,
+    "failedHosts": 13
+   }
+  }
+ },
+ {
+  "name": "Disputed territories and claimants (RDF 1.2)",
+  "datasources": [
+   "https://raw.githubusercontent.com/rubensworks/rdf-12-examples/refs/heads/master/territories/data.ttl",
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   null,
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "Events that took place in the Trentino region",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 105,
+    "maxPerPattern": 105,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 95,
+    "maxPerPattern": 88,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 532,
+    "rows": 63,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 531
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45006,
+    "rows": 0,
+    "requests": 492,
+    "hosts": 80,
+    "failedHosts": 15
+   },
+   "local": {
+    "status": "timeout",
+    "ms": 45003,
+    "rows": 0,
+    "requests": 317,
+    "hosts": 2,
+    "failedHosts": 0
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45008,
+    "rows": 0,
+    "requests": 750,
+    "hosts": 84,
+    "failedHosts": 5
+   }
+  }
+ },
+ {
+  "name": "Explore object types",
+  "datasources": [],
+  "intended": [],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 103,
+    "maxPerPattern": 101,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "H": {
+    "sources": 103,
+    "maxPerPattern": 101,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 101,
+    "maxPerPattern": 101,
+    "empty": 0,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Find all classes extending dcat:Dataset",
+  "datasources": [
+   "//data.linkeddatafragments.org/lov"
+  ],
+  "intended": [
+   "lov.okfn.org/dataset/lov/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 73,
+    "maxPerPattern": 71,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 64,
+    "maxPerPattern": 57,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 41,
+    "maxPerPattern": 41,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 380,
+    "rows": 5,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 379
+   },
+   "pattern": {
+    "status": "ok",
+    "ms": 33357,
+    "rows": 1,
+    "requests": 114,
+    "hosts": 54,
+    "firstMs": 28445,
+    "failedHosts": 4,
+    "recall": 0,
+    "extra": 1,
+    "exact": false,
+    "distinctRecall": 0,
+    "distinctExtra": 1,
+    "distinctExact": false
+   },
+   "local": {
+    "status": "timeout",
+    "ms": 45000,
+    "rows": 1,
+    "requests": 86,
+    "hosts": 39,
+    "firstMs": 20379,
+    "failedHosts": 3
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45000,
+    "rows": 0,
+    "requests": 79,
+    "hosts": 58,
+    "failedHosts": 2
+   }
+  }
+ },
+ {
+  "name": "Find all proteins linked to arachidonate (CHEBI:32395)",
+  "datasources": [
+   "https://sparql.uniprot.org/sparql",
+   "https://sparql.rhea-db.org/sparql"
+  ],
+  "intended": [
+   "sparql.uniprot.org/sparql",
+   "sparql.rhea-db.org/sparql"
+  ],
+  "patterns": 13,
+  "v": {
+   "D": {
+    "sources": 69,
+    "maxPerPattern": 67,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 69,
+    "maxPerPattern": 67,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": false
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "timeout",
+    "ms": 45003,
+    "rows": 821,
+    "requests": 164,
+    "hosts": 2,
+    "firstMs": 19034
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45008,
+    "rows": 0,
+    "requests": 492,
+    "hosts": 53,
+    "failedHosts": 4
+   },
+   "local": {
+    "status": "timeout",
+    "ms": 45001,
+    "rows": 1919,
+    "requests": 195,
+    "hosts": 2,
+    "firstMs": 6052,
+    "failedHosts": 1
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45008,
+    "rows": 0,
+    "requests": 1039,
+    "hosts": 56,
+    "failedHosts": 7
+   }
+  }
+ },
+ {
+  "name": "Find Anime TV series and their available streaming services",
+  "datasources": [
+   "https://data.betweenourworlds.org/2018-06",
+   "https://dbpedia.org/sparql"
+  ],
+  "intended": [
+   null,
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 6,
+  "v": {
+   "D": {
+    "sources": 52,
+    "maxPerPattern": 44,
+    "empty": 2,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 0,
+    "maxPerPattern": 0,
+    "empty": 6,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 0,
+    "maxPerPattern": 0,
+    "empty": 6,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Find your own vocabularies",
+  "datasources": [
+   "//data.linkeddatafragments.org/lov"
+  ],
+  "intended": [
+   "lov.okfn.org/dataset/lov/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 82,
+    "maxPerPattern": 66,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 82,
+    "maxPerPattern": 66,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 14,
+    "maxPerPattern": 14,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 393,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1
+   },
+   "pattern": {
+    "status": "ok",
+    "ms": 18931,
+    "rows": 0,
+    "requests": 83,
+    "hosts": 70,
+    "failedHosts": 4,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "local": {
+    "status": "ok",
+    "ms": 18129,
+    "rows": 0,
+    "requests": 15,
+    "hosts": 13,
+    "failedHosts": 2,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45002,
+    "rows": 0,
+    "requests": 122,
+    "hosts": 74,
+    "failedHosts": 6
+   }
+  }
+ },
+ {
+  "name": "Foreign titles of Natalie Portman movies",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 1107,
+    "rows": 54,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 1107
+   },
+   "pattern": {
+    "status": "ok",
+    "ms": 42209,
+    "rows": 54,
+    "requests": 313,
+    "hosts": 71,
+    "firstMs": 27371,
+    "failedHosts": 19,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "local": {
+    "status": "ok",
+    "ms": 3922,
+    "rows": 54,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 3922,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45002,
+    "rows": 0,
+    "requests": 111,
+    "hosts": 75,
+    "failedHosts": 10
+   }
+  }
+ },
+ {
+  "name": "Indian dishes that have ingredients in common with Belgian dishes",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 6,
+  "v": {
+   "D": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 345,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45002,
+    "rows": 0,
+    "requests": 30,
+    "hosts": 2,
+    "failedHosts": 1
+   },
+   "local": {
+    "status": "ok",
+    "ms": 3310,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45002,
+    "rows": 0,
+    "requests": 26,
+    "hosts": 2,
+    "failedHosts": 1
+   }
+  }
+ },
+ {
+  "name": "List things and their labels",
+  "datasources": [],
+  "intended": [],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 94,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "H": {
+    "sources": 94,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 94,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Movies from directors who have directed movies with Brad Pitt",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 6173,
+    "rows": 840,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 4578
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45001,
+    "rows": 0,
+    "requests": 32,
+    "hosts": 23,
+    "failedHosts": 6
+   },
+   "local": {
+    "status": "ok",
+    "ms": 1258,
+    "rows": 840,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 439,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45001,
+    "rows": 379,
+    "requests": 119,
+    "hosts": 72,
+    "firstMs": 25100,
+    "failedHosts": 10
+   }
+  }
+ },
+ {
+  "name": "Other bands of Queen members",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 14364,
+    "rows": 69,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 13833
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45001,
+    "rows": 69,
+    "requests": 160,
+    "hosts": 71,
+    "firstMs": 3661,
+    "failedHosts": 7
+   },
+   "local": {
+    "status": "ok",
+    "ms": 345,
+    "rows": 69,
+    "requests": 2,
+    "hosts": 1,
+    "firstMs": 343,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45005,
+    "rows": 0,
+    "requests": 5216,
+    "hosts": 75,
+    "failedHosts": 12
+   }
+  }
+ },
+ {
+  "name": "People on DBpedia younger than Ruben Verborgh born in the same place",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en",
+   "https://ruben.verborgh.org/profile/"
+  ],
+  "intended": [
+   "dbpedia.org/sparql",
+   null
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 3,
+    "maxPerPattern": 3,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 3,
+    "maxPerPattern": 3,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ },
+ {
+  "name": "People who have something in common with Jesus",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 3,
+  "v": {
+   "D": {
+    "sources": 52,
+    "maxPerPattern": 40,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 52,
+    "maxPerPattern": 40,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 30,
+    "maxPerPattern": 26,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 728,
+    "rows": 1000,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 503
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45005,
+    "rows": 695,
+    "requests": 2367,
+    "hosts": 43,
+    "firstMs": 3576,
+    "failedHosts": 10
+   },
+   "local": {
+    "status": "timeout",
+    "ms": 45005,
+    "rows": 667,
+    "requests": 1681,
+    "hosts": 27,
+    "firstMs": 4094,
+    "failedHosts": 5
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45002,
+    "rows": 688,
+    "requests": 2555,
+    "hosts": 46,
+    "firstMs": 7658,
+    "failedHosts": 9
+   }
+  }
+ },
+ {
+  "name": "Places that have something to do with Barack Obama",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 105,
+    "maxPerPattern": 105,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 88,
+    "maxPerPattern": 88,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 4,
+    "maxPerPattern": 4,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 1161,
+    "rows": 1682,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 357
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45003,
+    "rows": 30,
+    "requests": 572,
+    "hosts": 76,
+    "firstMs": 4287,
+    "failedHosts": 7
+   },
+   "local": {
+    "status": "timeout",
+    "ms": 45003,
+    "rows": 42,
+    "requests": 574,
+    "hosts": 4,
+    "firstMs": 4594,
+    "failedHosts": 0
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45004,
+    "rows": 30,
+    "requests": 682,
+    "hosts": 80,
+    "firstMs": 3256,
+    "failedHosts": 5
+   }
+  }
+ },
+ {
+  "name": "Publications by Anne De Paepe",
+  "datasources": [
+   "//data.linkeddatafragments.org/ugent-biblio"
+  ],
+  "intended": [
+   null
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 77,
+    "maxPerPattern": 67,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "H": {
+    "sources": 77,
+    "maxPerPattern": 67,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Publications by Thomson and Thompson",
+  "datasources": [
+   "//data.linkeddatafragments.org/ugent-biblio"
+  ],
+  "intended": [
+   null
+  ],
+  "patterns": 7,
+  "v": {
+   "D": {
+    "sources": 74,
+    "maxPerPattern": 67,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "H": {
+    "sources": 74,
+    "maxPerPattern": 67,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Select all Rhea reactions linked to protein sequences (enzymes and transporters) in UniProtKB",
+  "datasources": [
+   "https://sparql.uniprot.org/sparql",
+   "https://sparql.rhea-db.org/sparql"
+  ],
+  "intended": [
+   "sparql.uniprot.org/sparql",
+   "sparql.rhea-db.org/sparql"
+  ],
+  "patterns": 5,
+  "v": {
+   "D": {
+    "sources": 4,
+    "maxPerPattern": 4,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 4,
+    "maxPerPattern": 4,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": false
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "timeout",
+    "ms": 45001,
+    "rows": 0,
+    "requests": 75,
+    "hosts": 2
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45005,
+    "rows": 0,
+    "requests": 133,
+    "hosts": 3,
+    "failedHosts": 0
+   },
+   "local": {
+    "status": "timeout",
+    "ms": 45001,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1,
+    "failedHosts": 0
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45015,
+    "rows": 0,
+    "requests": 133,
+    "hosts": 3,
+    "failedHosts": 0
+   }
+  }
+ },
+ {
+  "name": "Select all Rhea reactions used in UniProtKB/Swiss-Prot for a given organism (NCBI taxonomy ID)",
+  "datasources": [
+   "https://sparql.uniprot.org/sparql",
+   "https://sparql.rhea-db.org/sparql"
+  ],
+  "intended": [
+   "sparql.uniprot.org/sparql",
+   "sparql.rhea-db.org/sparql"
+  ],
+  "patterns": 8,
+  "v": {
+   "D": {
+    "sources": 8,
+    "maxPerPattern": 6,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 8,
+    "maxPerPattern": 6,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 2,
+    "maxPerPattern": 2,
+    "empty": 0,
+    "intendedKept": false
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "timeout",
+    "ms": 45004,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45000,
+    "rows": 0,
+    "requests": 7,
+    "hosts": 7,
+    "failedHosts": 0
+   },
+   "local": {
+    "status": "timeout",
+    "ms": 45000,
+    "rows": 0,
+    "requests": 2,
+    "hosts": 1,
+    "failedHosts": 0
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45000,
+    "rows": 0,
+    "requests": 7,
+    "hosts": 7,
+    "failedHosts": 0
+   }
+  }
+ },
+ {
+  "name": "Show 100 triples",
+  "datasources": [],
+  "intended": [],
+  "patterns": 1,
+  "v": {
+   "D": {
+    "sources": 105,
+    "maxPerPattern": 105,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "H": {
+    "sources": 105,
+    "maxPerPattern": 105,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 105,
+    "maxPerPattern": 105,
+    "empty": 0,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "Soccer players born in their club's city",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 7,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "timeout",
+    "ms": 45002,
+    "rows": 2517,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 41476
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45014,
+    "rows": 0,
+    "requests": 4673,
+    "hosts": 70,
+    "failedHosts": 16
+   },
+   "local": {
+    "status": "ok",
+    "ms": 30103,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1,
+    "failedHosts": 1
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45010,
+    "rows": 0,
+    "requests": 515,
+    "hosts": 73,
+    "failedHosts": 9
+   }
+  }
+ },
+ {
+  "name": "Spouses and children of Bruce Willis",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 4130,
+    "rows": 1,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 4129
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45000,
+    "rows": 0,
+    "requests": 84,
+    "hosts": 70,
+    "failedHosts": 6
+   },
+   "local": {
+    "status": "ok",
+    "ms": 8707,
+    "rows": 1,
+    "requests": 2,
+    "hosts": 1,
+    "firstMs": 8707,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45001,
+    "rows": 0,
+    "requests": 152,
+    "hosts": 74,
+    "failedHosts": 7
+   }
+  }
+ },
+ {
+  "name": "The missing link between Vermeersch and Mortier",
+  "datasources": [
+   "//data.linkeddatafragments.org/ugent-biblio"
+  ],
+  "intended": [
+   null
+  ],
+  "patterns": 7,
+  "v": {
+   "D": {
+    "sources": 66,
+    "maxPerPattern": 60,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "H": {
+    "sources": 66,
+    "maxPerPattern": 60,
+    "empty": 0,
+    "intendedKept": false
+   },
+   "HL": {
+    "sources": 38,
+    "maxPerPattern": 38,
+    "empty": 0,
+    "intendedKept": false
+   }
+  }
+ },
+ {
+  "name": "The names of cats in DBpedia and Wikidata",
+  "datasources": [
+   "https://dbpedia.org/sparql",
+   "https://query.wikidata.org/sparql"
+  ],
+  "intended": [
+   "dbpedia.org/sparql",
+   "query.wikidata.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 85,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 3,
+    "maxPerPattern": 3,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "timeout",
+    "ms": 45018,
+    "rows": 20,
+    "requests": 36,
+    "hosts": 2,
+    "firstMs": 4003
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45852,
+    "rows": 0,
+    "requests": 723,
+    "hosts": 69,
+    "failedHosts": 1
+   },
+   "local": {
+    "status": "timeout",
+    "ms": 45024,
+    "rows": 21,
+    "requests": 61,
+    "hosts": 3,
+    "firstMs": 5249,
+    "failedHosts": 0
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45002,
+    "rows": 0,
+    "requests": 193,
+    "hosts": 73,
+    "failedHosts": 8
+   }
+  }
+ },
+ {
+  "name": "Which licenses are used",
+  "datasources": [
+   "//data.linkeddatafragments.org/lov"
+  ],
+  "intended": [
+   "lov.okfn.org/dataset/lov/sparql"
+  ],
+  "patterns": 2,
+  "v": {
+   "D": {
+    "sources": 82,
+    "maxPerPattern": 66,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 82,
+    "maxPerPattern": 66,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 43,
+    "maxPerPattern": 43,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 433,
+    "rows": 77,
+    "requests": 1,
+    "hosts": 1,
+    "firstMs": 432
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45001,
+    "rows": 40,
+    "requests": 1997,
+    "hosts": 69,
+    "firstMs": 4519,
+    "failedHosts": 17
+   },
+   "local": {
+    "status": "timeout",
+    "ms": 45008,
+    "rows": 41,
+    "requests": 1316,
+    "hosts": 35,
+    "firstMs": 3495,
+    "failedHosts": 5
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45020,
+    "rows": 68,
+    "requests": 3507,
+    "hosts": 73,
+    "firstMs": 3659,
+    "failedHosts": 17
+   }
+  }
+ },
+ {
+  "name": "Women in Greek mythology",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en"
+  ],
+  "intended": [
+   "dbpedia.org/sparql"
+  ],
+  "patterns": 4,
+  "v": {
+   "D": {
+    "sources": 91,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 89,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  },
+  "runs": {
+   "oracle": {
+    "status": "ok",
+    "ms": 332,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1
+   },
+   "pattern": {
+    "status": "timeout",
+    "ms": 45003,
+    "rows": 0,
+    "requests": 337,
+    "hosts": 72,
+    "failedHosts": 10
+   },
+   "local": {
+    "status": "ok",
+    "ms": 261,
+    "rows": 0,
+    "requests": 1,
+    "hosts": 1,
+    "failedHosts": 0,
+    "recall": 1,
+    "extra": 0,
+    "exact": true,
+    "distinctRecall": 1,
+    "distinctExtra": 0,
+    "distinctExact": true
+   },
+   "list": {
+    "status": "timeout",
+    "ms": 45008,
+    "rows": 0,
+    "requests": 511,
+    "hosts": 76,
+    "failedHosts": 9
+   }
+  }
+ },
+ {
+  "name": "Works by Cubists",
+  "datasources": [
+   "//fragments.dbpedia.org/*/en",
+   "//data.linkeddatafragments.org/viaf"
+  ],
+  "intended": [
+   "dbpedia.org/sparql",
+   null
+  ],
+  "patterns": 6,
+  "v": {
+   "D": {
+    "sources": 88,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "H": {
+    "sources": 88,
+    "maxPerPattern": 85,
+    "empty": 0,
+    "intendedKept": true
+   },
+   "HL": {
+    "sources": 1,
+    "maxPerPattern": 1,
+    "empty": 0,
+    "intendedKept": true
+   }
+  }
+ }
+]

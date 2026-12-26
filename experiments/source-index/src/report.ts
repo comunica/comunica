@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Outcome } from './client.ts';
 import type { Source } from './index-build.ts';
-import { loadCrawl, namespaceOf, toSource } from './index-build.ts';
+import { loadCrawl, mergeAliases, namespaceOf, toSource } from './index-build.ts';
 import type { Seed } from './seeds.ts';
 import { VARIANTS } from './simulate.ts';
 
@@ -213,9 +213,13 @@ table([ 'Layer', 'Keys', 'JSON', 'Gzipped' ],
 // 4. Workload-independent selectivity
 out('## 4. How widely are predicates, classes and namespaces shared?');
 out();
+const merged = mergeAliases(sources);
+out(`${sources.length - merged.length} endpoints serve the same data as another endpoint under a second URL. ` +
+  `They are merged, which leaves ${merged.length} sources. Sections 4 to 9 use the merged sources.`);
+out();
 const spread = (pick: (s: Source) => string[] | undefined): Record<string, number> => {
   const counts: Record<string, number> = {};
-  for (const source of sources) {
+  for (const source of merged) {
     for (const item of new Set(pick(source) ?? [])) {
       counts[item] = (counts[item] ?? 0) + 1;
     }
@@ -223,10 +227,10 @@ const spread = (pick: (s: Source) => string[] | undefined): Record<string, numbe
   return counts;
 };
 const spreads: [string, Record<string, number>, number][] = [
-  [ 'Predicates', spread(s => s.pred && Object.keys(s.pred)), sources.filter(s => s.pred).length ],
-  [ 'Classes', spread(s => s.cls && Object.keys(s.cls)), sources.filter(s => s.cls).length ],
+  [ 'Predicates', spread(s => s.pred && Object.keys(s.pred)), merged.filter(s => s.pred).length ],
+  [ 'Classes', spread(s => s.cls && Object.keys(s.cls)), merged.filter(s => s.cls).length ],
   [ 'Vocabulary namespaces', spread(s => s.pred && Object.keys(s.pred).map(namespaceOf)),
-    sources.filter(s => s.pred).length ],
+    merged.filter(s => s.pred).length ],
 ];
 table([ 'Item', 'Distinct', 'In 1 source', 'In 2 to 5', 'In 6 to 20', 'In more than 20', 'Sources with layer' ],
   spreads.map(([ label, counts, n ]) => {
@@ -240,7 +244,7 @@ out();
 table([ 'Predicate', 'Sources', '% of sources with predicate layer' ],
   Object.entries(spreads[0][1]).sort((a, b) => b[1] - a[1]).slice(0, 15)
     .map(([ p, n ]) => [ `\`${p}\``, n, pct(n, spreads[0][2]) ]));
-const withPrefixes = sources.filter(s => s.es && !s.es.includes(''));
+const withPrefixes = merged.filter(s => s.es && !s.es.includes(''));
 const overlapping = withPrefixes.map(a => withPrefixes.filter(b => a !== b &&
   a.es!.some(x => b.es!.some(y => x.startsWith(y) || y.startsWith(x)))).length);
 out(`Subject IRI space: among ${withPrefixes.length} sources with a usable source-level subject prefix list, ` +
@@ -334,6 +338,174 @@ if (existsSync('data/validation.json')) {
   out();
   const validation = JSON.parse(readFileSync('data/validation.json', 'utf8')) as { summary: [string, string | number][] };
   table([ 'Check', 'Result' ], validation.summary);
+}
+interface RunRecord {
+  status: string;
+  ms: number;
+  rows: number;
+  requests: number;
+  hosts: number;
+  failedHosts?: number;
+  note?: string;
+  exact?: boolean;
+  distinctExact?: boolean;
+  distinctRecall?: number;
+}
+// How a run compares with its reference run.
+function verdict(run: RunRecord | undefined): string {
+  if (!run || run.status === 'skipped') {
+    return 'Not run';
+  }
+  if (run.status !== 'ok') {
+    return run.status === 'timeout' ? 'Timeout' : 'Error';
+  }
+  if (run.distinctRecall === undefined) {
+    return 'Not comparable';
+  }
+  if (run.exact) {
+    return 'Same rows';
+  }
+  if (run.distinctExact) {
+    return 'Same rows, with duplicates';
+  }
+  return run.distinctRecall >= 1 ? 'All rows, plus extra rows' : run.distinctRecall > 0 ? 'Some rows' : 'No correct row';
+}
+const VERDICTS = [ 'Same rows', 'Same rows, with duplicates', 'All rows, plus extra rows', 'Some rows', 'No correct row',
+  'Timeout', 'Error', 'Not comparable' ];
+function verdictTable(groups: [string, (RunRecord | undefined)[]][]): void {
+  table([ 'Runs', 'Count', ...VERDICTS, 'Median requests', 'Median seconds when finished' ], groups
+    .map(([ label, all ]) => {
+      const runs = all.filter(run => run && run.status !== 'skipped') as RunRecord[];
+      const finished = runs.filter(run => run.status === 'ok');
+      return [ label, runs.length, ...VERDICTS.map(name => runs.filter(run => verdict(run) === name).length),
+        runs.length === 0 ? 'n/a' : quantile(runs.map(run => run.requests), 0.5),
+        finished.length === 0 ? 'n/a' : (quantile(finished.map(run => run.ms), 0.5) / 1000).toFixed(1) ];
+    }));
+}
+
+for (const [ file, heading, setup ] of [
+  [ 'data/execution.json', '## 7. Running the queries through Comunica', 'Comunica 5.6.1 as shipped.' ],
+  [ 'data/execution-nosd.json', '## 7b. The same runs with endpoint self-descriptions hidden',
+    'Same queries, but Comunica cannot read the service description of an endpoint. ' +
+    'With it, Comunica drops UniProt for patterns such as `?x a up:Protein` without querying it.' ],
+].filter(([ name ]) => existsSync(name))) {
+  interface Executed {
+    id: string;
+    federated: boolean;
+    selected: number;
+    maxPerPattern: number;
+    truthSelected: boolean;
+    runs: Record<string, RunRecord>;
+  }
+  const executed = Object.values(JSON.parse(readFileSync(file, 'utf8')) as Record<string, Executed>);
+  out(heading);
+  out();
+  out(setup);
+  out();
+  out(`${executed.length} queries (${executed.filter(query => query.federated).length} federated) were run with a ` +
+    'timeout of 45 seconds per run. SERVICE clauses were removed, so every run is a query plus a list of sources.');
+  out();
+  table([ 'Reference run (query as written, at its own endpoint)', 'Queries' ],
+    count(executed, query => query.runs.reference.status).map(([ status, n ]) => [ status, n ]));
+  const answered = executed.filter(query => query.runs.reference.status === 'ok');
+  const usable = answered.filter(query => query.runs.reference.rows > 0);
+  out(`${answered.length - usable.length} reference runs returned no rows and are left out, because an empty answer matches trivially. ` +
+    `The remaining ${usable.length} queries are compared below. Modes: ` +
+    '`oracle` = stock Comunica on the ground-truth endpoints; `list` = stock Comunica on the sources the index selects; ' +
+    '`pattern` = each pattern assigned only to the sources the index selects for it; ' +
+    '`local` = as `pattern`, with the unsound locality heuristic. In the last three modes a failing endpoint counts as empty.');
+  out();
+  const size = (query: Executed): string => query.selected <= 1 ? '1' : query.selected <= 10 ? '2 to 10' : 'more than 10';
+  for (const [ title, subset ] of [
+    [ 'Queries written for one endpoint', usable.filter(query => !query.federated) ],
+    [ 'Federated queries', usable.filter(query => query.federated) ],
+  ] as [string, Executed[]][]) {
+    out(`**${title}** (${subset.length} queries)`);
+    out();
+    verdictTable([ 'oracle', 'list', 'pattern', 'local' ].map(mode => [ mode, subset.map(query => query.runs[mode]) ]));
+  }
+  const good = new Set([ 'Same rows', 'Same rows, with duplicates', 'All rows, plus extra rows' ]);
+  const control = usable.filter(query => query.federated && good.has(verdict(query.runs.oracle)));
+  out(`**Federated queries that stock Comunica answers on the ground-truth endpoints** (${control.length} queries)`);
+  out();
+  verdictTable([ 'list', 'pattern', 'local' ].map(mode => [ mode, control.map(query => query.runs[mode]) ]));
+  table([ 'Sources the index selects per query', 'Queries' ],
+    [ '0', '1', '2 to 10', '11 to 50', 'more than 50' ].map(bucket => [ bucket, usable.filter(query =>
+      (query.selected <= 1 ? String(query.selected) : query.selected <= 10 ? '2 to 10' : query.selected <= 50 ? '11 to 50' : 'more than 50') === bucket).length ]));
+  out('**By number of sources the index selects for the query** (mode `pattern`)');
+  out();
+  verdictTable([ '1', '2 to 10', 'more than 10' ].map(bucket =>
+    [ `${bucket} sources`, usable.filter(query => size(query) === bucket).map(query => query.runs.pattern) ]));
+  out('**By number of sources the index selects for the query** (mode `list`)');
+  out();
+  verdictTable([ '1', '2 to 10', 'more than 10' ].map(bucket =>
+    [ `${bucket} sources`, usable.filter(query => size(query) === bucket).map(query => query.runs.list) ]));
+  const tolerated = usable.flatMap(query => [ query.runs.pattern, query.runs.list ])
+    .filter(run => run && run.status !== 'skipped' && run.hosts > 1);
+  out(`Endpoints that failed during a run on more than one endpoint: median ${quantile(tolerated.map(run => run.failedHosts ?? 0), 0.5)} ` +
+    `of ${quantile(tolerated.map(run => run.hosts), 0.5)} contacted, maximum ${Math.max(0, ...tolerated.map(run => run.failedHosts ?? 0))}.`);
+  out();
+}
+
+if (existsSync('data/webclient.json')) {
+  interface WebClient {
+    name: string;
+    datasources: string[];
+    intended: (string | null)[];
+    patterns: number;
+    v: Record<string, { sources: number; maxPerPattern: number; empty: number; intendedKept: boolean }>;
+    runs?: Record<string, RunRecord>;
+  }
+  const examples = JSON.parse(readFileSync('data/webclient.json', 'utf8')) as WebClient[];
+  const runs = new Map<string, WebClient>(existsSync('data/webclient-execution.json') ?
+    (JSON.parse(readFileSync('data/webclient-execution.json', 'utf8')) as WebClient[]).map(example => [ example.name, example ]) :
+    []);
+  const coverage = (example: WebClient): string => example.intended.length === 0 ?
+    'No datasource (generic query)' :
+    !example.intended.includes(null) ?
+      'All datasources have an endpoint in the index' :
+      example.intended.some(Boolean) ? 'Some datasources have an endpoint in the index' : 'No datasource has an endpoint in the index';
+  out('## 8. Example queries of the Comunica web client');
+  out();
+  out(`${examples.length} SPARQL examples from query.comunica.dev. DBpedia's endpoint is included with its class list only, ` +
+    'because its predicate scan cannot be completed; its predicates therefore match everything.');
+  out();
+  table([ 'Coverage', 'Examples' ], count(examples, coverage).map(([ label, n ]) => [ label, n ]));
+  const covered = examples.filter(example => coverage(example).startsWith('All'));
+  const comparable = covered.map(example => runs.get(example.name)?.runs)
+    .filter(run => run?.oracle.status === 'ok' && run.oracle.rows > 0) as Record<string, RunRecord>[];
+  if (comparable.length > 0) {
+    out(`**End to end** (${comparable.length} examples that Comunica answers with at least one row on the intended endpoints; ` +
+      'that run is the reference)');
+    out();
+    verdictTable([ 'list', 'pattern', 'local' ].map(mode => [ mode, comparable.map(run => run[mode]) ]));
+  }
+  table([ 'Example', 'Patterns', 'Sources (D)', 'Sources (H)', 'Sources (HL)', 'Intended endpoint kept', 'oracle', 'list', 'pattern', 'local' ],
+    covered.map(example => [ example.name, example.patterns, example.v.D.sources, example.v.H.sources, example.v.HL.sources,
+      example.v.H.intendedKept ? 'yes' : 'no',
+      ...[ 'oracle', 'list', 'pattern', 'local' ].map((mode) => {
+        const run = runs.get(example.name)?.runs?.[mode];
+        return !run ? '' : mode === 'oracle' ? `${run.status}, ${run.rows} rows` : verdict(run);
+      }) ]));
+}
+
+if (existsSync('data/ranking.json')) {
+  const ranking = JSON.parse(readFileSync('data/ranking.json', 'utf8'));
+  out('## 9. Ranking the candidate sources');
+  out();
+  out(`${ranking.queries} queries whose ground-truth endpoints are all kept by variant D, over ${ranking.sources} sources. ` +
+    `PageRank uses a link graph from IRI prefixes, which only ${ranking.sourcesWithLinkData} sources have. ` +
+    'Ties count as the worst position.');
+  out();
+  out(`**Per pattern** (${ranking.patterns} patterns with at least 2 candidates, ${ranking.meanCandidates.toFixed(1)} on average): ` +
+    'position of the ground-truth endpoint.');
+  out();
+  table([ 'Ranking', 'First', 'In top 3', 'In top 5', 'Median position' ], ranking.perPattern
+    .map((row: Record<string, string | number>) => [ row.ranking, row.first, row.top3, row.top5, row.median ]));
+  out('**Per query**: how many top-ranked sources are needed to include every ground-truth endpoint.');
+  out();
+  table([ 'Ranking', 'Top 1', 'Top 3', 'Top 5', 'Top 10', 'Median' ], ranking.perQuery
+    .map((row: Record<string, string | number>) => [ row.ranking, row.top1, row.top3, row.top5, row.top10, row.median ]));
 }
 writeFileSync('RESULTS.md', lines.join('\n'));
 console.log(`RESULTS.md written (${lines.length} lines)`);

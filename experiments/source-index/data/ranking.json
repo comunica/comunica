@@ -1,0 +1,157 @@
+{
+ "sources": 104,
+ "sourcesWithCounts": 95,
+ "sourcesWithLinkData": 65,
+ "queries": 451,
+ "patterns": 2411,
+ "meanCandidates": 24.308585649108252,
+ "topPageRank": [
+  [
+   "lov.okfn.org/dataset/lov/sparql",
+   0.1365
+  ],
+  [
+   "vocabs.ardc.edu.au/repository/api/sparql/csiro_international-chronostratigraphic-chart_geologic-time-scale-2020",
+   0.0593
+  ],
+  [
+   "vocabs.ands.org.au/repository/api/sparql/csiro_international-chronostratigraphic-chart_2018",
+   0.0517
+  ],
+  [
+   "aopwiki.rdf.bigcat-bioinformatics.org/sparql",
+   0.0408
+  ],
+  [
+   "slod.fiz-karlsruhe.de/sparql",
+   0.0395
+  ],
+  [
+   "lsd.dbcls.jp/sparql",
+   0.0318
+  ],
+  [
+   "sparql.cellosaurus.org/sparql",
+   0.0236
+  ],
+  [
+   "api.finto.fi/sparql",
+   0.022
+  ],
+  [
+   "sparql.fellesdatakatalog.digdir.no",
+   0.0208
+  ],
+  [
+   "sparql.europeana.eu",
+   0.0197
+  ]
+ ],
+ "perPattern": [
+  {
+   "ranking": "Triples with the predicate or class",
+   "first": "33.6%",
+   "top3": "53.2%",
+   "top5": "68.7%",
+   "median": 3
+  },
+  {
+   "ranking": "Source size (triples)",
+   "first": "4.2%",
+   "top3": "52.7%",
+   "top5": "66.3%",
+   "median": 3
+  },
+  {
+   "ranking": "PageRank",
+   "first": "29.7%",
+   "top3": "51.8%",
+   "top5": "67.3%",
+   "median": 3
+  },
+  {
+   "ranking": "Query coverage (patterns the source can match)",
+   "first": "49.9%",
+   "top3": "94.2%",
+   "top5": "96.8%",
+   "median": 2
+  },
+  {
+   "ranking": "Query coverage, then PageRank",
+   "first": "80.7%",
+   "top3": "95.0%",
+   "top5": "97.3%",
+   "median": 1
+  },
+  {
+   "ranking": "Query coverage, then source size",
+   "first": "52.4%",
+   "top3": "94.9%",
+   "top5": "96.8%",
+   "median": 1
+  },
+  {
+   "ranking": "Query coverage, then random",
+   "first": "64.7%",
+   "top3": "95.4%",
+   "top5": "96.9%",
+   "median": 1
+  }
+ ],
+ "perQuery": [
+  {
+   "ranking": "Source size (triples)",
+   "queries": 439,
+   "top1": "1.1%",
+   "top3": "8.2%",
+   "top5": "16.2%",
+   "top10": "24.4%",
+   "median": 48
+  },
+  {
+   "ranking": "PageRank",
+   "queries": 439,
+   "top1": "5.0%",
+   "top3": "7.3%",
+   "top5": "15.5%",
+   "top10": "35.1%",
+   "median": 34
+  },
+  {
+   "ranking": "Query coverage (patterns the source can match)",
+   "queries": 439,
+   "top1": "45.6%",
+   "top3": "86.8%",
+   "top5": "92.7%",
+   "top10": "93.4%",
+   "median": 2
+  },
+  {
+   "ranking": "Query coverage, then PageRank",
+   "queries": 439,
+   "top1": "74.0%",
+   "top3": "87.7%",
+   "top5": "93.2%",
+   "top10": "94.8%",
+   "median": 1
+  },
+  {
+   "ranking": "Query coverage, then source size",
+   "queries": 439,
+   "top1": "47.6%",
+   "top3": "87.9%",
+   "top5": "92.7%",
+   "top10": "93.4%",
+   "median": 2
+  },
+  {
+   "ranking": "Query coverage, then random",
+   "queries": 439,
+   "top1": "62.0%",
+   "top3": "89.3%",
+   "top5": "92.9%",
+   "top10": "93.4%",
+   "median": 1
+  }
+ ]
+}

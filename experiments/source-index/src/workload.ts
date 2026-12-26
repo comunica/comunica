@@ -137,40 +137,57 @@ function prefixesOf(file: string): Record<string, string> {
   return out;
 }
 
-if (import.meta.main) {
+export interface Example {
+  id: string;
+  group: string;
+  kind: string;
+  target?: string;
+  text: string;
+  prefixes: Record<string, string>;
+}
+
+export function* examples(): Generator<Example> {
   const basePrefixes = prefixesOf(`${ROOT}/prefixes.ttl`);
-  const parser = new SparqlParser();
-  const queries: Query[] = [];
-  const errors: Record<string, number> = {};
-  let total = 0;
   for (const file of globSync(`${ROOT}/*/*.ttl`).sort()) {
     if (file.endsWith('prefixes.ttl')) {
       continue;
     }
     const prefixes = { ...basePrefixes, ...prefixesOf(`${dirname(file)}/prefixes.ttl`) };
     const store = readTurtle(file);
+    const id = relative(ROOT, file);
     for (const kind of [ 'select', 'ask', 'construct', 'describe' ]) {
       for (const quad of store.getQuads(null, `${SH}${kind}`, null, null)) {
-        total++;
         const target = store.getObjects(quad.subject, SCHEMA_TARGET, null)[0]?.value;
-        const st: State = { patterns: [], fresh: 0, services: new Set() };
-        try {
-          const operation = toAlgebra(parser.parse(quad.object.value, { prefixes }), {
-            quads: false,
-            blankToVariable: true,
-            prefixes,
-          });
-          assign(st, build(st, operation, null), []);
-        } catch (error: unknown) {
-          const message = String((error as Error).message).split('\n')[0].slice(0, 70);
-          errors[message] = (errors[message] ?? 0) + 1;
-          continue;
-        }
-        if (target && st.patterns.length > 0) {
-          const id = relative(ROOT, file);
-          queries.push({ id, group: id.split('/')[0], target, services: [ ...st.services ], patterns: st.patterns });
-        }
+        yield { id, group: id.split('/')[0], kind, target, text: quad.object.value, prefixes };
       }
+    }
+  }
+}
+
+export function parse(text: string, prefixes: Record<string, string>, quads = false): any {
+  return toAlgebra(new SparqlParser().parse(text, { prefixes }), { quads, blankToVariable: true, prefixes });
+}
+
+export function extract(operation: unknown): { patterns: Pattern[]; services: string[] } {
+  const st: State = { patterns: [], fresh: 0, services: new Set() };
+  assign(st, build(st, operation, null), []);
+  return { patterns: st.patterns, services: [ ...st.services ] };
+}
+
+if (import.meta.main) {
+  const queries: Query[] = [];
+  const errors: Record<string, number> = {};
+  let total = 0;
+  for (const example of examples()) {
+    total++;
+    try {
+      const { patterns, services } = extract(parse(example.text, example.prefixes));
+      if (example.target && patterns.length > 0) {
+        queries.push({ id: example.id, group: example.group, target: example.target, services, patterns });
+      }
+    } catch (error: unknown) {
+      const message = String((error as Error).message).split('\n')[0].slice(0, 70);
+      errors[message] = (errors[message] ?? 0) + 1;
     }
   }
   writeFileSync('data/workload.json', JSON.stringify(queries));

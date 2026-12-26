@@ -10,6 +10,8 @@ const MAX_AUTHORITIES = 64;
 export interface Source {
   key: string;
   url: string;
+  // Keys of other endpoint URLs that serve the same data.
+  aliases?: string[];
   // A layer is absent when its extraction was incomplete, which means "may match anything".
   pred?: Record<string, number>;
   cls?: Record<string, number>;
@@ -119,6 +121,33 @@ export function loadCrawl(): CrawlResult[] {
     .map(file => JSON.parse(gunzipSync(readFileSync(file)).toString()) as CrawlResult);
 }
 
+// Endpoints with identical predicate and class lists are one dataset behind several URLs.
+export function mergeAliases(sources: Source[]): Source[] {
+  const groups = new Map<string, Source[]>();
+  const out: Source[] = [];
+  for (const source of sources) {
+    if (!source.pred || !source.cls || Object.keys(source.pred).length < 10) {
+      out.push(source);
+      continue;
+    }
+    const signature = JSON.stringify([ Object.keys(source.pred).sort(), Object.keys(source.cls).sort() ]);
+    groups.set(signature, [ ...groups.get(signature) ?? [], source ]);
+  }
+  const layers = (source: Source): number => Object.keys(source).length;
+  for (const group of groups.values()) {
+    group.sort((a, b) => layers(b) - layers(a) || Number(b.key.endsWith('/sparql')) - Number(a.key.endsWith('/sparql')) ||
+      a.key.length - b.key.length);
+    const [ kept, ...rest ] = group;
+    out.push(rest.length === 0 ? kept : { ...Object.assign({}, ...rest.toReversed(), kept), aliases: rest.map(other => other.key) });
+  }
+  return out.sort((a, b) => a.key.localeCompare(b.key));
+}
+
+// Maps every key and alias key to the position of its source.
+export function keyIndex(sources: Source[]): Map<string, number> {
+  return new Map(sources.flatMap((source, i) => [ source.key, ...source.aliases ?? [] ].map(key => [ key, i ])));
+}
+
 function invert<T>(sources: Source[], entries: (source: Source) => [string, T][] | undefined): Record<string, T[]> {
   const out: Record<string, T[]> = {};
   for (const source of sources) {
@@ -130,7 +159,9 @@ function invert<T>(sources: Source[], entries: (source: Source) => [string, T][]
 }
 
 if (import.meta.main) {
-  const sources = loadCrawl().map(toSource);
+  const crawled = loadCrawl().map(toSource);
+  const sources = mergeAliases(crawled);
+  console.log(crawled.length - sources.length, 'aliases merged:', sources.filter(s => s.aliases).map(s => `${s.key} = ${s.aliases}`));
   writeFileSync('data/index.json.gz', gzipSync(JSON.stringify(sources)));
   const id = new Map(sources.map((source, i) => [ source, i ]));
   const layers: Record<string, unknown> = {
