@@ -2,21 +2,32 @@ import { SetUnionBindingsContextMergeHandler } from '@comunica/actor-merge-bindi
 import { ActionContext, ActionContextKey } from '@comunica/core';
 import type * as RDF from '@rdfjs/types';
 import { DataFactory } from 'rdf-data-factory';
+import type { IContextHolder } from '../lib/Bindings';
 import { Bindings } from '../lib/Bindings';
+import { BindingsShape } from '../lib/BindingsShape';
 import 'jest-rdf';
 
 const DF = new DataFactory();
 const contextMergeHandlers = {};
+
+function createBindings(entries: [string, RDF.Term][], contextHolder?: IContextHolder): Bindings {
+  let shape = BindingsShape.EMPTY;
+  for (const [ name ] of entries) {
+    shape = shape.extend(name);
+  }
+  return new Bindings(DF, shape, entries.map(([ , term ]) => term), contextHolder);
+}
+
 describe('Bindings', () => {
   describe('without context', () => {
     let bindings: Bindings;
 
     beforeEach(() => {
-      bindings = new Bindings(DF, new Map<string, RDF.Term>([
+      bindings = createBindings([
         [ 'a', DF.namedNode('ex:a') ],
         [ 'b', DF.namedNode('ex:b') ],
         [ 'c', DF.namedNode('ex:c') ],
-      ]), { contextMergeHandlers });
+      ], { contextMergeHandlers });
     });
 
     describe('has', () => {
@@ -177,47 +188,47 @@ describe('Bindings', () => {
       });
 
       it('should be false for empty bindings', () => {
-        expect(bindings.equals(new Bindings(DF, new Map<string, RDF.Term>([]), { contextMergeHandlers }))).toBeFalsy();
+        expect(bindings.equals(createBindings([], { contextMergeHandlers }))).toBeFalsy();
       });
 
       it('should be false for bindings with fewer keys', () => {
-        expect(bindings.equals(new Bindings(DF, new Map<string, RDF.Term>([
+        expect(bindings.equals(createBindings([
           [ 'a', DF.namedNode('ex:a') ],
           [ 'b', DF.namedNode('ex:b') ],
-        ]), { contextMergeHandlers }))).toBeFalsy();
+        ], { contextMergeHandlers }))).toBeFalsy();
       });
 
       it('should be false for bindings with more keys', () => {
-        expect(bindings.equals(new Bindings(DF, new Map<string, RDF.Term>([
+        expect(bindings.equals(createBindings([
           [ 'a', DF.namedNode('ex:a') ],
           [ 'b', DF.namedNode('ex:b') ],
           [ 'c', DF.namedNode('ex:c') ],
           [ 'd', DF.namedNode('ex:d') ],
-        ]), { contextMergeHandlers }))).toBeFalsy();
+        ], { contextMergeHandlers }))).toBeFalsy();
       });
 
       it('should be false for bindings with the same amount of keys, but unequal', () => {
-        expect(bindings.equals(new Bindings(DF, new Map<string, RDF.Term>([
+        expect(bindings.equals(createBindings([
           [ 'a1', DF.namedNode('ex:a') ],
           [ 'b1', DF.namedNode('ex:b') ],
           [ 'c1', DF.namedNode('ex:c') ],
-        ]), { contextMergeHandlers }))).toBeFalsy();
+        ], { contextMergeHandlers }))).toBeFalsy();
       });
 
       it('should be false for bindings with equal keys, but unequal values', () => {
-        expect(bindings.equals(new Bindings(DF, new Map<string, RDF.Term>([
+        expect(bindings.equals(createBindings([
           [ 'a', DF.namedNode('ex:a') ],
           [ 'b', DF.namedNode('ex:b1') ],
           [ 'c', DF.namedNode('ex:c') ],
-        ]), { contextMergeHandlers }))).toBeFalsy();
+        ], { contextMergeHandlers }))).toBeFalsy();
       });
 
       it('should be true for bindings with equal keys and values', () => {
-        expect(bindings.equals(new Bindings(DF, new Map<string, RDF.Term>([
+        expect(bindings.equals(createBindings([
           [ 'a', DF.namedNode('ex:a') ],
           [ 'b', DF.namedNode('ex:b') ],
           [ 'c', DF.namedNode('ex:c') ],
-        ]), { contextMergeHandlers }))).toBeTruthy();
+        ], { contextMergeHandlers }))).toBeTruthy();
       });
 
       it('should be true for itself', () => {
@@ -276,11 +287,11 @@ describe('Bindings', () => {
     describe('merge', () => {
       describe('with RDF.Bindings', () => {
         it('should merge distinct bindings', () => {
-          const OriginalBindings = new Bindings(DF, new Map<string, RDF.Term>([
+          const OriginalBindings = createBindings([
             [ 'd', DF.namedNode('ex:d') ],
             [ 'e', DF.namedNode('ex:e') ],
             [ 'f', DF.namedNode('ex:f') ],
-          ]), { contextMergeHandlers });
+          ], { contextMergeHandlers });
           const bindingsOther: RDF.Bindings = <any> {
             [Symbol.iterator]: OriginalBindings[Symbol.iterator].bind(OriginalBindings),
             equals: OriginalBindings.equals.bind(OriginalBindings),
@@ -301,11 +312,11 @@ describe('Bindings', () => {
         });
 
         it('should merge overlapping compatible bindings', () => {
-          const OriginalBindings = new Bindings(DF, new Map<string, RDF.Term>([
+          const OriginalBindings = createBindings([
             [ 'd', DF.namedNode('ex:d') ],
             [ 'a', DF.namedNode('ex:a') ],
             [ 'b', DF.namedNode('ex:b') ],
-          ]), { contextMergeHandlers });
+          ], { contextMergeHandlers });
           const bindingsOther: RDF.Bindings = <any> {
             [Symbol.iterator]: OriginalBindings[Symbol.iterator].bind(OriginalBindings),
             equals: OriginalBindings.equals.bind(OriginalBindings),
@@ -324,10 +335,10 @@ describe('Bindings', () => {
         });
 
         it('should return undefined on overlapping incompatible bindings', () => {
-          const OriginalBindings = new Bindings(DF, new Map<string, RDF.Term>([
+          const OriginalBindings = createBindings([
             [ 'a', DF.namedNode('ex:b') ],
             [ 'b', DF.namedNode('ex:b') ],
-          ]), { contextMergeHandlers });
+          ], { contextMergeHandlers });
           const bindingsOther: RDF.Bindings = <any> {
             [Symbol.iterator]: OriginalBindings[Symbol.iterator].bind(OriginalBindings),
             equals: OriginalBindings.equals.bind(OriginalBindings),
@@ -341,11 +352,11 @@ describe('Bindings', () => {
 
       describe('with native Bindings', () => {
         it('should merge distinct bindings', () => {
-          const bindingsOther = new Bindings(DF, new Map<string, RDF.Term>([
+          const bindingsOther = createBindings([
             [ 'd', DF.namedNode('ex:d') ],
             [ 'e', DF.namedNode('ex:e') ],
             [ 'f', DF.namedNode('ex:f') ],
-          ]), { contextMergeHandlers });
+          ], { contextMergeHandlers });
 
           const bindingsNew: Bindings = bindings.merge(bindingsOther)!;
           expect(bindingsNew).toBeDefined();
@@ -361,13 +372,13 @@ describe('Bindings', () => {
         });
 
         it('should merge distinct larger bindings', () => {
-          const bindingsOther = new Bindings(DF, new Map<string, RDF.Term>([
+          const bindingsOther = createBindings([
             [ 'd', DF.namedNode('ex:d') ],
             [ 'e', DF.namedNode('ex:e') ],
             [ 'f', DF.namedNode('ex:f') ],
             [ 'g', DF.namedNode('ex:g') ],
             [ 'h', DF.namedNode('ex:h') ],
-          ]), { contextMergeHandlers });
+          ], { contextMergeHandlers });
           const spy = jest.spyOn(<any> bindingsOther, 'merge');
 
           const bindingsNew: Bindings = bindings.merge(bindingsOther)!;
@@ -387,11 +398,11 @@ describe('Bindings', () => {
         });
 
         it('should merge overlapping compatible bindings', () => {
-          const bindingsOther = new Bindings(DF, new Map<string, RDF.Term>([
+          const bindingsOther = createBindings([
             [ 'd', DF.namedNode('ex:d') ],
             [ 'a', DF.namedNode('ex:a') ],
             [ 'b', DF.namedNode('ex:b') ],
-          ]), { contextMergeHandlers });
+          ], { contextMergeHandlers });
 
           const bindingsNew: Bindings = bindings.merge(bindingsOther)!;
           expect(bindingsNew).toBeDefined();
@@ -405,10 +416,10 @@ describe('Bindings', () => {
         });
 
         it('should return undefined on overlapping incompatible bindings', () => {
-          const bindingsOther = new Bindings(DF, new Map<string, RDF.Term>([
+          const bindingsOther = createBindings([
             [ 'a', DF.namedNode('ex:b') ],
             [ 'b', DF.namedNode('ex:b') ],
-          ]), { contextMergeHandlers });
+          ], { contextMergeHandlers });
 
           const bindingsNew: Bindings = bindings.merge(bindingsOther)!;
           expect(bindingsNew).toBeUndefined();
@@ -419,11 +430,11 @@ describe('Bindings', () => {
     describe('mergeWith', () => {
       describe('with RDF.Bindings', () => {
         it('should merge distinct bindings', () => {
-          const OriginalBindings = new Bindings(DF, new Map<string, RDF.Term>([
+          const OriginalBindings = createBindings([
             [ 'd', DF.namedNode('ex:d') ],
             [ 'e', DF.namedNode('ex:e') ],
             [ 'f', DF.namedNode('ex:f') ],
-          ]), { contextMergeHandlers });
+          ], { contextMergeHandlers });
           const bindingsOther: RDF.Bindings = <any> {
             [Symbol.iterator]: OriginalBindings[Symbol.iterator].bind(OriginalBindings),
             equals: OriginalBindings.equals.bind(OriginalBindings),
@@ -447,11 +458,11 @@ describe('Bindings', () => {
         });
 
         it('should merge overlapping compatible bindings', () => {
-          const OriginalBindings = new Bindings(DF, new Map<string, RDF.Term>([
+          const OriginalBindings = createBindings([
             [ 'd', DF.namedNode('ex:d') ],
             [ 'a', DF.namedNode('ex:a') ],
             [ 'b', DF.namedNode('ex:b') ],
-          ]), { contextMergeHandlers });
+          ], { contextMergeHandlers });
           const bindingsOther: RDF.Bindings = <any> {
             [Symbol.iterator]: OriginalBindings[Symbol.iterator].bind(OriginalBindings),
             equals: OriginalBindings.equals.bind(OriginalBindings),
@@ -473,9 +484,9 @@ describe('Bindings', () => {
         });
 
         it('should return undefined on overlapping incompatible bindings', () => {
-          const OriginalBindings = new Bindings(DF, new Map<string, RDF.Term>([
+          const OriginalBindings = createBindings([
             [ 'a', DF.namedNode('ex:b') ],
-          ]), { contextMergeHandlers });
+          ], { contextMergeHandlers });
           const bindingsOther: RDF.Bindings = <any> {
             [Symbol.iterator]: OriginalBindings[Symbol.iterator].bind(OriginalBindings),
             equals: OriginalBindings.equals.bind(OriginalBindings),
@@ -499,11 +510,11 @@ describe('Bindings', () => {
 
       describe('with native Bindings', () => {
         it('should merge distinct bindings', () => {
-          const bindingsOther = new Bindings(DF, new Map<string, RDF.Term>([
+          const bindingsOther = createBindings([
             [ 'd', DF.namedNode('ex:d') ],
             [ 'e', DF.namedNode('ex:e') ],
             [ 'f', DF.namedNode('ex:f') ],
-          ]), { contextMergeHandlers });
+          ], { contextMergeHandlers });
 
           const cb = jest.fn();
           const bindingsNew: Bindings = bindings.mergeWith(cb, bindingsOther);
@@ -522,13 +533,13 @@ describe('Bindings', () => {
         });
 
         it('should merge distinct larger bindings', () => {
-          const bindingsOther = new Bindings(DF, new Map<string, RDF.Term>([
+          const bindingsOther = createBindings([
             [ 'd', DF.namedNode('ex:d') ],
             [ 'e', DF.namedNode('ex:e') ],
             [ 'f', DF.namedNode('ex:f') ],
             [ 'g', DF.namedNode('ex:g') ],
             [ 'h', DF.namedNode('ex:h') ],
-          ]), { contextMergeHandlers });
+          ], { contextMergeHandlers });
           const spy = jest.spyOn(<any> bindingsOther, 'mergeWith');
 
           const cb = jest.fn();
@@ -551,11 +562,11 @@ describe('Bindings', () => {
         });
 
         it('should merge overlapping compatible bindings', () => {
-          const bindingsOther = new Bindings(DF, new Map<string, RDF.Term>([
+          const bindingsOther = createBindings([
             [ 'd', DF.namedNode('ex:d') ],
             [ 'a', DF.namedNode('ex:a') ],
             [ 'b', DF.namedNode('ex:b') ],
-          ]), { contextMergeHandlers });
+          ], { contextMergeHandlers });
 
           const cb = jest.fn();
           const bindingsNew: Bindings = bindings.mergeWith(cb, bindingsOther);
@@ -572,9 +583,9 @@ describe('Bindings', () => {
         });
 
         it('should return undefined on overlapping incompatible bindings', () => {
-          const bindingsOther = new Bindings(DF, new Map<string, RDF.Term>([
+          const bindingsOther = createBindings([
             [ 'a', DF.namedNode('ex:b') ],
-          ]), { contextMergeHandlers });
+          ], { contextMergeHandlers });
 
           const cb = jest.fn((left: RDF.Term, right: RDF.Term) => DF.namedNode(`${left.value}+${right.value}`));
           const bindingsNew: Bindings = bindings.mergeWith(cb, bindingsOther);
@@ -594,9 +605,9 @@ describe('Bindings', () => {
 
     describe('merge and mergeWith with contained bindings', () => {
       it('should return bindings with the same entries', () => {
-        const bindingsOther = new Bindings(DF, new Map<string, RDF.Term>([
+        const bindingsOther = createBindings([
           [ 'a', DF.namedNode('ex:a') ],
-        ]), { contextMergeHandlers });
+        ], { contextMergeHandlers });
         const cb = jest.fn();
 
         expect(bindings.merge(bindingsOther)!.equals(bindings)).toBeTruthy();
@@ -607,10 +618,10 @@ describe('Bindings', () => {
 
     describe('immutability', () => {
       it('should not modify the bindings on any operation', () => {
-        const bindingsOther = new Bindings(DF, new Map<string, RDF.Term>([
+        const bindingsOther = createBindings([
           [ 'a', DF.namedNode('ex:other') ],
           [ 'd', DF.namedNode('ex:d') ],
-        ]), { contextMergeHandlers });
+        ], { contextMergeHandlers });
         bindings.set('d', DF.namedNode('ex:d'));
         bindings.set('a', DF.namedNode('ex:other'));
         bindings.delete('a');
@@ -629,7 +640,7 @@ describe('Bindings', () => {
 
     describe('toString', () => {
       it('should stringify empty bindings', () => {
-        expect(new Bindings(DF, new Map<string, RDF.Term>(), { contextMergeHandlers }).toString()).toBe(`{}`);
+        expect(createBindings([], { contextMergeHandlers }).toString()).toBe(`{}`);
       });
 
       it('should stringify non-empty bindings', () => {
@@ -647,25 +658,23 @@ describe('Bindings', () => {
     let bindingsNoContext: Bindings;
 
     beforeEach(() => {
-      bindings = new Bindings(
-        DF,
-        new Map<string, RDF.Term>([
+      bindings = createBindings(
+        [
           [ 'a', DF.namedNode('ex:a') ],
           [ 'b', DF.namedNode('ex:b') ],
           [ 'c', DF.namedNode('ex:c') ],
-        ]),
+        ],
         {
           contextMergeHandlers: { source: new SetUnionBindingsContextMergeHandler() },
           context: new ActionContext({ source: [ 'ex:S1', 'ex:S2', 'ex:S3' ]}),
         },
       );
-      bindingsNoContext = new Bindings(
-        DF,
-        new Map<string, RDF.Term>([
+      bindingsNoContext = createBindings(
+        [
           [ 'a', DF.namedNode('ex:a') ],
           [ 'b', DF.namedNode('ex:b') ],
           [ 'd', DF.namedNode('ex:d') ],
-        ]),
+        ],
       );
     });
     it('Should set context when key is not in context and context exists', () => {
@@ -720,36 +729,33 @@ describe('Bindings', () => {
     let bindingsNoContext: Bindings;
 
     beforeEach(() => {
-      bindings = new Bindings(
-        DF,
-        new Map<string, RDF.Term>([
+      bindings = createBindings(
+        [
           [ 'a', DF.namedNode('ex:a') ],
           [ 'b', DF.namedNode('ex:b') ],
           [ 'c', DF.namedNode('ex:c') ],
-        ]),
+        ],
         {
           contextMergeHandlers: { source: new SetUnionBindingsContextMergeHandler() },
           context: new ActionContext({ source: [ 'ex:S1', 'ex:S2', 'ex:S3' ]}),
         },
       );
-      bindingsNoContext = new Bindings(
-        DF,
-        new Map<string, RDF.Term>([
+      bindingsNoContext = createBindings(
+        [
           [ 'a', DF.namedNode('ex:a') ],
           [ 'b', DF.namedNode('ex:b') ],
           [ 'd', DF.namedNode('ex:d') ],
-        ]),
+        ],
       );
     });
 
     it('should merge binding context according to mergehandler in mergeWith', () => {
-      const bindingsOther = new Bindings(
-        DF,
-        new Map<string, RDF.Term>([
+      const bindingsOther = createBindings(
+        [
           [ 'd', DF.namedNode('ex:d') ],
           [ 'a', DF.namedNode('ex:a') ],
           [ 'b', DF.namedNode('ex:b') ],
-        ]),
+        ],
         {
           contextMergeHandlers: { source: new SetUnionBindingsContextMergeHandler() },
           context: new ActionContext({ source: [ 'ex:S1', 'ex:S2', 'ex:S5' ]}),
@@ -760,14 +766,28 @@ describe('Bindings', () => {
       expect(bindingsNew.getContext()).toEqual(new ActionContext({ source: [ 'ex:S1', 'ex:S2', 'ex:S3', 'ex:S5' ]}));
     });
 
+    it('should merge the context of another version of Bindings', () => {
+      const bindingsOther: RDF.Bindings = <any> {
+        size: 1,
+        [Symbol.iterator]: () => [[ DF.variable('d'), DF.namedNode('ex:d') ]][Symbol.iterator](),
+        contextHolder: {
+          contextMergeHandlers: { source: new SetUnionBindingsContextMergeHandler() },
+          context: new ActionContext({ source: [ 'ex:S5' ]}),
+        },
+      };
+      const context = new ActionContext({ source: [ 'ex:S1', 'ex:S2', 'ex:S3', 'ex:S5' ]});
+      expect(bindings.merge(bindingsOther)!.getContext()).toEqual(context);
+      expect(bindings.mergeWith(left => left, bindingsOther).getContext()).toEqual(context);
+      expect(bindingsNoContext.merge(bindingsOther)!.getContext()).toEqual(new ActionContext({ source: [ 'ex:S5' ]}));
+    });
+
     it('should merge own binding context with extra key by adding to result context without change', () => {
-      const bindingsExtraKey = new Bindings(
-        DF,
-        new Map<string, RDF.Term>([
+      const bindingsExtraKey = createBindings(
+        [
           [ 'd', DF.namedNode('ex:d') ],
           [ 'a', DF.namedNode('ex:a') ],
           [ 'b', DF.namedNode('ex:b') ],
-        ]),
+        ],
         {
           contextMergeHandlers: { source: new SetUnionBindingsContextMergeHandler() },
           context: new ActionContext({
@@ -783,13 +803,12 @@ describe('Bindings', () => {
     });
 
     it('should merge other binding context with extra key by adding to result context without change', () => {
-      const bindingsExtraKey = new Bindings(
-        DF,
-        new Map<string, RDF.Term>([
+      const bindingsExtraKey = createBindings(
+        [
           [ 'd', DF.namedNode('ex:d') ],
           [ 'a', DF.namedNode('ex:a') ],
           [ 'b', DF.namedNode('ex:b') ],
-        ]),
+        ],
         {
           contextMergeHandlers: { source: new SetUnionBindingsContextMergeHandler() },
           context: new ActionContext({
@@ -805,13 +824,12 @@ describe('Bindings', () => {
     });
 
     it(`should merge remove all binding context entries that occur in both contexts but dont have a mergehandler`, () => {
-      const bindingsNoMergeHandler = new Bindings(
-        DF,
-        new Map<string, RDF.Term>([
+      const bindingsNoMergeHandler = createBindings(
+        [
           [ 'd', DF.namedNode('ex:d') ],
           [ 'a', DF.namedNode('ex:a') ],
           [ 'b', DF.namedNode('ex:b') ],
-        ]),
+        ],
         {
           contextMergeHandlers: {},
           context: new ActionContext({
@@ -830,13 +848,12 @@ describe('Bindings', () => {
     });
 
     it('should merge overlapping compatible bindings', () => {
-      const bindingsOther = new Bindings(
-        DF,
-        new Map<string, RDF.Term>([
+      const bindingsOther = createBindings(
+        [
           [ 'd', DF.namedNode('ex:d') ],
           [ 'a', DF.namedNode('ex:a') ],
           [ 'b', DF.namedNode('ex:b') ],
-        ]),
+        ],
         {
           contextMergeHandlers: { source: new SetUnionBindingsContextMergeHandler() },
           context: new ActionContext({
@@ -864,13 +881,12 @@ describe('Bindings', () => {
     });
 
     it('should merge with undefined context', () => {
-      const bindingsNoContextOther = new Bindings(
-        DF,
-        new Map<string, RDF.Term>([
+      const bindingsNoContextOther = createBindings(
+        [
           [ 'a', DF.namedNode('ex:a') ],
           [ 'b', DF.namedNode('ex:b') ],
           [ 'd', DF.namedNode('ex:d') ],
-        ]),
+        ],
         { contextMergeHandlers: {}},
       );
 
@@ -889,13 +905,12 @@ describe('Bindings', () => {
       let bindingsOther1: Bindings;
       let bindingsOther2: Bindings;
       beforeEach(() => {
-        bindingsOther1 = new Bindings(
-          DF,
-          new Map<string, RDF.Term>([
+        bindingsOther1 = createBindings(
+          [
             [ 'd', DF.namedNode('ex:d') ],
             [ 'a', DF.namedNode('ex:a') ],
             [ 'b', DF.namedNode('ex:b') ],
-          ]),
+          ],
           {
             contextMergeHandlers: { source: new SetUnionBindingsContextMergeHandler() },
             context: new ActionContext({
@@ -903,13 +918,12 @@ describe('Bindings', () => {
             }),
           },
         );
-        bindingsOther2 = new Bindings(
-          DF,
-          new Map<string, RDF.Term>([
+        bindingsOther2 = createBindings(
+          [
             [ 'd', DF.namedNode('ex:d') ],
             [ 'a', DF.namedNode('ex:a') ],
             [ 'b', DF.namedNode('ex:b') ],
-          ]),
+          ],
           {
             contextMergeHandlers: { source: new SetUnionBindingsContextMergeHandler() },
             context: new ActionContext({

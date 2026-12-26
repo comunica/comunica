@@ -2,76 +2,120 @@ import type { IBindingsContextMergeHandler } from '@comunica/bus-merge-bindings-
 import { ActionContext } from '@comunica/core';
 import type { ComunicaDataFactory, IActionContext, IActionContextKey } from '@comunica/types';
 import type * as RDF from '@rdfjs/types';
+import { BindingsShape } from './BindingsShape';
 import { bindingsToString } from './bindingsToString';
 
 /**
- * A Bindings object backed by a native Map, which is never modified after construction.
- * Modifications copy the map.
+ * A Bindings object backed by an array of terms, which is never modified after construction.
+ * The variables of these terms are in a shape, which is shared with other bindings.
+ *
+ * Bindings should be created via a BindingsFactory.
  */
 export class Bindings implements RDF.Bindings {
   public readonly type = 'bindings';
 
   private readonly dataFactory: ComunicaDataFactory;
-  private readonly entries: ReadonlyMap<string, RDF.Term>;
+  private readonly shape: BindingsShape;
+  private readonly terms: RDF.Term[];
   private readonly contextHolder: IContextHolder | undefined;
 
+  /**
+   * @param dataFactory The data factory.
+   * @param shape The variables.
+   * @param terms The term of each variable in the shape. This array must not be modified afterwards.
+   * @param contextHolder The optional context.
+   */
   public constructor(
     dataFactory: ComunicaDataFactory,
-    entries: ReadonlyMap<string, RDF.Term>,
+    shape: BindingsShape,
+    terms: RDF.Term[],
     contextHolder?: IContextHolder,
   ) {
     this.dataFactory = dataFactory;
-    this.entries = entries;
+    this.shape = shape;
+    this.terms = terms;
     this.contextHolder = contextHolder;
   }
 
+  /**
+   * Create bindings from entries, where later entries overwrite earlier ones with the same variable.
+   * @param dataFactory The data factory.
+   * @param entries The variables and their terms.
+   * @param contextHolder The optional context.
+   */
+  public static fromEntries(
+    dataFactory: ComunicaDataFactory,
+    entries: [RDF.Variable, RDF.Term][],
+    contextHolder?: IContextHolder,
+  ): Bindings {
+    let shape = BindingsShape.EMPTY;
+    for (const entry of entries) {
+      const name = entry[0].value;
+      if (!shape.positions.has(name)) {
+        shape = shape.extend(name);
+      }
+    }
+    // eslint-disable-next-line unicorn/no-new-array
+    const terms = new Array<RDF.Term>(shape.positions.size);
+    for (const entry of entries) {
+      terms[shape.positions.get(entry[0].value)!] = entry[1];
+    }
+    return new Bindings(dataFactory, shape, terms, contextHolder);
+  }
+
   public has(key: RDF.Variable | string): boolean {
-    return this.entries.has(typeof key === 'string' ? key : key.value);
+    return this.shape.positions.has(typeof key === 'string' ? key : key.value);
   }
 
   public get(key: RDF.Variable | string): RDF.Term | undefined {
-    return this.entries.get(typeof key === 'string' ? key : key.value);
+    const position = this.shape.positions.get(typeof key === 'string' ? key : key.value);
+    return position === undefined ? undefined : this.terms[position];
   }
 
   public set(key: RDF.Variable | string, value: RDF.Term): Bindings {
-    const entries = new Map(this.entries);
-    entries.set(typeof key === 'string' ? key : key.value, value);
-    return new Bindings(this.dataFactory, entries, this.contextHolder);
+    const name = typeof key === 'string' ? key : key.value;
+    const position = this.shape.positions.get(name);
+    if (position === undefined) {
+      return new Bindings(
+        this.dataFactory,
+        this.shape.extend(name),
+        Bindings.appendTerms(this.terms, [ value ], [ 0 ]),
+        this.contextHolder,
+      );
+    }
+    const terms = [ ...this.terms ];
+    terms[position] = value;
+    return new Bindings(this.dataFactory, this.shape, terms, this.contextHolder);
   }
 
   public delete(key: RDF.Variable | string): Bindings {
     const name = typeof key === 'string' ? key : key.value;
-    if (!this.entries.has(name)) {
-      return new Bindings(this.dataFactory, this.entries, this.contextHolder);
-    }
-    const entries = new Map(this.entries);
-    entries.delete(name);
-    return new Bindings(this.dataFactory, entries, this.contextHolder);
+    return this.filter((_value, variable) => variable.value !== name);
   }
 
   public keys(): Iterable<RDF.Variable> {
-    return this.mapIterable<string, RDF.Variable>(this.entries.keys(), key => this.dataFactory.variable(key));
+    return this.shape.getVariables(this.dataFactory).values();
   }
 
   public values(): Iterable<RDF.Term> {
-    return this.entries.values();
+    return this.terms.values();
   }
 
   public forEach(fn: (value: RDF.Term, key: RDF.Variable) => any): void {
-    for (const [ key, value ] of this.entries) {
-      fn(value, this.dataFactory.variable(key));
+    let position = 0;
+    for (const variable of this.shape.getVariables(this.dataFactory)) {
+      fn(this.terms[position++], variable);
     }
   }
 
   public get size(): number {
-    return this.entries.size;
+    return this.terms.length;
   }
 
-  public [Symbol.iterator](): Iterator<[RDF.Variable, RDF.Term]> {
-    return this.mapIterable<[string, RDF.Term], [RDF.Variable, RDF.Term]>(
-      this.entries,
-      ([ key, value ]) => [ this.dataFactory.variable(key), value ],
-    )[Symbol.iterator]();
+  public* [Symbol.iterator](): Iterator<[RDF.Variable, RDF.Term]> {
+    for (const [ position, variable ] of this.shape.getVariables(this.dataFactory).entries()) {
+      yield [ variable, this.terms[position] ];
+    }
   }
 
   public equals(other: RDF.Bindings | null | undefined): boolean {
@@ -98,112 +142,114 @@ export class Bindings implements RDF.Bindings {
   }
 
   public filter(fn: (value: RDF.Term, key: RDF.Variable) => boolean): Bindings {
-    const entries = new Map<string, RDF.Term>();
-    for (const [ key, value ] of this.entries) {
-      if (fn(value, this.dataFactory.variable(key))) {
-        entries.set(key, value);
+    let shape = BindingsShape.EMPTY;
+    const positions: number[] = [];
+    let position = 0;
+    for (const variable of this.shape.getVariables(this.dataFactory)) {
+      if (fn(this.terms[position], variable)) {
+        shape = shape.extend(variable.value);
+        positions.push(position);
       }
+      position++;
     }
-    return new Bindings(this.dataFactory, entries, this.contextHolder);
+    return new Bindings(this.dataFactory, shape, positions.map(i => this.terms[i]), this.contextHolder);
   }
 
   public map(fn: (value: RDF.Term, key: RDF.Variable) => RDF.Term): Bindings {
-    const entries = new Map<string, RDF.Term>();
-    for (const [ key, value ] of this.entries) {
-      entries.set(key, fn(value, this.dataFactory.variable(key)));
-    }
-    return new Bindings(this.dataFactory, entries, this.contextHolder);
+    const variables = this.shape.getVariables(this.dataFactory);
+    return new Bindings(
+      this.dataFactory,
+      this.shape,
+      this.terms.map((value, position) => fn(value, variables[position])),
+      this.contextHolder,
+    );
   }
 
   public merge(other: RDF.Bindings | Bindings): Bindings | undefined {
-    if (this.size < other.size && other instanceof Bindings) {
+    if (!(other instanceof Bindings)) {
+      return this.merge(this.fromBindings(other));
+    }
+    if (this.size < other.size) {
       return other.merge(this);
     }
-    // The entries are only copied once, when the first variable that is not in this bindings is found
-    let entries: Map<string, RDF.Term> | undefined;
 
-    // Check if other is of type Bindings, in that case we can access entries immediately.
-    // This skips the unnecessary conversion from string to variable.
-    if (other instanceof Bindings) {
-      for (const [ variable, right ] of other.entries) {
-        const left = this.entries.get(variable);
-        if (left) {
-          if (!left.equals(right)) {
-            return;
-          }
-        } else {
-          entries ??= new Map(this.entries);
-          entries.set(variable, right);
-        }
-      }
-    } else {
-      for (const [ variable, right ] of other) {
-        const left = this.entries.get(variable.value);
-        if (left) {
-          if (!left.equals(right)) {
-            return;
-          }
-        } else {
-          entries ??= new Map(this.entries);
-          entries.set(variable.value, right);
-        }
+    const { shape, common, added } = this.shape.merge(other.shape);
+    for (const { left, right } of common) {
+      if (!this.terms[left].equals(other.terms[right])) {
+        return;
       }
     }
-
-    return this.createBindingsWithContexts(entries ?? this.entries, other);
+    return this.createBindingsWithContexts(shape, Bindings.appendTerms(this.terms, other.terms, added), other);
   }
 
   public mergeWith(
     merger: (self: RDF.Term, other: RDF.Term, key: RDF.Variable) => RDF.Term,
     other: RDF.Bindings | Bindings,
   ): Bindings {
-    if (this.size < other.size && other instanceof Bindings) {
+    if (!(other instanceof Bindings)) {
+      return this.mergeWith(merger, this.fromBindings(other));
+    }
+    if (this.size < other.size) {
       return other.mergeWith(merger, this);
     }
-    // For code comments see Bindings.merge function
-    let entries: Map<string, RDF.Term> | undefined;
-    if (other instanceof Bindings) {
-      for (const [ variable, right ] of other.entries) {
-        const left = this.entries.get(variable);
-        if (!left?.equals(right)) {
-          entries ??= new Map(this.entries);
-          entries.set(variable, left ? merger(left, right, this.dataFactory.variable(variable)) : right);
-        }
-      }
-    } else {
-      for (const [ variable, right ] of other) {
-        const left = this.entries.get(variable.value);
-        if (!left?.equals(right)) {
-          entries ??= new Map(this.entries);
-          entries.set(variable.value, left ? merger(left, right, variable) : right);
-        }
+
+    const { shape, common, added } = this.shape.merge(other.shape);
+    const terms = [ ...this.terms ];
+    for (const { left, right } of common) {
+      if (!terms[left].equals(other.terms[right])) {
+        const variable = this.shape.getVariables(this.dataFactory)[left];
+        terms[left] = merger(terms[left], other.terms[right], variable);
       }
     }
-
-    return this.createBindingsWithContexts(entries ?? this.entries, other);
+    return this.createBindingsWithContexts(shape, Bindings.appendTerms(terms, other.terms, added), other);
   }
 
-  protected createBindingsWithContexts(
-    entries: ReadonlyMap<string, RDF.Term>,
-    other: RDF.Bindings | Bindings,
-  ): Bindings {
+  /**
+   * Append the other terms at the given positions, which only copies the terms if there is something to append.
+   */
+  private static appendTerms(terms: RDF.Term[], otherTerms: RDF.Term[], positions: number[]): RDF.Term[] {
+    if (positions.length === 0) {
+      return terms;
+    }
+    // Pushing to a copy instead would reserve memory for many more terms
+    // eslint-disable-next-line unicorn/no-new-array
+    const appended = new Array<RDF.Term>(terms.length + positions.length);
+    let length = 0;
+    for (const term of terms) {
+      appended[length++] = term;
+    }
+    for (const position of positions) {
+      appended[length++] = otherTerms[position];
+    }
+    return appended;
+  }
+
+  /**
+   * Convert bindings of another implementation.
+   */
+  private fromBindings(other: RDF.Bindings): Bindings {
+    return Bindings.fromEntries(this.dataFactory, [ ...other ], (<Bindings> other).contextHolder);
+  }
+
+  protected createBindingsWithContexts(shape: BindingsShape, terms: RDF.Term[], other: Bindings): Bindings {
     // If any context is empty, we skip merging contexts
     if (this.contextHolder && this.contextHolder.context) {
       let mergedContext = this.contextHolder.context;
       // Only merge if the other has a context
-      if ('contextHolder' in other && other.contextHolder && other.contextHolder.context) {
+      if (other.contextHolder && other.contextHolder.context) {
         mergedContext = Bindings
           .mergeContext(this.contextHolder.contextMergeHandlers, mergedContext, other.contextHolder.context);
       }
       return new Bindings(
         this.dataFactory,
-        entries,
+        shape,
+        terms,
         { contextMergeHandlers: this.contextHolder.contextMergeHandlers, context: mergedContext },
       );
     }
 
     // Otherwise, use optional context from other
-    return new Bindings(this.dataFactory, entries, (<Bindings> other).contextHolder);
+    return new Bindings(this.dataFactory, shape, terms, other.contextHolder);
   }
 
   private static mergeContext(
@@ -265,7 +311,8 @@ export class Bindings implements RDF.Bindings {
     if (this.contextHolder && this.contextHolder.context) {
       return new Bindings(
         this.dataFactory,
-        this.entries,
+        this.shape,
+        this.terms,
         {
           contextMergeHandlers: this.contextHolder.contextMergeHandlers,
           context: this.contextHolder.context.set(key, value),
@@ -274,7 +321,8 @@ export class Bindings implements RDF.Bindings {
     }
     return new Bindings(
       this.dataFactory,
-      this.entries,
+      this.shape,
+      this.terms,
       {
         contextMergeHandlers: this.contextHolder?.contextMergeHandlers ?? {},
         context: new ActionContext().set(key, value),
@@ -290,14 +338,15 @@ export class Bindings implements RDF.Bindings {
     if (this.contextHolder) {
       return new Bindings(
         this.dataFactory,
-        this.entries,
+        this.shape,
+        this.terms,
         {
           contextMergeHandlers: this.contextHolder.contextMergeHandlers,
           context: this.contextHolder.context?.delete(key),
         },
       );
     }
-    return new Bindings(this.dataFactory, this.entries);
+    return new Bindings(this.dataFactory, this.shape, this.terms);
   }
 
   public getContext(): IActionContext | undefined {
@@ -310,12 +359,6 @@ export class Bindings implements RDF.Bindings {
 
   public toString(): string {
     return bindingsToString(this);
-  }
-
-  protected* mapIterable<T, U>(iterable: Iterable<T>, callback: (value: T) => U): Iterable<U> {
-    for (const x of iterable) {
-      yield callback(x);
-    }
   }
 }
 

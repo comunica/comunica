@@ -6,8 +6,8 @@ This package provides a factory for `Bindings` objects, which allow variables to
 This package implements the RDF/JS [`BindingsFactory`](http://rdf.js.org/query-spec/#bindingsfactory-interface)
 and [`Bindings`](http://rdf.js.org/query-spec/#bindings-interface) interfaces.
 
-Internally, it makes use of [`immutable`](https://www.npmjs.com/package/immutable)
-to make sure that operations such as `set` and `delete` reuse internal memory when possible.
+Internally, bindings store their terms in an array, and share their variables with other bindings.
+This makes sure that merging bindings, which joins do for all of their results, is cheap.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).
@@ -60,6 +60,17 @@ const bindings2: RDF.Bindings = BF.fromRecord({
   var2: DF.literal('def'),
 });
 ```
+
+If you create many bindings with the same variables, such as when converting the results of a data source,
+it is more efficient to pass these variables only once:
+
+```typescript
+const createBindings = BF.forVariables([ DF.variable('var1'), DF.variable('var2') ]);
+const bindings1: RDF.Bindings = createBindings([ DF.literal('abc'), DF.literal('def') ]);
+const bindings2: RDF.Bindings = createBindings([ DF.literal('ghi'), DF.literal('jkl') ]);
+```
+
+The variables must not contain duplicates, all of them must have a term, and the array of terms must not be modified afterwards.
 
 #### Cloning bindings
 
