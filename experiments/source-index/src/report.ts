@@ -1,5 +1,5 @@
 // Generates RESULTS.md: all tables of the experiment, from the data files.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import type { Outcome } from './client.ts';
 import type { Source } from './index-build.ts';
 import { loadCrawl, mergeAliases, namespaceOf, toSource } from './index-build.ts';
@@ -506,6 +506,140 @@ if (existsSync('data/ranking.json')) {
   out();
   table([ 'Ranking', 'Top 1', 'Top 3', 'Top 5', 'Top 10', 'Median' ], ranking.perQuery
     .map((row: Record<string, string | number>) => [ row.ranking, row.top1, row.top3, row.top5, row.top10, row.median ]));
+}
+// 10. Prototypes of engine-side fixes
+const fixFiles = readdirSync('data').filter(name => /^fix-experiment.*\.json$/u.test(name));
+if (existsSync('data/void-audit.json') || fixFiles.length > 0) {
+  out('## 10. Prototypes of three engine-side fixes');
+  out();
+  out('The prototypes in `src/fixes.ts` change a Comunica 5.6.1 engine at run time. ' +
+    'Fix 1: a VoID class partition without `void:entities` no longer means "no instances". ' +
+    'Fix 2: a source that fails, or that does not describe itself within 8 seconds, is treated as empty. ' +
+    'Fix 3: a join over patterns with several sources is split into a union of joins. ' +
+    'One term takes every pattern from the source that matches most of them, so that this source gets them as one query. ' +
+    'The other terms cover the remaining combinations, so the result stays the same. ' +
+    'The split is repeated once for a second source and stops at 32 terms.');
+  out();
+}
+if (existsSync('data/void-audit.json')) {
+  const audit: any[] = JSON.parse(readFileSync('data/void-audit.json', 'utf8'));
+  const described = audit.filter(row => row.described);
+  out(`**Fix 1, checked offline.** ${described.length} of ${audit.length} sources publish a VoID description that Comunica uses. ` +
+    'For every class and predicate that the crawl found in such a source, the table counts how many Comunica\'s estimator ' +
+    'reports as absent, which makes Comunica drop the source for that pattern. ' +
+    '"Verify" is a stricter variant that trusts no zero from a description and checks it with an `ASK`.');
+  out();
+  table([ 'Source', 'Classes', 'Wrongly absent: stock', 'Fix 1', 'Verify', 'Predicates', 'Wrongly absent: stock', 'Fix 1', 'Verify' ],
+    described.map(row => [ row.source, row.classes, row.stock.classesDropped, row.fixed.classesDropped, row.verify.classesDropped,
+      row.predicates, row.stock.predicatesDropped, row.fixed.predicatesDropped, row.verify.predicatesDropped ]));
+}
+if (existsSync('data/fix-check.json')) {
+  const checks: any[] = JSON.parse(readFileSync('data/fix-check.json', 'utf8'));
+  out('**Controlled checks** (`src/fix-check.ts`), each on one small query. ' +
+    'The check of fix 3 was run three times: without fixes it timed out each time, ' +
+    'with fixes 1 and 3 it finished twice (in 42 and 33 seconds) and timed out once. The table shows the last attempt.');
+  out();
+  table([ 'Check', 'Engine', 'Outcome', 'Rows', 'Requests', 'Seconds' ], checks.map(check =>
+    [ check.check, check.engine, check.status === 'error' ? `error: ${check.error}` : check.status, check.rows, check.requests,
+      (check.ms / 1000).toFixed(1) ]));
+}
+if (fixFiles.length > 0) {
+  interface Fixed { id: string; federated: boolean; limited: boolean; truthInTop: boolean; runs: Record<string, any> }
+  const fixed: Fixed[] = fixFiles.flatMap(name => Object.values(JSON.parse(readFileSync(`data/${name}`, 'utf8')) as Record<string, Fixed>));
+  const usable = fixed.filter(query => query.runs.reference.status === 'ok' &&
+    (!query.limited || query.runs['reference-unlimited']?.status === 'ok'));
+  const OUTCOMES = [ 'Correct', 'Correct, with duplicate rows', 'All rows, plus extra rows', 'Some rows', 'No correct row',
+    'Timeout', 'Stopped at the request cap', 'Error', 'Not comparable' ];
+  const outcome = (run: any): string => {
+    if (run.status !== 'ok') {
+      return run.status === 'timeout' ? 'Timeout' : (/^More than/u.test(run.error ?? '') ? 'Stopped at the request cap' : 'Error');
+    }
+    if (run.limitValid !== undefined) {
+      return run.limitValid ? 'Correct' : (run.distinctRecall > 0 ? 'Some rows' : 'No correct row');
+    }
+    const plain = verdict(run);
+    return plain === 'Same rows' ? 'Correct' : (plain === 'Same rows, with duplicates' ? 'Correct, with duplicate rows' : plain);
+  };
+  const outcomeTable = (queries: Fixed[], configs: [string, string][]): void => {
+    table([ 'Configuration', 'Runs', ...OUTCOMES, 'Median requests', 'Median seconds when finished' ], configs
+      .filter(([ name ]) => queries.some(query => query.runs[name]))
+      .map(([ name, label ]) => {
+        const runs = queries.map(query => query.runs[name]).filter(Boolean);
+        const finished = runs.filter(run => run.status === 'ok');
+        return [ label, runs.length, ...OUTCOMES.map(key => runs.filter(run => outcome(run) === key).length),
+          quantile(runs.map(run => run.requests), 0.5),
+          finished.length === 0 ? 'n/a' : (quantile(finished.map(run => run.ms), 0.5) / 1000).toFixed(1) ];
+      }));
+  };
+  out(`**Workload runs** (\`src/fix-experiment.ts\`). ${fixed.length} queries were run again, one at a time per process, ` +
+    `with a 45 second limit and at most 1,500 requests per run. ${usable.length} had a usable reference result. ` +
+    'For a query with `LIMIT`, a result is correct when it has as many rows as the reference and every row occurs in the result without `LIMIT`. ' +
+    'For each query, the runs with fixes came first, so warm endpoint caches favour the runs without fixes.');
+  out();
+  const federated = usable.filter(query => query.federated);
+  const single = usable.filter(query => !query.federated);
+  out(`Ground-truth endpoints as sources (${federated.length} federated queries):`);
+  out();
+  outcomeTable(federated, [[ 'oracle', 'Stock' ], [ 'oracle+1', 'Fix 1' ], [ 'oracle+1+3', 'Fixes 1 and 3' ]]);
+  for (const [ label, queries ] of [[ 'federated', federated ], [ 'single-endpoint', single ]] as const) {
+    out(`The three sources that match most patterns, ${queries.length} ${label} queries ` +
+      `(${queries.filter(query => query.truthInTop).length} have all ground-truth endpoints among the three):`);
+    out();
+    outcomeTable(queries, [[ 'top3', 'Stock *' ], [ 'top3+1+2', 'Fixes 1 and 2' ], [ 'top3+1+2+3', 'Fixes 1, 2 and 3' ]]);
+    out(`All sources that the index selects, ${queries.length} ${label} queries:`);
+    out();
+    outcomeTable(queries, [[ 'pattern', 'Stock *' ], [ 'pattern+1+2+3+index', 'Fixes 1, 2 and 3, with index-informed pruning of terms' ]]);
+  }
+  out('\\* Without fix 2, a failing endpoint is answered as empty in the HTTP layer of the harness, as in section 7. ' +
+    'That stand-in is cruder than fix 2: an endpoint that fails one request with a server error counts as empty for the rest of the run.');
+  out();
+  if (existsSync('data/fix-webclient.json')) {
+    const examples = Object.values(JSON.parse(readFileSync('data/fix-webclient.json', 'utf8')) as Record<string, Fixed>)
+      .filter(query => query.runs.reference.status === 'ok' && Object.keys(query.runs).length > 1);
+    out(`Web client examples (${examples.length} that return rows on their intended endpoint and for which the index selects several sources). ` +
+      'The reference is the example on its intended endpoint:');
+    out();
+    outcomeTable(examples, [[ 'top3', 'Top three sources, stock *' ], [ 'top3+1+2', 'Top three sources, fixes 1 and 2' ],
+      [ 'top3+1+2+3', 'Top three sources, fixes 1, 2 and 3' ], [ 'pattern', 'All selected sources, stock *' ],
+      [ 'pattern+1+2+3+index', 'All selected sources, fixes 1, 2 and 3, with index-informed pruning' ]]);
+  }
+  const reports = usable.flatMap(query => Object.entries(query.runs).filter(([ name ]) => name.includes('+2')).map(([ , run ]) => run.fixes))
+    .filter(Boolean);
+  // Requests cancelled at the time limit were recorded as failures in these runs and are left out.
+  const dropped = reports.map(report => Object.values(report.failed).filter(message => !/aborted/iu.test(String(message))).length);
+  out(`Fix 2 at work: in ${reports.length} runs with the fix, a median of ${quantile(dropped, 0.5)} sources per run ` +
+    `were dropped after a failure (maximum ${Math.max(0, ...dropped)}), and ` +
+    `${reports.filter(report => Object.keys(report.rejected).length > 0).length} runs had a source that rejected single requests. ` +
+    `${usable.flatMap(query => Object.entries(query.runs).filter(([ name ]) => name.includes('+2')).map(([ , run ]) => run)).filter(run => run.status === 'error' && !/^More than/u.test(run.error ?? '')).length} of these runs ended in an error.`);
+  out();
+  const split = usable.flatMap(query => Object.entries(query.runs).filter(([ name ]) => name.includes('+3')).map(([ , run ]) => run.fixes))
+    .filter(report => report?.joins > 0);
+  const indexed = usable.map(query => query.runs['pattern+1+2+3+index']?.fixes).filter(report => report?.joins > 0);
+  out(`Fix 3 at work: ${split.length} runs reached the join step. They split a join into a median of ` +
+    `${quantile(split.map(report => report.terms), 0.5)} terms (maximum ${Math.max(0, ...split.map(report => report.terms))}). ` +
+    `Index-informed pruning was on in ${indexed.length} of them and removed terms or branches in ` +
+    `${indexed.filter(report => report.termsDropped + report.branchesDropped > 0).length}.`);
+  out();
+  const COLUMNS = [ 'oracle', 'oracle+1', 'oracle+1+3', 'top3', 'top3+1+2', 'top3+1+2+3', 'pattern', 'pattern+1+2+3+index' ];
+  out('Per query, with the number of rows in brackets:');
+  out();
+  table([ 'Query', 'Federated', ...COLUMNS ],
+    [ ...usable ].sort((a, b) => a.id.localeCompare(b.id)).map(query => [ query.id.replace(/\.ttl$/u, '').slice(0, 50), query.federated ? 'yes' : 'no',
+      ...COLUMNS.map(name => query.runs[name] ? `${outcome(query.runs[name])} (${query.runs[name].rows})` : '') ]));
+  const firstFiles = readdirSync('data').filter(name => /^fix-first-attempt.*\.json$/u.test(name));
+  if (firstFiles.length > 0) {
+    const first: Fixed[] = firstFiles.flatMap(name => Object.values(JSON.parse(readFileSync(`data/${name}`, 'utf8')) as Record<string, Fixed>))
+      .filter(query => query.runs.reference.status === 'ok' && (!query.limited || query.runs['reference-unlimited']?.status === 'ok'));
+    out(`**First version of fix 3.** It kept every combination of sources, which gives 2^n terms for n patterns. ` +
+      `It was stopped after ${first.length} queries:`);
+    out();
+    outcomeTable(first, [[ 'oracle', 'Ground-truth endpoints, stock' ], [ 'oracle+1+3', 'Ground-truth endpoints, fixes 1 and 3' ],
+      [ 'top3', 'Top three sources, stock' ], [ 'top3+1+2', 'Top three sources, fixes 1 and 2' ], [ 'top3+1+2+3', 'Top three sources, fixes 1, 2 and 3' ]]);
+    const terms = first.flatMap(query => Object.entries(query.runs).filter(([ name ]) => name.includes('+3')).map(([ , run ]) => run.fixes?.terms))
+      .filter(count => count > 0);
+    out(`Terms per run: median ${quantile(terms, 0.5)}, maximum ${Math.max(0, ...terms)}.`);
+    out();
+  }
 }
 writeFileSync('RESULTS.md', lines.join('\n'));
 console.log(`RESULTS.md written (${lines.length} lines)`);

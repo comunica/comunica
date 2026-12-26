@@ -57,7 +57,7 @@ export function isTyped(pattern: Pattern): boolean {
 }
 
 // IRI prefixes that a source can bind at one position of a pattern. The empty prefix means "anything".
-function prefixesAt(source: Prepared, pattern: Pattern, position: Position, mode: PrefixMode): string[] {
+export function prefixesAt(source: Prepared, pattern: Pattern, position: Position, mode: PrefixMode): string[] {
   const subject = position === 's';
   const exact = subject ? source.fs : source.fo;
   const range = subject ? source.rs : source.ro;
@@ -82,7 +82,7 @@ function prefixesAt(source: Prepared, pattern: Pattern, position: Position, mode
   return mode === 'predAuth' ? [ ...new Set(prefixes.map(authorityOf)) ] : prefixes;
 }
 
-function overlaps(a: string[], b: string[]): boolean {
+export function overlaps(a: string[], b: string[]): boolean {
   return a.some(x => b.some(y => x.startsWith(y) || y.startsWith(x)));
 }
 

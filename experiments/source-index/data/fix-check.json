@@ -1,0 +1,101 @@
+[
+ {
+  "check": "Fix 1: three proteins from UniProt, with Bgee as second source",
+  "engine": "stock",
+  "status": "ok",
+  "rows": 0,
+  "requests": 3,
+  "ms": 1454
+ },
+ {
+  "check": "Fix 1: three proteins from UniProt, with Bgee as second source",
+  "engine": "fix 1",
+  "status": "ok",
+  "rows": 3,
+  "requests": 5,
+  "ms": 1913
+ },
+ {
+  "check": "Fix 2: five reactions from Rhea, second source answers with HTTP 500",
+  "engine": "stock",
+  "status": "error",
+  "error": "Invalid SPARQL endpoint response from https://www.bgee.org/sparql/ (HTTP status 500):",
+  "rows": 0,
+  "requests": 6,
+  "ms": 1310
+ },
+ {
+  "check": "Fix 2: five reactions from Rhea, second source answers with HTTP 500",
+  "engine": "fix 2",
+  "status": "ok",
+  "rows": 5,
+  "requests": 7,
+  "ms": 1621
+ },
+ {
+  "check": "Fix 2: five reactions from Rhea, second source answers with HTTP 403",
+  "engine": "stock",
+  "status": "error",
+  "error": "Invalid SPARQL endpoint response from https://www.bgee.org/sparql/ (HTTP status 403):",
+  "rows": 0,
+  "requests": 5,
+  "ms": 497
+ },
+ {
+  "check": "Fix 2: five reactions from Rhea, second source answers with HTTP 403",
+  "engine": "fix 2",
+  "status": "ok",
+  "rows": 5,
+  "requests": 4,
+  "ms": 918
+ },
+ {
+  "check": "Fix 2: five reactions from Rhea, second source answers with a network error",
+  "engine": "stock",
+  "status": "error",
+  "error": "fetch failed",
+  "rows": 0,
+  "requests": 5,
+  "ms": 513
+ },
+ {
+  "check": "Fix 2: five reactions from Rhea, second source answers with a network error",
+  "engine": "fix 2",
+  "status": "ok",
+  "rows": 5,
+  "requests": 4,
+  "ms": 912
+ },
+ {
+  "check": "Fix 2: five reactions from Rhea, second source answers with nothing",
+  "engine": "stock",
+  "status": "ok",
+  "rows": 5,
+  "requests": 8,
+  "ms": 3919
+ },
+ {
+  "check": "Fix 2: five reactions from Rhea, second source answers with nothing",
+  "engine": "fix 2",
+  "status": "ok",
+  "rows": 5,
+  "requests": 7,
+  "ms": 3917
+ },
+ {
+  "check": "Fix 3: E. coli enzymes and their reactions, over UniProt and Rhea",
+  "engine": "stock",
+  "status": "timeout",
+  "rows": 3411,
+  "requests": 462,
+  "ms": 45005
+ },
+ {
+  "check": "Fix 3: E. coli enzymes and their reactions, over UniProt and Rhea",
+  "engine": "fixes 1 and 3",
+  "status": "timeout",
+  "rows": 5395,
+  "requests": 7,
+  "ms": 45001
+ }
+]

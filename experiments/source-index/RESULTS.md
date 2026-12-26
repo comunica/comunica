@@ -857,3 +857,150 @@ Endpoints that failed during a run on more than one endpoint: median 3 of 40 con
 | Query coverage, then PageRank | 74.0% | 87.7% | 93.2% | 94.8% | 1 |
 | Query coverage, then source size | 47.6% | 87.9% | 92.7% | 93.4% | 2 |
 | Query coverage, then random | 62.0% | 89.3% | 92.9% | 93.4% | 1 |
+
+## 10. Prototypes of three engine-side fixes
+
+The prototypes in `src/fixes.ts` change a Comunica 5.6.1 engine at run time. Fix 1: a VoID class partition without `void:entities` no longer means "no instances". Fix 2: a source that fails, or that does not describe itself within 8 seconds, is treated as empty. Fix 3: a join over patterns with several sources is split into a union of joins. One term takes every pattern from the source that matches most of them, so that this source gets them as one query. The other terms cover the remaining combinations, so the result stays the same. The split is repeated once for a second source and stops at 32 terms.
+
+**Fix 1, checked offline.** 9 of 104 sources publish a VoID description that Comunica uses. For every class and predicate that the crawl found in such a source, the table counts how many Comunica's estimator reports as absent, which makes Comunica drop the source for that pattern. "Verify" is a stricter variant that trusts no zero from a description and checks it with an `ASK`.
+
+| Source | Classes | Wrongly absent: stock | Fix 1 | Verify | Predicates | Wrongly absent: stock | Fix 1 | Verify |
+|---|---|---|---|---|---|---|---|---|
+| https://beta.sparql.swisslipids.org/sparql/ | 15 | 15 | 0 | 0 | 79 | 2 | 2 | 0 |
+| https://hamap.expasy.org/sparql/ | 15 | 15 | 0 | 0 | 58 | 2 | 2 | 0 |
+| https://idsm.elixir-czech.cz/sparql/endpoint/idsm | 305346 | 0 | 0 | 0 | 439 | 0 | 0 | 0 |
+| https://ldf.fi/ww1lod/sparql | 86 | 44 | 44 | 0 | 187 | 111 | 111 | 0 |
+| https://query.wikidata.org/sparql | 2147 | 2147 | 0 | 0 | 68308 | 0 | 0 | 0 |
+| https://sparql.rhea-db.org/sparql | 17 | 17 | 0 | 0 | 136 | 2 | 2 | 0 |
+| https://sparql.uniprot.org/sparql | 168 | 168 | 0 | 0 | 319 | 0 | 0 | 0 |
+| https://ts.glycosmos.org/sparql | 118746 | 0 | 0 | 0 | 2099 | 0 | 0 | 0 |
+| https://vocab.nerc.ac.uk/sparql/ | 8 | 0 | 0 | 0 | 75 | 0 | 0 | 0 |
+
+**Controlled checks** (`src/fix-check.ts`), each on one small query. The check of fix 3 was run three times: without fixes it timed out each time, with fixes 1 and 3 it finished twice (in 42 and 33 seconds) and timed out once. The table shows the last attempt.
+
+| Check | Engine | Outcome | Rows | Requests | Seconds |
+|---|---|---|---|---|---|
+| Fix 1: three proteins from UniProt, with Bgee as second source | stock | ok | 0 | 3 | 1.5 |
+| Fix 1: three proteins from UniProt, with Bgee as second source | fix 1 | ok | 3 | 5 | 1.9 |
+| Fix 2: five reactions from Rhea, second source answers with HTTP 500 | stock | error: Invalid SPARQL endpoint response from https://www.bgee.org/sparql/ (HTTP status 500): | 0 | 6 | 1.3 |
+| Fix 2: five reactions from Rhea, second source answers with HTTP 500 | fix 2 | ok | 5 | 7 | 1.6 |
+| Fix 2: five reactions from Rhea, second source answers with HTTP 403 | stock | error: Invalid SPARQL endpoint response from https://www.bgee.org/sparql/ (HTTP status 403): | 0 | 5 | 0.5 |
+| Fix 2: five reactions from Rhea, second source answers with HTTP 403 | fix 2 | ok | 5 | 4 | 0.9 |
+| Fix 2: five reactions from Rhea, second source answers with a network error | stock | error: fetch failed | 0 | 5 | 0.5 |
+| Fix 2: five reactions from Rhea, second source answers with a network error | fix 2 | ok | 5 | 4 | 0.9 |
+| Fix 2: five reactions from Rhea, second source answers with nothing | stock | ok | 5 | 8 | 3.9 |
+| Fix 2: five reactions from Rhea, second source answers with nothing | fix 2 | ok | 5 | 7 | 3.9 |
+| Fix 3: E. coli enzymes and their reactions, over UniProt and Rhea | stock | timeout | 3411 | 462 | 45.0 |
+| Fix 3: E. coli enzymes and their reactions, over UniProt and Rhea | fixes 1 and 3 | timeout | 5395 | 7 | 45.0 |
+
+**Workload runs** (`src/fix-experiment.ts`). 39 queries were run again, one at a time per process, with a 45 second limit and at most 1,500 requests per run. 39 had a usable reference result. For a query with `LIMIT`, a result is correct when it has as many rows as the reference and every row occurs in the result without `LIMIT`. For each query, the runs with fixes came first, so warm endpoint caches favour the runs without fixes.
+
+Ground-truth endpoints as sources (23 federated queries):
+
+| Configuration | Runs | Correct | Correct, with duplicate rows | All rows, plus extra rows | Some rows | No correct row | Timeout | Stopped at the request cap | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Stock | 23 | 1 | 1 | 0 | 0 | 11 | 8 | 0 | 1 | 1 | 18 | 2.1 |
+| Fix 1 | 23 | 1 | 1 | 0 | 0 | 6 | 13 | 0 | 1 | 1 | 209 | 0.9 |
+| Fixes 1 and 3 | 23 | 3 | 0 | 0 | 0 | 6 | 11 | 0 | 0 | 3 | 87 | 3.8 |
+
+The three sources that match most patterns, 23 federated queries (10 have all ground-truth endpoints among the three):
+
+| Configuration | Runs | Correct | Correct, with duplicate rows | All rows, plus extra rows | Some rows | No correct row | Timeout | Stopped at the request cap | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Stock * | 21 | 0 | 0 | 0 | 0 | 6 | 15 | 0 | 0 | 0 | 235 | 1.8 |
+| Fixes 1 and 2 | 21 | 0 | 0 | 0 | 0 | 5 | 16 | 0 | 0 | 0 | 375 | 0.7 |
+| Fixes 1, 2 and 3 | 21 | 0 | 0 | 0 | 0 | 5 | 16 | 0 | 0 | 0 | 284 | 2.1 |
+
+All sources that the index selects, 23 federated queries:
+
+| Configuration | Runs | Correct | Correct, with duplicate rows | All rows, plus extra rows | Some rows | No correct row | Timeout | Stopped at the request cap | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Stock * | 21 | 0 | 0 | 0 | 0 | 3 | 17 | 1 | 0 | 0 | 224 | 15.7 |
+| Fixes 1, 2 and 3, with index-informed pruning of terms | 21 | 0 | 0 | 0 | 0 | 1 | 20 | 0 | 0 | 0 | 386 | 0.7 |
+
+The three sources that match most patterns, 16 single-endpoint queries (14 have all ground-truth endpoints among the three):
+
+| Configuration | Runs | Correct | Correct, with duplicate rows | All rows, plus extra rows | Some rows | No correct row | Timeout | Stopped at the request cap | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Stock * | 16 | 1 | 0 | 1 | 0 | 7 | 7 | 0 | 0 | 0 | 241 | 1.1 |
+| Fixes 1 and 2 | 16 | 1 | 0 | 1 | 0 | 7 | 7 | 0 | 0 | 0 | 278 | 1.7 |
+| Fixes 1, 2 and 3 | 16 | 3 | 0 | 1 | 0 | 3 | 9 | 0 | 0 | 0 | 424 | 1.6 |
+
+All sources that the index selects, 16 single-endpoint queries:
+
+| Configuration | Runs | Correct | Correct, with duplicate rows | All rows, plus extra rows | Some rows | No correct row | Timeout | Stopped at the request cap | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Stock * | 16 | 0 | 0 | 0 | 0 | 6 | 5 | 5 | 0 | 0 | 743 | 25.8 |
+| Fixes 1, 2 and 3, with index-informed pruning of terms | 16 | 1 | 0 | 0 | 0 | 0 | 12 | 3 | 0 | 0 | 448 | 4.9 |
+
+\* Without fix 2, a failing endpoint is answered as empty in the HTTP layer of the harness, as in section 7. That stand-in is cruder than fix 2: an endpoint that fails one request with a server error counts as empty for the rest of the run.
+
+Web client examples (16 that return rows on their intended endpoint and for which the index selects several sources). The reference is the example on its intended endpoint:
+
+| Configuration | Runs | Correct | Correct, with duplicate rows | All rows, plus extra rows | Some rows | No correct row | Timeout | Stopped at the request cap | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Top three sources, stock * | 16 | 7 | 0 | 0 | 3 | 4 | 2 | 0 | 0 | 0 | 10 | 2.4 |
+| Top three sources, fixes 1 and 2 | 16 | 7 | 0 | 0 | 1 | 2 | 6 | 0 | 0 | 0 | 6 | 1.7 |
+| Top three sources, fixes 1, 2 and 3 | 16 | 7 | 0 | 0 | 1 | 3 | 5 | 0 | 0 | 0 | 8 | 1.9 |
+| All selected sources, stock * | 16 | 3 | 0 | 0 | 1 | 1 | 9 | 2 | 0 | 0 | 160 | 34.6 |
+| All selected sources, fixes 1, 2 and 3, with index-informed pruning | 16 | 2 | 0 | 0 | 1 | 0 | 11 | 2 | 0 | 0 | 133 | 1.5 |
+
+Fix 2 at work: in 111 runs with the fix, a median of 0 sources per run were dropped after a failure (maximum 7), and 38 runs had a source that rejected single requests. 0 of these runs ended in an error.
+
+Fix 3 at work: 83 runs reached the join step. They split a join into a median of 14 terms (maximum 55). Index-informed pruning was on in 34 of them and removed terms or branches in 5.
+
+Per query, with the number of rows in brackets:
+
+| Query | Federated | oracle | oracle+1 | oracle+1+3 | top3 | top3+1+2 | top3+1+2+3 | pattern | pattern+1+2+3+index |
+|---|---|---|---|---|---|---|---|---|---|
+| Bgee/003 | no |  |  |  | All rows, plus extra rows (702) | All rows, plus extra rows (702) | All rows, plus extra rows (702) | Timeout (0) | Stopped at the request cap (1086) |
+| Bgee/017 | yes | No correct row (0) | Timeout (0) | Correct (20) | No correct row (0) | No correct row (0) | Timeout (0) | Timeout (0) | Timeout (0) |
+| Bgee/025 | no |  |  |  | Correct (1) | Correct (1) | Timeout (1) | Stopped at the request cap (0) | Timeout (0) |
+| Cellosaurus/102 | no |  |  |  | No correct row (0) | No correct row (0) | No correct row (0) | No correct row (0) | Timeout (0) |
+| Cellosaurus/115 | no |  |  |  | No correct row (0) | No correct row (0) | Correct (2) | No correct row (0) | Timeout (0) |
+| Cellosaurus/131 | no |  |  |  | No correct row (0) | No correct row (0) | No correct row (0) | No correct row (0) | Timeout (0) |
+| Cellosaurus/142 | no |  |  |  | No correct row (0) | No correct row (0) | Correct (100) | No correct row (0) | Correct (100) |
+| Cellosaurus/160 | no |  |  |  | No correct row (0) | No correct row (0) | Timeout (0) | No correct row (0) | Timeout (0) |
+| Cellosaurus/170 | no |  |  |  | Timeout (0) | Timeout (0) | Timeout (0) | Stopped at the request cap (0) | Timeout (0) |
+| Rhea/1 | no |  |  |  | Timeout (1975) | Timeout (1678) | Timeout (42681) | Timeout (0) | Timeout (44715) |
+| Rhea/109_Distribution_of_reactions_according_to_th | yes | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) |
+| Rhea/11 | yes | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) |
+| Rhea/110_Select_reaction_ec_protein_for_a_given_re | yes | Not comparable (200000) | Not comparable (200000) | Not comparable (200000) | Timeout (244) | Timeout (560) | Timeout (0) | Timeout (7) | Timeout (0) |
+| Rhea/111_Select_reaction_ec_protein_for_a_given_EC | yes | Timeout (11290) | Timeout (11154) | Not comparable (200000) | Timeout (1572) | Timeout (1422) | Timeout (0) | Timeout (897) | Timeout (0) |
+| Rhea/112_Total_number_of_reaction_ec_protein_links | yes | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) |
+| Rhea/113_Number_of_distinct_rhea_EC_number_UniProt | yes | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) |
+| Rhea/114_Retrieve_the_set_of_reactions_catalyzed_b | yes | No correct row (0) | Timeout (0) | Timeout (3690) | Timeout (265) | Timeout (0) | Timeout (0) | Timeout (135) | Timeout (0) |
+| Rhea/115_Retrieve_the_set_of_metabolites_involved_ | yes | No correct row (0) | Timeout (0) | Timeout (122415) | No correct row (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) |
+| Rhea/116_Retrieve_the_set_of_reactions_catalyzed_b | yes | No correct row (0) | Timeout (0) | Timeout (27675) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) |
+| Rhea/12 | yes | Correct, with duplicate rows (57360) | Correct, with duplicate rows (57360) | Timeout (19740) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) |
+| Rhea/13 | yes | Timeout (6531) | Timeout (6548) | Correct (2224) | Timeout (11595) | Timeout (11679) | Timeout (11913) | Timeout (11384) | Timeout (11857) |
+| Rhea/18 | yes | No correct row (0) | No correct row (0) | No correct row (0) |  |  |  |  |  |
+| Rhea/19_draft_human_metabolome | yes | Error (0) | Error (0) | Not comparable (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) |
+| Rhea/24_Display_only_a_subset_of_reactions | no |  |  |  | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) |
+| Rhea/36_Select_the_number_of_reactions_with_cross- | no |  |  |  | Timeout (0) | Timeout (0) | Timeout (0) | Stopped at the request cap (0) | Stopped at the request cap (0) |
+| Rhea/46_Number_of_IsA_relationships | no |  |  |  | Timeout (0) | Timeout (0) | Timeout (0) | Stopped at the request cap (0) | Stopped at the request cap (0) |
+| Rhea/74_Select_children_of_CHEBI_35179_in_the_ChEB | no |  |  |  | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) |
+| Rhea/89_Give_me_all_CHEBI_identifier_and_label_for | no |  |  |  | No correct row (0) | No correct row (0) | No correct row (0) | Timeout (0) | Timeout (0) |
+| Rhea/93_Select_all_approved_reactions_with_CHEBI_1 | no |  |  |  | Timeout (0) | Timeout (0) | Timeout (0) | Stopped at the request cap (0) | Timeout (0) |
+| Rhea/94_Select_all_approved_reactions_with_CHEBI_o | yes | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) |
+| SPHN-FDP/1_available_SPHN_measurement_concepts | no |  |  |  | No correct row (0) | No correct row (0) | Correct (9) | No correct row (0) | Timeout (9) |
+| SPHN-FDP/3_how_many_health_datasets_are_available | yes | No correct row (3) | No correct row (3) | No correct row (3) | Timeout (0) | Timeout (0) | No correct row (3) | Stopped at the request cap (0) | Timeout (0) |
+| UniProt/113_UniProtKB_Swiss-Prot_entries_annotated | yes | No correct row (1) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) |
+| UniProt/116_biosodafrontend_rabit_mouse_orthologs | yes | No correct row (0) | No correct row (0) | No correct row (0) | No correct row (0) | No correct row (0) | No correct row (0) | No correct row (0) | Timeout (0) |
+| UniProt/38_find_gene_region_in_wikidata_for_known_ | yes | Correct (2) | Correct (2) | Correct (2) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) | Timeout (0) |
+| UniProt/45_drugs_targeting_human_sterol_metabolism | yes | Timeout (0) | Timeout (0) | Timeout (0) | No correct row (0) | No correct row (0) | No correct row (0) | Timeout (0) | Timeout (0) |
+| UniProt/60_enzymes_working_on_substrate_with_Chole | yes | No correct row (0) | No correct row (0) | No correct row (0) |  |  |  |  |  |
+| UniProt/70_enzymes_interacting_with_molecules_simi | yes | No correct row (0) | No correct row (0) | No correct row (0) | No correct row (0) | No correct row (0) | No correct row (0) | No correct row (0) | No correct row (0) |
+| UniProt/71_enzymes_interacting_with_molecules_simi | yes | No correct row (0) | No correct row (0) | No correct row (0) | No correct row (0) | No correct row (0) | No correct row (0) | No correct row (0) | Timeout (0) |
+
+**First version of fix 3.** It kept every combination of sources, which gives 2^n terms for n patterns. It was stopped after 15 queries:
+
+| Configuration | Runs | Correct | Correct, with duplicate rows | All rows, plus extra rows | Some rows | No correct row | Timeout | Stopped at the request cap | Error | Not comparable | Median requests | Median seconds when finished |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Ground-truth endpoints, stock | 6 | 0 | 0 | 0 | 0 | 1 | 4 | 0 | 0 | 1 | 452 | 5.5 |
+| Ground-truth endpoints, fixes 1 and 3 | 6 | 1 | 0 | 0 | 0 | 0 | 3 | 0 | 0 | 2 | 227 | 15.4 |
+| Top three sources, stock | 15 | 1 | 0 | 1 | 0 | 6 | 7 | 0 | 0 | 0 | 220 | 4.5 |
+| Top three sources, fixes 1 and 2 | 15 | 1 | 0 | 1 | 0 | 6 | 7 | 0 | 0 | 0 | 240 | 9.2 |
+| Top three sources, fixes 1, 2 and 3 | 15 | 1 | 0 | 1 | 0 | 3 | 10 | 0 | 0 | 0 | 254 | 1.7 |
+
+Terms per run: median 17, maximum 59.

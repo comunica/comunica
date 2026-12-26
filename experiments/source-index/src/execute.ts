@@ -8,6 +8,8 @@ import { Algebra, AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
 import { assignOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { keyOf, pool, USER_AGENT } from './client.ts';
+import type { Fixes, VoidFix } from './fixes.ts';
+import { KEY_FIXES, newReport, setVoidFix } from './fixes.ts';
 import { keyIndex } from './index-build.ts';
 import type { Variant } from './simulate.ts';
 import { loadSources, matches, prepare, select, truthKey, VARIANTS } from './simulate.ts';
@@ -18,6 +20,8 @@ const TIMEOUT_MS = Number(process.env.TIMEOUT_MS ?? 60_000);
 const MAX_ROWS = 200_000;
 const PER_HOST = Number(process.env.PER_HOST ?? 2);
 const OUT = process.env.OUT ?? 'data/execution.json';
+// A run that needs more requests than this is stopped, to spare the endpoints.
+const REQUEST_CAP = Number(process.env.REQUEST_CAP ?? Infinity);
 
 export type Picker = (operation: any, sourceUrl: string) => boolean;
 type Prepared = ReturnType<typeof prepare>[number];
@@ -34,6 +38,8 @@ export interface Run {
   failedHosts?: number;
   error?: string;
   note?: string;
+  // What the fix prototypes did, when enabled.
+  fixes?: Fixes['report'];
   // Comparison with the reference run.
   exact?: boolean;
   recall?: number;
@@ -58,11 +64,20 @@ export interface Executed {
   runs: Record<string, Run>;
 }
 
-const engine = new QueryEngine();
+export const engine = new QueryEngine();
+
+export interface RunOptions {
+  engine?: QueryEngine;
+  voidFix?: VoidFix;
+  fixes?: Fixes;
+  httpTimeout?: number;
+  // Simulated failures per host: an HTTP status, 0 for a network error, -1 for no answer.
+  inject?: Record<string, number>;
+}
 
 // Replaces Comunica's exhaustive source assignment by a per-pattern choice when the context carries a picker.
-export function patchAssignment(): void {
-  const sequential = (engine as any).actorInitQuery.mediatorQueryProcess.bus.actors
+export function patchAssignment(target: QueryEngine = engine): void {
+  const sequential = (target as any).actorInitQuery.mediatorQueryProcess.bus.actors
     .find((actor: any) => actor.mediatorOptimizeQueryOperation);
   const actor = sequential.mediatorOptimizeQueryOperation.bus.actors
     .find((candidate: any) => candidate.constructor.name === 'ActorOptimizeQueryOperationAssignSourcesExhaustive');
@@ -96,7 +111,7 @@ export function patchAssignment(): void {
   };
 }
 
-function termOf(term: RDF.Term): Term {
+export function termOf(term: RDF.Term): Term {
   if (term.termType === 'NamedNode') {
     return { t: 'iri', v: term.value };
   }
@@ -136,7 +151,7 @@ export function makePicker(
   };
 }
 
-function withPrefixes(example: Example): string {
+export function withPrefixes(example: Example): string {
   const declared = new Set([ ...example.text.matchAll(/prefix\s+([\w-]*):/giu) ].map(match => match[1]));
   const header = Object.entries(example.prefixes)
     .filter(([ prefix ]) => !declared.has(prefix) && example.text.includes(`${prefix}:`))
@@ -161,11 +176,16 @@ export async function run(
   sources: string[],
   pick?: Picker,
   tolerant = false,
+  options: RunOptions = {},
 ): Promise<{ run: Run; rows: Map<string, number> }> {
+  const queryEngine = options.engine ?? engine;
+  const fixes: Fixes | undefined = options.fixes && { ...options.fixes, report: newReport() };
+  setVoidFix(options.voidFix ?? false);
   const controller = new AbortController();
   const started = Date.now();
   const hosts = new Map<string, { active: number; queue: (() => void)[] }>();
   let requests = 0;
+  let flood: (error: Error) => void = () => {};
   const failed = new Set<string>();
   const rejected = new Set<string>();
   // Comunica has no way to drop a failing SPARQL source, so a failing endpoint is answered as an empty one.
@@ -190,8 +210,22 @@ export async function run(
     if (process.env.NO_SD && !/[?&]query=/u.test(url) && !init?.body) {
       return new Response('', { status: 404 });
     }
+    const injected = options.inject?.[host];
+    if (injected !== undefined && (init?.body || /[?&]query=/u.test(url))) {
+      requests++;
+      if (injected === -1) {
+        await new Promise(resolve => init?.signal?.addEventListener('abort', resolve));
+      }
+      if (injected <= 0) {
+        throw new TypeError('fetch failed');
+      }
+      return new Response('Simulated failure', { status: injected });
+    }
     state.active++;
-    requests++;
+    if (++requests > REQUEST_CAP) {
+      flood(new Error(`More than ${REQUEST_CAP} requests`));
+      controller.abort();
+    }
     if (process.env.DEBUG) {
       console.error(`[${Math.round((Date.now() - started) / 1000)}s] ${host} ${init?.method ?? 'GET'} ${text.replaceAll(/\s+/gu, ' ').slice(0, 260)}`);
     }
@@ -199,6 +233,9 @@ export async function run(
       const headers = new Headers(init?.headers ?? (typeof input === 'string' ? undefined : input.headers));
       headers.set('user-agent', USER_AGENT);
       const response = await fetch(input, { ...init, headers, signal: controller.signal });
+      if (process.env.DEBUG) {
+        console.error(`[${Math.round((Date.now() - started) / 1000)}s] ${host} -> ${response.status}`);
+      }
       if (tolerant && (!response.ok || !/sparql-results|json|xml/u.test(response.headers.get('content-type') ?? ''))) {
         // Client errors can be specific to one query form, so only server errors disable the endpoint.
         (response.status >= 500 ? failed : rejected).add(host);
@@ -220,6 +257,8 @@ export async function run(
     sources: sources.map(value => ({ type: 'sparql', value })),
     fetch: trackedFetch,
     [KEY_PICK.name]: pick,
+    [KEY_FIXES.name]: fixes,
+    ...options.httpTimeout ? { httpTimeout: options.httpTimeout } : {},
   };
   const rows = new Map<string, number>();
   const out: Run = { status: 'ok', ms: 0, rows: 0, requests: 0, hosts: 0 };
@@ -229,13 +268,13 @@ export async function run(
     await Promise.race([
       (async() => {
         if (kind === 'ask') {
-          const answer = await engine.queryBoolean(query as any, context as any);
+          const answer = await queryEngine.queryBoolean(query as any, context as any);
           out.firstMs = Date.now() - started;
           rows.set(String(answer), 1);
           out.rows = 1;
           return;
         }
-        stream = await engine.queryBindings(query as any, context as any);
+        stream = await queryEngine.queryBindings(query as any, context as any);
         await new Promise<void>((resolve, reject) => {
           stream.on('data', (bindings: RDF.Bindings) => {
             out.firstMs ??= Date.now() - started;
@@ -252,6 +291,7 @@ export async function run(
         });
       })(),
       new Promise((_, reject) => {
+        flood = reject;
         timer = setTimeout(() => reject(new Error('TIMEOUT')), TIMEOUT_MS);
       }),
     ]);
@@ -268,6 +308,7 @@ export async function run(
   out.requests = requests;
   out.hosts = hosts.size;
   out.failedHosts = tolerant ? new Set([ ...failed, ...rejected ]).size : undefined;
+  out.fixes = fixes?.report;
   return { run: out, rows };
 }
 
@@ -290,17 +331,10 @@ export function compare(target: Run, rows: Map<string, number>, reference: Map<s
 // Deterministic pseudo-random order.
 const rank = (id: string): string => createHash('sha1').update(`seed-1:${id}`).digest('hex');
 
-if (import.meta.main) {
-  process.on('unhandledRejection', () => {});
-  process.on('uncaughtException', error => console.error('uncaught:', String(error).slice(0, 120)));
-  patchAssignment();
-  const sampleSize = Number(process.argv[2] ?? 60);
-  const variant = VARIANTS.find(candidate => candidate.name === 'H')!;
-  const localVariant = VARIANTS.find(candidate => candidate.name === 'HL')!;
-  const sources = prepare(loadSources()).filter(source => source.pred && source.cls);
-  const byKey = keyIndex(sources);
+export interface Job { example: Example; query: Query; record: Executed; candidates: Set<number>[] }
 
-  interface Job { example: Example; query: Query; record: Executed; candidates: Set<number>[] }
+// Answerable select and ask queries, with the sources that the variant selects per pattern.
+export function loadJobs(sources: Prepared[], byKey: Map<string, number>, variant: Variant): Job[] {
   const jobs: Job[] = [];
   for (const example of examples()) {
     if (!example.target || (example.kind !== 'select' && example.kind !== 'ask')) {
@@ -328,6 +362,25 @@ if (import.meta.main) {
       runs: {},
     }});
   }
+  return jobs;
+}
+
+export const stripServices = (example: Example): Algebra.Operation =>
+  algebraUtils.mapOperation(parse(example.text, example.prefixes, true), {
+    [Algebra.Types.SERVICE]: { transform: (service: any) => service.input },
+  } as any);
+
+if (import.meta.main) {
+  process.on('unhandledRejection', () => {});
+  process.on('uncaughtException', error => console.error('uncaught:', String(error).slice(0, 120)));
+  patchAssignment();
+  const sampleSize = Number(process.argv[2] ?? 60);
+  const variant = VARIANTS.find(candidate => candidate.name === 'H')!;
+  const localVariant = VARIANTS.find(candidate => candidate.name === 'HL')!;
+  const sources = prepare(loadSources()).filter(source => source.pred && source.cls);
+  const byKey = keyIndex(sources);
+
+  const jobs = loadJobs(sources, byKey, variant);
   const single = jobs.filter(job => !job.record.federated).sort((a, b) => rank(a.record.id).localeCompare(rank(b.record.id)));
   const only = process.env.ONLY ? new RegExp(process.env.ONLY, 'u') : undefined;
   const chosen = [ ...jobs.filter(job => job.record.federated), ...single.slice(0, sampleSize) ]
@@ -337,9 +390,7 @@ if (import.meta.main) {
     `(${chosen.filter(job => job.record.federated).length} federated); ${Object.keys(done).length} already done`);
 
   await pool(chosen.filter(job => !done[job.record.id]), 4, async({ example, query, record, candidates }) => {
-    const stripped = algebraUtils.mapOperation(parse(example.text, example.prefixes, true), {
-      [Algebra.Types.SERVICE]: { transform: (service: any) => service.input },
-    } as any);
+    const stripped = stripServices(example);
     const urlOf = (key: string): string => sources[byKey.get(key)!].url;
     const reference = await run(withPrefixes(example), example.kind, [ example.target! ]);
     record.runs.reference = reference.run;

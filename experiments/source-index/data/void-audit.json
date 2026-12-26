@@ -1,0 +1,734 @@
+[
+ {
+  "source": "http://data.aalto.fi/sparql",
+  "classes": 22,
+  "predicates": 77,
+  "described": false
+ },
+ {
+  "source": "http://data.allie.dbcls.jp/sparql",
+  "classes": 52,
+  "predicates": 183,
+  "described": false
+ },
+ {
+  "source": "http://dskg.org/sparql",
+  "classes": 25,
+  "predicates": 142,
+  "described": false
+ },
+ {
+  "source": "http://ldf.fi/corresp/sparql",
+  "classes": 41,
+  "predicates": 74,
+  "described": false
+ },
+ {
+  "source": "http://vocabulary.semantic-web.at/PoolParty/sparql/OpenData",
+  "classes": 88,
+  "predicates": 80,
+  "described": false
+ },
+ {
+  "source": "http://vocabulary.semantic-web.at/PoolParty/sparql/semweb",
+  "classes": 522,
+  "predicates": 166,
+  "described": false
+ },
+ {
+  "source": "http://wikidata.demo.openlinksw.com/sparql",
+  "classes": 88,
+  "predicates": 1,
+  "described": false
+ },
+ {
+  "source": "https://agrovoc.fao.org/sparql",
+  "classes": 15,
+  "predicates": 133,
+  "described": false
+ },
+ {
+  "source": "https://aopwiki.rdf.bigcat-bioinformatics.org/sparql",
+  "classes": 89,
+  "predicates": 359,
+  "described": false
+ },
+ {
+  "source": "https://api.data.muziekweb.nl/datasets/muziekweborganization/Muziekweb/services/Muziekweb/sparql",
+  "classes": 30,
+  "predicates": 59,
+  "described": false
+ },
+ {
+  "source": "https://api.europeana.eu/sparql/",
+  "classes": 26,
+  "predicates": 143,
+  "described": false
+ },
+ {
+  "source": "https://api.finto.fi/sparql",
+  "classes": 220,
+  "predicates": 332,
+  "described": false
+ },
+ {
+  "source": "https://api.parliament.uk/sparql",
+  "classes": 180,
+  "predicates": 395,
+  "described": false
+ },
+ {
+  "source": "https://beta.sparql.swisslipids.org/sparql/",
+  "classes": 15,
+  "predicates": 79,
+  "described": true,
+  "stock": {
+   "classesDropped": 15,
+   "predicatesDropped": 2
+  },
+  "fixed": {
+   "classesDropped": 0,
+   "predicatesDropped": 2
+  },
+  "verify": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  }
+ },
+ {
+  "source": "https://bio2rdf.org/sparql",
+  "classes": 661,
+  "predicates": 1328,
+  "described": false
+ },
+ {
+  "source": "https://clara.univ-nantes.fr/sparql",
+  "classes": 23,
+  "predicates": 141,
+  "described": false
+ },
+ {
+  "source": "https://d2kab.i3s.unice.fr/sparql",
+  "classes": 184,
+  "predicates": 278,
+  "described": false
+ },
+ {
+  "source": "https://data.bibliotheken.nl/sparql",
+  "classes": 58,
+  "predicates": 184,
+  "described": false
+ },
+ {
+  "source": "https://data.cervantesvirtual.com/bvmc-lod/repositories/data",
+  "classes": 50,
+  "predicates": 315,
+  "described": false
+ },
+ {
+  "source": "https://data.doremus.org/sparql",
+  "classes": 115,
+  "predicates": 359,
+  "described": false
+ },
+ {
+  "source": "https://data.europa.eu/sparql",
+  "classes": 196,
+  "predicates": 730,
+  "described": false
+ },
+ {
+  "source": "https://data.gesis.org/claimskg/sparql",
+  "classes": 27,
+  "predicates": 144,
+  "described": false
+ },
+ {
+  "source": "https://data.mf.gov.cz/lod/sparql",
+  "classes": 13,
+  "predicates": 87,
+  "described": false
+ },
+ {
+  "source": "https://data.mpsv.cz/sparql/",
+  "classes": 21,
+  "predicates": 676,
+  "described": false
+ },
+ {
+  "source": "https://data.open.ac.uk/query",
+  "classes": 442,
+  "predicates": 1291,
+  "described": false
+ },
+ {
+  "source": "https://dati.isprambiente.it/sparql",
+  "classes": 141,
+  "predicates": 393,
+  "described": false
+ },
+ {
+  "source": "https://datos.bcn.cl/sparql",
+  "classes": 543,
+  "predicates": 357,
+  "described": false
+ },
+ {
+  "source": "https://datos.gob.es/virtuoso/sparql",
+  "classes": 38,
+  "predicates": 108,
+  "described": false
+ },
+ {
+  "source": "https://digitaalerfgoed.poolparty.biz/PoolParty/sparql/term/id/cht",
+  "classes": 50,
+  "predicates": 164,
+  "described": false
+ },
+ {
+  "source": "https://digitale.bncf.firenze.sbn.it/openrdf-workbench/repositories/NS/query",
+  "classes": 6,
+  "predicates": 38,
+  "described": false
+ },
+ {
+  "source": "https://edan.si.edu/saam/sparql",
+  "classes": 21,
+  "predicates": 47,
+  "described": false
+ },
+ {
+  "source": "https://fdp.dcc.sib.swiss/store/fdp/sparql",
+  "classes": 60,
+  "predicates": 161,
+  "described": false
+ },
+ {
+  "source": "https://geosparql.demo.openlinksw.com/sparql",
+  "classes": 1283,
+  "predicates": 34192,
+  "described": false
+ },
+ {
+  "source": "https://hamap.expasy.org/sparql/",
+  "classes": 15,
+  "predicates": 58,
+  "described": true,
+  "stock": {
+   "classesDropped": 15,
+   "predicatesDropped": 2
+  },
+  "fixed": {
+   "classesDropped": 0,
+   "predicatesDropped": 2
+  },
+  "verify": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  }
+ },
+ {
+  "source": "https://ico.iate.inra.fr/fuseki/annotation/query",
+  "classes": 1983,
+  "predicates": 47,
+  "described": false
+ },
+ {
+  "source": "https://ico.iate.inra.fr/fuseki/ontology/query",
+  "classes": 22,
+  "predicates": 48,
+  "described": false
+ },
+ {
+  "source": "https://id.nlm.nih.gov/mesh/sparql",
+  "classes": 37,
+  "predicates": 176,
+  "described": false
+ },
+ {
+  "source": "https://idsm.elixir-czech.cz/sparql/endpoint/chebi",
+  "classes": 1,
+  "predicates": 6,
+  "described": false
+ },
+ {
+  "source": "https://idsm.elixir-czech.cz/sparql/endpoint/idsm",
+  "classes": 305346,
+  "predicates": 439,
+  "described": true,
+  "stock": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  },
+  "fixed": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  },
+  "verify": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  }
+ },
+ {
+  "source": "https://idsm.elixir-czech.cz/sparql/endpoint/molmedb",
+  "classes": 61,
+  "predicates": 28,
+  "described": false
+ },
+ {
+  "source": "https://idsm.elixir-czech.cz/sparql/endpoint/wikidata",
+  "classes": 0,
+  "predicates": 2,
+  "described": false
+ },
+ {
+  "source": "https://imagesnippets.com/sparql/images",
+  "classes": 4879,
+  "predicates": 1469,
+  "described": false
+ },
+ {
+  "source": "https://jpsearch.go.jp/rdf/sparql/",
+  "classes": 460,
+  "predicates": 278,
+  "described": false
+ },
+ {
+  "source": "https://kaiko.getalp.org/sparql",
+  "classes": 132,
+  "predicates": 297,
+  "described": false
+ },
+ {
+  "source": "https://ld.cultural.jp/sparql",
+  "classes": 273,
+  "predicates": 261,
+  "described": false
+ },
+ {
+  "source": "https://ldf.fi/folklore/sparql",
+  "classes": 17,
+  "predicates": 43,
+  "described": false
+ },
+ {
+  "source": "https://ldf.fi/kirjasampo/sparql",
+  "classes": 98,
+  "predicates": 189,
+  "described": false
+ },
+ {
+  "source": "https://ldf.fi/mmm/sparql",
+  "classes": 58,
+  "predicates": 152,
+  "described": false
+ },
+ {
+  "source": "https://ldf.fi/mufi/sparql",
+  "classes": 18,
+  "predicates": 60,
+  "described": false
+ },
+ {
+  "source": "https://ldf.fi/warsa/sparql",
+  "classes": 90,
+  "predicates": 310,
+  "described": false
+ },
+ {
+  "source": "https://ldf.fi/ww1lod/sparql",
+  "classes": 86,
+  "predicates": 187,
+  "described": true,
+  "stock": {
+   "classesDropped": 44,
+   "predicatesDropped": 111
+  },
+  "fixed": {
+   "classesDropped": 44,
+   "predicatesDropped": 111
+  },
+  "verify": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  }
+ },
+ {
+  "source": "https://libris.kb.se/sparql",
+  "classes": 575,
+  "predicates": 1078,
+  "described": false
+ },
+ {
+  "source": "https://lingualibre.org/bigdata/namespace/wdq/sparql",
+  "classes": 17,
+  "predicates": 175,
+  "described": false
+ },
+ {
+  "source": "https://linguistic.linkeddata.es/sparql",
+  "classes": 56,
+  "predicates": 231,
+  "described": false
+ },
+ {
+  "source": "https://lipidmaps.org/sparql",
+  "classes": 1,
+  "predicates": 10,
+  "described": false
+ },
+ {
+  "source": "https://lod.abes.fr/sparql",
+  "classes": 116,
+  "predicates": 578,
+  "described": false
+ },
+ {
+  "source": "https://lov.linkeddata.es/dataset/sparql",
+  "classes": 2320,
+  "predicates": 1888,
+  "described": false
+ },
+ {
+  "source": "https://lsd.dbcls.jp/sparql",
+  "classes": 34371,
+  "predicates": 178,
+  "described": false
+ },
+ {
+  "source": "https://opendata.aragon.es/sparql",
+  "classes": 235,
+  "predicates": 1407,
+  "described": false
+ },
+ {
+  "source": "https://orkg.org/triplestore",
+  "classes": 2246,
+  "predicates": 13566,
+  "described": false
+ },
+ {
+  "source": "https://premon.fbk.eu/sparql",
+  "classes": 107,
+  "predicates": 234,
+  "described": false
+ },
+ {
+  "source": "https://qlever.earthmetabolome.org/api/metrin-kg",
+  "classes": 58,
+  "predicates": 150,
+  "described": false
+ },
+ {
+  "source": "https://query.wikidata.org/sparql",
+  "classes": 2147,
+  "predicates": 68308,
+  "described": true,
+  "stock": {
+   "classesDropped": 2147,
+   "predicatesDropped": 0
+  },
+  "fixed": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  },
+  "verify": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  }
+ },
+ {
+  "source": "https://rdf.insee.fr/sparql",
+  "classes": 85,
+  "predicates": 253,
+  "described": false
+ },
+ {
+  "source": "https://rdf.metanetx.org/sparql/",
+  "classes": 44,
+  "predicates": 241,
+  "described": false
+ },
+ {
+  "source": "https://regulatorycircuits-lod.genouest.org/sparql/",
+  "classes": 44,
+  "predicates": 1061,
+  "described": false
+ },
+ {
+  "source": "https://rpp-opendata.egon.gov.cz/odrpp/sparql",
+  "classes": 103,
+  "predicates": 491,
+  "described": false
+ },
+ {
+  "source": "https://semanticweb.cs.vu.nl/iati/sparql",
+  "classes": 6,
+  "predicates": 39,
+  "described": false
+ },
+ {
+  "source": "https://semanticweb.cs.vu.nl/verrijktkoninkrijk/sparql",
+  "classes": 52,
+  "predicates": 2638,
+  "described": false
+ },
+ {
+  "source": "https://semopenalex.org/sparql",
+  "classes": 0,
+  "predicates": 0,
+  "described": false
+ },
+ {
+  "source": "https://skos.um.es/sparql/",
+  "classes": 4,
+  "predicates": 43,
+  "described": false
+ },
+ {
+  "source": "https://slod.fiz-karlsruhe.de/sparql",
+  "classes": 73,
+  "predicates": 3519,
+  "described": false
+ },
+ {
+  "source": "https://sparql.api.identifiers.org/sparql",
+  "classes": 8,
+  "predicates": 49,
+  "described": false
+ },
+ {
+  "source": "https://sparql.archives-ouvertes.fr/sparql",
+  "classes": 71,
+  "predicates": 202,
+  "described": false
+ },
+ {
+  "source": "https://sparql.cellosaurus.org/sparql",
+  "classes": 148,
+  "predicates": 297,
+  "described": false
+ },
+ {
+  "source": "https://sparql.crssnky.xyz/spql/imas/query",
+  "classes": 25,
+  "predicates": 91,
+  "described": false
+ },
+ {
+  "source": "https://sparql.fellesdatakatalog.digdir.no/",
+  "classes": 66,
+  "predicates": 212,
+  "described": false
+ },
+ {
+  "source": "https://sparql.glycoinfo.org/sparql",
+  "classes": 232,
+  "predicates": 1390,
+  "described": false
+ },
+ {
+  "source": "https://sparql.healthdata.nl/repositories/fdp",
+  "classes": 22,
+  "predicates": 85,
+  "described": false
+ },
+ {
+  "source": "https://sparql.hegroup.org/sparql",
+  "classes": 1536,
+  "predicates": 2014,
+  "described": false
+ },
+ {
+  "source": "https://sparql.lynx-project.eu/",
+  "classes": 57,
+  "predicates": 262,
+  "described": false
+ },
+ {
+  "source": "https://sparql.omabrowser.org/sparql/",
+  "classes": 41,
+  "predicates": 153,
+  "described": false
+ },
+ {
+  "source": "https://sparql.opencitations.net/index",
+  "classes": 1,
+  "predicates": 3,
+  "described": false
+ },
+ {
+  "source": "https://sparql.rhea-db.org/sparql",
+  "classes": 17,
+  "predicates": 136,
+  "described": true,
+  "stock": {
+   "classesDropped": 17,
+   "predicatesDropped": 2
+  },
+  "fixed": {
+   "classesDropped": 0,
+   "predicatesDropped": 2
+  },
+  "verify": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  }
+ },
+ {
+  "source": "https://sparql.string-db.org/",
+  "classes": 0,
+  "predicates": 5,
+  "described": false
+ },
+ {
+  "source": "https://sparql.string-db.org/sparql",
+  "classes": 0,
+  "predicates": 5,
+  "described": false
+ },
+ {
+  "source": "https://sparql.uniprot.org/sparql",
+  "classes": 168,
+  "predicates": 319,
+  "described": true,
+  "stock": {
+   "classesDropped": 168,
+   "predicatesDropped": 0
+  },
+  "fixed": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  },
+  "verify": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  }
+ },
+ {
+  "source": "https://sparql.wikipathways.org/sparql",
+  "classes": 79,
+  "predicates": 445,
+  "described": false
+ },
+ {
+  "source": "https://ts.glycosmos.org/sparql",
+  "classes": 118746,
+  "predicates": 2099,
+  "described": true,
+  "stock": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  },
+  "fixed": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  },
+  "verify": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  }
+ },
+ {
+  "source": "https://vocab.nerc.ac.uk/sparql/",
+  "classes": 8,
+  "predicates": 75,
+  "described": true,
+  "stock": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  },
+  "fixed": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  },
+  "verify": {
+   "classesDropped": 0,
+   "predicatesDropped": 0
+  }
+ },
+ {
+  "source": "https://vocabs.ardc.edu.au/repository/api/sparql/anzsrc-for",
+  "classes": 7,
+  "predicates": 15,
+  "described": false
+ },
+ {
+  "source": "https://vocabs.ardc.edu.au/repository/api/sparql/csiro_international-chronostratigraphic-chart_2018",
+  "classes": 33,
+  "predicates": 83,
+  "described": false
+ },
+ {
+  "source": "https://vocabs.ardc.edu.au/repository/api/sparql/csiro_international-chronostratigraphic-chart_geologic-time-scale-2020",
+  "classes": 33,
+  "predicates": 85,
+  "described": false
+ },
+ {
+  "source": "https://vocabs.ardc.edu.au/repository/api/sparql/ga_geologic-unit-type_v0-1",
+  "classes": 9,
+  "predicates": 23,
+  "described": false
+ },
+ {
+  "source": "https://vocabularies.unesco.org/sparql",
+  "classes": 6,
+  "predicates": 36,
+  "described": false
+ },
+ {
+  "source": "https://vocabulary.curriculum.edu.au/PoolParty/sparql/scot",
+  "classes": 29,
+  "predicates": 114,
+  "described": false
+ },
+ {
+  "source": "https://webisa.webdatacommons.org/sparql",
+  "classes": 42,
+  "predicates": 190,
+  "described": false
+ },
+ {
+  "source": "https://www.bgee.org/sparql/",
+  "classes": 27,
+  "predicates": 50,
+  "described": false
+ },
+ {
+  "source": "https://www.foodie-cloud.org/sparql",
+  "classes": 2389,
+  "predicates": 1867,
+  "described": false
+ },
+ {
+  "source": "https://www.govdata.de/sparql",
+  "classes": 46,
+  "predicates": 180,
+  "described": false
+ },
+ {
+  "source": "https://www.thegazette.co.uk/sparql",
+  "classes": 460,
+  "predicates": 417,
+  "described": false
+ },
+ {
+  "source": "https://zbw.eu/beta/sparql/pm20/query",
+  "classes": 8,
+  "predicates": 62,
+  "described": false
+ },
+ {
+  "source": "https://zbw.eu/beta/sparql/stw/query",
+  "classes": 16,
+  "predicates": 79,
+  "described": false
+ },
+ {
+  "source": "https://zbw.eu/beta/sparql/stwv/query",
+  "classes": 4,
+  "predicates": 7,
+  "described": false
+ }
+]

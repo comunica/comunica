@@ -11,7 +11,7 @@ import { extract, parse } from './workload.ts';
 
 const DBPEDIA = 'https://dbpedia.org/sparql';
 // SPARQL endpoints that serve the same dataset as an example's datasource.
-const EQUIVALENT: [RegExp, string | undefined][] = [
+export const EQUIVALENT: [RegExp, string | undefined][] = [
   [ /fragments\.dbpedia\.org|dbpedia\.org\/sparql/u, DBPEDIA ],
   [ /linkeddatafragments\.org\/lov/u, 'https://lov.okfn.org/dataset/lov/sparql' ],
   [ /query\.wikidata\.org/u, 'https://query.wikidata.org/sparql' ],
@@ -34,7 +34,7 @@ export interface WebClientResult {
 }
 
 // DBpedia cuts its predicate scan off, so only its class list is known and its predicates stay a wildcard.
-async function dbpedia(): Promise<Source> {
+export async function dbpedia(): Promise<Source> {
   const file = 'data/webclient-dbpedia.json';
   if (!existsSync(file)) {
     const res = await new EndpointClient().select(DBPEDIA, 'SELECT DISTINCT ?c WHERE { ?s a ?c }', [[ 'c', 'uri' ]]);

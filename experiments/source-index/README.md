@@ -18,6 +18,9 @@ This directory holds a one-off experiment, not a service. All tables are in [`RE
   fifth of the life-science queries and 11 of 17 web client examples.
 - Ranking candidate sources by how many of the query's patterns they can match puts the right endpoints in the
   top 3 for 87% of the queries. PageRank and source size do not.
+- Prototypes of three engine-side fixes each repair their own defect, but together they do not make the
+  queries finish: correct answers went from 2 to 3 of 23 on hand-picked endpoints and from 1 to 3 of 37 on the
+  top three ranked sources.
 
 ## Method
 
@@ -38,6 +41,8 @@ This directory holds a one-off experiment, not a service. All tables are in [`RE
    as a query plus a list of sources, and compared with the query as written at its own endpoint.
 8. **Web client examples** (`src/webclient.ts`): the same for the example queries of query.comunica.dev.
 9. **Ranking** (`src/rank.ts`): position of the ground-truth endpoint under several source rankings.
+10. **Fix prototypes** (`src/fixes.ts`): three changes to the engine, applied at run time, with controlled checks
+    (`src/fix-check.ts`), an offline audit (`src/void-audit.ts`) and reruns of the workload (`src/fix-experiment.ts`).
 
 ### Index variants
 
@@ -189,6 +194,75 @@ Why it fails:
 5. **`SERVICE` clauses carry meaning that a source list does not.** Subqueries inside a `SERVICE` clause, and
    virtual predicates such as IDSM's similarity search, only work when their group reaches one endpoint.
 
+### Prototypes of three engine-side fixes
+
+The prototypes change a Comunica 5.6.1 engine at run time. They are not changes to the Comunica packages.
+
+| Fix | Prototype | Repairs its own defect? |
+|---|---|---|
+| 1 | A VoID class partition without `void:entities` no longer means "no instances" | Yes |
+| 2 | A source that fails, or that does not describe itself within 8 seconds, is treated as empty | Yes |
+| 3 | A join over patterns with several sources is split into a union of joins, so that one source gets all its patterns as one query | Partly |
+
+**Fix 1.**
+- The query from item 3 above returns 3 rows instead of 0.
+- 9 of the 104 sources publish a VoID description that Comunica uses. For 5 of them (UniProt, Rhea,
+  SwissLipids, HAMAP, Wikidata), stock Comunica treats every class as absent: 2,362 classes in total. With the
+  fix, none.
+- Not covered: classes and predicates that a description leaves out. `ldf.fi/ww1lod` omits 44 of its 86 classes
+  and 111 of its 187 predicates, and Rhea, HAMAP and SwissLipids omit 2 predicates each. Comunica drops the
+  source for those too. A stricter variant that checks every zero with an `ASK` removes all of them.
+
+**Fix 2.**
+- With a second source that answers HTTP 500, HTTP 403 or a network error, stock Comunica fails the query.
+  With the fix it returns the rows of the working source.
+- In 111 workload runs with the fix, none ended on an endpoint error. A median of 0 sources per run were
+  dropped (maximum 7), and 38 runs had a source that rejected single requests.
+- A time limit on source descriptions turned out to be needed. Comunica fetches the description of every
+  source before planning. With 90 sources, two unreachable hosts held the query up for more than 30 seconds,
+  and Wikidata's description is 19.6 MB.
+
+**Fix 3.**
+- A first version kept every combination of sources, which gives 2^n terms for n patterns. It was stopped
+  after 15 queries (median 17 terms per run, maximum 59).
+- The version that was measured takes all patterns from the source that matches most of them in one term, and
+  covers the remaining combinations with one term per pattern. It repeats this once for a second source.
+- Check query over UniProt and Rhea, three attempts: without fixes it timed out each time, with fixes 1 and 3
+  it finished twice (42 and 33 seconds) and timed out once.
+
+**Workload.** 39 queries (23 federated, 16 single-endpoint), one at a time per process, 45 seconds, at most
+1,500 requests per run. "Correct" includes the same rows with duplicates, and valid rows for a `LIMIT` query.
+
+| Sources | Runs | Stock | Fix 1 | Fixes 1 and 2 | Fixes 1 and 3 | Fixes 1, 2 and 3 |
+|---|---|---|---|---|---|---|
+| Ground-truth endpoints: correct | 23 | 2 | 2 | | 3 | |
+| Ground-truth endpoints: finished with no rows | 23 | 9 | 5 | | 6 | |
+| Top three ranked sources: correct | 37 | 1 | | 1 | | 3 |
+| Top three ranked sources: finished with no rows | 37 | 13 | | 12 | | 7 |
+| All selected sources: correct | 37 | 0 | | | | 1 |
+
+- Fix 3 gained 2 queries and lost 1 on the ground-truth endpoints, and gained 3 and lost 1 on the top three sources.
+- Fix 1 turned wrong empty answers into timeouts, not into answers.
+- Of the 16 web client examples, 7 were correct on the top three sources with and without the fixes. On all
+  selected sources, 3 were correct without the fixes and 2 with them.
+- The index-informed pruning of terms acted in 5 of the 34 runs where it could, because the large endpoints
+  have no IRI prefix data.
+
+Why most queries still fail with all three fixes:
+
+1. **Endpoints hold copies of each other's data.** UniProt serves the Rhea graph, and GlyCosmos serves
+   Cellosaurus data. Every combination of sources then has matches. Stock Comunica returned 57,360 rows for a
+   query with 14,340 answers, and counts in aggregates are multiplied. No split of the join helps here. The
+   engine needs to know that one source contains the other.
+2. **A generic pattern over many sources floods the endpoints.** One run sent 9,442 requests in 45 seconds
+   while binding intermediate results into `rdfs:subClassOf` at 80 sources.
+3. **Blank nodes do not join across requests.** A query whose patterns share a blank node returns nothing
+   unless all those patterns reach the endpoint as one query. Fix 3 repaired at least one such query at
+   Cellosaurus.
+4. **`VALUES` clauses and aggregates stay on the client**, so selective constants do not reach the endpoint.
+   The prototype attaches `VALUES` to a source group. Aggregates are not handled.
+5. **4 of the 6 wrong answers that remain** use IDSM's virtual search predicates, which no source list can express.
+
 ### Example queries of the Comunica web client
 
 - Of the 45 SPARQL examples on query.comunica.dev, 30 use only datasources that have a SPARQL endpoint in the
@@ -238,9 +312,11 @@ ground-truth endpoint of a query.
 2. List only sources with a complete predicate list. Publish the others separately as known but unprofiled.
 3. Use the index first to suggest sources, ranked by query coverage, and let the user or an explicit option
    pick the top few. Automatic federation over everything the index returns does not work with Comunica today.
-4. Fix the engine side before building more index: tolerate failing sources, fix the wrong pruning of
-   UniProt, and send a group of patterns to every source that can answer the whole group.
-5. Add the WU catalogue and the DBpedia KG catalog as seed lists.
+4. Fix the engine side before building more index. The VoID estimator and the handling of failing sources
+   are small, verified changes. Splitting joins is not enough by itself: it needs cost estimates, and the
+   engine needs to know which sources contain copies of other sources.
+5. Record in the index which sources hold a copy of another source's data.
+6. Add the WU catalogue and the DBpedia KG catalog as seed lists.
 
 ## Limits
 
@@ -253,6 +329,14 @@ ground-truth endpoint of a query.
 - Execution runs had a 45 second limit and at most 2 concurrent requests per host per run. A rerun with
   120 seconds and 8 requests per host produced no usable data: UniProt answered every request with HTTP 400
   from then on. The load of the earlier runs may have caused that.
+- Without fix 2, the harness answers for a failing endpoint in its HTTP layer. An endpoint that fails one
+  request with a server error then counts as empty for the rest of the run. This made at least one stock run
+  return no rows where fix 2 returned the correct rows, and it can have affected "no correct row" outcomes in
+  the first execution runs as well.
+- The fix prototypes were measured on 39 queries and 16 web client examples, once each. Differences of one
+  or two queries are within what a rerun can change.
+- The first execution runs put too much load on the endpoints: UniProt answered HTTP 400 for about an hour
+  afterwards. Later runs were limited to one query at a time per process and 1,500 requests per run.
 - The SIB queries are heavy analytical queries on very large endpoints. The web client examples are lighter
   and did better.
 - The index covers SPARQL endpoints only, not Triple Pattern Fragments interfaces or documents.
@@ -274,6 +358,12 @@ node src/execute.ts 45            # data/execution.json, resumable
 NO_SD=1 OUT=data/execution-nosd.json node src/execute.ts 45
 node src/webclient.ts             # data/webclient.json
 node src/webclient.ts --run       # data/webclient-execution.json
+node src/void-audit.ts            # data/void-audit.json
+node src/fix-check.ts             # data/fix-check.json
+export TIMEOUT_MS=45000 REQUEST_CAP=1500
+KIND=federated OUT=data/fix-experiment-a.json node src/fix-experiment.ts
+KIND=single MAX=16 OUT=data/fix-experiment-s.json node src/fix-experiment.ts 0/2
+WEBCLIENT=1 OUT=data/fix-webclient.json node src/fix-experiment.ts
 node src/report.ts                # RESULTS.md
 ```
 
