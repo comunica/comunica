@@ -9,7 +9,7 @@ import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import { assignOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import { ArrayIterator, AsyncIterator, TransformIterator } from 'asynciterator';
+import { ArrayIterator, AsyncIterator, TransformIterator, wrap } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import type {
   IActorRdfJoinMultiBindSourceTestSideData,
@@ -133,8 +133,12 @@ describe('ActorRdfJoinMultiBindSource', () => {
       return (await actor.test(action)).getSideData();
     }
 
-    it('should read at most 64 blocks in parallel by default', () => {
-      expect(actor.maxActiveBlocks).toBe(64);
+    it('should read at most 8 blocks in parallel by default', () => {
+      expect(actor.maxActiveBlocks).toBe(8);
+    });
+
+    it('should send at most 256 bindings per block by default', () => {
+      expect(actor.maxBlockSize).toBe(256);
     });
 
     describe('getOutput', () => {
@@ -1185,6 +1189,60 @@ describe('ActorRdfJoinMultiBindSource', () => {
       });
 
       describe('getOutput', () => {
+        it.each([
+          [ 'grows the blocks of a stream with an estimated size', 'estimate', [ 2, 4, 5, 1 ]],
+          [ 'sends all bindings at once if these fit in a block', 'exact', [ 12 ]],
+        ])('%s', async(_, type, blockSizes) => {
+          const maxBlockSize = type === 'exact' ? 12 : 5;
+          const blocks: number[] = [];
+          source1.source.queryBindings = <any> jest.fn((operation: any, ctx: any, { joinBindings }: any) => wrap(
+            joinBindings.bindings.toArray().then((bindings: RDF.Bindings[]) => {
+              blocks.push(bindings.length);
+              return new ArrayIterator(bindings, { autoStart: false });
+            }),
+          ));
+          const metadata = { ...meta(12, [ 'a' ]), cardinality: { type, value: 12 }};
+          const action: IActionRdfJoin = {
+            context,
+            type: 'inner',
+            entries: [
+              {
+                output: <any> {
+                  bindingsStream: new ArrayIterator(Array.from({ length: 12 }, (_value, index) =>
+                    BF.bindings([[ DF.variable('a'), DF.namedNode(`ex:a${index}`) ]])), { autoStart: false }),
+                  metadata: () => Promise.resolve(metadata),
+                  type: 'bindings',
+                },
+                operation: AF.createValues([ DF.variable('a') ], []),
+              },
+              {
+                output: <any> {
+                  bindingsStream: new ArrayIterator<RDF.Bindings>([], { autoStart: false }),
+                  metadata: () => Promise.resolve(meta(200, [ 'a' ])),
+                  type: 'bindings',
+                },
+                operation: assignOperationSource(
+                  AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.namedNode('ex:o')),
+                  source1,
+                ),
+              },
+            ],
+          };
+          actor = new ActorRdfJoinMultiBindSource({
+            name: 'actor',
+            bus,
+            selectivityModifier: 0.000_1,
+            blockSize: 2,
+            maxBlockSize,
+            mediatorJoinSelectivity,
+            mediatorJoinEntriesSort,
+          });
+          jest.spyOn((<any> actor), 'logDebug').mockImplementation();
+          const { result } = await actor.getOutput(action, await getSideData(action));
+          await expect(result.bindingsStream.toArray()).resolves.toHaveLength(12);
+          expect(blocks).toEqual(blockSizes);
+        });
+
         it('binds on a union and joins the result with the other operations', async() => {
           const unionInput1 = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('c'));
           const unionInput2 = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('c'));
