@@ -3720,7 +3720,7 @@ describe('QuerySourceSparql', () => {
     it('should end bindings without results for a failing endpoint', async() => {
       source = createSource(failingMediator);
       await expect(source.queryBindings(pattern, lenientCtx).toArray()).resolves.toEqual([]);
-      expect(logger.warn).toHaveBeenCalledWith(`Ignoring further results from ${url} due to an error: ${errorMessage}`);
+      expect(logger.warn).toHaveBeenCalledWith(`Ignoring an error on a request to ${url}: ${errorMessage}`);
     });
 
     it('should end bindings without a logger', async() => {
@@ -3757,7 +3757,7 @@ describe('QuerySourceSparql', () => {
         BF.fromRecord({ p: DF.namedNode('p2') }),
       ]);
       expect(logger.warn)
-        .toHaveBeenCalledWith(`Ignoring further results from ${url} due to an error: Connection lost`);
+        .toHaveBeenCalledWith(`Ignoring an error on a request to ${url}: Connection lost`);
     });
 
     it('should emit errors on bindings for the target of a SERVICE SILENT clause', async() => {
@@ -3785,7 +3785,7 @@ describe('QuerySourceSparql', () => {
     it('should end quads without results for a failing endpoint', async() => {
       source = createSource(failingMediator);
       await expect(source.queryQuads(construct, lenientCtx).toArray()).resolves.toEqual([]);
-      expect(logger.warn).toHaveBeenCalledWith(`Ignoring further results from ${url} due to an error: ${errorMessage}`);
+      expect(logger.warn).toHaveBeenCalledWith(`Ignoring an error on a request to ${url}: ${errorMessage}`);
     });
 
     it('should still fail ASK queries for a failing endpoint', async() => {

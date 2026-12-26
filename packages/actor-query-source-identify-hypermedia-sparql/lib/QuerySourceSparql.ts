@@ -276,7 +276,7 @@ export class QuerySourceSparql implements IQuerySource {
 
   /**
    * Obtain the handler for errors on the results of an operation in lenient mode,
-   * in which a failing endpoint produces no further results instead of failing the query.
+   * in which a failing request ends its results instead of failing the query.
    * @param context The context of the operation.
    * @return A function that returns true for the errors that it handled, or undefined outside of lenient mode.
    */
@@ -290,7 +290,7 @@ export class QuerySourceSparql implements IQuerySource {
       if (context.get(KeysHttp.httpAbortSignal)?.aborted) {
         return false;
       }
-      Actor.getContextLogger(context)?.warn(`Ignoring further results from ${this.url} due to an error: ${error.message}`);
+      Actor.getContextLogger(context)?.warn(`Ignoring an error on a request to ${this.url}: ${error.message}`);
       return true;
     };
   }
