@@ -1935,7 +1935,10 @@ SELECT ?person ?name ?book ?title {
           DF.namedNode('http://www.w3.org/1999/02/22-rdf-syntax-ns#type'),
           DF.namedNode('ex:C'),
         ));
-        const endpointsFetch = createSparqlEndpointsFetch({ [endpoint1]: store1, [endpoint2]: RdfStore.createDefault() });
+        const endpointsFetch = createSparqlEndpointsFetch({
+          [endpoint1]: store1,
+          [endpoint2]: RdfStore.createDefault(),
+        });
         // The class partition lists the class, but not its number of entities
         const serviceDescription = `
 @prefix sd: <http://www.w3.org/ns/sparql-service-description#> .
