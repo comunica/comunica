@@ -1683,6 +1683,36 @@ describe('QuerySourceRdfJs', () => {
     });
   });
 
+  describe('prepareLookups', () => {
+    const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'));
+    const filters = [{ join: AF.createJoin([]), variables: [ DF.variable('o') ], test: () => true }];
+
+    it('should ignore sources that do not prepare lookups', () => {
+      expect(() => source.prepareLookups([ pattern ], filters, ctx)).not.toThrow();
+    });
+
+    it('should pass the patterns and filters to the source', () => {
+      const prepareLookups = jest.fn();
+      Object.assign(store, { prepareLookups });
+      source.prepareLookups([ pattern ], filters, ctx);
+      expect(prepareLookups).toHaveBeenCalledWith(BF, [ pattern ], filters);
+    });
+
+    it('should pass patterns over the union default graph', () => {
+      const prepareLookups = jest.fn();
+      Object.assign(store, { prepareLookups });
+      source.prepareLookups([ pattern ], filters, ctx.set(KeysQueryOperation.unionDefaultGraph, true));
+      expect(prepareLookups.mock.calls[0][1][0].graph.termType).toBe('Variable');
+    });
+
+    it('should ignore operations that are not patterns', () => {
+      const prepareLookups = jest.fn();
+      Object.assign(store, { prepareLookups });
+      source.prepareLookups([ pattern, AF.createNodes(DF.defaultGraph(), DF.variable('s')) ], filters, ctx);
+      expect(prepareLookups).not.toHaveBeenCalled();
+    });
+  });
+
   describe('cardinality caching', () => {
     const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'));
 

@@ -123,6 +123,19 @@ export interface IRdfJsSourceExtended extends RDF.Source {
     options?: IRdfJsBindingsOptions,
   ) => RDF.Bindings[];
 
+  /**
+   * Called before patterns are looked up for each of the bindings of another pattern that was already matched.
+   * Sources that load data asynchronously can use this to load the data for many lookups in advance.
+   * @param bindingsFactory The factory that will be used to create bindings.
+   * @param patterns The patterns, in the order in which they are looked up.
+   * @param filters Filters over the results, which are applied as soon as all of their variables are bound.
+   */
+  prepareLookups?: (
+    bindingsFactory: RDF.BindingsFactory,
+    patterns: RDF.BaseQuad[],
+    filters: { variables: RDF.Variable[]; test: (bindings: RDF.Bindings) => boolean }[],
+  ) => void;
+
   matchNodes?: (graph: RDF.Term) => EventEmitter;
 
   /**

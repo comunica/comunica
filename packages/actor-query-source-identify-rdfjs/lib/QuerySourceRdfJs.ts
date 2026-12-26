@@ -8,6 +8,7 @@ import type {
   ComunicaDataFactory,
   FragmentSelectorShape,
   IActionContext,
+  IJoinFilter,
   IQuerySource,
   MetadataBindings,
   MetadataVariable,
@@ -508,6 +509,18 @@ export class QuerySourceRdfJs implements IQuerySource {
       }
     }
     return bindings;
+  }
+
+  public prepareLookups(operations: Algebra.Operation[], filters: IJoinFilter[], context: IActionContext): void {
+    if ('prepareLookups' in this.source && this.source.prepareLookups &&
+      operations.every(operation => isKnownOperation(operation, Algebra.Types.PATTERN))) {
+      const unionDefaultGraph = Boolean(context.get(KeysQueryOperation.unionDefaultGraph));
+      this.source.prepareLookups(
+        this.bindingsFactory,
+        operations.map(operation => this.toUnionDefaultGraph(operation, unionDefaultGraph)),
+        filters,
+      );
+    }
   }
 
   /**
