@@ -125,6 +125,21 @@ export interface IQuerySource {
   ) => Bindings[] | undefined;
 
   /**
+   * Returns the bindings of several operations, so that the source can load the data they need together.
+   *
+   * This is optional. All operations must be the same operation bound to different bindings.
+   *
+   * @param {Algebra.Operation[]} operations The operations to evaluate.
+   * @param {IActionContext} context        The query context.
+   * @return The bindings of each operation, without waiting if no data had to be loaded,
+   *         or undefined if the operations can not be evaluated together.
+   */
+  queryBindingsBatch?: (
+    operations: Algebra.Operation[],
+    context: IActionContext,
+  ) => Bindings[][] | Promise<Bindings[][]> | undefined;
+
+  /**
    * If this source may currently return blank nodes.
    * Sources that do not implement this, or that can not know it, must be assumed to return blank nodes.
    * @return False if the source certainly returns no blank nodes, true otherwise.

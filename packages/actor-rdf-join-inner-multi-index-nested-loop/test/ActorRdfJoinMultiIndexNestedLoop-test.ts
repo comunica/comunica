@@ -159,7 +159,15 @@ describe('ActorRdfJoinMultiIndexNestedLoop', () => {
         order: [ 0, 2 ],
         iterations: 2 + 2 * (1 + 1) + 2 * (1 + 1),
         cardinality: 2,
+        requestTime: 0,
       });
+    });
+
+    it('takes the time to receive the results of lookups', async() => {
+      const entries = await Promise.all(reviewEntries()
+        .map(async joinEntry => withMetadata(joinEntry, await joinEntry.output.metadata())));
+      expect(ActorRdfJoinMultiIndexNestedLoop.getLookupOrder(entries, 1, 1, [], [ 3, 100, 5 ]).requestTime)
+        .toBe(2 * 3 + 2 * 5);
     });
   });
 
@@ -352,6 +360,30 @@ describe('ActorRdfJoinMultiIndexNestedLoop', () => {
       await expect((<any> actor).getJoinCoefficients({ type: 'inner', entries, context }, {
         metadatas: await Promise.all(entries.map(joinEntry => joinEntry.output.metadata())),
       })).resolves.toFailTest(`Actor actor requires all entries but one to be operations over sources that support synchronous lookups`);
+    });
+
+    it('should take the time to receive the results of lookups if enabled', async() => {
+      const entries = reviewEntries();
+      entries[0] = entry(entries[0].operation, metadata(2, [ 'review', 'reviewer' ], { requestTime: 20, pageSize: 2 }));
+      await expect(actor.test({ type: 'inner', entries, context })).resolves.toPassTest(expect.objectContaining({
+        requestTime: 0,
+      }));
+      (<any> ActorRdfJoinMultiIndexNestedLoop).LOOKUP_REQUEST_TIME = true;
+      try {
+        const result = await actor.test({ type: 'inner', entries, context });
+        expect(result.getSideData().first).toBe(2);
+        expect(result.get()!.requestTime).toBe(10);
+      } finally {
+        (<any> ActorRdfJoinMultiIndexNestedLoop).LOOKUP_REQUEST_TIME = false;
+      }
+    });
+
+    it('should weigh the request time of first entries against iterations', async() => {
+      const entries = reviewEntries();
+      entries[2] = entry(entries[2].operation, metadata(1, [ 'reviewer', 'name' ], { requestTime: 100 }));
+      const result = await actor.test({ type: 'inner', entries, context });
+      expect(result.getSideData().first).not.toBe(2);
+      expect(result.get()!.requestTime).toBe(0);
     });
 
     it('should only count the request time of the first entry', async() => {

@@ -506,7 +506,7 @@ export class QuerySourceRdfJs implements IQuerySource {
     const graph = operation.graph.termType === 'DefaultGraph' && unionDefaultGraph ?
       this.dummyDefaultGraph :
       operation.graph;
-    let bindings = this.source.getBindings(
+    const bindings = this.source.getBindings(
       this.bindingsFactory,
       operation.subject,
       operation.predicate,
@@ -514,16 +514,50 @@ export class QuerySourceRdfJs implements IQuerySource {
       graph,
       ...QuerySourceRdfJs.bindingsOptions(this.getUnusedVariables(operation)),
     );
+    return this.applyGraphSemantics(bindings, graph, unionDefaultGraph);
+  }
+
+  /**
+   * Bindings of a lookup with the given graph, as queryBindings produces them.
+   */
+  protected applyGraphSemantics(bindings: Bindings[], graph: RDF.Term, unionDefaultGraph: boolean): Bindings[] {
     if (graph.termType === 'Variable') {
       if (unionDefaultGraph) {
         if (graph === this.dummyDefaultGraph) {
-          bindings = bindings.map(binding => binding.delete(this.dummyDefaultGraph));
+          return bindings.map(binding => binding.delete(this.dummyDefaultGraph));
         }
       } else {
-        bindings = bindings.filter(binding => binding.get(graph)!.termType !== 'DefaultGraph');
+        return bindings.filter(binding => binding.get(graph)!.termType !== 'DefaultGraph');
       }
     }
     return bindings;
+  }
+
+  public queryBindingsBatch(
+    operations: Algebra.Operation[],
+    context: IActionContext,
+  ): Bindings[][] | Promise<Bindings[][]> | undefined {
+    if (!('getBindingsBatch' in this.source) || !this.source.getBindingsBatch || operations.some(operation =>
+      !isKnownOperation(operation, Algebra.Types.PATTERN) || QuerySourceRdfJs.hasQuotedVariables(operation))) {
+      return undefined;
+    }
+    const patterns = <Algebra.Pattern[]> operations;
+    if (patterns.length === 0) {
+      return [];
+    }
+    const unionDefaultGraph = Boolean(context.get(KeysQueryOperation.unionDefaultGraph));
+    const graphs = patterns.map(pattern => pattern.graph.termType === 'DefaultGraph' && unionDefaultGraph ?
+      this.dummyDefaultGraph :
+      pattern.graph);
+    // All operations are the same operation bound to different bindings, with the same unused variables
+    const batches = this.source.getBindingsBatch(
+      this.bindingsFactory,
+      patterns.map((pattern, i) => [ pattern.subject, pattern.predicate, pattern.object, graphs[i] ]),
+      ...QuerySourceRdfJs.bindingsOptions(this.getUnusedVariables(patterns[0])),
+    );
+    const finish = (results: RDF.Bindings[][]): Bindings[][] => results
+      .map((bindings, i) => this.applyGraphSemantics(bindings, graphs[i], unionDefaultGraph));
+    return Array.isArray(batches) ? finish(batches) : batches.then(finish);
   }
 
   /**
@@ -731,11 +765,45 @@ export class QuerySourceRdfJs implements IQuerySource {
           'exact',
         value: cardinality.value,
       },
-      // Force requestTime to zero, since this will be free for future calls, as we're fully indexed at this stage.
-      requestTime: 0,
+      ...QuerySourceRdfJs
+        .requestTimeMetadata(this.estimateRequestTime(operation, cardinality.value), cardinality.value),
       ...extraMetadata,
     };
     it.setProperty('metadata', slice ? QuerySourceRdfJs.sliceMetadata(<MetadataBindings> metadata, slice) : metadata);
+  }
+
+  /**
+   * Metadata of the time to read results: free for fully indexed sources,
+   * and otherwise one page of all results, so that each result takes its share of the time.
+   * @param requestTime The estimated time to read all results.
+   * @param cardinality The number of results.
+   */
+  public static requestTimeMetadata(requestTime: number, cardinality: number): Partial<MetadataBindings> {
+    // Prototype: without COMUNICA_ESTIMATE_PER_RESULT, the estimate is the time of the first request
+    return requestTime > 0 && process.env.COMUNICA_ESTIMATE_PER_RESULT ?
+        { requestTime, pageSize: cardinality } :
+        { requestTime };
+  }
+
+  /**
+   * The time in milliseconds that the source estimates to read the results of a pattern, or 0.
+   * @param operation The pattern.
+   * @param cardinality The number of results.
+   */
+  protected estimateRequestTime(operation: Algebra.Pattern, cardinality: number): number {
+    const source = <IRdfJsSourceExtended> this.source;
+    // Prototype: only with COMUNICA_ESTIMATE_REQUEST_TIME
+    if (!process.env.COMUNICA_ESTIMATE_REQUEST_TIME) {
+      return 0;
+    }
+    return source.estimateRequestTime?.(
+      operation.subject,
+      operation.predicate,
+      operation.object,
+      operation.graph,
+      cardinality,
+      ...QuerySourceRdfJs.bindingsOptions(this.getUnusedVariables(operation)),
+    ) ?? 0;
   }
 
   /**

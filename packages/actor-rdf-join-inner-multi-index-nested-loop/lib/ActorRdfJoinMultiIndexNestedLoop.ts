@@ -39,8 +39,14 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
    * The share of bindings that is assumed to pass a filter.
    */
   public static readonly FILTER_SELECTIVITY = 0.9;
-  // Prototype: lookups in flight per level for sources without synchronous lookups, 0 to disable.
+  // Prototype: blocks of lookups in flight per level for sources without synchronous lookups, 0 to disable.
   public static readonly ASYNC_CONCURRENCY = Number(process.env.COMUNICA_INLJ_ASYNC ?? 0);
+  // Prototype: iterations that one millisecond of request time weighs as, as with the default join cost weights.
+  public static readonly REQUEST_TIME_WEIGHT = 1;
+  // Prototype: charge the results of lookups with COMUNICA_ESTIMATE_PER_RESULT.
+  public static readonly LOOKUP_REQUEST_TIME = Boolean(process.env.COMUNICA_ESTIMATE_PER_RESULT);
+  // Prototype: bindings per block of lookups.
+  public static readonly BLOCK_SIZE = Number(process.env.COMUNICA_INLJ_BLOCK ?? 256);
   public readonly lookupCost: number;
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
 
@@ -111,6 +117,7 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
             bindingsFactory,
             filters,
             ActorRdfJoinMultiIndexNestedLoop.ASYNC_CONCURRENCY,
+            ActorRdfJoinMultiIndexNestedLoop.BLOCK_SIZE,
           ),
         metadata: async() => {
           const metadata = await this.constructResultMetadata(action.entries, sideData.metadatas, action.context, {
@@ -200,7 +207,8 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
     first: number,
     lookupCost: number,
     filters: IJoinFilter[] = [],
-  ): { order: number[]; iterations: number; cardinality: number } {
+    itemTimes: number[] = [],
+  ): { order: number[]; iterations: number; cardinality: number; requestTime: number } {
     const bound = new Set(entries[first].metadata.variables.map(variable => variable.variable.value));
     const certain = new Set<string>();
     let pending = ActorRdfJoinMultiIndexNestedLoop.bindCertainly(certain, entries[first].metadata, filters);
@@ -209,6 +217,7 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
     let rows = entries[first].metadata.cardinality.value *
       (ActorRdfJoinMultiIndexNestedLoop.FILTER_SELECTIVITY ** (filters.length - pending.length));
     let iterations = rows;
+    let requestTime = 0;
     while (todo.length > 0) {
       let best = 0;
       let bestFanout = Number.POSITIVE_INFINITY;
@@ -227,12 +236,14 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
       order.push(index);
       iterations += rows * (lookupCost + bestFanout);
       rows *= bestFanout;
+      // Results of lookups take as long to receive as results of the entry
+      requestTime += ActorRdfJoin.getRequestItemsTime(rows, itemTimes[index] ?? 0);
       for (const variable of entries[index].metadata.variables) {
         bound.add(variable.variable.value);
       }
       pending = ActorRdfJoinMultiIndexNestedLoop.bindCertainly(certain, entries[index].metadata, pending);
     }
-    return { order, iterations, cardinality: rows };
+    return { order, iterations, cardinality: rows, requestTime };
   }
 
   /**
@@ -279,21 +290,29 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
     }
 
     // Pick the first entry that leads to the cheapest order, preferring lookups after which filters apply.
+    // The first entry is requested, and lookups take the time to receive their results.
     const filters = ActorRdfJoinMultiIndexNestedLoop.getJoinFilters(action);
-    let best: { first: number; order: number[]; iterations: number; cardinality: number } | undefined;
+    const initialTimes = ActorRdfJoin.getRequestInitialTimes(metadatas);
+    const itemTimes = ActorRdfJoin.getRequestItemTimes(metadatas);
+    const requestTimes = metadatas.map((metadata, i) => initialTimes[i] +
+      ActorRdfJoin.getRequestItemsTime(metadata.cardinality.value, itemTimes[i]));
+    let best: (ReturnType<typeof ActorRdfJoinMultiIndexNestedLoop.getLookupOrder> & { first: number; cost: number }) |
+      undefined;
     for (const first of firstCandidates) {
-      const lookupOrder = ActorRdfJoinMultiIndexNestedLoop.getLookupOrder(entries, first, this.lookupCost, filters);
-      if (!best || lookupOrder.iterations < best.iterations) {
-        best = { first, ...lookupOrder };
+      const lookupOrder = ActorRdfJoinMultiIndexNestedLoop.getLookupOrder(
+        entries,
+        first,
+        this.lookupCost,
+        filters,
+        ActorRdfJoinMultiIndexNestedLoop.LOOKUP_REQUEST_TIME ? itemTimes : [],
+      );
+      const requestTime = requestTimes[first] + lookupOrder.requestTime;
+      const cost = lookupOrder.iterations + (ActorRdfJoinMultiIndexNestedLoop.REQUEST_TIME_WEIGHT * requestTime);
+      if (!best || cost < best.cost) {
+        best = { first, ...lookupOrder, requestTime, cost };
       }
     }
-
-    // Only the first entry is requested, as lookups are synchronous.
-    const requestTime = ActorRdfJoin.getRequestInitialTimes(metadatas)[best!.first] +
-      ActorRdfJoin.getRequestItemsTime(
-        metadatas[best!.first].cardinality.value,
-        ActorRdfJoin.getRequestItemTimes(metadatas)[best!.first],
-      );
+    const requestTime = best!.requestTime;
     return passTestWithSideData({
       iterations: best!.iterations,
       persistedItems: 0,

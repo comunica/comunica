@@ -143,6 +143,37 @@ export interface IRdfJsSourceExtended extends RDF.Source {
     options?: IRdfJsBindingsOptions,
   ) => RDF.Bindings[];
 
+  /**
+   * Returns the bindings of several quad patterns, loading the data they need together.
+   * @param bindingsFactory The factory that will be used to create bindings.
+   * @param patterns The subject, predicate, object and graph of each pattern.
+   * @param options Options for all patterns, which are only passed if the source declares the corresponding feature.
+   * @return The bindings of each pattern, without waiting if no data had to be loaded.
+   */
+  getBindingsBatch?: (
+    bindingsFactory: RDF.BindingsFactory,
+    patterns: RDF.Term[][],
+    options?: IRdfJsBindingsOptions,
+  ) => RDF.Bindings[][] | Promise<RDF.Bindings[][]>;
+
+  /**
+   * Estimates the time in milliseconds to read the results of a quad pattern, for sources that read remote data.
+   * @param subject The subject, which can be a variable.
+   * @param predicate The predicate, which can be a variable.
+   * @param object The object, which can be a variable.
+   * @param graph The graph, which can be a variable.
+   * @param cardinality The number of results.
+   * @param options Options, which are only passed if the source declares the corresponding feature.
+   */
+  estimateRequestTime?: (
+    subject: RDF.Term,
+    predicate: RDF.Term,
+    object: RDF.Term,
+    graph: RDF.Term,
+    cardinality: number,
+    options?: IRdfJsBindingsOptions,
+  ) => number;
+
   matchNodes?: (graph: RDF.Term) => EventEmitter;
 
   /**
