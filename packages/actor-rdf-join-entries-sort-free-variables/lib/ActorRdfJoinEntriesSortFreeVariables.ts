@@ -8,7 +8,7 @@ import type {
 import { ActorRdfJoinEntriesSort } from '@comunica/bus-rdf-join-entries-sort';
 import type { TestResult } from '@comunica/core';
 import { failTest, passTest } from '@comunica/core';
-import type { IJoinEntryWithMetadata } from '@comunica/types';
+import type { IJoinEntryWithMetadata, QueryResultCardinality } from '@comunica/types';
 import { Algebra, algebraUtils, areOperationsEqual, isKnownOperation } from '@comunica/utils-algebra';
 import { getOperationSource } from '@comunica/utils-query-operation';
 
@@ -21,8 +21,10 @@ import { getOperationSource } from '@comunica/utils-query-operation';
  *
  * Entries are compared by the following:
  * 1. Whether they have variables in common with the earlier entries, to avoid cross products.
+ *    Entries with at most one solution are never considered cross products.
  * 2. The lowest cost among their patterns with the variable counting heuristic (Stocker et al., WWW 2008)
  *    of {@link ActorRdfJoinSelectivityVariableCounting}.
+ *    VALUES and entries with at most one solution have the lowest cost.
  * 3. Whether all their patterns have the same subject.
  * 4. The number of sources that evaluate them.
  * 5. The number of their patterns.
@@ -58,7 +60,8 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
       let minCost: number[] | undefined;
       for (const [ index, entry ] of remainingEntries.entries()) {
         const cost = [
-          ...ActorRdfJoinEntriesSortFreeVariables.estimateCost(entry.operation, boundVariables),
+          ...ActorRdfJoinEntriesSortFreeVariables
+            .estimateCost(entry.operation, boundVariables, entry.metadata.cardinality),
           entry.metadata.cardinality.value,
         ];
         if (!minCost || ActorRdfJoinEntriesSortFreeVariables.compareCosts(cost, minCost) < 0) {
@@ -94,10 +97,18 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
    * as a tuple that must be compared lexicographically.
    * @param operation An operation.
    * @param boundVariables The variables bound by earlier operations.
+   * @param cardinality The cardinality of the operation, if known.
    */
-  public static estimateCost(operation: Algebra.Operation, boundVariables: Set<string>): number[] {
+  public static estimateCost(
+    operation: Algebra.Operation,
+    boundVariables: Set<string>,
+    cardinality?: QueryResultCardinality,
+  ): number[] {
+    // An operation with at most one solution is as cheap as VALUES, and joining it can not multiply solutions.
+    const atMostOne = cardinality?.type === 'exact' && cardinality.value <= 1;
     const variables = ActorRdfJoinEntriesSortFreeVariables.getVariables(operation);
-    const disconnected = boundVariables.size > 0 && !variables.some(variable => boundVariables.has(variable));
+    const disconnected = !atMostOne && boundVariables.size > 0 &&
+      !variables.some(variable => boundVariables.has(variable));
     let patternsOperation = operation;
     let sources = 1;
     if (!getOperationSource(operation) && isKnownOperation(operation, Algebra.Types.UNION) &&
@@ -111,7 +122,7 @@ export class ActorRdfJoinEntriesSortFreeVariables extends ActorRdfJoinEntriesSor
     const star = patterns.every(pattern => pattern.subject.equals(patterns[0].subject));
     return [
       disconnected ? 1 : 0,
-      isKnownOperation(operation, Algebra.Types.VALUES) ? 0 : Math.min(patternCost, 1),
+      atMostOne || isKnownOperation(operation, Algebra.Types.VALUES) ? 0 : Math.min(patternCost, 1),
       star ? 0 : 1,
       sources,
       0 - patterns.length,

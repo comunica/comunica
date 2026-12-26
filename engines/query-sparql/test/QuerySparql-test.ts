@@ -1927,6 +1927,60 @@ SELECT ?person ?name ?book ?title {
           ]);
         });
       });
+
+      describe('with a BIND that links a local source to a SPARQL endpoint', () => {
+        const endpoint = 'http://example.org/linked/sparql';
+        const query = `
+          SELECT ?property ?value WHERE {
+            <ex:item> <ex:link> ?id .
+            BIND(IRI(CONCAT("ex:", STR(?id))) AS ?counterpart)
+            VALUES ?property { <ex:p> <ex:q> }
+            ?counterpart ?property ?value .
+          }`;
+        let local: RdfStore;
+        let queries: string[];
+        let context: QueryStringContext;
+        // Requests for data, as opposed to source selection and counts, that leave the subject unbound
+        const unboundRequests = (): string[] => queries.filter(sent => sent.startsWith('SELECT ?') &&
+          sent.includes('?counterpart') && !sent.includes('<ex:Q1>'));
+        beforeEach(() => {
+          local = RdfStore.createDefault();
+          local.addQuad(DF.quad(DF.namedNode('ex:item'), DF.namedNode('ex:link'), DF.literal('Q1')));
+          const remote = RdfStore.createDefault();
+          remote.addQuad(DF.quad(DF.namedNode('ex:Q1'), DF.namedNode('ex:p'), DF.literal('a')));
+          remote.addQuad(DF.quad(DF.namedNode('ex:Q1'), DF.namedNode('ex:q'), DF.literal('b')));
+          remote.addQuad(DF.quad(DF.namedNode('ex:Q2'), DF.namedNode('ex:p'), DF.literal('c')));
+          const endpointFetch = createSparqlEndpointsFetch({ [endpoint]: remote });
+          queries = [];
+          context = {
+            sources: [ local, endpoint ],
+            fetch: async(input: RequestInfo | URL, init?: RequestInit) => {
+              const url = new URL(input instanceof Request ? input.url : input);
+              const query = url.searchParams.get('query') ??
+                (init?.body ? new URLSearchParams(String(init.body)).get('query') : null);
+              if (query) {
+                queries.push(query);
+              }
+              return endpointFetch(input, init);
+            },
+          };
+        });
+
+        it('should bind the subject of the endpoint pattern before VALUES', async() => {
+          const bindingsStream = await engine.queryBindings(query, context);
+          await expect(bindingsStream.toArray()).resolves.toEqualBindingsArray([
+            BF.bindings([
+              [ DF.variable('property'), DF.namedNode('ex:p') ],
+              [ DF.variable('value'), DF.literal('a') ],
+            ]),
+            BF.bindings([
+              [ DF.variable('property'), DF.namedNode('ex:q') ],
+              [ DF.variable('value'), DF.literal('b') ],
+            ]),
+          ], true);
+          expect(unboundRequests()).toEqual([]);
+        });
+      });
     });
 
     describe('compositefile source', () => {

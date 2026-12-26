@@ -31,8 +31,9 @@ function entry(
   operation: Algebra.Operation,
   operationModified?: boolean,
   cardinality = Number.POSITIVE_INFINITY,
+  type: 'estimate' | 'exact' = 'estimate',
 ): IJoinEntryWithMetadata {
-  return <any> { operation, operationModified, metadata: { cardinality: { type: 'estimate', value: cardinality }}};
+  return <any> { operation, operationModified, metadata: { cardinality: { type, value: cardinality }}};
 }
 
 function overSources(operation: Algebra.Operation): Algebra.Union {
@@ -150,6 +151,22 @@ describe('ActorRdfJoinEntriesSortFreeVariables', () => {
         .toEqual({ entries: [ small, large, unknown ]});
     });
 
+    it('should start with an entry of at most one solution, and bind its variables before values', async() => {
+      const values = entry(AF.createValues([ v('p') ], [{ p: n('p') }, { p: n('q') }]), false, 2, 'exact');
+      const remote = entry(overSources(pattern('?c', '?p', '?v')));
+      const link = entry(assignOperationSource(pattern('item', 'link', '?c'), sourceA), false, 1, 'exact');
+      await expect(actor.run({ entries: [ values, remote, link ], context })).resolves
+        .toEqual({ entries: [ link, remote, values ]});
+    });
+
+    it('should not consider an entry of at most one solution as a cross product', async() => {
+      const evaluated = entry(AF.createJoin([ pattern('?a', 'p', '?b') ]), true);
+      const related = entry(overSources(pattern('?b', '?q', '?d')));
+      const unrelated = entry(assignOperationSource(pattern('?c', 'p', '?e'), sourceA), false, 0, 'exact');
+      await expect(actor.run({ entries: [ related, unrelated, evaluated ], context })).resolves
+        .toEqual({ entries: [ evaluated, unrelated, related ]});
+    });
+
     it('should keep the order of entries with the same cost', async() => {
       const first = entry(overSources(pattern('?s', 'p', '?o')));
       const second = entry(overSources(pattern('?s', 'q', '?o')));
@@ -200,6 +217,19 @@ describe('ActorRdfJoinEntriesSortFreeVariables', () => {
         assignOperationSource(pattern('?s', 'q', '?o'), sourceB),
       ], false);
       expect(A.estimateCost(union, none)).toEqual([ 0, 5 / 9, 0, 1, -2 ]);
+    });
+
+    it('should estimate operations with at most one solution like connected values', () => {
+      const operation = assignOperationSource(pattern('?s', 'p', 'o'), sourceA);
+      expect(A.estimateCost(operation, new Set([ 'x' ]), { type: 'exact', value: 1 })).toEqual([ 0, 0, 0, 1, -1 ]);
+      expect(A.estimateCost(operation, new Set([ 'x' ]), { type: 'exact', value: 0 })).toEqual([ 0, 0, 0, 1, -1 ]);
+    });
+
+    it('should estimate operations with more or estimated solutions from their patterns', () => {
+      const operation = assignOperationSource(pattern('?s', 'p', 'o'), sourceA);
+      expect(A.estimateCost(operation, new Set([ 'x' ]), { type: 'exact', value: 2 })).toEqual([ 1, 5 / 9, 0, 1, -1 ]);
+      expect(A.estimateCost(operation, new Set([ 'x' ]), { type: 'estimate', value: 1 }))
+        .toEqual([ 1, 5 / 9, 0, 1, -1 ]);
     });
 
     it('should prefer values', () => {
