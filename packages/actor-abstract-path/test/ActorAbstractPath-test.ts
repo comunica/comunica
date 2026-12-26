@@ -37,6 +37,28 @@ describe('ActorAbstractPath', () => {
     });
   });
 
+  describe('hasDistinctVariables', () => {
+    const [ s, o, g ] = [ 's', 'o', 'g' ].map(name => DF.variable(name));
+    const path = (subject: RDF.Term, object: RDF.Term, graph: RDF.Term = DF.defaultGraph()): any =>
+      factory.createPath(subject, factory.createLink(DF.namedNode('ex:p')), object, graph);
+
+    it('should be true for different variables', () => {
+      expect(ActorAbstractPath.hasDistinctVariables(path(s, o))).toBe(true);
+      expect(ActorAbstractPath.hasDistinctVariables(path(s, o, g))).toBe(true);
+    });
+
+    it('should be false for terms or equal variables', () => {
+      expect(ActorAbstractPath.hasDistinctVariables(path(DF.namedNode('ex:s'), o))).toBe(false);
+      expect(ActorAbstractPath.hasDistinctVariables(path(s, DF.namedNode('ex:o')))).toBe(false);
+      expect(ActorAbstractPath.hasDistinctVariables(path(s, s))).toBe(false);
+    });
+
+    it('should be false if the graph is the subject or object', () => {
+      expect(ActorAbstractPath.hasDistinctVariables(path(g, o, g))).toBe(false);
+      expect(ActorAbstractPath.hasDistinctVariables(path(s, g, g))).toBe(false);
+    });
+  });
+
   describe('An ActorAbstractPath instance', () => {
     const actor: ActorAbstractPath = new (<any> ActorAbstractPath)({ bus, name: 'actor' });
     const source1: IQuerySourceWrapper = <any> {};
@@ -498,6 +520,46 @@ describe('ActorAbstractPath', () => {
       expect(steps[0].destroyed).toBe(true);
       await new Promise(resolve => setImmediate(resolve));
       expect(steps).toHaveLength(1);
+    });
+  });
+
+  describe('getSubjectAndObjectBindingsPredicateStar', () => {
+    it('finds the subject and object bindings while reusing steps between subjects', async() => {
+      const edges: Record<string, string[]> = { a: [ 'c' ], b: [ 'c' ], c: [ 'd' ], d: [ 'c' ]};
+      const mediate = jest.fn(async({ operation }: any) => ({
+        type: 'bindings',
+        bindingsStream: new ArrayIterator(edges[operation.subject.value]
+          .map(value => BF.bindings([[ operation.object, DF.namedNode(value) ]])), { autoStart: false }),
+      }));
+      const actorEdges: ActorAbstractPath = new (<any> ActorAbstractPath)({
+        bus: new Bus({ name: 'bus' }),
+        name: 'actor',
+        mediatorQueryOperation: { mediate },
+      });
+      const termHashes = {};
+      for (const subject of [ 'a', 'b' ]) {
+        const it = new BufferedIterator<any>();
+        await actorEdges.getSubjectAndObjectBindingsPredicateStar(
+          DF.variable('s'),
+          DF.variable('o'),
+          DF.namedNode(subject),
+          DF.namedNode(subject),
+          AF.createLink(DF.namedNode('p')),
+          DF.defaultGraph(),
+          new ActionContext(),
+          termHashes,
+          {},
+          it,
+          { count: 0 },
+          AF,
+          BF,
+        );
+        await expect(it).toEqualBindingsStream([ subject, 'c', 'd' ].map(object => BF.bindings([
+          [ DF.variable('s'), DF.namedNode(subject) ],
+          [ DF.variable('o'), DF.namedNode(object) ],
+        ])));
+      }
+      expect(mediate).toHaveBeenCalledTimes(4);
     });
   });
 });
