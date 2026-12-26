@@ -880,6 +880,61 @@ describe('MemoryPhysicalQueryPlanLogger', () => {
         ],
       });
     });
+
+    it('for a bind join whose repeated sub-plans contain a compacted bind join', () => {
+      const joinNode = factory.createJoin([]);
+      logOperation('join', undefined, joinNode, undefined, 'actor-join', {});
+      const bjNode = {};
+      logOperation('bindings', undefined, bjNode, joinNode, 'actor-bind', {}, true);
+
+      for (let i = 0; i < 2; i++) {
+        const subJoinNode = {};
+        logOperation('join', undefined, subJoinNode, bjNode, 'actor-join', {});
+        const subBjNode = {};
+        logOperation('bindings', undefined, subBjNode, subJoinNode, 'actor-bind', {}, true);
+        for (let j = 0; j < 2; j++) {
+          logOperation(
+            'pattern',
+            undefined,
+            factory.createPattern(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.variable('o'), DF.namedNode('ex:g')),
+            subBjNode,
+            'actor-pattern',
+            {},
+          );
+        }
+      }
+
+      expect(logger.toJson()).toEqual({
+        logical: 'join',
+        children: [
+          {
+            logical: 'bindings',
+            childrenCompact: [
+              {
+                occurrences: 2,
+                firstOccurrence: {
+                  logical: 'join',
+                  children: [
+                    {
+                      logical: 'bindings',
+                      childrenCompact: [
+                        {
+                          occurrences: 2,
+                          firstOccurrence: {
+                            logical: 'pattern',
+                            pattern: 'ex:s ex:p ?o ex:g',
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+    });
   });
 
   describe('aggregateOccurrences', () => {
