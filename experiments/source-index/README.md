@@ -179,7 +179,9 @@ Why it fails:
 3. **Comunica drops UniProt wrongly.** With UniProt and one other endpoint as sources,
    `SELECT * WHERE { ?u a <http://purl.uniprot.org/core/Protein> } LIMIT 3` returns nothing and no query is
    sent to UniProt. Returning HTTP 404 for the request that fetches UniProt's service description makes it
-   return 3 rows. The cause inside Comunica was not traced.
+   return 3 rows. Cause: UniProt's VoID class partitions carry `void:triples` but no `void:entities`.
+   `getClassPartitionEntities` in `actor-rdf-metadata-extract-void` then returns 0, the estimate is marked
+   exact, and `prune-empty-source-operations` trusts a zero without an `ASK`.
 4. **One failing endpoint fails the query.** Comunica has no way to drop a failing SPARQL source. In a first
    attempt, 7 index-driven runs among the first 14 queries ended on an HTTP 403 from one endpoint. The runs
    above therefore answer for a failing endpoint with an empty result. A median of 5 of 58 contacted
