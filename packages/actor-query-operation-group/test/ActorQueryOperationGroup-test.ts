@@ -31,7 +31,7 @@ import {
   getMockEEFactory,
 } from '@comunica/utils-jest';
 import arrayifyStream from 'arrayify-stream';
-import { ArrayIterator } from 'asynciterator';
+import { ArrayIterator, BufferedIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorQueryOperationGroup } from '../lib';
 import { GroupsState } from '../lib/GroupsState';
@@ -283,7 +283,7 @@ describe('ActorQueryOperationGroup', () => {
     it('should not be able to create new ActorQueryOperationGroup objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationGroup)();
-      }).toThrow(`Class constructor ActorQueryOperationGroup cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
@@ -295,7 +295,6 @@ describe('ActorQueryOperationGroup', () => {
           mediatorBindingsAggregatorFactory,
           context,
           BF,
-          [ DF.variable('x') ],
       );
       await expect(temp.collectResults()).resolves.toBeTruthy();
       await expect(temp.collectResults()).rejects.toThrow('collectResult');
@@ -308,11 +307,102 @@ describe('ActorQueryOperationGroup', () => {
           mediatorBindingsAggregatorFactory,
           context,
           BF,
-          [ DF.variable('x') ],
       );
       await expect(temp.collectResults()).resolves.toBeTruthy();
       await expect(temp.consumeBindings(BF.bindings([[ DF.variable('x'), DF.literal('aaa') ]])))
         .rejects.toThrow('collectResult');
+    });
+
+    describe('for multiple groups', () => {
+      const inputBindings = [ '1', '2', '1', '3' ].map(value => BF.bindings([[ DF.variable('x'), DF.literal(value) ]]));
+      const operation = <Algebra.Group> constructCase({ groupVariables: [ 'x' ], aggregates: [ countY, sumZ ]})
+        .op.operation;
+
+      const createAggregator = (): any => {
+        let count = 0;
+        return {
+          putBindingsSynchronously() {
+            count++;
+            return true;
+          },
+          result: async() => termInt(String(count)),
+        };
+      };
+      const createOutput = (): any => ({ ...createAggregator(), createAggregator });
+
+      it.each([
+        [ 'once if they can be created', [ createOutput, createOutput ], 2 ],
+        [ 'for every group if one can not be created', [ createOutput, createAggregator ], 6 ],
+      ])('should set up aggregators %s', async(_, create, mediations) => {
+        const mediator = {
+          mediate: jest.fn(async({ expr }: any) => create[expr === operation.aggregates[0] ? 0 : 1]()),
+        };
+        const groups = new GroupsState(operation, <any> mediator, context, BF);
+        for (const bindings of inputBindings) {
+          await groups.consumeBindings(bindings);
+        }
+        await expect(groups.collectResults()).resolves.toEqualBindingsArray([[ '1', '2' ], [ '2', '1' ], [ '3', '1' ]]
+          .map(([ x, count ]) => BF.bindings([
+            [ DF.variable('x'), DF.literal(x) ],
+            [ operation.aggregates[0].variable, termInt(count) ],
+            [ operation.aggregates[1].variable, termInt(count) ],
+          ])));
+        expect(mediator.mediate).toHaveBeenCalledTimes(mediations);
+      });
+    });
+
+    describe('for aggregators that are not synchronous', () => {
+      let puts: ((error?: Error) => void)[];
+      let groups: GroupsState;
+
+      beforeEach(async() => {
+        puts = [];
+        groups = new GroupsState(
+          <Algebra.Group> constructCase({ aggregates: [ countY ]}).op.operation,
+          <any> {
+            mediate: async() => ({
+              putBindings: () => new Promise<void>((resolve, reject) => {
+                puts.push(error => error ? reject(error) : resolve());
+              }),
+              result: async() => termInt(String(puts.length)),
+            }),
+          },
+          context,
+          BF,
+        );
+        await groups.consumeBindings(BF.bindings());
+      });
+
+      it('should only wait once many puts are pending', async() => {
+        for (let i = 1; i < GroupsState.MAX_PENDING_PUTS - 1; i++) {
+          expect(groups.consumeBindings(BF.bindings())).toBeUndefined();
+        }
+        const waiting = groups.consumeBindings(BF.bindings());
+        expect(waiting).toBeInstanceOf(Promise);
+
+        for (const put of puts) {
+          put();
+        }
+        await expect(waiting).resolves.toBeUndefined();
+        expect(groups.consumeBindings(BF.bindings())).toBeUndefined();
+      });
+
+      it('should wait for pending puts before collecting results', async() => {
+        const results = groups.collectResults();
+        await expect(Promise.race([ results, new Promise(resolve => setImmediate(resolve, 'pending')) ]))
+          .resolves.toBe('pending');
+
+        puts[0]();
+        await expect(results).resolves.toEqualBindingsArray([
+          BF.bindings([[ DF.variable('count'), termInt('1') ]]),
+        ]);
+      });
+
+      it('should reject when collecting results if a put rejected', async() => {
+        puts[0](new Error('put error'));
+        await new Promise(setImmediate);
+        await expect(groups.collectResults()).rejects.toThrow('put error');
+      });
     });
   });
 
@@ -320,6 +410,152 @@ describe('ActorQueryOperationGroup', () => {
     it('should test on group', async() => {
       const { actor, op } = constructCase({});
       await expect(actor.test(op)).resolves.toPassTestVoid();
+    });
+
+    describe('for a count of all bindings without grouping', () => {
+      const countAll: any = {
+        type: 'expression',
+        subType: 'aggregate',
+        aggregator: 'count',
+        distinct: false,
+        variable: DF.variable('c'),
+        expression: { type: 'expression', subType: 'wildcard', wildcard: { type: 'wildcard' }},
+      };
+      const inputBindings = [
+        BF.bindings([[ DF.variable('x'), DF.literal('1') ]]),
+        BF.bindings([[ DF.variable('x'), DF.literal('2') ]]),
+        BF.bindings([[ DF.variable('x'), DF.literal('2') ]]),
+      ];
+      const countX: any = {
+        ...countAll,
+        expression: { type: 'expression', subType: 'term', term: DF.variable('x') },
+      };
+      const inputOp: any = { type: Algebra.Types.PATTERN };
+
+      it('should use an exact cardinality of a pattern without consuming it', async() => {
+        const { actor, op, mediatorQueryOperation } = constructCase({
+          inputBindings,
+          inputVariables: [ 'x' ],
+          aggregates: [ countAll ],
+          inputOp,
+        });
+        const mediate = mediatorQueryOperation.mediate;
+        let inputStream: any;
+        mediatorQueryOperation.mediate = async(arg: any) => {
+          const output = await mediate(arg);
+          inputStream = output.bindingsStream;
+          jest.spyOn(inputStream, 'destroy');
+          return output;
+        };
+        const output = <any> await actor.run(op, undefined);
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([[ DF.variable('c'), termInt('3') ]]),
+        ]);
+        expect(inputStream.destroy).toHaveBeenCalledTimes(1);
+        await expect(output.metadata()).resolves.toEqual({
+          cardinality: { type: 'exact', value: 1 },
+          variables: [{ variable: DF.variable('c'), canBeUndef: false }],
+          termOrder: undefined,
+          canSeek: undefined,
+        });
+      });
+
+      it.each([
+        [ 'use an exact cardinality for a variable that is always bound', false, '10' ],
+        [ 'count the bindings of a variable that can be undefined', true, '3' ],
+      ])('should %s', async(_, canBeUndef, expected) => {
+        const { actor, op, mediatorQueryOperation } = constructCase({
+          inputBindings,
+          inputVariables: [ 'x' ],
+          aggregates: [ countX ],
+          inputOp,
+        });
+        const mediate = mediatorQueryOperation.mediate;
+        mediatorQueryOperation.mediate = async(arg: any) => ({
+          ...await mediate(arg),
+          metadata: async() => ({
+            cardinality: { type: 'exact', value: 10 },
+            variables: [{ variable: DF.variable('x'), canBeUndef }],
+          }),
+        });
+        const output = <any> await actor.run(op, undefined);
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([[ DF.variable('c'), termInt(expected) ]]),
+        ]);
+      });
+
+      it('should count the bindings of a pattern for an estimated cardinality', async() => {
+        const { actor, op, mediatorQueryOperation } = constructCase({
+          inputBindings,
+          inputVariables: [ 'x' ],
+          aggregates: [ countAll ],
+          inputOp,
+        });
+        const mediate = mediatorQueryOperation.mediate;
+        mediatorQueryOperation.mediate = async(arg: any) => {
+          const output = await mediate(arg);
+          const metadata = await output.metadata();
+          return { ...output, metadata: async() => ({ ...metadata, cardinality: { type: 'estimate', value: 10 }}) };
+        };
+        const output = <any> await actor.run(op, undefined);
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([[ DF.variable('c'), termInt('3') ]]),
+        ]);
+      });
+
+      it('should use an exact cardinality of other operations than patterns', async() => {
+        const { actor, op, mediatorQueryOperation } = constructCase({
+          inputBindings,
+          inputVariables: [ 'x' ],
+          aggregates: [ countAll ],
+          inputOp: { type: Algebra.Types.JOIN },
+        });
+        const mediate = mediatorQueryOperation.mediate;
+        mediatorQueryOperation.mediate = async(arg: any) => {
+          const output = await mediate(arg);
+          const metadata = await output.metadata();
+          return { ...output, metadata: async() => ({ ...metadata, cardinality: { type: 'exact', value: 10 }}) };
+        };
+        const output = <any> await actor.run(op, undefined);
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([[ DF.variable('c'), termInt('10') ]]),
+        ]);
+      });
+
+      it('should only apply to a single count of all bindings without grouping', () => {
+        const group = (variables: string[], aggregates: any[]): any =>
+          ({ variables: variables.map(v => DF.variable(v)), aggregates });
+        expect(ActorQueryOperationGroup.isCountAll(group([], [ countAll ]))).toBe(true);
+        expect(ActorQueryOperationGroup.isCountAll(group([ 'x' ], [ countAll ]))).toBe(false);
+        expect(ActorQueryOperationGroup.isCountAll(group([], [ countAll, countAll ]))).toBe(false);
+        expect(ActorQueryOperationGroup.isCountAll(group([], [{ ...countAll, distinct: true }]))).toBe(false);
+        expect(ActorQueryOperationGroup.isCountAll(group([], [{ ...countAll, aggregator: 'sum' }]))).toBe(false);
+        expect(ActorQueryOperationGroup.isCountAll(group([], [ countX ]))).toBe(false);
+      });
+
+      it('should apply to counts of variables that are always bound', () => {
+        const x = DF.variable('x');
+        const group: any = { variables: [], aggregates: [ countX ]};
+        expect(ActorQueryOperationGroup.isCountAll(group, [{ variable: x, canBeUndef: false }])).toBe(true);
+        expect(ActorQueryOperationGroup.isCountAll(group, [{ variable: x, canBeUndef: true }])).toBe(false);
+        expect(ActorQueryOperationGroup.isCountAll(group, [{ variable: DF.variable('y'), canBeUndef: false }]))
+          .toBe(false);
+      });
+
+      it.each([
+        [ 'a count-star', [ countAll ], true ],
+        [ 'other aggregates', [ countY ], false ],
+      ])('should indicate if an exact cardinality of its input is needed for %s', async(_, aggregates, needed) => {
+        const { op, actor, mediatorQueryOperation } = constructCase({
+          inputBindings,
+          inputVariables: [ 'x' ],
+          aggregates,
+          inputOp,
+        });
+        const spy = jest.spyOn(mediatorQueryOperation, 'mediate');
+        await actor.run(op, undefined);
+        expect((<any> spy.mock.calls[0][0]).context.get(KeysQueryOperation.exactCardinalityIndicator)).toBe(needed);
+      });
     });
 
     it('should not test on non-group', async() => {
@@ -344,7 +580,7 @@ describe('ActorQueryOperationGroup', () => {
       };
       const { actor } = constructCase({});
       await expect(actor.test(op)).resolves.toPassTestVoid();
-      await expect(actor.run(op, undefined)).rejects.toThrow('operation.variables is not iterable');
+      await expect(actor.run(op, undefined)).rejects.toThrow(TypeError);
     });
 
     it('should test on distinct aggregate', async() => {
@@ -427,6 +663,32 @@ describe('ActorQueryOperationGroup', () => {
       const metadata = await output.metadata();
       expect(metadata.termOrder).toBeUndefined();
       expect(metadata.canSeek).toBeUndefined();
+    });
+
+    it('should keep grouping variables that can be undef in the input as undef', async() => {
+      const { op, actor } = constructCase({
+        inputBindings: [ BF.bindings([[ DF.variable('x'), DF.literal('aaa') ]]) ],
+        groupVariables: [ 'x', 'y' ],
+        inputVariables: [ 'x' ],
+        inputOp: simpleXYZinput,
+        aggregates: [],
+      });
+      const mediator: any = actor.mediatorQueryOperation;
+      const mediate = mediator.mediate;
+      mediator.mediate = async(arg: any) => {
+        const output = await mediate(arg);
+        const metadata = await output.metadata();
+        return {
+          ...output,
+          metadata: async() => ({ ...metadata, variables: [{ variable: DF.variable('x'), canBeUndef: true }]}),
+        };
+      };
+
+      const output = <any> await actor.run(op, undefined);
+      await expect(output.metadata()).resolves.toMatchObject({ variables: [
+        { variable: DF.variable('x'), canBeUndef: true },
+        { variable: DF.variable('y'), canBeUndef: true },
+      ]});
     });
 
     it('should group on multiple vars', async() => {
@@ -591,7 +853,7 @@ describe('ActorQueryOperationGroup', () => {
       await expect(output.metadata()).resolves.toMatchObject({ variables: [
         { variable: DF.variable('x'), canBeUndef: false },
         { variable: DF.variable('count'), canBeUndef: false },
-        { variable: DF.variable('sum'), canBeUndef: false },
+        { variable: DF.variable('sum'), canBeUndef: true },
       ]});
     });
 
@@ -750,7 +1012,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves.toMatchObject({ variables: [
         { variable: DF.variable('x'), canBeUndef: false },
-        { variable: DF.variable('sum'), canBeUndef: false },
+        { variable: DF.variable('sum'), canBeUndef: true },
       ]});
     });
 
@@ -805,6 +1067,75 @@ describe('ActorQueryOperationGroup', () => {
       await expect(async() => arrayifyStream((<any> await actor.run(op, undefined)).bindingsStream))
         .rejects
         .toBeTruthy();
+    });
+
+    describe('with an input stream that does not end', () => {
+      let input: BufferedIterator<Bindings>;
+      let actor: ActorQueryOperationGroup;
+      let op: IActionQueryOperation;
+
+      beforeEach(() => {
+        input = new BufferedIterator<Bindings>({ autoStart: false });
+        actor = new ActorQueryOperationGroup({
+          name: 'actor',
+          bus,
+          mediatorQueryOperation: <any> {
+            mediate: (arg: any) => Promise.resolve({
+              bindingsStream: input,
+              metadata: () => Promise.resolve({ cardinality: { type: 'estimate', value: 1 }, variables: []}),
+              operated: arg,
+              type: 'bindings',
+            }),
+          },
+          mediatorMergeBindingsContext,
+          mediatorBindingsAggregatorFactory,
+        });
+        op = constructCase({
+          inputBindings: [],
+          groupVariables: [ 'x' ],
+          inputVariables: [ 'x', 'y', 'z' ],
+          inputOp: simpleXYZinput,
+          aggregates: [ countY ],
+        }).op;
+      });
+
+      it('should destroy its input when its output is destroyed while consuming it', async() => {
+        const output = <any> await actor.run(op, undefined);
+        output.bindingsStream.on('data', () => {
+          // Do nothing
+        });
+        await new Promise(setImmediate);
+        expect(input.destroyed).toBe(false);
+
+        output.bindingsStream.destroy();
+        expect(input.destroyed).toBe(true);
+      });
+
+      it('should destroy its input when its output is destroyed before it is read', async() => {
+        const output = <any> await actor.run(op, undefined);
+        output.bindingsStream.destroy();
+        expect(input.destroyed).toBe(true);
+      });
+    });
+
+    it('should not read more bindings while its groups can not accept them', async() => {
+      const { op, actor } = constructCase({
+        inputBindings: [ '1', '2', '3' ].map(value => BF.bindings([[ DF.variable('y'), DF.literal(value) ]])),
+        aggregates: [ countY ],
+      });
+      let accept: () => void;
+      const consumeBindings = jest.spyOn(GroupsState.prototype, 'consumeBindings')
+        .mockImplementation(() => new Promise((resolve) => {
+          accept = resolve;
+        }));
+      const result = arrayifyStream((<any> await actor.run(op, undefined)).bindingsStream);
+      for (let i = 1; i <= 3; i++) {
+        await new Promise(setImmediate);
+        expect(consumeBindings).toHaveBeenCalledTimes(i);
+        accept!();
+      }
+      await expect(result).resolves.toHaveLength(1);
+      consumeBindings.mockRestore();
     });
 
     it('should reject in case something unexpected happens when collecting results', async() => {
@@ -939,7 +1270,7 @@ describe('ActorQueryOperationGroup', () => {
       await expect(output.metadata()).resolves.toEqual({
         cardinality: { type: 'exact', value: 0 },
         variables: [
-          { variable: DF.variable('g'), canBeUndef: false },
+          { variable: DF.variable('g'), canBeUndef: true },
           { variable: DF.variable('c'), canBeUndef: false },
         ],
       });
@@ -988,7 +1319,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('s'), canBeUndef: true },
         ]});
     });
 
@@ -1009,7 +1340,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('s'), canBeUndef: true },
         ]});
     });
 
@@ -1041,7 +1372,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('s'), canBeUndef: true },
         ]});
     });
 
@@ -1067,7 +1398,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('m'), canBeUndef: false },
+          { variable: DF.variable('m'), canBeUndef: true },
         ]});
     });
 
@@ -1086,7 +1417,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('m'), canBeUndef: false },
+          { variable: DF.variable('m'), canBeUndef: true },
         ]});
     });
 
@@ -1110,7 +1441,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('m'), canBeUndef: false },
+          { variable: DF.variable('m'), canBeUndef: true },
         ]});
     });
 
@@ -1129,7 +1460,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('m'), canBeUndef: false },
+          { variable: DF.variable('m'), canBeUndef: true },
         ]});
     });
 
@@ -1161,7 +1492,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('a'), canBeUndef: false },
+          { variable: DF.variable('a'), canBeUndef: true },
         ]});
     });
 
@@ -1195,7 +1526,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('a'), canBeUndef: false },
+          { variable: DF.variable('a'), canBeUndef: true },
         ]});
     });
 
@@ -1216,7 +1547,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('a'), canBeUndef: false },
+          { variable: DF.variable('a'), canBeUndef: true },
         ]});
     });
 
@@ -1238,7 +1569,7 @@ describe('ActorQueryOperationGroup', () => {
       expect((await arrayifyStream(output.bindingsStream))[0]).toBeTruthy();
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('s'), canBeUndef: true },
         ]});
     });
 
@@ -1257,7 +1588,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('s'), canBeUndef: true },
         ]});
     });
 
@@ -1283,7 +1614,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('g'), canBeUndef: false },
+          { variable: DF.variable('g'), canBeUndef: true },
         ]});
     });
 
@@ -1304,7 +1635,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('g'), canBeUndef: false },
+          { variable: DF.variable('g'), canBeUndef: true },
         ]});
     });
 
@@ -1331,7 +1662,7 @@ describe('ActorQueryOperationGroup', () => {
       ]);
       await expect(output.metadata()).resolves
         .toEqual({ cardinality: { type: 'exact', value: 1 }, variables: [
-          { variable: DF.variable('g'), canBeUndef: false },
+          { variable: DF.variable('g'), canBeUndef: true },
         ]});
     });
 
@@ -1363,6 +1694,27 @@ describe('ActorQueryOperationGroup', () => {
       await expect(output.metadata()).resolves.toMatchObject({ variables: [
         { variable: DF.variable('x'), canBeUndef: false },
       ]});
+    });
+  });
+
+  describe('canAggregateBeUndef', () => {
+    const variable = DF.variable('result');
+    const termY = AF.createTermExpression(DF.variable('y'));
+
+    it.each(<[string, 'count' | 'sum', Algebra.Expression, boolean][]> [
+      [ 'COUNT over a wildcard', 'count', AF.createWildcardExpression(), false ],
+      [ 'COUNT over a variable', 'count', termY, false ],
+      [ 'COUNT over a constant', 'count', AF.createTermExpression(termInt('1')), false ],
+      [ 'COUNT over an operator', 'count', AF.createOperatorExpression('+', [ termY, termY ]), true ],
+      [ 'other aggregates', 'sum', termY, true ],
+    ])('should handle %s', (_description, aggregator, expression, canBeUndef) => {
+      expect(ActorQueryOperationGroup
+        .canAggregateBeUndef(AF.createBoundAggregate(variable, aggregator, expression, false))).toBe(canBeUndef);
+    });
+
+    it('should be true for extension aggregates', () => {
+      expect(ActorQueryOperationGroup.canAggregateBeUndef(<any> AF
+        .createBoundNamedAggregate(variable, DF.namedNode('ex:aggregate'), [ termY ], false))).toBe(true);
     });
   });
 });

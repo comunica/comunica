@@ -34,6 +34,10 @@ export function runArgs(
             stderr.write(errorToString(error, argv));
             exit(1);
           });
+          onOutputError(stdout, result.stdout, (error) => {
+            stderr.write(errorToString(error, argv));
+            exit(1);
+          }, () => exit(0));
           result.stdout.pipe(stdout);
           result.stdout.on('end', () => {
             exit(0);
@@ -97,6 +101,18 @@ export function runArgsInProcessStatic(actor: any, options?: { context: IActionC
           }
           process.exit(1);
         });
+        onOutputError(process.stdout, result.stdout, (error) => {
+          process.stderr.write(errorToString(error, argv));
+          if (options?.onDone) {
+            options?.onDone();
+          }
+          process.exit(1);
+        }, () => {
+          if (options?.onDone) {
+            options?.onDone();
+          }
+          process.exit(0);
+        });
         result.stdout.pipe(process.stdout);
         result.stdout.on('end', () => {
           if (options?.onDone) {
@@ -128,6 +144,32 @@ export function runArgsInProcessStatic(actor: any, options?: { context: IActionC
       }
       process.exit(1);
     });
+}
+
+/**
+ * Handle errors of writing the output of a query.
+ * EPIPE means that the reader of the output is gone, such as with `| head`,
+ * after which the query is stopped instead of crashing on an unhandled error.
+ * @param output The output stream.
+ * @param result The stream of the query result that is written to the output.
+ * @param onError Called for other errors.
+ * @param onClosed Called once the reader is gone.
+ */
+function onOutputError(
+  output: NodeJS.WritableStream,
+  result: Readable,
+  onError: (error: Error) => void,
+  onClosed: () => void,
+): void {
+  output.on('error', (error: NodeJS.ErrnoException) => {
+    // Piping already stopped, but the query would otherwise keep running
+    result.destroy();
+    if (error.code === 'EPIPE') {
+      onClosed();
+    } else {
+      onError(error);
+    }
+  });
 }
 
 function errorToString(error: Error, argv: string[]): string {

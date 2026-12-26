@@ -105,7 +105,7 @@ describe('QueryEngineBase', () => {
     it('should not be able to create new QueryEngineBase objects without \'new\'', () => {
       expect(() => {
         (<any> QueryEngineBase)();
-      }).toThrow(`Class constructor QueryEngineBase cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

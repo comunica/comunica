@@ -67,6 +67,10 @@ export class ActorOptimizeQueryOperationGroupSources extends ActorOptimizeQueryO
     // If operation has a single input, move source annotation upwards if the source can handle it.
     if (!Array.isArray(operation.input)) {
       const groupedInput: Algebra.Operation = await this.groupOperation(operation.input, context);
+      const projectedSlice = await this.moveSliceBelowProjectionIfPossible(operation, groupedInput, context);
+      if (projectedSlice) {
+        return projectedSlice;
+      }
       return {
         ...await this.moveSourceAnnotationUpwardsIfPossible(
           operation,
@@ -162,15 +166,19 @@ export class ActorOptimizeQueryOperationGroupSources extends ActorOptimizeQueryO
   ): Promise<Algebra.Operation> {
     let flatten = true;
     const nestedMerges = await Promise.all(clusters.map(async(cluster) => {
-      const source = getOperationSource(cluster[0])!;
+      const source = getOperationSource(cluster[0]);
+      // Operations without source are not nested, so they remain visible to the evaluation of this operation.
+      if (!source) {
+        return cluster;
+      }
       const merged = await this
         .moveSourceAnnotationUpwardsIfPossible(factoryMethod(cluster, true), cluster, source, context);
       if (getOperationSource(merged)) {
         flatten = false;
       }
-      return merged;
+      return [ merged ];
     }));
-    return factoryMethod(nestedMerges, flatten);
+    return factoryMethod(nestedMerges.flat(), flatten);
   }
 
   /**
@@ -235,6 +243,36 @@ export class ActorOptimizeQueryOperationGroupSources extends ActorOptimizeQueryO
       }
     }
     return operation;
+  }
+
+  /**
+   * If the given operation is a slice of a projection that its source does not accept,
+   * but the source does accept a slice of the input of that projection, such as a slice of a pattern,
+   * then move the slice below the projection and annotate it with the source.
+   * A projection keeps the number and order of the bindings of its input, so both give the same bindings.
+   * @param operation An operation.
+   * @param input The grouped input of the operation.
+   * @param context The action context.
+   * @return The projection of the slice, or undefined if the slice was not moved.
+   */
+  public async moveSliceBelowProjectionIfPossible(
+    operation: Algebra.Operation,
+    input: Algebra.Operation,
+    context: IActionContext,
+  ): Promise<Algebra.Project | undefined> {
+    if (!isKnownOperation(operation, Algebra.Types.SLICE) || !isKnownOperation(input, Algebra.Types.PROJECT) ||
+      getOperationSource(input)) {
+      return;
+    }
+    const slice = await this.moveSourceAnnotationUpwardsIfPossible(
+      { ...operation, input: input.input },
+      [ input.input ],
+      getOperationSource(input.input),
+      context,
+    );
+    if (getOperationSource(slice)) {
+      return { ...input, input: slice };
+    }
   }
 
   /**

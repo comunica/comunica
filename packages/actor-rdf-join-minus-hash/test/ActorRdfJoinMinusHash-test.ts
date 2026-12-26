@@ -6,7 +6,7 @@ import { ActionContext, Bus } from '@comunica/core';
 import type { IActionContext } from '@comunica/types';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import arrayifyStream from 'arrayify-stream';
-import { ArrayIterator } from 'asynciterator';
+import { ArrayIterator, BufferedIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorRdfJoinMinusHash } from '../lib/ActorRdfJoinMinusHash';
 import '@comunica/utils-jest';
@@ -21,6 +21,26 @@ describe('ActorRdfJoinMinusHash', () => {
   beforeEach(() => {
     bus = new Bus({ name: 'bus' });
     context = new ActionContext();
+  });
+
+  it('should count the persisted and blocking items of the right entry', async() => {
+    const entry = (value: number): any => ({
+      output: {
+        type: 'bindings',
+        metadata: async() => ({
+          cardinality: { type: 'estimate', value },
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        }),
+      },
+    });
+    const actor = new ActorRdfJoinMinusHash({
+      name: 'actor',
+      bus,
+      mediatorJoinSelectivity: <any> {},
+      canHandleUndefs: false,
+    });
+    const result = await actor.test({ type: 'minus', entries: [ entry(5), entry(1_000) ], context });
+    expect(result.getOrThrow()).toMatchObject({ persistedItems: 1_000, blockingItems: 1_000 });
   });
 
   describe('An ActorRdfJoinMinusHash instance with canHandleUndefs false', () => {
@@ -81,7 +101,7 @@ IActorRdfJoinSelectivityOutput
                 type: 'bindings',
                 metadata: () => Promise.resolve(
                   {
-                    cardinality: 4,
+                    cardinality: { type: 'estimate', value: 4 },
                     pageSize: 100,
                     requestTime: 10,
                     variables: [{ variable: DF.variable('a'), canBeUndef: true }],
@@ -94,7 +114,7 @@ IActorRdfJoinSelectivityOutput
                 type: 'bindings',
                 metadata: () => Promise.resolve(
                   {
-                    cardinality: 4,
+                    cardinality: { type: 'estimate', value: 4 },
                     pageSize: 100,
                     requestTime: 10,
                     variables: [{ variable: DF.variable('a'), canBeUndef: true }],
@@ -157,7 +177,7 @@ IActorRdfJoinSelectivityOutput
               output: <any> {
                 bindingsStream: readable,
                 metadata: () => Promise.resolve({
-                  cardinality: 3,
+                  cardinality: { type: 'estimate', value: 3 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -174,7 +194,7 @@ IActorRdfJoinSelectivityOutput
                   BF.bindings([[ DF.variable('a'), DF.literal('2') ]]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 2,
+                  cardinality: { type: 'estimate', value: 2 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -192,8 +212,41 @@ IActorRdfJoinSelectivityOutput
         // Validate output
         expect(result.type).toBe('bindings');
         await expect(result.metadata()).resolves
-          .toEqual({ cardinality: 3, variables: [{ variable: DF.variable('a'), canBeUndef: false }]});
+          .toEqual({
+            cardinality: { type: 'estimate', value: 3 },
+            variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+          });
         await expect(arrayifyStream(result.bindingsStream)).rejects.toThrow(new Error('Error'));
+      });
+
+      it('should error if right stream errors before the output is read', async() => {
+        const errorStream = new BufferedIterator({ autoStart: false });
+        const metadata = () => Promise.resolve({
+          cardinality: 3,
+
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: false },
+          ],
+        });
+        const action: IActionRdfJoin = {
+          type: 'minus',
+          entries: [
+            {
+              output: <any> { bindingsStream: new ArrayIterator([], { autoStart: false }), metadata, type: 'bindings' },
+              operation: <any> {},
+            },
+            {
+              output: <any> { bindingsStream: errorStream, metadata, type: 'bindings' },
+              operation: <any> {},
+            },
+          ],
+          context,
+        };
+        const { result } = await actor.getOutput(action);
+
+        const output = result.bindingsStream.toArray();
+        errorStream.emit('error', new Error('Error'));
+        await expect(output).rejects.toThrow(new Error('Error'));
       });
 
       it('should error if right stream errors', async() => {
@@ -211,7 +264,7 @@ IActorRdfJoinSelectivityOutput
                   BF.bindings([[ DF.variable('a'), DF.literal('2') ]]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 3,
+                  cardinality: { type: 'estimate', value: 3 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -225,7 +278,7 @@ IActorRdfJoinSelectivityOutput
               output: <any> {
                 bindingsStream: readable,
                 metadata: () => Promise.resolve({
-                  cardinality: 2,
+                  cardinality: { type: 'estimate', value: 2 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -243,7 +296,10 @@ IActorRdfJoinSelectivityOutput
         // Validate output
         expect(result.type).toBe('bindings');
         await expect(result.metadata()).resolves
-          .toEqual({ cardinality: 3, variables: [{ variable: DF.variable('a'), canBeUndef: false }]});
+          .toEqual({
+            cardinality: { type: 'estimate', value: 3 },
+            variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+          });
         await expect(arrayifyStream(result.bindingsStream)).rejects.toThrow(new Error('Error'));
       });
 
@@ -259,7 +315,7 @@ IActorRdfJoinSelectivityOutput
                   BF.bindings([[ DF.variable('a'), DF.literal('3') ]]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 3,
+                  cardinality: { type: 'estimate', value: 3 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -276,7 +332,7 @@ IActorRdfJoinSelectivityOutput
                   BF.bindings([[ DF.variable('a'), DF.literal('2') ]]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 2,
+                  cardinality: { type: 'estimate', value: 2 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -294,7 +350,10 @@ IActorRdfJoinSelectivityOutput
         // Validate output
         expect(result.type).toBe('bindings');
         await expect(result.metadata()).resolves
-          .toEqual({ cardinality: 3, variables: [{ variable: DF.variable('a'), canBeUndef: false }]});
+          .toEqual({
+            cardinality: { type: 'estimate', value: 3 },
+            variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+          });
         await expect(result.bindingsStream).toEqualBindingsStream([
           BF.bindings([[ DF.variable('a'), DF.literal('3') ]]),
         ]);
@@ -312,7 +371,7 @@ IActorRdfJoinSelectivityOutput
                   BF.bindings([[ DF.variable('a'), DF.literal('3') ]]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 3,
+                  cardinality: { type: 'estimate', value: 3 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -329,7 +388,7 @@ IActorRdfJoinSelectivityOutput
                   BF.bindings([[ DF.variable('b'), DF.literal('2') ]]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 2,
+                  cardinality: { type: 'estimate', value: 2 },
 
                   variables: [
                     { variable: DF.variable('b'), canBeUndef: false },
@@ -347,7 +406,10 @@ IActorRdfJoinSelectivityOutput
         // Validate output
         expect(result.type).toBe('bindings');
         await expect(result.metadata()).resolves
-          .toEqual({ cardinality: 3, variables: [{ variable: DF.variable('a'), canBeUndef: false }]});
+          .toEqual({
+            cardinality: { type: 'estimate', value: 3 },
+            variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+          });
         await expect(result.bindingsStream).toEqualBindingsStream([
           BF.bindings([[ DF.variable('a'), DF.literal('1') ]]),
           BF.bindings([[ DF.variable('a'), DF.literal('2') ]]),
@@ -368,7 +430,7 @@ IActorRdfJoinSelectivityOutput
                   BF.bindings([[ DF.variable('a'), DF.literal('3') ]]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 3,
+                  cardinality: { type: 'estimate', value: 3 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -386,7 +448,7 @@ IActorRdfJoinSelectivityOutput
                   BF.bindings([[ DF.variable('b'), DF.literal('2') ]]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 2,
+                  cardinality: { type: 'estimate', value: 2 },
 
                   variables: [
                     { variable: DF.variable('b'), canBeUndef: false },
@@ -406,7 +468,7 @@ IActorRdfJoinSelectivityOutput
         expect(result.type).toBe('bindings');
         await expect(result.metadata()).resolves
           .toEqual({
-            cardinality: 3,
+            cardinality: { type: 'estimate', value: 3 },
             variables: [
               { variable: DF.variable('a'), canBeUndef: false },
               { variable: DF.variable('g'), canBeUndef: false },
@@ -524,7 +586,7 @@ IActorRdfJoinSelectivityOutput
               output: <any> {
                 bindingsStream: readable,
                 metadata: () => Promise.resolve({
-                  cardinality: 3,
+                  cardinality: { type: 'estimate', value: 3 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -541,7 +603,7 @@ IActorRdfJoinSelectivityOutput
                   BF.bindings([[ DF.variable('a'), DF.literal('2') ]]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 2,
+                  cardinality: { type: 'estimate', value: 2 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -559,13 +621,43 @@ IActorRdfJoinSelectivityOutput
         // Validate output
         expect(result.type).toBe('bindings');
         await expect(result.metadata()).resolves.toEqual({
-          cardinality: 3,
+          cardinality: { type: 'estimate', value: 3 },
 
           variables: [
             { variable: DF.variable('a'), canBeUndef: false },
           ],
         });
         await expect(arrayifyStream(result.bindingsStream)).rejects.toThrow(new Error('Error'));
+      });
+
+      it('should error if right stream errors before the output is read', async() => {
+        const errorStream = new BufferedIterator({ autoStart: false });
+        const metadata = () => Promise.resolve({
+          cardinality: 3,
+
+          variables: [
+            { variable: DF.variable('a'), canBeUndef: false },
+          ],
+        });
+        const action: IActionRdfJoin = {
+          type: 'minus',
+          entries: [
+            {
+              output: <any> { bindingsStream: new ArrayIterator([], { autoStart: false }), metadata, type: 'bindings' },
+              operation: <any> {},
+            },
+            {
+              output: <any> { bindingsStream: errorStream, metadata, type: 'bindings' },
+              operation: <any> {},
+            },
+          ],
+          context,
+        };
+        const { result } = await actor.getOutput(action);
+
+        const output = result.bindingsStream.toArray();
+        errorStream.emit('error', new Error('Error'));
+        await expect(output).rejects.toThrow(new Error('Error'));
       });
 
       it('should error if right entry errors', async() => {
@@ -583,7 +675,7 @@ IActorRdfJoinSelectivityOutput
                   BF.bindings([[ DF.variable('a'), DF.literal('2') ]]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 3,
+                  cardinality: { type: 'estimate', value: 3 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -597,7 +689,7 @@ IActorRdfJoinSelectivityOutput
               output: <any> {
                 bindingsStream: readable,
                 metadata: () => Promise.resolve({
-                  cardinality: 2,
+                  cardinality: { type: 'estimate', value: 2 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -615,7 +707,7 @@ IActorRdfJoinSelectivityOutput
         // Validate output
         expect(result.type).toBe('bindings');
         await expect(result.metadata()).resolves.toEqual({
-          cardinality: 3,
+          cardinality: { type: 'estimate', value: 3 },
 
           variables: [
             { variable: DF.variable('a'), canBeUndef: false },
@@ -636,7 +728,7 @@ IActorRdfJoinSelectivityOutput
                   BF.bindings([[ DF.variable('a'), DF.literal('3') ]]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 3,
+                  cardinality: { type: 'estimate', value: 3 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -653,7 +745,7 @@ IActorRdfJoinSelectivityOutput
                   BF.bindings([[ DF.variable('a'), DF.literal('2') ]]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 2,
+                  cardinality: { type: 'estimate', value: 2 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -671,7 +763,7 @@ IActorRdfJoinSelectivityOutput
         // Validate output
         expect(result.type).toBe('bindings');
         await expect(result.metadata()).resolves.toEqual({
-          cardinality: 3,
+          cardinality: { type: 'estimate', value: 3 },
 
           variables: [
             { variable: DF.variable('a'), canBeUndef: false },
@@ -694,7 +786,7 @@ IActorRdfJoinSelectivityOutput
                   BF.bindings([[ DF.variable('a'), DF.literal('3') ]]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 3,
+                  cardinality: { type: 'estimate', value: 3 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -711,7 +803,7 @@ IActorRdfJoinSelectivityOutput
                   BF.bindings([[ DF.variable('b'), DF.literal('2') ]]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 2,
+                  cardinality: { type: 'estimate', value: 2 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -729,7 +821,7 @@ IActorRdfJoinSelectivityOutput
         // Validate output
         expect(result.type).toBe('bindings');
         await expect(result.metadata()).resolves.toEqual({
-          cardinality: 3,
+          cardinality: { type: 'estimate', value: 3 },
 
           variables: [
             { variable: DF.variable('a'), canBeUndef: false },
@@ -763,7 +855,7 @@ IActorRdfJoinSelectivityOutput
                   ]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 3,
+                  cardinality: { type: 'estimate', value: 3 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -785,7 +877,7 @@ IActorRdfJoinSelectivityOutput
                   ]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 2,
+                  cardinality: { type: 'estimate', value: 2 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: true },
@@ -804,7 +896,7 @@ IActorRdfJoinSelectivityOutput
         // Validate output
         expect(result.type).toBe('bindings');
         await expect(result.metadata()).resolves.toEqual({
-          cardinality: 3,
+          cardinality: { type: 'estimate', value: 3 },
 
           variables: [
             { variable: DF.variable('a'), canBeUndef: false },
@@ -840,7 +932,7 @@ IActorRdfJoinSelectivityOutput
                   ]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 3,
+                  cardinality: { type: 'estimate', value: 3 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -860,7 +952,7 @@ IActorRdfJoinSelectivityOutput
                   BF.bindings([]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 2,
+                  cardinality: { type: 'estimate', value: 2 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: true },
@@ -879,7 +971,7 @@ IActorRdfJoinSelectivityOutput
         // Validate output
         expect(result.type).toBe('bindings');
         await expect(result.metadata()).resolves.toEqual({
-          cardinality: 3,
+          cardinality: { type: 'estimate', value: 3 },
 
           variables: [
             { variable: DF.variable('a'), canBeUndef: false },
@@ -917,7 +1009,7 @@ IActorRdfJoinSelectivityOutput
                   ]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 3,
+                  cardinality: { type: 'estimate', value: 3 },
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: true },
                     { variable: DF.variable('b'), canBeUndef: true },
@@ -940,7 +1032,7 @@ IActorRdfJoinSelectivityOutput
                   ]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 2,
+                  cardinality: { type: 'estimate', value: 2 },
 
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: false },
@@ -959,7 +1051,7 @@ IActorRdfJoinSelectivityOutput
         // Validate output
         expect(result.type).toBe('bindings');
         await expect(result.metadata()).resolves.toEqual({
-          cardinality: 3,
+          cardinality: { type: 'estimate', value: 3 },
           variables: [
             { variable: DF.variable('a'), canBeUndef: true },
             { variable: DF.variable('b'), canBeUndef: true },
@@ -992,7 +1084,7 @@ IActorRdfJoinSelectivityOutput
                   ]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 3,
+                  cardinality: { type: 'estimate', value: 3 },
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: true },
                     { variable: DF.variable('b'), canBeUndef: true },
@@ -1013,7 +1105,7 @@ IActorRdfJoinSelectivityOutput
                   ]),
                 ], { autoStart: false }),
                 metadata: () => Promise.resolve({
-                  cardinality: 2,
+                  cardinality: { type: 'estimate', value: 2 },
                   variables: [
                     { variable: DF.variable('a'), canBeUndef: true },
                     { variable: DF.variable('b'), canBeUndef: true },
@@ -1031,7 +1123,7 @@ IActorRdfJoinSelectivityOutput
         // Validate output
         expect(result.type).toBe('bindings');
         await expect(result.metadata()).resolves.toEqual({
-          cardinality: 3,
+          cardinality: { type: 'estimate', value: 3 },
           variables: [
             { variable: DF.variable('a'), canBeUndef: true },
             { variable: DF.variable('b'), canBeUndef: true },

@@ -8,6 +8,7 @@ import { passTestVoid } from '@comunica/core';
 import type { Bindings, IActionContext, IExpressionEvaluator, IQueryOperationResult } from '@comunica/types';
 import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
 import { isExpressionError } from '@comunica/utils-expression-evaluator';
+import { dropOrder } from '@comunica/utils-metadata';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 import type { Term } from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
@@ -127,8 +128,8 @@ export class ActorQueryOperationOrderBy extends ActorQueryOperationTypedMediated
     return {
       type: 'bindings',
       bindingsStream: sortedStream,
-      // Sorting replaces the term order of the input
-      metadata: async() => ({ ...await output.metadata(), termOrder: undefined, canSeek: undefined }),
+      // Sorting replaces the order of the input
+      metadata: async() => dropOrder(await output.metadata()),
     };
   }
 

@@ -1,13 +1,16 @@
 /** @jest-environment setup-polly-jest/jest-environment-node */
 
+import { once } from 'node:events';
 import { Readable } from 'node:stream';
+import { QuerySourceRdfJs } from '@comunica/actor-query-source-identify-rdfjs';
 import { KeysHttpWayback, KeysInitQuery, KeysQuerySourceIdentify } from '@comunica/context-entries';
 import { Logger } from '@comunica/types';
-import type { QueryBindings, QueryStringContext } from '@comunica/types';
+import type { ExtensionAggregator, QueryBindings, QueryStringContext } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import type { Bindings } from '@comunica/utils-bindings-factory';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { BlankNodeScoped } from '@comunica/utils-data-factory';
+import { assignOperationSource } from '@comunica/utils-query-operation';
 import { stringify as stringifyStream } from '@jeswr/stream-to-string';
 import type * as RDF from '@rdfjs/types';
 import arrayifyStream from 'arrayify-stream';
@@ -63,6 +66,14 @@ describe('System test: QuerySparql', () => {
       );
     };
   }
+
+  describe('getResultMediaTypes', () => {
+    it('prefers the standard SPARQL results formats over the generic JSON format', async() => {
+      const mediaTypes = await engine.getResultMediaTypes();
+      expect(mediaTypes['application/sparql-results+json']).toBeGreaterThan(mediaTypes['application/json']);
+      expect(mediaTypes['application/sparql-results+xml']).toBeGreaterThan(mediaTypes['application/json']);
+    });
+  });
 
   describe('instantiated multiple times', () => {
     it('should contain different actors', () => {
@@ -746,6 +757,65 @@ SELECT ?s WHERE { ?s ?p ?o } GROUP BY ?s HAVING (func:f(?s))`, {
           expect(queries).toEqual([ 'SELECT ?s WHERE { ?s ?p ?o . } GROUP BY ?s' ]);
         });
 
+        describe('with a GROUP BY over an endpoint and an extension function above it', () => {
+          const endpoint = 'http://example.org/aggregates/sparql';
+          let queries: (string | null)[];
+          let context: QueryStringContext;
+
+          beforeEach(() => {
+            const store = RdfStore.createDefault();
+            store.addQuad(DF.quad(DF.namedNode('http://example.org/s1'), DF.namedNode('ex:p'), DF.namedNode('ex:o1')));
+            store.addQuad(DF.quad(DF.namedNode('http://example.org/s1'), DF.namedNode('ex:p'), DF.namedNode('ex:o2')));
+            store.addQuad(DF.quad(DF.namedNode('http://example.org/s2'), DF.namedNode('ex:p'), DF.namedNode('ex:o1')));
+            const endpointsFetch = createSparqlEndpointsFetch({ [endpoint]: store });
+            queries = [];
+            context = {
+              sources: [{ type: 'sparql', value: endpoint }],
+              extensionFunctions: {
+                // The function only holds for s1
+                'http://example.org/functions#f': async(args: RDF.Term[]) =>
+                  DF.literal(String(args[0].equals(DF.namedNode('http://example.org/s1'))), booleanType),
+              },
+              fetch: async(input: RequestInfo | URL, init?: RequestInit) => {
+                queries.push(new URL(<string> input).searchParams.get('query'));
+                return endpointsFetch(input, init);
+              },
+            };
+          });
+
+          it('sends the aggregates to the endpoint when evaluating a HAVING locally', async() => {
+            const bindingsStream = await engine.queryBindings(`PREFIX func: <http://example.org/functions#>
+SELECT ?s (COUNT(?o) AS ?c) WHERE { ?s ?p ?o } GROUP BY ?s HAVING (func:f(?s))`, context);
+
+            await expect(bindingsStream).toEqualBindingsStream([
+              BF.bindings([
+                [ DF.variable('s'), DF.namedNode('http://example.org/s1') ],
+                [ DF.variable('c'), DF.literal('2', integerType) ],
+              ]),
+            ]);
+            expect(queries).toEqual([ 'SELECT ( COUNT( ?o ) AS ?var0 ) ?s WHERE { ?s ?p ?o . } GROUP BY ?s' ]);
+          });
+
+          it('sends the aggregates to the endpoint when evaluating an ORDER BY locally', async() => {
+            const bindingsStream = await engine.queryBindings(`PREFIX func: <http://example.org/functions#>
+SELECT ?s (COUNT(?o) AS ?c) WHERE { ?s ?p ?o } GROUP BY ?s ORDER BY (func:f(?s))`, context);
+
+            await expect(bindingsStream).toEqualBindingsStream([
+              BF.bindings([
+                [ DF.variable('s'), DF.namedNode('http://example.org/s2') ],
+                [ DF.variable('c'), DF.literal('1', integerType) ],
+              ]),
+              BF.bindings([
+                [ DF.variable('s'), DF.namedNode('http://example.org/s1') ],
+                [ DF.variable('c'), DF.literal('2', integerType) ],
+              ]),
+            ]);
+            expect(queries).toEqual([
+              'SELECT ( COUNT( ?o ) AS ?var0 ) ?s ( COUNT( ?o ) AS ?c ) WHERE { ?s ?p ?o . } GROUP BY ?s',
+            ]);
+          });
+        });
+
         it('sends a query with an undeclared extension function as-is to a single endpoint', async() => {
           const queries: (string | null)[] = [];
           const query = `PREFIX func: <http://example.org/functions#>
@@ -808,7 +878,11 @@ SELECT ?person ?label WHERE {
                   headers: { 'Content-Type': 'application/sparql-results+json' },
                 });
               }
-              return new Response(JSON.stringify({ head: { vars: []}, results: { bindings: []}}), {
+              // Painters are found, but no labels that match
+              const bindings = sparqlQuery.includes('<http://example.org/Painter>') && !sparqlQuery.includes('COUNT') ?
+                  [{ person: { type: 'uri', value: 'http://example.org/rembrandt' }}] :
+                  [];
+              return new Response(JSON.stringify({ head: { vars: [ 'person' ]}, results: { bindings }}), {
                 status: 200,
                 headers: { 'Content-Type': 'application/sparql-results+json' },
               });
@@ -819,8 +893,128 @@ SELECT ?person ?label WHERE {
           // The filter must never be sent along with a pattern that does not bind ?label
           expect(queries.filter(sparqlQuery => sparqlQuery.includes('bif:contains') &&
             !sparqlQuery.includes('<http://www.w3.org/2000/01/rdf-schema#label> ?label'))).toEqual([]);
-          expect(queries.filter(sparqlQuery => sparqlQuery === 'SELECT ?person ?label WHERE { ?person <http://www.w3.org/2000/01/rdf-schema#label> ?label . FILTER ( <bif:contains> ( ?label , "\'rembrandt\'"^^<http://www.w3.org/2001/XMLSchema#string> ) ) }'))
-            .toHaveLength(2);
+          // The filter must be sent along with the pattern that binds ?label, to each endpoint
+          const labelQueries = queries.filter(sparqlQuery => sparqlQuery.startsWith('SELECT ?person ?label') &&
+            sparqlQuery.includes('<http://www.w3.org/2000/01/rdf-schema#label> ?label'));
+          expect(labelQueries).toHaveLength(2);
+          for (const labelQuery of labelQueries) {
+            expect(labelQuery).toContain('FILTER ( <bif:contains> ( ?label , "\'rembrandt\'"^^<http://www.w3.org/2001/XMLSchema#string> ) )');
+          }
+        });
+      });
+
+      describe('extension aggregate', () => {
+        const integerType = DF.namedNode('http://www.w3.org/2001/XMLSchema#integer');
+        const product: ExtensionAggregator = () => {
+          let value = 1;
+          return {
+            put([ term ]) {
+              if (term.termType !== 'Literal') {
+                throw new Error(`Can not multiply ${term.value}`);
+              }
+              value *= Number.parseInt(term.value, 10);
+            },
+            result: () => DF.literal(String(value), integerType),
+          };
+        };
+        const byRecord = { extensionAggregators: { 'http://example.org/product': product }};
+        const byCreator = {
+          extensionAggregatorCreator: (iri: RDF.NamedNode) => iri.value === 'http://example.org/product' ? product : undefined,
+        };
+        const registrations: [string, Record<string, unknown>][] = [[ 'record', byRecord ], [ 'creator', byCreator ]];
+        let store: RdfStore;
+        const groupedQuery = (distinct = '') => `PREFIX ex: <http://example.org/>
+        SELECT ?s (ex:product(${distinct} ?o) AS ?product) WHERE { ?s ?p ?o } GROUP BY ?s`;
+        const productBindings = (productA: string): Bindings[] => [
+          BF.bindings([
+            [ DF.variable('s'), DF.namedNode('ex:a') ],
+            [ DF.variable('product'), DF.literal(productA, integerType) ],
+          ]),
+          BF.bindings([
+            [ DF.variable('s'), DF.namedNode('ex:b') ],
+            [ DF.variable('product'), DF.literal('5', integerType) ],
+          ]),
+        ];
+
+        beforeEach(() => {
+          store = RdfStore.createDefault();
+          store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p1'), DF.literal('2', integerType)));
+          store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p2'), DF.literal('2', integerType)));
+          store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p3'), DF.literal('3', integerType)));
+          store.addQuad(DF.quad(DF.namedNode('ex:b'), DF.namedNode('ex:p1'), DF.literal('5', integerType)));
+        });
+
+        it('rejects when the aggregate is not registered', async() => {
+          await expect(engine.queryBindings(groupedQuery(), { sources: [ store ]})).rejects.toThrow(
+            `Creation of function evaluator failed: no configured actor was able to evaluate function http://example.org/product`,
+          );
+        });
+
+        it.each(registrations)('aggregates groups given by %s', async(_, registration) => {
+          const bindingsStream = await engine.queryBindings(groupedQuery(), { sources: [ store ], ...registration });
+          await expect(bindingsStream).toEqualBindingsStream(productBindings('12'));
+        });
+
+        it('aggregates groups with DISTINCT', async() => {
+          const bindingsStream = await engine.queryBindings(groupedQuery('DISTINCT'), {
+            sources: [ store ],
+            ...byRecord,
+          });
+          await expect(bindingsStream).toEqualBindingsStream(productBindings('6'));
+        });
+
+        it('leaves the result unbound when the aggregate errors', async() => {
+          const bindingsStream = await engine.queryBindings(`PREFIX ex: <http://example.org/>
+          SELECT ?s (ex:product(?p) AS ?product) WHERE { ?s ?p ?o } GROUP BY ?s`, {
+            sources: [ store ],
+            ...byRecord,
+          });
+          await expect(bindingsStream).toEqualBindingsStream([
+            BF.bindings([[ DF.variable('s'), DF.namedNode('ex:a') ]]),
+            BF.bindings([[ DF.variable('s'), DF.namedNode('ex:b') ]]),
+          ]);
+        });
+
+        it('aggregates in HAVING', async() => {
+          const bindingsStream = await engine.queryBindings(`PREFIX ex: <http://example.org/>
+          SELECT ?s WHERE { ?s ?p ?o } GROUP BY ?s HAVING (ex:product(?o) > 10)`, {
+            sources: [ store ],
+            ...byRecord,
+          });
+          await expect(bindingsStream).toEqualBindingsStream([
+            BF.bindings([[ DF.variable('s'), DF.namedNode('ex:a') ]]),
+          ]);
+        });
+
+        it('aggregates an empty input without grouping', async() => {
+          const bindingsStream = await engine.queryBindings(`PREFIX ex: <http://example.org/>
+          SELECT (ex:product(?o) AS ?product) WHERE { ?s ex:none ?o }`, {
+            sources: [ store ],
+            ...byRecord,
+          });
+          await expect(bindingsStream).toEqualBindingsStream([
+            BF.bindings([[ DF.variable('product'), DF.literal('1', integerType) ]]),
+          ]);
+        });
+
+        it('throws error when supplying both record and creator', async() => {
+          await expect(engine.queryBindings(groupedQuery(), {
+            sources: [ store ],
+            ...byRecord,
+            ...byCreator,
+          })).rejects
+            .toThrow('Illegal simultaneous usage of extensionAggregatorCreator and extensionAggregators in context');
+        });
+
+        it.each(registrations)('does not push down the %s aggregate to a SPARQL endpoint', async(_, registration) => {
+          // The endpoint does not know the aggregate, so pushing it down would make the query fail
+          const endpoint = 'http://example.com/aggregates/sparql';
+          const bindingsStream = await engine.queryBindings(groupedQuery(), {
+            sources: [ endpoint ],
+            ...registration,
+            fetch: createSparqlEndpointsFetch({ [endpoint]: store }),
+          });
+          await expect(bindingsStream).toEqualBindingsStream(productBindings('12'));
         });
       });
 
@@ -894,6 +1088,38 @@ SELECT ?person ?label WHERE {
     }`, { sources: [ store ]});
         const storeBindings = await arrayifyStream(await result.execute());
         expect(storeBindings).toEqualBindingsArray(datasetBindings);
+      });
+    });
+
+    describe('variables that a query does not use', () => {
+      it('are passed to RDF/JS sources that support not binding them', async() => {
+        const store = RdfStore.createDefault();
+        store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:name'), DF.literal('A')));
+        store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:knows'), DF.namedNode('ex:b')));
+        store.addQuad(DF.quad(DF.namedNode('ex:b'), DF.namedNode('ex:name'), DF.literal('B')));
+        // A source that does not bind the unused variables it gets
+        const options: any[] = [];
+        const source = {
+          features: { ...store.features, unusedVariables: true },
+          match: store.match.bind(store),
+          matchBindings(bindingsFactory: any, subject: any, predicate: any, object: any, graph: any, option?: any) {
+            options.push(option);
+            return store.matchBindings(bindingsFactory, subject, predicate, object, graph)
+              .map(bindings => (option?.unusedVariables ?? [])
+                .reduce((result: RDF.Bindings, variable: RDF.Variable) => result.delete(variable), bindings));
+          },
+        };
+        const result = <QueryBindings> await engine.query(`SELECT ?person WHERE {
+      ?person <ex:name> ?name.
+      ?person <ex:knows> ?other.
+    }`, { sources: [ source ]});
+        const bindings = await arrayifyStream(await result.execute());
+        expect(bindings).toEqualBindingsArray([ BF.fromRecord({ person: DF.namedNode('ex:a') }) ]);
+        // The name and the other person are not used elsewhere, unlike the person
+        expect(options).toEqual(expect.arrayContaining([
+          { unusedVariables: [ DF.variable('name') ]},
+          { unusedVariables: [ DF.variable('other') ]},
+        ]));
       });
     });
 
@@ -1001,6 +1227,43 @@ SELECT ?person ?label WHERE {
       });
     });
 
+    it('should not share values or errors between the aggregates of different groups', async() => {
+      const integer = (value: string) => DF.literal(value, DF.namedNode('http://www.w3.org/2001/XMLSchema#integer'));
+      const decimal = (value: string) => DF.literal(value, DF.namedNode('http://www.w3.org/2001/XMLSchema#decimal'));
+      const names = [ 'group', 'count', 'countAll', 'sum', 'avg', 'min', 'max', 'sample', 'concat' ];
+      const expected = (...values: (RDF.Term | undefined)[]) => BF.bindings(values
+        .flatMap((value, i): [RDF.Variable, RDF.Term][] => value ? [[ DF.variable(names[i]), value ]] : []));
+      await expect((await engine.queryBindings(`
+        SELECT ?group (COUNT(DISTINCT ?v) AS ?count) (COUNT(DISTINCT *) AS ?countAll) (SUM(DISTINCT ?v) AS ?sum)
+          (AVG(DISTINCT ?v) AS ?avg) (MIN(DISTINCT ?v) AS ?min) (MAX(DISTINCT ?v) AS ?max)
+          (SAMPLE(DISTINCT ?v) AS ?sample) (GROUP_CONCAT(DISTINCT ?v) AS ?concat) {
+          VALUES (?group ?v) { ("error" <ex:a>) ("first" 1) ("first" 2) ("second" 1) ("second" 1) ("second" 2) }
+        } GROUP BY ?group`, { sources: [ new Store() ]})).toArray()).resolves.toEqualBindingsArray([
+        expected(
+          DF.literal('error'),
+          integer('1'),
+          integer('1'),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          DF.namedNode('ex:a'),
+          DF.literal('ex:a'),
+        ),
+        ...[ 'first', 'second' ].map(group => expected(
+          DF.literal(group),
+          integer('2'),
+          integer('2'),
+          integer('3'),
+          decimal('1.5'),
+          integer('1'),
+          integer('2'),
+          integer('1'),
+          DF.literal('1 2'),
+        )),
+      ]);
+    });
+
     describe('join with an aggregate subquery', () => {
       it('should keep the single result of an aggregate without GROUP BY over an empty pattern', async() => {
         const store = new Store([
@@ -1020,6 +1283,64 @@ SELECT ?person ?label WHERE {
             [ DF.variable('s'), DF.namedNode('http://ex.org/s') ],
             [ DF.variable('o'), DF.namedNode('http://ex.org/o') ],
             [ DF.variable('c'), DF.literal('0', xsdInteger) ],
+          ]),
+        ]);
+      });
+    });
+
+    describe('filter with an equality between patterns that are not joined otherwise', () => {
+      let store: Store;
+
+      beforeEach(() => {
+        const ex = (name: string): RDF.NamedNode => DF.namedNode(`http://ex.org/${name}`);
+        store = new Store([
+          DF.quad(ex('a1'), ex('name'), DF.literal('Alice', 'en')),
+          DF.quad(ex('a2'), ex('name'), DF.literal('Bob', 'en')),
+          DF.quad(ex('a3'), ex('name'), DF.blankNode('b')),
+          DF.quad(ex('m1'), ex('actor'), DF.literal('Alice')),
+          DF.quad(ex('m2'), ex('actor'), ex('Alice')),
+          DF.quad(ex('m3'), ex('actor'), DF.literal('Carol')),
+          DF.quad(ex('m4'), ex('actor'), DF.blankNode('b')),
+          DF.quad(ex('a1'), ex('knows'), ex('m2')),
+          DF.quad(ex('m1'), ex('likes'), ex('m2')),
+          DF.quad(ex('m1'), ex('likes'), ex('m3')),
+        ]);
+      });
+
+      it('should join on an equality of STR calls', async() => {
+        const result = <QueryBindings> await engine.query(`
+          PREFIX ex: <http://ex.org/>
+          SELECT * WHERE {
+            ?a ex:name ?n .
+            ?m ex:actor ?x .
+            FILTER(STR(?n) = STR(?x))
+          }`, { sources: [ store ]});
+
+        await expect(result.execute()).resolves.toEqualBindingsStream([
+          BF.bindings([
+            [ DF.variable('a'), DF.namedNode('http://ex.org/a1') ],
+            [ DF.variable('n'), DF.literal('Alice', 'en') ],
+            [ DF.variable('m'), DF.namedNode('http://ex.org/m1') ],
+            [ DF.variable('x'), DF.literal('Alice') ],
+          ]),
+        ]);
+      });
+
+      it('should join on a sameTerm call', async() => {
+        const result = <QueryBindings> await engine.query(`
+          PREFIX ex: <http://ex.org/>
+          SELECT * WHERE {
+            ?a ex:knows ?x .
+            ?b ex:likes ?y .
+            FILTER(sameTerm(?x, ?y))
+          }`, { sources: [ store ]});
+
+        await expect(result.execute()).resolves.toEqualBindingsStream([
+          BF.bindings([
+            [ DF.variable('a'), DF.namedNode('http://ex.org/a1') ],
+            [ DF.variable('x'), DF.namedNode('http://ex.org/m2') ],
+            [ DF.variable('b'), DF.namedNode('http://ex.org/m1') ],
+            [ DF.variable('y'), DF.namedNode('http://ex.org/m2') ],
           ]),
         ]);
       });
@@ -1605,6 +1926,50 @@ SELECT ?person ?name ?book ?title {
         await expect(bindingsStream.toArray()).resolves.toHaveLength(10);
       });
 
+      it('should not prune a SPARQL endpoint for a class of which its VoID description has no count', async() => {
+        const endpoint1 = 'http://example.org/void-class1/sparql';
+        const endpoint2 = 'http://example.org/void-class2/sparql';
+        const store1 = RdfStore.createDefault();
+        store1.addQuad(DF.quad(
+          DF.namedNode('ex:s'),
+          DF.namedNode('http://www.w3.org/1999/02/22-rdf-syntax-ns#type'),
+          DF.namedNode('ex:C'),
+        ));
+        const endpointsFetch = createSparqlEndpointsFetch({
+          [endpoint1]: store1,
+          [endpoint2]: RdfStore.createDefault(),
+        });
+        // The class partition lists the class, but not its number of entities
+        const serviceDescription = `
+@prefix sd: <http://www.w3.org/ns/sparql-service-description#> .
+@prefix void: <http://rdfs.org/ns/void#> .
+<${endpoint1}> a sd:Service ;
+  sd:endpoint <${endpoint1}> ;
+  sd:feature sd:UnionDefaultGraph ;
+  sd:defaultDataset <${endpoint1}#dataset> .
+<${endpoint1}#dataset> a sd:Dataset ;
+  sd:defaultGraph <${endpoint1}#default-graph> ;
+  sd:namedGraph <ex:graph> .
+<${endpoint1}#default-graph> a sd:Graph ;
+  void:triples 1 .
+<ex:graph> a sd:NamedGraph ;
+  sd:name <ex:graph> ;
+  sd:graph <${endpoint1}#graph> .
+<${endpoint1}#graph> a sd:Graph ;
+  void:triples 1 ;
+  void:classPartition [ void:class <ex:C> ] .`;
+        const bindingsStream = await engine.queryBindings(`SELECT * { ?s a <ex:C> }`, {
+          sources: [{ type: 'sparql', value: endpoint1 }, { type: 'sparql', value: endpoint2 }],
+          fetch: async(input: RequestInfo | URL, init?: RequestInit) =>
+            String(input) === endpoint1 && !init?.body ?
+              new Response(serviceDescription, { status: 200, headers: { 'content-type': 'text/turtle' }}) :
+              endpointsFetch(input, init),
+        });
+        await expect(bindingsStream).toEqualBindingsStream([
+          BF.bindings([[ DF.variable('s'), DF.namedNode('ex:s') ]]),
+        ]);
+      });
+
       describe('with a FILTER (NOT) EXISTS next to a SERVICE clause', () => {
         const endpoint = 'http://example.org/service-exists/sparql';
         let context: QueryStringContext;
@@ -1675,6 +2040,40 @@ SELECT ?person ?name ?book ?title {
           ]);
         });
       });
+
+      describe('with a failing SPARQL endpoint', () => {
+        const endpoint1 = 'http://example.org/failing1/sparql';
+        const endpoint2 = 'http://example.org/failing2/sparql';
+        let context: QueryStringContext;
+        beforeEach(() => {
+          const store1 = RdfStore.createDefault();
+          store1.addQuad(DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o')));
+          const endpointsFetch = createSparqlEndpointsFetch({ [endpoint1]: store1 });
+          context = {
+            sources: [{ type: 'sparql', value: endpoint1 }, { type: 'sparql', value: endpoint2 }],
+            fetch: async(input: RequestInfo | URL, init?: RequestInit) =>
+              String(input instanceof Request ? input.url : input).startsWith(endpoint2) ?
+                new Response('Internal error', { status: 500 }) :
+                endpointsFetch(input, init),
+          };
+        });
+
+        it('should fail outside of lenient mode', async() => {
+          const bindingsStream = await engine.queryBindings(`SELECT * { ?s <ex:p> ?o }`, context);
+          await expect(bindingsStream.toArray()).rejects
+            .toThrow(`Invalid SPARQL endpoint response from ${endpoint2} (HTTP status 500)`);
+        });
+
+        it('should produce the results of the other endpoints in lenient mode', async() => {
+          const bindingsStream = await engine.queryBindings(`SELECT * { ?s <ex:p> ?o }`, { ...context, lenient: true });
+          await expect(bindingsStream).toEqualBindingsStream([
+            BF.bindings([
+              [ DF.variable('s'), DF.namedNode('ex:s') ],
+              [ DF.variable('o'), DF.namedNode('ex:o') ],
+            ]),
+          ]);
+        });
+      });
     });
 
     describe('compositefile source', () => {
@@ -1739,6 +2138,37 @@ SELECT ?person ?name ?book ?title {
     });
 
     describe('property paths', () => {
+      it('should join a negated property set with a variable named like an internal one', async() => {
+        const store = new Store([
+          DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o')),
+          DF.quad(DF.namedNode('ex:o'), DF.namedNode('ex:q'), DF.namedNode('ex:z')),
+        ]);
+        await expect(engine.queryBindings(`SELECT ?b { ?x !<ex:q> ?y . ?y <ex:q>* ?b }`, {
+          sources: [ store ],
+        })).resolves.toEqualBindingsStream([
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:o') ]]),
+          BF.bindings([[ DF.variable('b'), DF.namedNode('ex:z') ]]),
+        ]);
+      });
+
+      it.each([
+        [ '?x ex:a? ?y . ?x ex:b ?z', 12 ],
+        [ '?x (^ex:a)+ ?y . ?y ex:b ?z', 12 ],
+        [ '?x ex:a+ ?y . ?x ex:b ?z', 12 ],
+        [ 'ex:n2 ex:a* ?b . ?b ex:b ?z', 2 ],
+      ])('should find all solutions of joins over an ordered store for %s', async(pattern, expected) => {
+        // Nodes are linked in pairs, so every path from a node reaches both that node and its partner
+        const pairs = [[ 'n1', 'n2' ], [ 'n2', 'n1' ], [ 'n3', 'n4' ], [ 'n4', 'n3' ], [ 'n5', 'n6' ], [ 'n6', 'n5' ]];
+        const store = RdfStore.createOrdered({});
+        for (const [ node, partner ] of pairs) {
+          store.addQuad(DF.quad(DF.namedNode(`ex:${node}`), DF.namedNode('ex:a'), DF.namedNode(`ex:${partner}`)));
+          store.addQuad(DF.quad(DF.namedNode(`ex:${node}`), DF.namedNode('ex:b'), DF.namedNode('ex:z')));
+        }
+        const bindingsStream = await engine
+          .queryBindings(`PREFIX ex: <ex:> SELECT * WHERE { ${pattern} }`, { sources: [ store ]});
+        await expect(bindingsStream.toArray()).resolves.toHaveLength(expected);
+      });
+
       it('should handle zero-or-more paths with lists', async() => {
         const context: QueryStringContext = {
           sources: [
@@ -2179,14 +2609,14 @@ SELECT ?option WHERE {
 
         it('for an n3.js store', async() => {
           const store = new Store();
-          await new Promise(resolve => store.import(stringToStream(`@prefix sh: <http://www.w3.org/ns/shacl#> .
+          await once(store.import(stringToStream(`@prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix ex: <https://example.org/> .
 ex:devShape a sh:NodeShape ;
     sh:targetClass ex:Main ;
     sh:property [
         sh:path ex:foo ;
         sh:in ( ex:bar1 ex:bar2 ex:bar3 ex:bar4 ex:bar5 ex:bar6 ex:bar7 ex:bar8 ex:bar9 ex:bar10 ) ;
-    ] .`).pipe(new StreamParser())).on('end', resolve));
+    ] .`).pipe(new StreamParser())), 'end');
 
           await expect((arrayifyStream(await engine.queryBindings(`
 PREFIX sh: <http://www.w3.org/ns/shacl#>
@@ -2560,6 +2990,54 @@ WHERE { }
       });
     });
 
+    it.each([
+      [ 'EXISTS', [ 'ex:s0', 'ex:s150' ]],
+      [ 'NOT EXISTS', [ 'ex:s1', 'ex:s2', 'ex:s299' ]],
+    ])('should evaluate %s over many bindings', async(operator, expected) => {
+      const store = RdfStore.createDefault();
+      for (let i = 0; i < 300; i++) {
+        store.addQuad(DF.quad(DF.namedNode(`ex:s${i}`), DF.namedNode('ex:p'), DF.literal(`${i}`)));
+        if (i % 150 === 0) {
+          store.addQuad(DF.quad(DF.namedNode(`ex:s${i}`), DF.namedNode('ex:q'), DF.namedNode('ex:o')));
+          store.addQuad(DF.quad(DF.namedNode('ex:o'), DF.namedNode('ex:r'), DF.literal(`${i}`)));
+        }
+      }
+      const bindings = await (await engine.queryBindings(`SELECT ?s {
+        ?s <ex:p> ?o FILTER ${operator} { ?s <ex:q> ?x . ?x <ex:r> ?y }
+      }`, { sources: [ store ]})).toArray();
+      const subjects = bindings.map(entry => entry.get('s')!.value);
+      expect(subjects).toHaveLength(operator === 'EXISTS' ? 2 : 298);
+      expect(subjects).toEqual(expect.arrayContaining(expected));
+    });
+
+    it.each([
+      [ 'EXISTS', '<ex:q>', 2 ],
+      [ 'EXISTS', '<ex:r>', 0 ],
+      [ 'NOT EXISTS', '<ex:q>', 0 ],
+      [ 'NOT EXISTS', '<ex:r>', 2 ],
+    ])('should evaluate %s without correlated variables over %s', async(operator, predicate, count) => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:s1'), DF.namedNode('ex:p'), DF.namedNode('ex:o')));
+      store.addQuad(DF.quad(DF.namedNode('ex:s2'), DF.namedNode('ex:p'), DF.namedNode('ex:o')));
+      store.addQuad(DF.quad(DF.namedNode('ex:s3'), DF.namedNode('ex:q'), DF.namedNode('ex:o')));
+      await expect((await engine.queryBindings(
+        `SELECT ?s { ?s <ex:p> ?o FILTER ${operator} { ?x ${predicate} ?y } }`,
+        { sources: [ store ]},
+      )).toArray()).resolves.toHaveLength(count);
+    });
+
+    it('should end a UNION over a hash join without results', async() => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:n3'), DF.namedNode('ex:q'), DF.namedNode('ex:n0')));
+      store.addQuad(DF.quad(DF.namedNode('ex:n1'), DF.namedNode('ex:p'), DF.namedNode('ex:n0')));
+      store.addQuad(DF.quad(DF.namedNode('ex:n2'), DF.namedNode('ex:p'), DF.namedNode('ex:n0')));
+
+      const bindingsStream = await engine.queryBindings(`SELECT * {
+        { ?d <ex:q> ?b } UNION { ?c <ex:p> ?c . ?d <ex:p> ?c }
+      }`, { sources: [ store ]});
+      await expect(bindingsStream.toArray()).resolves.toHaveLength(1);
+    });
+
     describe('count distinct with UNION and partially unbound variables', () => {
       it('should correctly count distinct values when a variable is only bound in one UNION branch', async() => {
         // Regression test: COUNT(DISTINCT ?x) should ignore bindings where ?x is unbound
@@ -2627,6 +3105,46 @@ WHERE { }
         expect(result.get(DF.variable('m'))).toEqual(
           DF.literal('3', DF.namedNode('http://www.w3.org/2001/XMLSchema#integer')),
         );
+      });
+    });
+
+    describe('count over an erroring expression', () => {
+      it.each([
+        [ '?x / 0', '0' ],
+        [ 'STRLEN(<ex:a>)', '0' ],
+        [ '?x / ?y', '1' ],
+      ])('ignores the solutions where COUNT(%s) errors', async(expression, expected) => {
+        const bindings = await (await engine.queryBindings(
+          `SELECT (COUNT(${expression}) AS ?c) WHERE { VALUES (?x ?y) { (1 0) (1 1) } }`,
+          { sources: [ new Store() ]},
+        )).toArray();
+        expect(bindings.map(binding => binding.get('c')!.value)).toEqual([ expected ]);
+      });
+    });
+
+    describe('blank nodes created per solution', () => {
+      it('should not merge CONSTRUCT template blank nodes whose labels end in digits', async() => {
+        const quads = await arrayifyStream(await engine.queryQuads(`
+          PREFIX : <http://example.org/>
+          CONSTRUCT { _:a :p ?o . _:a1 :q ?o }
+          WHERE { VALUES ?o { 0 1 2 3 4 5 6 7 8 9 10 11 } }
+        `, { sources: [ new Store() ]}));
+
+        expect(quads).toHaveLength(24);
+        expect(new Set(quads.map(quad => quad.subject.value)).size).toBe(24);
+      });
+
+      it('should not merge BNODE() results of different subqueries', async() => {
+        const bindings = await arrayifyStream(await engine.queryBindings(`
+          SELECT ?b WHERE {
+            { SELECT (BNODE("a") AS ?b) {} }
+            UNION
+            { SELECT (BNODE("a") AS ?b) {} }
+          }
+        `, { sources: [ new Store() ]}));
+
+        expect(bindings).toHaveLength(2);
+        expect(bindings[0].get(DF.variable('b'))).not.toEqual(bindings[1].get(DF.variable('b')));
       });
     });
 
@@ -3707,6 +4225,23 @@ CONSTRUCT {
           .toBe(1);
       });
 
+      it('with insert where that matches the triples it inserts on a single source', async() => {
+        // A store with live indexes, of which a lookup sees triples that are inserted while it runs
+        const store = RdfStore.createDefault();
+        for (let i = 0; i < 200; i++) {
+          store.addQuad(DF.quad(DF.namedNode(`ex:s${i}`), DF.namedNode('ex:p'), DF.namedNode(`ex:o${i}`)));
+        }
+
+        // The WHERE clause is evaluated before the insertion, so it does not match the inserted triples again
+        const result = <RDF.QueryVoid> await engine.query(`INSERT { ?o <ex:p> ?next }
+          WHERE { ?s <ex:p> ?o BIND(IRI(CONCAT(STR(?o), "x")) AS ?next) }`, {
+          sources: [ store ],
+        });
+        await result.execute();
+
+        expect(store.size).toBe(400);
+      });
+
       it('with insert where on two sources', async() => {
         // Prepare store
         const store = new Store([
@@ -4421,6 +4956,55 @@ CONSTRUCT {
       expect(matchDistinctTermsSpy).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+      [ 'a repeated variable', '?s ?p ?s', [ 'ex:a' ]],
+      [ 'a graph variable', 'GRAPH ?g { ?s ?p ?o }', [ 'ex:c' ]],
+      [ 'a triple term with variables', '?s ?p <<( ?a ?b ?c )>>', [ 'ex:b' ]],
+    ])('should not ignore %s in SELECT DISTINCT over a single triple pattern', async(_, pattern, expected) => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:a')));
+      store.addQuad(DF.quad(
+        DF.namedNode('ex:b'),
+        DF.namedNode('ex:p'),
+        DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:b')),
+      ));
+      store.addQuad(DF.quad(
+        DF.namedNode('ex:c'),
+        DF.namedNode('ex:p'),
+        DF.namedNode('ex:a'),
+        DF.namedNode('ex:g'),
+      ));
+      const bindings = await (await engine
+        .queryBindings(`SELECT DISTINCT ?s { ${pattern} }`, { sources: [ store ]})).toArray();
+      expect(bindings.map(entry => entry.get('s')!.value)).toEqual(expected);
+    });
+
+    it.each([
+      [ 'COUNT(?s)', '?s ?p ?o', '4' ],
+      [ 'COUNT(?o2)', '?s ?p ?o OPTIONAL { ?o <ex:p> ?o2 }', '1' ],
+      [ 'COUNT(DISTINCT ?s)', '?s ?p ?o', '3' ],
+      [ 'COUNT(DISTINCT ?s)', '?s <ex:p> ?o', '2' ],
+      [ 'COUNT(DISTINCT ?s)', '?s ?p ?s', '1' ],
+      [ 'COUNT(DISTINCT ?s)', 'GRAPH ?g { ?s ?p ?o }', '1' ],
+      [ 'COUNT(DISTINCT ?g)', 'GRAPH ?g { ?s ?p ?o }', '1' ],
+      [ 'COUNT(DISTINCT ?x)', '?s ?p ?o', '0' ],
+    ])('should evaluate %s over { %s }', async(count, pattern, expected) => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:b')));
+      store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:c')));
+      store.addQuad(DF.quad(DF.namedNode('ex:b'), DF.namedNode('ex:p'), DF.namedNode('ex:c')));
+      store.addQuad(DF.quad(DF.namedNode('ex:d'), DF.namedNode('ex:q'), DF.namedNode('ex:d')));
+      store.addQuad(DF.quad(
+        DF.namedNode('ex:e'),
+        DF.namedNode('ex:p'),
+        DF.namedNode('ex:c'),
+        DF.namedNode('ex:g'),
+      ));
+      const bindings = await (await engine
+        .queryBindings(`SELECT (${count} AS ?count) { ${pattern} }`, { sources: [ store ]})).toArray();
+      expect(bindings.map(entry => entry.get('count')!.value)).toEqual([ expected ]);
+    });
+
     it('should not optimize SELECT DISTINCT with multiple sources', async() => {
       const store1 = RdfStore.createDefault();
       store1.addQuad(DF.quad(DF.namedNode('ex:s1'), DF.namedNode('ex:p1'), DF.namedNode('ex:o1')));
@@ -4544,6 +5128,37 @@ CONSTRUCT {
           [ DF.variable('s'), DF.namedNode('ex:s2') ],
         ]),
       ], true);
+    });
+  });
+
+  describe('Nodes operation', () => {
+    /**
+     * Query the nodes of a store where ex:a is the subject of two triples.
+     * N3 stores do not index nodes, so the nodes actor evaluates the operation.
+     * @return The result binding the nodes to ?n.
+     */
+    async function queryNodes(): Promise<QueryBindings> {
+      const store = new Store([
+        DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:b')),
+        DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:q'), DF.namedNode('ex:c')),
+      ]);
+      const nodes = assignOperationSource(
+        factory.createNodes(DF.defaultGraph(), DF.variable('n')),
+        { source: new QuerySourceRdfJs(store, DF, BF) },
+      );
+      return <QueryBindings> await engine.query(nodes, { sources: [ store ]});
+    }
+
+    it('should return each node once', async() => {
+      await expect((await queryNodes()).execute()).resolves.toEqualBindingsStream([
+        BF.fromRecord({ n: DF.namedNode('ex:a') }),
+        BF.fromRecord({ n: DF.namedNode('ex:b') }),
+        BF.fromRecord({ n: DF.namedNode('ex:c') }),
+      ], true);
+    });
+
+    it('should only have the node variable in its metadata', async() => {
+      expect((await (await queryNodes()).metadata()).variables).toEqualRdfTermArray([ DF.variable('n') ]);
     });
   });
 

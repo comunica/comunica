@@ -1,4 +1,4 @@
-import { BindingsToQuadsIterator } from '@comunica/actor-query-operation-construct';
+import { QuadTemplateInstantiator } from '@comunica/actor-query-operation-construct';
 import type { MediatorMergeBindingsContext } from '@comunica/bus-merge-bindings-context';
 import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-operation';
 import {
@@ -10,6 +10,7 @@ import type { IActorTest, TestResult } from '@comunica/core';
 import type { IQueryOperationResult, BindingsStream, IActionContext, ComunicaDataFactory } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { bufferAll } from '@comunica/utils-iterator';
 import { getSafeBindings, testReadOnly } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
@@ -22,6 +23,10 @@ export class ActorQueryOperationUpdateDeleteInsert extends ActorQueryOperationTy
   public readonly mediatorUpdateQuads: MediatorRdfUpdateQuads;
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
 
+  /**
+   * @deprecated Blank nodes are localized with fresh blank nodes by {@link QuadTemplateInstantiator}.
+   * TODO(next major): remove.
+   */
   protected blankNodeCounter = 0;
 
   public constructor(args: IActorQueryOperationUpdateDeleteInsertArgs) {
@@ -41,32 +46,22 @@ export class ActorQueryOperationUpdateDeleteInsert extends ActorQueryOperationTy
   Promise<IQueryOperationResult> {
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
     const bindingsFactory = await BindingsFactory.create(this.mediatorMergeBindingsContext, context, dataFactory);
-    // Evaluate the where clause
+    // Evaluate the WHERE clause before the destination changes, as SPARQL 1.1 Update prescribes
     const whereBindings: BindingsStream = operation.where ?
-      getSafeBindings(await this.mediatorQueryOperation
-        .mediate({ operation: operation.where, context })).bindingsStream :
+      bufferAll(getSafeBindings(await this.mediatorQueryOperation
+        .mediate({ operation: operation.where, context })).bindingsStream) :
       new ArrayIterator<RDF.Bindings>([ bindingsFactory.bindings() ], { autoStart: false });
 
     // Construct triples using the result based on the pattern.
     let quadStreamInsert: AsyncIterator<RDF.Quad> | undefined;
     let quadStreamDelete: AsyncIterator<RDF.Quad> | undefined;
     if (operation.insert) {
-      // Localize blank nodes in pattern, to avoid clashes across different INSERT/DELETE calls
-      quadStreamInsert = new BindingsToQuadsIterator(
-        dataFactory,
-        operation.insert.map(BindingsToQuadsIterator.localizeQuad.bind(null, dataFactory, this.blankNodeCounter)),
-        whereBindings.clone(),
-      );
-      this.blankNodeCounter++;
+      quadStreamInsert = new QuadTemplateInstantiator(dataFactory, operation.insert)
+        .instantiateStream(whereBindings.clone());
     }
     if (operation.delete) {
-      // Localize blank nodes in pattern, to avoid clashes across different INSERT/DELETE calls
-      quadStreamDelete = new BindingsToQuadsIterator(
-        dataFactory,
-        operation.delete.map(BindingsToQuadsIterator.localizeQuad.bind(null, dataFactory, this.blankNodeCounter)),
-        whereBindings.clone(),
-      );
-      this.blankNodeCounter++;
+      quadStreamDelete = new QuadTemplateInstantiator(dataFactory, operation.delete)
+        .instantiateStream(whereBindings.clone());
     }
 
     // Evaluate the required modifications

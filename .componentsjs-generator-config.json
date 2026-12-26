@@ -73,6 +73,7 @@
     "FragmentSelectorShape",
     "ChunkedIterator",
     "IndexNestedLoopIterator",
+    "MergeJoinIterator",
     "IQuerySource",
     "LogicalJoinType",
     "ICachePolicy",

@@ -48,6 +48,23 @@ describe('ActorOptimizeQueryOperationGroupSources', () => {
     },
   };
 
+  const sourceSlice: IQuerySourceWrapper = <any> {
+    source: {
+      referenceValue: 'sourceSlice',
+      getSelectorShape: () => ({
+        type: 'disjunction',
+        children: [
+          { type: 'operation', operation: { operationType: 'type', type: Algebra.Types.PATTERN }},
+          {
+            type: 'operation',
+            operation: { operationType: 'type', type: Algebra.Types.SLICE },
+            children: [{ type: 'operation', operation: { operationType: 'type', type: Algebra.Types.PATTERN }}],
+          },
+        ],
+      }),
+    },
+  };
+
   const ctx = new ActionContext({ [KeysInitQuery.dataFactory.name]: DF });
 
   beforeEach(() => {
@@ -242,6 +259,68 @@ describe('ActorOptimizeQueryOperationGroupSources', () => {
         });
       });
 
+      describe('for a slice of a projection', () => {
+        const pattern = (): Algebra.Pattern =>
+          AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'));
+
+        it('should move the slice below the projection if the source accepts the slice', async() => {
+          const opIn = AF.createSlice(
+            AF.createProject(assignOperationSource(pattern(), sourceSlice), [ DF.variable('s') ]),
+            10,
+            5,
+          );
+          const opOut = await actor.groupOperation(opIn, ctx);
+          expect(opOut).toEqual(AF.createProject(
+            assignOperationSource(AF.createSlice(pattern(), 10, 5), sourceSlice),
+            [ DF.variable('s') ],
+          ));
+        });
+
+        it('should not move the slice if the source does not accept it', async() => {
+          const opIn = AF.createSlice(
+            AF.createProject(assignOperationSource(pattern(), sourcePattern), [ DF.variable('s') ]),
+            10,
+            5,
+          );
+          const opOut = await actor.groupOperation(opIn, ctx);
+          expect(opOut).toEqual(AF.createSlice(
+            AF.createProject(assignOperationSource(pattern(), sourcePattern), [ DF.variable('s') ]),
+            10,
+            5,
+          ));
+        });
+
+        it('should not move the slice if the source accepts the projection', async() => {
+          const opIn = AF.createSlice(
+            AF.createProject(assignOperationSource(pattern(), source1), [ DF.variable('s') ]),
+            10,
+          );
+          const opOut = await actor.groupOperation(opIn, ctx);
+          expect(opOut).toEqual(assignOperationSource(
+            AF.createSlice(AF.createProject(pattern(), [ DF.variable('s') ]), 10),
+            source1,
+          ));
+        });
+
+        it('should not move the slice if the input of the projection has no source', async() => {
+          const join = (): Algebra.Join => AF.createJoin([
+            assignOperationSource(pattern(), sourceSlice),
+            assignOperationSource(AF.createPattern(DF.variable('o'), DF.namedNode('q'), DF.variable('x')), source2),
+          ]);
+          const opIn = AF.createSlice(AF.createProject(join(), [ DF.variable('s') ]), 10, 5);
+          const opOut = await actor.groupOperation(opIn, ctx);
+          expect(opOut).toEqual(AF.createSlice(AF.createProject(join(), [ DF.variable('s') ]), 10, 5));
+        });
+
+        it('should not move the slice of another operation', async() => {
+          const opIn = AF.createSlice(AF.createOrderBy(assignOperationSource(pattern(), sourceSlice), []), 10, 5);
+          const opOut = await actor.groupOperation(opIn, ctx);
+          expect(opOut).toEqual(
+            AF.createSlice(AF.createOrderBy(assignOperationSource(pattern(), sourceSlice), []), 10, 5),
+          );
+        });
+      });
+
       describe('for a left join operation', () => {
         it('should not group patterns with equal sources if its NOT EXISTS input has another source', async() => {
           const opIn = AF.createLeftJoin(
@@ -377,6 +456,115 @@ describe('ActorOptimizeQueryOperationGroupSources', () => {
               source2,
             ),
           ], false));
+        });
+      });
+
+      describe('for a join operation with inputs without source', () => {
+        it('should cluster patterns with equal sources without nesting inputs without source', async() => {
+          const opIn = AF.createJoin([
+            assignOperationSource(
+              AF.createPattern(DF.namedNode('s1'), DF.namedNode('s'), DF.namedNode('s')),
+              source1,
+            ),
+            AF.createUnion([
+              assignOperationSource(
+                AF.createPattern(DF.namedNode('u1'), DF.namedNode('s'), DF.namedNode('s')),
+                source1,
+              ),
+              assignOperationSource(
+                AF.createPattern(DF.namedNode('u2'), DF.namedNode('s'), DF.namedNode('s')),
+                source2,
+              ),
+            ]),
+            assignOperationSource(
+              AF.createPattern(DF.namedNode('s2'), DF.namedNode('s'), DF.namedNode('s')),
+              source1,
+            ),
+            AF.createUnion([
+              assignOperationSource(
+                AF.createPattern(DF.namedNode('u3'), DF.namedNode('s'), DF.namedNode('s')),
+                source1,
+              ),
+              assignOperationSource(
+                AF.createPattern(DF.namedNode('u4'), DF.namedNode('s'), DF.namedNode('s')),
+                source2,
+              ),
+            ]),
+          ]);
+          const opOut = await actor.groupOperation(opIn, ctx);
+          expect(opOut).toEqual(AF.createJoin([
+            AF.createUnion([
+              assignOperationSource(
+                AF.createPattern(DF.namedNode('u1'), DF.namedNode('s'), DF.namedNode('s')),
+                source1,
+              ),
+              assignOperationSource(
+                AF.createPattern(DF.namedNode('u2'), DF.namedNode('s'), DF.namedNode('s')),
+                source2,
+              ),
+            ]),
+            AF.createUnion([
+              assignOperationSource(
+                AF.createPattern(DF.namedNode('u3'), DF.namedNode('s'), DF.namedNode('s')),
+                source1,
+              ),
+              assignOperationSource(
+                AF.createPattern(DF.namedNode('u4'), DF.namedNode('s'), DF.namedNode('s')),
+                source2,
+              ),
+            ]),
+            assignOperationSource(
+              AF.createJoin([
+                AF.createPattern(DF.namedNode('s1'), DF.namedNode('s'), DF.namedNode('s')),
+                AF.createPattern(DF.namedNode('s2'), DF.namedNode('s'), DF.namedNode('s')),
+              ]),
+              source1,
+            ),
+          ], false));
+        });
+
+        it('should flatten inputs without source if no cluster could be grouped', async() => {
+          const opIn = AF.createJoin([
+            assignOperationSource(
+              AF.createPattern(DF.namedNode('s1'), DF.namedNode('s'), DF.namedNode('s')),
+              sourcePattern,
+            ),
+            AF.createUnion([
+              assignOperationSource(
+                AF.createPattern(DF.namedNode('u1'), DF.namedNode('s'), DF.namedNode('s')),
+                source1,
+              ),
+              assignOperationSource(
+                AF.createPattern(DF.namedNode('u2'), DF.namedNode('s'), DF.namedNode('s')),
+                source2,
+              ),
+            ]),
+            assignOperationSource(
+              AF.createPattern(DF.namedNode('s2'), DF.namedNode('s'), DF.namedNode('s')),
+              sourcePattern,
+            ),
+          ]);
+          const opOut = await actor.groupOperation(opIn, ctx);
+          expect(opOut).toEqual(AF.createJoin([
+            AF.createUnion([
+              assignOperationSource(
+                AF.createPattern(DF.namedNode('u1'), DF.namedNode('s'), DF.namedNode('s')),
+                source1,
+              ),
+              assignOperationSource(
+                AF.createPattern(DF.namedNode('u2'), DF.namedNode('s'), DF.namedNode('s')),
+                source2,
+              ),
+            ]),
+            assignOperationSource(
+              AF.createPattern(DF.namedNode('s1'), DF.namedNode('s'), DF.namedNode('s')),
+              sourcePattern,
+            ),
+            assignOperationSource(
+              AF.createPattern(DF.namedNode('s2'), DF.namedNode('s'), DF.namedNode('s')),
+              sourcePattern,
+            ),
+          ]));
         });
       });
 

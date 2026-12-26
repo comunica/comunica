@@ -22,6 +22,17 @@ function createStore(): any {
 }
 
 /**
+ * Add enough foaf:knows triples for a bind join over them to be cheaper than a hash join.
+ */
+function createStoreForBindJoin(): any {
+  const store = createStore();
+  for (let i = 0; i < 200; i++) {
+    store.addQuads(new Parser().parse(`<ex:s${i}> <http://xmlns.com/foaf/0.1/knows> <ex:o> .`));
+  }
+  return store;
+}
+
+/**
  * Replace measured durations, so that plans of separate runs can be compared.
  */
 function normalize(plan: string): string {
@@ -99,8 +110,8 @@ sources:
 
     it('explains a filter', async() => {
       await expect(explainPhysical(`${PREFIXES}SELECT * WHERE { ?s foaf:age ?a FILTER(?a > 25) }`)).resolves
-        .toBe(`project (a,s) cardEst:5 cardReal:3 timeSelf:Xms timeLife:Xms
-  filter cardEst:5 cardReal:3 timeSelf:Xms timeLife:Xms
+        .toBe(`project (a,s) cardEst:~5 cardReal:3 timeSelf:Xms timeLife:Xms
+  filter cardEst:~5 cardReal:3 timeSelf:Xms timeLife:Xms
     pattern (?s http://xmlns.com/foaf/0.1/age ?a) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
 
 sources:
@@ -113,11 +124,9 @@ sources:
       await expect(explainPhysical(`${PREFIXES}SELECT * WHERE { ?s foaf:name ?n OPTIONAL { ?s foaf:knows ?f } }`)).resolves
         .toBe(`project (f,n,s) cardEst:~5 cardReal:6 timeSelf:Xms timeLife:Xms
   leftjoin cardEst:~5 cardReal:6 timeSelf:Xms timeLife:Xms
-    join-optional(bind) cardEst:~5 cardReal:6 timeSelf:Xms timeLife:Xms
+    join-optional(hash-def-blocking) cardEst:~5 cardReal:6 timeSelf:Xms timeLife:Xms
       pattern (?s http://xmlns.com/foaf/0.1/name ?n) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
-      pattern (?s http://xmlns.com/foaf/0.1/knows ?f) src:0 cardEst:5 cardReal:0 timeSelf:Xms timeLife:Xms
-      bindings
-        pattern (http://example.org/alice http://xmlns.com/foaf/0.1/knows ?f) src:0 cardEst:2 cardReal:2 timeSelf:Xms timeLife:Xms compacted-occurrences:5 cardRealSum:5 timeSelfSum:Xms timeLifeSum:Xms
+      pattern (?s http://xmlns.com/foaf/0.1/knows ?f) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
 
 sources:
   0: QuerySourceRdfJs(N3Store)(SkolemID:0)`);
@@ -136,8 +145,8 @@ sources:
 
     it('explains a distinct with order and limit', async() => {
       await expect(explainPhysical(`${PREFIXES}SELECT DISTINCT ?n WHERE { ?s foaf:name ?n } ORDER BY ?n LIMIT 3`)).resolves
-        .toBe(`slice cardEst:3 cardReal:3 timeSelf:Xms timeLife:Xms
-  distinct cardEst:5 cardReal:3 timeSelf:Xms timeLife:Xms destroyed
+        .toBe(`slice cardEst:~3 cardReal:3 timeSelf:Xms timeLife:Xms
+  distinct cardEst:~5 cardReal:3 timeSelf:Xms timeLife:Xms destroyed
     project (n) cardEst:5 cardReal:3 timeSelf:Xms timeLife:Xms destroyed
       orderby cardEst:5 cardReal:3 timeSelf:Xms timeLife:Xms destroyed
         pattern (?s http://xmlns.com/foaf/0.1/name ?n) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
@@ -158,11 +167,11 @@ sources:
     });
 
     it('explains a property path', async() => {
-      await expect(explainPhysical(`${PREFIXES}SELECT * WHERE { ?s foaf:knows+ ?o }`)).resolves.toBe(`project (o,s) cardEst:5 cardReal:10 timeSelf:Xms timeLife:Xms
-  path cardEst:5 cardReal:10 timeSelf:Xms timeLife:Xms
-    distinct cardEst:5 cardReal:10 timeSelf:Xms timeLife:Xms
-      path cardEst:5 cardReal:13 timeSelf:Xms timeLife:Xms
-        distinct cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
+      await expect(explainPhysical(`${PREFIXES}SELECT * WHERE { ?s foaf:knows+ ?o }`)).resolves.toBe(`project (o,s) cardEst:~5 cardReal:10 timeSelf:Xms timeLife:Xms
+  path cardEst:~5 cardReal:10 timeSelf:Xms timeLife:Xms
+    distinct cardEst:~5 cardReal:10 timeSelf:Xms timeLife:Xms
+      path cardEst:~5 cardReal:13 timeSelf:Xms timeLife:Xms
+        distinct cardEst:~5 cardReal:5 timeSelf:Xms timeLife:Xms
           path cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
             pattern (?s http://xmlns.com/foaf/0.1/knows ?o) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
         alp
@@ -175,9 +184,9 @@ sources:
 
     it('explains a minus', async() => {
       await expect(explainPhysical(`${PREFIXES}SELECT * WHERE { ?s foaf:name ?n MINUS { ?s foaf:knows ?f } }`)).resolves
-        .toBe(`project (n,s) cardEst:5 cardReal:1 timeSelf:Xms timeLife:Xms
-  minus cardEst:5 cardReal:1 timeSelf:Xms timeLife:Xms
-    join-minus(hash-def) cardEst:5 cardReal:1 timeSelf:Xms timeLife:Xms
+        .toBe(`project (n,s) cardEst:~5 cardReal:1 timeSelf:Xms timeLife:Xms
+  minus cardEst:~5 cardReal:1 timeSelf:Xms timeLife:Xms
+    join-minus(hash-def) cardEst:~5 cardReal:1 timeSelf:Xms timeLife:Xms
       pattern (?s http://xmlns.com/foaf/0.1/name ?n) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
       pattern (?s http://xmlns.com/foaf/0.1/knows ?f) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
 
@@ -241,11 +250,26 @@ sources:
     it('explains a filter with exists', async() => {
       await expect(explainPhysical(
         `${PREFIXES}SELECT * WHERE { ?s foaf:name ?n FILTER EXISTS { ?s foaf:knows ?f } }`,
-      )).resolves.toBe(`project (n,s) cardEst:5 cardReal:4 timeSelf:Xms timeLife:Xms
-  filter cardEst:5 cardReal:4 timeSelf:Xms timeLife:Xms
+      )).resolves.toBe(`project (n,s) cardEst:~5 cardReal:4 timeSelf:Xms timeLife:Xms
+  filter cardEst:~5 cardReal:4 timeSelf:Xms timeLife:Xms
+    join-inner(hash-def) cardEst:~5 cardReal:4 timeSelf:Xms timeLife:Xms
+      pattern (?s http://xmlns.com/foaf/0.1/name ?n) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
+      distinct cardEst:~5 cardReal:4 timeSelf:Xms timeLife:Xms
+        project (s) cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
+          pattern (?s http://xmlns.com/foaf/0.1/knows ?f) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
+
+sources:
+  0: QuerySourceRdfJs(N3Store)(SkolemID:0)`);
+    });
+
+    it('explains a filter with exists that is evaluated for each binding', async() => {
+      await expect(explainPhysical(
+        `${PREFIXES}SELECT * WHERE { ?s foaf:name ?n FILTER(EXISTS { ?s foaf:knows ?f } || false) }`,
+      )).resolves.toBe(`project (n,s) cardEst:~5 cardReal:4 timeSelf:Xms timeLife:Xms
+  filter cardEst:~5 cardReal:4 timeSelf:Xms timeLife:Xms
     pattern (?s http://xmlns.com/foaf/0.1/name ?n) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
     exists
-      pattern (http://example.org/alice http://xmlns.com/foaf/0.1/knows ?f) src:0 cardEst:2 cardReal:2 timeSelf:Xms timeLife:Xms compacted-occurrences:5 cardRealSum:5 timeSelfSum:Xms timeLifeSum:Xms
+      pattern (http://example.org/alice http://xmlns.com/foaf/0.1/knows ?f) src:0 cardEst:2 cardReal:1 timeSelf:Xms timeLife:Xms destroyed compacted-occurrences:5 cardRealSum:4 timeSelfSum:Xms timeLifeSum:Xms
 
 sources:
   0: QuerySourceRdfJs(N3Store)(SkolemID:0)`);
@@ -256,13 +280,13 @@ sources:
     it('explains a filter with two exists expressions', async() => {
       await expect(explainPhysical(
         `${PREFIXES}SELECT * WHERE { ?s foaf:name ?n FILTER(EXISTS { ?s foaf:knows ?f } && EXISTS { ?s foaf:age ?a }) }`,
-      )).resolves.toBe(`project (n,s) cardEst:5 cardReal:4 timeSelf:Xms timeLife:Xms
-  filter cardEst:5 cardReal:4 timeSelf:Xms timeLife:Xms
+      )).resolves.toBe(`project (n,s) cardEst:~5 cardReal:4 timeSelf:Xms timeLife:Xms
+  filter cardEst:~5 cardReal:4 timeSelf:Xms timeLife:Xms
     pattern (?s http://xmlns.com/foaf/0.1/name ?n) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
     exists
-      pattern (http://example.org/alice http://xmlns.com/foaf/0.1/age ?a) src:0 cardEst:1 cardReal:1 timeSelf:Xms timeLife:Xms compacted-occurrences:5 cardRealSum:5 timeSelfSum:Xms timeLifeSum:Xms
+      pattern (http://example.org/alice http://xmlns.com/foaf/0.1/age ?a) src:0 cardEst:1 cardReal:1 timeSelf:Xms timeLife:Xms destroyed compacted-occurrences:5 cardRealSum:5 timeSelfSum:Xms timeLifeSum:Xms
     exists
-      pattern (http://example.org/alice http://xmlns.com/foaf/0.1/knows ?f) src:0 cardEst:2 cardReal:2 timeSelf:Xms timeLife:Xms compacted-occurrences:5 cardRealSum:5 timeSelfSum:Xms timeLifeSum:Xms
+      pattern (http://example.org/alice http://xmlns.com/foaf/0.1/knows ?f) src:0 cardEst:2 cardReal:1 timeSelf:Xms timeLife:Xms destroyed compacted-occurrences:5 cardRealSum:4 timeSelfSum:Xms timeLifeSum:Xms
 
 sources:
   0: QuerySourceRdfJs(N3Store)(SkolemID:0)`);
@@ -333,8 +357,9 @@ sources:
     });
 
     it('summarizes repetition without the totals it stands for', async() => {
-      await expect(explainPhysicalPlain(`${PREFIXES}SELECT * WHERE { ?s foaf:name ?n OPTIONAL { ?s foaf:knows ?f } }`))
-        .resolves.toBe(`project (f,n,s)
+      const sources = [ createStoreForBindJoin() ];
+      const query = `${PREFIXES}SELECT * WHERE { ?s foaf:name ?n OPTIONAL { ?s foaf:knows ?f } }`;
+      await expect(explainPhysicalPlain(query, { sources })).resolves.toBe(`project (f,n,s)
   leftjoin
     join-optional(bind)
       pattern (?s http://xmlns.com/foaf/0.1/name ?n) src:0
@@ -465,16 +490,17 @@ sources:
       // tore them down is up to scheduling, and only shows in whether they report as destroyed, so
       // that is the one part of the plan that a limited query is allowed to differ in between runs.
       const query = `${PREFIXES}SELECT * WHERE { ?s foaf:name ?n OPTIONAL { ?s foaf:knows ?f } } LIMIT 2`;
+      const sources = [ createStoreForBindJoin() ];
       const plans = new Set<string>();
       for (let i = 0; i < 15; i++) {
-        plans.add((await explainPhysical(query)).replaceAll(' destroyed', ''));
+        plans.add((await explainPhysical(query, { sources })).replaceAll(' destroyed', ''));
       }
       expect([ ...plans ]).toEqual([ `slice cardEst:~2 cardReal:2 timeSelf:Xms timeLife:Xms
   project (f,n,s) cardEst:~5 cardReal:2 timeSelf:Xms timeLife:Xms
     leftjoin cardEst:~5 cardReal:2 timeSelf:Xms timeLife:Xms
       join-optional(bind) cardEst:~5 cardReal:2 timeSelf:Xms timeLife:Xms
         pattern (?s http://xmlns.com/foaf/0.1/name ?n) src:0 cardEst:5 cardReal:4 timeSelf:Xms timeLife:Xms
-        pattern (?s http://xmlns.com/foaf/0.1/knows ?f) src:0 cardEst:5 cardReal:0 timeSelf:Xms timeLife:Xms
+        pattern (?s http://xmlns.com/foaf/0.1/knows ?f) src:0 cardEst:205 cardReal:0 timeSelf:Xms timeLife:Xms
         bindings
           pattern (http://example.org/alice http://xmlns.com/foaf/0.1/knows ?f) src:0 cardEst:2 cardReal:2 timeSelf:Xms timeLife:Xms compacted-occurrences:4 cardRealSum:4 timeSelfSum:Xms timeLifeSum:Xms
 

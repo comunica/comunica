@@ -1,4 +1,4 @@
-import type { Algebra } from '@comunica/utils-algebra';
+import type * as Algebra from './Algebra';
 import type { IBindingsAggregator, IExpressionEvaluator, ITermComparator } from './ExpressionEvaluator';
 import type { IActionContext } from './IActionContext';
 
@@ -19,6 +19,7 @@ export interface IExpressionEngine {
    */
   createTermComparator: (context?: IActionContext) => Promise<ITermComparator>;
 
+  // TODO(next major): also accept Algebra.BoundNamedAggregate.
   /**
    * Create an aggregator for a SPARQL aggregate expression, such as `SUM(?x)`.
    * @param expression The algebra of the aggregate expression.

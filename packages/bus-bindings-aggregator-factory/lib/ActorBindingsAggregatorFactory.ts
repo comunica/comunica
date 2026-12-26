@@ -35,9 +35,22 @@ TS
     super(args);
     this.mediatorExpressionEvaluatorFactory = args.mediatorExpressionEvaluatorFactory;
   }
+
+  /**
+   * Create an output for an aggregate.
+   * @param createAggregator A function that creates a new aggregator for this aggregate.
+   */
+  protected createOutput(createAggregator: () => IBindingsAggregatorType): IActorBindingsAggregatorFactoryOutput {
+    return Object.assign(createAggregator(), { createAggregator });
+  }
 }
 
 export interface IActionBindingsAggregatorFactory extends IAction {
+  /**
+   * The aggregate to create an aggregator for.
+   * Can also be an extension aggregate ({@link Algebra.BoundNamedAggregate}).
+   * TODO(next major): include Algebra.BoundNamedAggregate in the type.
+   */
   expr: Algebra.AggregateExpression;
 }
 
@@ -49,7 +62,14 @@ export interface IActionBindingsAggregatorFactory extends IAction {
 // TODO (next major): remove
 export type IBindingsAggregator = IBindingsAggregatorType;
 
-export interface IActorBindingsAggregatorFactoryOutput extends IActorOutput, IBindingsAggregator {}
+export interface IActorBindingsAggregatorFactoryOutput extends IActorOutput, IBindingsAggregator {
+  // TODO: in next major, make mandatory, and no longer extend from IBindingsAggregator.
+  /**
+   * Create a new aggregator for the same aggregate.
+   * If this is not present, the bus must be called for each aggregator.
+   */
+  createAggregator?: () => IBindingsAggregator;
+}
 
 export interface IActorBindingsAggregatorFactoryArgs<TS = undefined> extends IActorArgs<
 IActionBindingsAggregatorFactory,

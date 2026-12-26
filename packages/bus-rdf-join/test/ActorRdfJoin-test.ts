@@ -8,7 +8,8 @@ import { AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import { assignOperationSource } from '@comunica/utils-query-operation';
-import { BufferedIterator, MultiTransformIterator, SingletonIterator } from 'asynciterator';
+import type * as RDF from '@rdfjs/types';
+import { ArrayIterator, BufferedIterator, MultiTransformIterator, SingletonIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import type { IActionRdfJoin, IActorRdfJoinTestSideData } from '../lib/ActorRdfJoin';
 import '@comunica/utils-jest';
@@ -136,6 +137,20 @@ IActorRdfJoinSelectivityOutput
       ],
       context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }),
     };
+  });
+
+  describe('hasSharedVariable', () => {
+    const metadata = (...names: string[]): any => ({
+      variables: names.map(name => ({ variable: DF.variable(name), canBeUndef: false })),
+    });
+
+    it('should be false without shared variables', () => {
+      expect(ActorRdfJoin.hasSharedVariable([ metadata('a', 'b'), metadata('c'), metadata() ])).toBe(false);
+    });
+
+    it('should be true for a variable of two of the entries', () => {
+      expect(ActorRdfJoin.hasSharedVariable([ metadata('a'), metadata('b'), metadata('c', 'a') ])).toBe(true);
+    });
   });
 
   describe('overlappingVariables', () => {
@@ -745,6 +760,20 @@ IActorRdfJoinSelectivityOutput
     });
   });
 
+  describe('getRequestItemsTime', () => {
+    it('should multiply the number of items by their time', () => {
+      expect(ActorRdfJoin.getRequestItemsTime(10, 2)).toBe(20);
+    });
+
+    it('should be infinite for an unknown number of items that take time', () => {
+      expect(ActorRdfJoin.getRequestItemsTime(Number.POSITIVE_INFINITY, 2)).toBe(Number.POSITIVE_INFINITY);
+    });
+
+    it('should be zero for an unknown number of items that take no time', () => {
+      expect(ActorRdfJoin.getRequestItemsTime(Number.POSITIVE_INFINITY, 0)).toBe(0);
+    });
+  });
+
   describe('getSharedVariableJoinCardinality', () => {
     function meta(value: number, ...names: string[]) {
       return {
@@ -782,6 +811,46 @@ IActorRdfJoinSelectivityOutput
     it('should keep the cross product of entries that share nothing with the others', () => {
       expect(ActorRdfJoin.getSharedVariableJoinCardinality([ meta(10, 'a'), meta(5, 'a'), meta(3, 'b') ]))
         .toBe(15);
+    });
+
+    it('should be the known cardinality for a known and an unknown entry sharing a variable', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([ meta(6, 'a'), meta(Number.POSITIVE_INFINITY, 'a') ]))
+        .toBe(6);
+    });
+
+    it('should be infinite for two unknown entries sharing a variable', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        meta(Number.POSITIVE_INFINITY, 'a'),
+        meta(Number.POSITIVE_INFINITY, 'a'),
+      ])).toBe(Number.POSITIVE_INFINITY);
+    });
+
+    it('should divide by an unknown cardinality as by a very large one', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        meta(10, 'a'),
+        meta(5, 'a'),
+        meta(Number.POSITIVE_INFINITY, 'a'),
+      ])).toBe(50 / 2 ** 50);
+    });
+
+    it('should be infinite for an unknown entry with known distinct values', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        { ...meta(6, 'a'), variables: [{ variable: DF.variable('a'), canBeUndef: false, distinctValues: 3 }]},
+        {
+          ...meta(Number.POSITIVE_INFINITY, 'a'),
+          variables: [{ variable: DF.variable('a'), canBeUndef: false, distinctValues: 100 }],
+        },
+      ])).toBe(Number.POSITIVE_INFINITY);
+    });
+
+    it('should treat unknown distinct values as larger than known ones', () => {
+      expect(ActorRdfJoin.getSharedVariableJoinCardinality([
+        { ...meta(6, 'a'), variables: [{ variable: DF.variable('a'), canBeUndef: false, distinctValues: 3 }]},
+        {
+          ...meta(Number.POSITIVE_INFINITY, 'a'),
+          variables: [{ variable: DF.variable('a'), canBeUndef: false, distinctValues: Number.POSITIVE_INFINITY }],
+        },
+      ])).toBe(6);
     });
   });
 
@@ -863,7 +932,7 @@ IActorRdfJoinSelectivityOutput
       });
     });
 
-    it('should combine exact cardinalities', async() => {
+    it('should combine exact cardinalities into an estimate, as the selectivity is estimated', async() => {
       await expect(instance.constructResultMetadata([], [
         {
           state: new MetadataValidationState(),
@@ -878,8 +947,44 @@ IActorRdfJoinSelectivityOutput
         },
       ], action.context, {})).resolves.toEqual({
         state: expect.any(MetadataValidationState),
-        cardinality: { type: 'exact', value: 20 * 0.8 },
+        cardinality: { type: 'estimate', value: 20 * 0.8 },
         variables: [],
+      });
+    });
+
+    it('should keep exact cardinalities of a cross product with a selectivity of 1', async() => {
+      (<any> instance).mediatorJoinSelectivity = { mediate: async() => ({ selectivity: 1 }) };
+      await expect(instance.constructResultMetadata([], [
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'exact', value: 10 },
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        },
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'exact', value: 2 },
+          variables: [{ variable: DF.variable('b'), canBeUndef: false }],
+        },
+      ], action.context, {})).resolves.toMatchObject({
+        cardinality: { type: 'exact', value: 20 },
+      });
+    });
+
+    it('should estimate cardinalities of entries with a shared variable with a selectivity of 1', async() => {
+      (<any> instance).mediatorJoinSelectivity = { mediate: async() => ({ selectivity: 1 }) };
+      await expect(instance.constructResultMetadata([], [
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'exact', value: 10 },
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        },
+        {
+          state: new MetadataValidationState(),
+          cardinality: { type: 'exact', value: 2 },
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        },
+      ], action.context, {})).resolves.toMatchObject({
+        cardinality: { type: 'estimate' },
       });
     });
 
@@ -1262,6 +1367,36 @@ IActorRdfJoinSelectivityOutput
       await expect(runOutput.metadata()).resolves.toEqual({
         ...await innerOutput.metadata(),
         state: expect.any(MetadataValidationState),
+      });
+    });
+
+    describe('for a join with an expression', () => {
+      function mockOutput(cardinality: RDF.QueryResultCardinality): void {
+        jest.spyOn(instance, 'getOutput').mockResolvedValue(<any> {
+          result: {
+            type: 'bindings',
+            bindingsStream: new ArrayIterator([], { autoStart: false }),
+            metadata: async() => ({ state: new MetadataValidationState(), cardinality, variables: []}),
+          },
+        });
+      }
+
+      it('marks an exact cardinality as an estimate', async() => {
+        mockOutput({ type: 'exact', value: 6 });
+        const result = await instance.run({ ...action, expression: <any> {}}, undefined!);
+        await expect(result.metadata()).resolves.toMatchObject({ cardinality: { type: 'estimate', value: 6 }});
+      });
+
+      it('keeps an exact cardinality of zero', async() => {
+        mockOutput({ type: 'exact', value: 0 });
+        const result = await instance.run({ ...action, expression: <any> {}}, undefined!);
+        await expect(result.metadata()).resolves.toMatchObject({ cardinality: { type: 'exact', value: 0 }});
+      });
+
+      it('keeps an exact cardinality without an expression', async() => {
+        mockOutput({ type: 'exact', value: 6 });
+        const result = await instance.run(action, undefined!);
+        await expect(result.metadata()).resolves.toMatchObject({ cardinality: { type: 'exact', value: 6 }});
       });
     });
 

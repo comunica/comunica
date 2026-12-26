@@ -26,7 +26,10 @@ describe('ActorQueryOperationReducedHash', () => {
           BF.bindings([[ DF.variable('a'), DF.literal('3') ]]),
           BF.bindings([[ DF.variable('a'), DF.literal('2') ]]),
         ], { autoStart: false }),
-        metadata: () => Promise.resolve({ cardinality: 5, variables: [ DF.variable('a') ]}),
+        metadata: () => Promise.resolve({
+          cardinality: { type: 'estimate', value: 5 },
+          variables: [ DF.variable('a') ],
+        }),
         operated: arg,
         type: 'bindings',
       }),
@@ -104,7 +107,10 @@ describe('ActorQueryOperationReducedHash', () => {
     it('should run', async() => {
       const op: any = { operation: { type: 'reduced' }, context: new ActionContext() };
       const output = getSafeBindings(await actor.run(op, undefined));
-      await expect(output.metadata()).resolves.toEqual({ cardinality: 5, variables: [ DF.variable('a') ]});
+      await expect(output.metadata()).resolves.toEqual({
+        cardinality: { type: 'estimate', value: 5 },
+        variables: [ DF.variable('a') ],
+      });
       expect(output.type).toBe('bindings');
       await expect(output.bindingsStream).toEqualBindingsStream([
         BF.bindings([[ DF.variable('a'), DF.literal('1') ]]),
@@ -136,7 +142,10 @@ describe('Smaller cache than number of queries', () => {
           BF.bindings([[ DF.variable('a'), DF.literal('2') ]]),
           BF.bindings([[ DF.variable('a'), DF.literal('1') ]]),
         ], { autoStart: false }),
-        metadata: () => Promise.resolve({ cardinality: 7, variables: [ DF.variable('a') ]}),
+        metadata: () => Promise.resolve({
+          cardinality: { type: 'estimate', value: 7 },
+          variables: [ DF.variable('a') ],
+        }),
         operated: arg,
         type: 'bindings',
       }),
@@ -151,7 +160,10 @@ describe('Smaller cache than number of queries', () => {
   it('should run', async() => {
     const op: any = { operation: { type: 'reduced' }, context: new ActionContext() };
     const output = getSafeBindings(await actor.run(op, undefined));
-    await expect(output.metadata()).resolves.toEqual({ cardinality: 7, variables: [ DF.variable('a') ]});
+    await expect(output.metadata()).resolves.toEqual({
+      cardinality: { type: 'estimate', value: 7 },
+      variables: [ DF.variable('a') ],
+    });
     expect(output.type).toBe('bindings');
     await expect(output.bindingsStream).toEqualBindingsStream([
       BF.bindings([[ DF.variable('a'), DF.literal('1') ]]),

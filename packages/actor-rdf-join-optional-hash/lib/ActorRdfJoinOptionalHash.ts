@@ -14,10 +14,10 @@ import type { BindingsStream, MetadataVariable } from '@comunica/types';
 import { bindingsToCompactString } from '@comunica/utils-bindings-factory';
 import type { IBindingsIndex } from '@comunica/utils-bindings-index';
 import { BindingsIndexDef, BindingsIndexUndef } from '@comunica/utils-bindings-index';
-import { ClosableTransformIterator } from '@comunica/utils-iterator';
+import { ClosableTransformIterator, FlatMappingIterator } from '@comunica/utils-iterator';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
-import { UnionIterator, ArrayIterator, MultiTransformIterator, BufferedIterator } from 'asynciterator';
+import { UnionIterator, MultiTransformIterator, BufferedIterator } from 'asynciterator';
 import { termToString } from 'rdf-string';
 
 /**
@@ -47,6 +47,13 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
       new BindingsIndexDef(commonVariables, bindingsToCompactString);
   }
 
+  /**
+   * With undefs, right bindings can match under multiple keys, so they must all be known before joining.
+   */
+  protected isBlocking(): boolean {
+    return this.blocking || this.canHandleUndefs;
+  }
+
   public async getOutput(action: IActionRdfJoin): Promise<IActorRdfJoinOutputInner> {
     const buffer = action.entries[1].output;
     const output = action.entries[0].output;
@@ -55,7 +62,7 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
     const commonVariables = ActorRdfJoin.overlappingVariables(metadatas);
 
     let bindingsStream: BindingsStream;
-    if (this.blocking) {
+    if (this.isBlocking()) {
       // -- Blocking optional ---
 
       bindingsStream = new ClosableTransformIterator(async() => {
@@ -64,29 +71,21 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
           .constructIndex(this.canHandleUndefs, commonVariables);
         await new Promise((resolve) => {
           buffer.bindingsStream.on('data', (bindings) => {
-            const iterator = index.getFirst(bindings, true) ?? index.put(bindings, []);
+            // Store undefs under their own key, as they can match with multiple other keys.
+            const iterator = index.getFirst(bindings, false) ?? index.put(bindings, []);
             iterator.push(bindings);
           });
           buffer.bindingsStream.on('end', resolve);
-          buffer.bindingsStream.on('error', (error) => {
-            bindingsStream.emit('error', error);
-          });
         });
 
         // Start our left-hand iterator and try to join with the index
-        return new MultiTransformIterator(
-          output.bindingsStream,
-          {
-            multiTransform: (bindings: RDF.Bindings): AsyncIterator<RDF.Bindings> => new ArrayIterator<RDF.Bindings>(
-              index.get(bindings).flat()
-                .map(indexBindings => ActorRdfJoin.joinBindings(bindings, indexBindings))
-                .filter(b => b !== null),
-              { autoStart: false },
-            ),
-            optional: true,
-            autoStart: false,
-          },
-        );
+        return new FlatMappingIterator(output.bindingsStream, (bindings) => {
+          const joined = index.get(bindings).flat()
+            .map(indexBindings => ActorRdfJoin.joinBindings(bindings, indexBindings))
+            .filter(b => b !== null);
+          // Keep left bindings without a join, as required by OPTIONAL
+          return joined.length > 0 ? joined : [ bindings ];
+        });
       }, {
         autoStart: false,
         onClose() {
@@ -114,9 +113,6 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
             iterator.close();
           }
           indexActive = false;
-        });
-        buffer.bindingsStream.on('error', (error) => {
-          bindingsStream.emit('error', error);
         });
 
         // Start our left-hand iterator and try to join with the index
@@ -154,6 +150,7 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
         },
       });
     }
+    buffer.bindingsStream.on('error', error => bindingsStream.emit('error', error));
 
     return {
       result: {
@@ -188,10 +185,12 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
     }
     return passTestWithSideData({
       iterations,
-      persistedItems: metadatas[0].cardinality.value,
-      blockingItems: this.blocking ? metadatas[0].cardinality.value : 0,
-      requestTime: requestInitialTimes[0] + metadatas[0].cardinality.value * requestItemTimes[0] +
-        requestInitialTimes[1] + metadatas[1].cardinality.value * requestItemTimes[1],
+      persistedItems: metadatas[1].cardinality.value,
+      // Not blocking only pays off if both sides can be requested at the same time.
+      blockingItems: this.isBlocking() || !requestItemTimes.some(time => time > 0) ? metadatas[1].cardinality.value : 0,
+      requestTime: requestInitialTimes[0] +
+        ActorRdfJoin.getRequestItemsTime(metadatas[0].cardinality.value, requestItemTimes[0]) +
+        requestInitialTimes[1] + ActorRdfJoin.getRequestItemsTime(metadatas[1].cardinality.value, requestItemTimes[1]),
     }, sideData);
   }
 }
@@ -205,6 +204,7 @@ export interface IActorRdfJoinOptionalHashArgs extends IActorRdfJoinArgs {
   /**
    * If the join will block when collecting the optional stream.
    * If true, performance will be better.
+   * This is always the case if canHandleUndefs is true.
    */
   blocking: boolean;
 }

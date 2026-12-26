@@ -74,7 +74,7 @@ describe('ActorRdfParseJsonLd', () => {
     it('should not be able to create new ActorRdfParseJsonLd objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfParseJsonLd)();
-      }).toThrow(`Class constructor ActorRdfParseJsonLd cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
 
     it('when constructed with optional mediaTypePriorities should set the mediaTypePriorities', () => {

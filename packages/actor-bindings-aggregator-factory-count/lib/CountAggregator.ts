@@ -1,7 +1,7 @@
 import type { IBindingsAggregator } from '@comunica/bus-bindings-aggregator-factory';
 import { AggregateEvaluator } from '@comunica/bus-bindings-aggregator-factory';
 import type { IExpressionEvaluator } from '@comunica/types';
-import { typedLiteral, TypeURL } from '@comunica/utils-expression-evaluator';
+import { isExpressionError, typedLiteral, TypeURL } from '@comunica/utils-expression-evaluator';
 import type * as RDF from '@rdfjs/types';
 
 export class CountAggregator extends AggregateEvaluator implements IBindingsAggregator {
@@ -19,6 +19,16 @@ export class CountAggregator extends AggregateEvaluator implements IBindingsAggr
       this.state = 0;
     }
     this.state++;
+  }
+
+  /**
+   * COUNT removes all error elements before counting, so every expression error skips its solution.
+   * See the {@link https://www.w3.org/TR/sparql11-query/#defn_aggCount | SPARQL spec}.
+   * @param error The error thrown while evaluating the expression for a solution.
+   * @returns True if the error is an expression error.
+   */
+  protected override isSkippableEvaluationError(error: unknown): boolean {
+    return isExpressionError(<Error> error);
   }
 
   protected termResult(): RDF.Term | undefined {
