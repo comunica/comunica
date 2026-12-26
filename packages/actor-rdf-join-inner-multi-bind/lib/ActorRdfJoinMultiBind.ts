@@ -317,7 +317,18 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     };
 
     algebraUtils.visitOperation(operation, {
-      [Algebra.Types.EXTEND]: skipHandler,
+      [Algebra.Types.EXTEND]: {
+        preVisitor: (op: Algebra.Extend) => {
+          // Binding the target variable would remove the BIND,
+          // and binding variables of the expression that the input does not bind would change their scope.
+          if (!boundVariables || boundVarNames.includes(op.variable.value) ||
+            ActorRdfJoinMultiBind.expressionUsesOutOfScopeVariables(op.expression, op.input, boundVarNames)) {
+            valid = false;
+            return { shortcut: true };
+          }
+          return { shortcut: false };
+        },
+      },
       [Algebra.Types.GROUP]: skipHandler,
       [Algebra.Types.LEFT_JOIN]: {
         preVisitor: (op: Algebra.LeftJoin) => {
@@ -395,14 +406,29 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
    * @param variableNames Variable names.
    */
   public static filterUsesOutOfScopeVariables(filter: Algebra.Filter, variableNames: string[]): boolean {
+    return ActorRdfJoinMultiBind.expressionUsesOutOfScopeVariables(filter.expression, filter.input, variableNames);
+  }
+
+  /**
+   * Check if the given expression uses any of the given variables
+   * that are not in scope of the operation on which it is evaluated.
+   * @param expression An expression.
+   * @param input The operation on which the expression is evaluated.
+   * @param variableNames Variable names.
+   */
+  public static expressionUsesOutOfScopeVariables(
+    expression: Algebra.Expression,
+    input: Algebra.Operation,
+    variableNames: string[],
+  ): boolean {
     let expressionVariables: RDF.Variable[];
     try {
-      expressionVariables = getExpressionVariables(filter.expression);
+      expressionVariables = getExpressionVariables(expression);
     } catch {
       // Unknown expression types are considered unsafe
       return true;
     }
-    const inputVariableNames = new Set(inScopeVariables(filter.input).map(variable => variable.value));
+    const inputVariableNames = new Set(inScopeVariables(input).map(variable => variable.value));
     return expressionVariables
       .some(variable => variableNames.includes(variable.value) && !inputVariableNames.has(variable.value));
   }
@@ -451,7 +477,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     const boundVariables = metadatas[0].variables.map(variable => variable.variable);
     if (remainingEntries
       .some(entry => !ActorRdfJoinMultiBind.canBindWithOperation(entry.operation, boundVariables))) {
-      return failTest(`Actor ${this.name} can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations`);
+      return failTest(`Actor ${this.name} can not bind on Group, or conflicting Extend/LeftJoin/Minus/Filter operations`);
     }
 
     // Reject binding on modified operations, since using the output directly would be significantly more efficient.

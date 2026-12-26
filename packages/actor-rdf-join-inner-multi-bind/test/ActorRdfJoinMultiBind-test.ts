@@ -215,9 +215,58 @@ IQueryOperationResultBindings
 
             expect(ActorRdfJoinMultiBind.canBindWithOperation(outerFilter)).toBe(true);
           });
+
+          it('should reject binding on an EXTEND', () => {
+            const extend = FACTORY.createExtend(
+              FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')),
+              DF.variable('c'),
+              FACTORY.createTermExpression(DF.variable('b')),
+            );
+
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(extend)).toBe(false);
+          });
         });
 
         describe('with boundVariables', () => {
+          const extend = FACTORY.createExtend(
+            FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')),
+            DF.variable('c'),
+            FACTORY.createOperatorExpression('concat', [
+              FACTORY.createTermExpression(DF.variable('b')),
+              FACTORY.createTermExpression(DF.variable('d')),
+            ]),
+          );
+
+          it('should allow binding on an EXTEND of variables in scope of its input or unrelated to it', () => {
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(extend, [ DF.variable('a') ])).toBe(true);
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(extend, [ DF.variable('b') ])).toBe(true);
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(extend, [ DF.variable('x') ])).toBe(true);
+          });
+
+          it('should reject binding the target variable of an EXTEND', () => {
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(extend, [ DF.variable('c') ])).toBe(false);
+          });
+
+          it('should reject binding a variable of an EXTEND expression that its input does not bind', () => {
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(extend, [ DF.variable('d') ])).toBe(false);
+          });
+
+          it('should reject binding on an EXTEND with an expression of an unknown type', () => {
+            const unknown = FACTORY
+              .createExtend(FACTORY.createNop(), DF.variable('c'), FACTORY.createWildcardExpression());
+
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(unknown, [ DF.variable('a') ])).toBe(false);
+          });
+
+          it('should reject binding on a nested EXTEND of a bound variable', () => {
+            const nested = FACTORY.createJoin([
+              FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('e')),
+              FACTORY.createExtend(FACTORY.createNop(), DF.variable('a'), FACTORY.createTermExpression(DF.literal(''))),
+            ]);
+
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(nested, [ DF.variable('a') ])).toBe(false);
+          });
+
           it('should allow binding on a right stream with safe LEFT_JOIN', () => {
             const leftPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.namedNode('o'));
             const rightPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p2'), DF.variable('b'));
@@ -630,7 +679,11 @@ IQueryOperationResultBindings
                   }),
 
                 },
-                operation: <any>{ type: Algebra.Types.EXTEND },
+                operation: FACTORY.createExtend(
+                  FACTORY.createNop(),
+                  DF.variable('a'),
+                  FACTORY.createTermExpression(DF.literal('x')),
+                ),
               },
               {
                 output: <any>{
@@ -669,7 +722,7 @@ IQueryOperationResultBindings
             ],
           },
         )).resolves
-          .toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations');
+          .toFailTest('Actor actor can not bind on Group, or conflicting Extend/LeftJoin/Minus/Filter operations');
       });
 
       it('should reject on a right stream of type group', async() => {
@@ -713,7 +766,7 @@ IQueryOperationResultBindings
             ],
           },
         )).resolves
-          .toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations');
+          .toFailTest('Actor actor can not bind on Group, or conflicting Extend/LeftJoin/Minus/Filter operations');
       });
 
       it('should reject on a right stream containing group', async() => {
@@ -757,7 +810,7 @@ IQueryOperationResultBindings
             ],
           },
         )).resolves
-          .toFailTest('Actor actor can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations');
+          .toFailTest('Actor actor can not bind on Group, or conflicting Extend/LeftJoin/Minus/Filter operations');
       });
 
       it('should not reject on a left stream of type group', async() => {
