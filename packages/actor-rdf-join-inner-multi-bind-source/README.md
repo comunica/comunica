@@ -12,10 +12,8 @@ This actor can only work if the (equal) source of remaining join entries accept 
 Each block will contain distinct values of the variables of the bound operations.
 Since bindings with the same values for these variables are only sent once,
 this actor may read more than `blockSize` bindings from the stream for a block.
-The first block holds at most `blockSize` distinct values, which are determined over at most `blockSize` bindings.
-These maxima double with each block up to respectively `maxBlockSize` and `maxBlockBindings`,
-so that first results are produced quickly, while longer streams require fewer requests.
-If the exact number of bindings is known, and these fit in `maxBlockSize`, they are sent in a single block.
+The first block holds at most `blockSize` distinct values.
+This size doubles after each block up to `maxBlockSize`.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).
