@@ -476,7 +476,7 @@ export class QuerySourceSparql implements IQuerySource {
    * @return An abort signal, or undefined if a signal is undefined, as that one is never aborted.
    */
   public static abortSignalOfAll(signals: (AbortSignal | undefined)[]): AbortSignal | undefined {
-    // A signal calls the same listener only once, so signals that are given multiple times are counted once
+    // Signals may be added multiple times.
     const distinctSignals = new Set(signals);
     if (distinctSignals.has(undefined)) {
       return undefined;
