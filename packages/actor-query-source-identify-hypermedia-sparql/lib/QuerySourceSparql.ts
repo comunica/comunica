@@ -30,7 +30,7 @@ import {
 } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { Parser as SparqlParser } from '@traqula/parser-sparql-1-2';
-import type { AsyncIterator } from 'asynciterator';
+import type { AsyncIterator, TransformIteratorOptions } from 'asynciterator';
 import { ArrayIterator, TransformIterator, wrap } from 'asynciterator';
 import type { ISparqlEndpointFetcherRequestOptions } from 'fetch-sparql-endpoint';
 import { SparqlEndpointFetcher } from 'fetch-sparql-endpoint';
@@ -274,6 +274,27 @@ export class QuerySourceSparql implements IQuerySource {
     }
   }
 
+  /**
+   * Obtain the handler for errors on the results of an operation in lenient mode,
+   * in which a failing endpoint produces no further results instead of failing the query.
+   * @param context The context of the operation.
+   * @return A function that returns true for the errors that it handled, or undefined outside of lenient mode.
+   */
+  protected getLenientErrorHandler(context: IActionContext): ((error: Error) => boolean) | undefined {
+    // Errors from the target of a SERVICE SILENT clause are replaced by an empty solution elsewhere.
+    if (!context.get(KeysInitQuery.lenient) || context.get(KeysQueryOperation.silent)) {
+      return undefined;
+    }
+    return (error: Error) => {
+      // A request that was aborted on behalf of the query is not a failure of the endpoint.
+      if (context.get(KeysHttp.httpAbortSignal)?.aborted) {
+        return false;
+      }
+      Actor.getContextLogger(context)?.warn(`Ignoring further results from ${this.url} due to an error: ${error.message}`);
+      return true;
+    };
+  }
+
   public queryBindings(
     operationIn: Algebra.Operation,
     context: IActionContext,
@@ -322,7 +343,7 @@ export class QuerySourceSparql implements IQuerySource {
         return results;
       }
       return this.continuePages(results, operation, variables, context, undefVariables, 0);
-    }, { autoStart: false });
+    }, { autoStart: false }, this.getLenientErrorHandler(context));
     this.attachMetadata(bindings, context, operationPromise);
 
     return bindings;
@@ -389,7 +410,7 @@ export class QuerySourceSparql implements IQuerySource {
     const quads: AsyncIterator<RDF.Quad> = new EndedErrorIgnoringIterator<RDF.Quad>(() => request, {
       autoStart: false,
       maxBufferSize: Number.POSITIVE_INFINITY,
-    });
+    }, this.getLenientErrorHandler(context));
     this.attachMetadata(quads, context, Promise.resolve((<Algebra.Operation & { input: any }>operation).input));
     return quads;
   }
@@ -1153,11 +1174,29 @@ export interface ICountAvoidance {
 
 /**
  * A transform iterator that emits no errors once it has ended or was destroyed.
+ * Before that, it ends instead of emitting an error that the given handler handles.
  */
 class EndedErrorIgnoringIterator<S, D = S> extends TransformIterator<S, D> {
+  private readonly errorHandler?: (error: Error) => boolean;
+
+  public constructor(
+    source: () => Promise<AsyncIterator<S>>,
+    options: TransformIteratorOptions<S>,
+    errorHandler?: (error: Error) => boolean,
+  ) {
+    super(source, options);
+    this.errorHandler = errorHandler;
+  }
+
   public override emit(event: string | symbol, ...args: any[]): boolean {
-    if (event === 'error' && this.done) {
-      return false;
+    if (event === 'error') {
+      if (this.done) {
+        return false;
+      }
+      if (this.errorHandler?.(args[0])) {
+        this.close();
+        return false;
+      }
     }
     return super.emit(event, ...args);
   }
