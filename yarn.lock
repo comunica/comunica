@@ -1033,6 +1033,15 @@
     "@types/yargs" "^17.0.0"
     fs-extra "^10.0.0"
 
+"@jbr-experiment/bsbm@^6.11.0":
+  version "6.11.0"
+  resolved "https://registry.yarnpkg.com/@jbr-experiment/bsbm/-/bsbm-6.11.0.tgz#2a0b809760fe01ac7ed3545b68bd24cc85684183"
+  integrity sha512-Qj8X1BnniqQ+5iUl7YPunzmWDtWY3iA61qbNDMZ84E3OTQJiLQ/la6tXAg1MFIgJKr26U7BcFnUkf6pZN/cwqQ==
+  dependencies:
+    "@types/fs-extra" "^11.0.0"
+    "@types/yargs" "^17.0.0"
+    fs-extra "^11.0.0"
+
 "@jbr-experiment/fedshop@^6.10.0":
   version "6.10.0"
   resolved "https://registry.yarnpkg.com/@jbr-experiment/fedshop/-/fedshop-6.10.0.tgz#4252760a42d2c17c8bd99dbbc1a2b352f87c3800"
@@ -2187,10 +2196,10 @@
     eslint-plugin-style "^0.2.0"
     eslint-plugin-tsdoc "^0.2.17"
 
-"@rubensworks/process-sparql-benchmark-results@^1.4.1":
-  version "1.4.1"
-  resolved "https://registry.yarnpkg.com/@rubensworks/process-sparql-benchmark-results/-/process-sparql-benchmark-results-1.4.1.tgz#154f5c46f5c9aec7105ce7ef3e787af73ed0dcff"
-  integrity sha512-rD36Nebc69Xe62/ndf9lOpxTDM1YvTTy5EoqkcDnYY0rRI107dPUP5f7ryJSr4DgnN2tQ/HmVbZSaBG3bZNzNA==
+"@rubensworks/process-sparql-benchmark-results@^1.5.0":
+  version "1.5.0"
+  resolved "https://registry.yarnpkg.com/@rubensworks/process-sparql-benchmark-results/-/process-sparql-benchmark-results-1.5.0.tgz#473809a91566330380332ea202ad65f5f4c6a69e"
+  integrity sha512-aa3D7lLi2ijVgAjDtpLZajvUM/9hq3w39vEbvDx7r8ZJl7ch7Hd65Qp/B3Dbu1tdFiTFOOWR9Tucm9Yf8i3mUQ==
   dependencies:
     "@rubensworks/saxes" "^6.0.1"
     "@types/cross-spawn" "^6.0.2"
@@ -11698,7 +11707,7 @@ rdf-store-stream@^3.0.0:
   dependencies:
     rdf-stores "^2.0.0"
 
-rdf-stores@^2.0.0, rdf-stores@^2.10.0, rdf-stores@^2.11.0:
+rdf-stores@^2.0.0, rdf-stores@^2.10.0, rdf-stores@^2.10.3, rdf-stores@^2.11.0:
   version "2.11.0"
   resolved "https://registry.yarnpkg.com/rdf-stores/-/rdf-stores-2.11.0.tgz#0ec905d512cf4e5a7ef8a7df88ef620c44307cda"
   integrity sha512-a1g1VaQ5r62JR32P8RnUavp6Usibkclh4r9iL4g5BFSvHuu5ouJJUkHBliZJGUNnIAmjWt9PXth7OabTZuKRzQ==
