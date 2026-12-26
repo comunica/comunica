@@ -1926,6 +1926,47 @@ SELECT ?person ?name ?book ?title {
         await expect(bindingsStream.toArray()).resolves.toHaveLength(10);
       });
 
+      it('should not prune a SPARQL endpoint for a class of which its VoID description has no count', async() => {
+        const endpoint1 = 'http://example.org/void-class1/sparql';
+        const endpoint2 = 'http://example.org/void-class2/sparql';
+        const store1 = RdfStore.createDefault();
+        store1.addQuad(DF.quad(
+          DF.namedNode('ex:s'),
+          DF.namedNode('http://www.w3.org/1999/02/22-rdf-syntax-ns#type'),
+          DF.namedNode('ex:C'),
+        ));
+        const endpointsFetch = createSparqlEndpointsFetch({ [endpoint1]: store1, [endpoint2]: RdfStore.createDefault() });
+        // The class partition lists the class, but not its number of entities
+        const serviceDescription = `
+@prefix sd: <http://www.w3.org/ns/sparql-service-description#> .
+@prefix void: <http://rdfs.org/ns/void#> .
+<${endpoint1}> a sd:Service ;
+  sd:endpoint <${endpoint1}> ;
+  sd:feature sd:UnionDefaultGraph ;
+  sd:defaultDataset <${endpoint1}#dataset> .
+<${endpoint1}#dataset> a sd:Dataset ;
+  sd:defaultGraph <${endpoint1}#default-graph> ;
+  sd:namedGraph <ex:graph> .
+<${endpoint1}#default-graph> a sd:Graph ;
+  void:triples 1 .
+<ex:graph> a sd:NamedGraph ;
+  sd:name <ex:graph> ;
+  sd:graph <${endpoint1}#graph> .
+<${endpoint1}#graph> a sd:Graph ;
+  void:triples 1 ;
+  void:classPartition [ void:class <ex:C> ] .`;
+        const bindingsStream = await engine.queryBindings(`SELECT * { ?s a <ex:C> }`, {
+          sources: [{ type: 'sparql', value: endpoint1 }, { type: 'sparql', value: endpoint2 }],
+          fetch: async(input: RequestInfo | URL, init?: RequestInit) =>
+            String(input) === endpoint1 && !init?.body ?
+              new Response(serviceDescription, { status: 200, headers: { 'content-type': 'text/turtle' }}) :
+              endpointsFetch(input, init),
+        });
+        await expect(bindingsStream).toEqualBindingsStream([
+          BF.bindings([[ DF.variable('s'), DF.namedNode('ex:s') ]]),
+        ]);
+      });
+
       describe('with a FILTER (NOT) EXISTS next to a SERVICE clause', () => {
         const endpoint = 'http://example.org/service-exists/sparql';
         let context: QueryStringContext;
