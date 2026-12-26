@@ -30,7 +30,8 @@ export class KeyedChunkedIterator<T> extends ChunkedIterator<T> {
    * @param maxChunkSize The maximum number of items to consider per chunk.
    * @param getKey The key of an item, or undefined if it has none.
    * @param options The options of the iterator.
-   * @param maxBlockSize The maximum number of distinct keys per chunk, up to which this blockSize doubles with each chunk.
+   * @param maxBlockSize The maximum number of distinct keys per chunk,
+   * up to which this blockSize doubles with each chunk.
    */
   public constructor(
     source: AsyncIterator<T>,
