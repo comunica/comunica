@@ -215,7 +215,7 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
    * @param operations The operations to which the bindings will be sent.
    * @param blockSize The maximum number of distinct values in the first block.
    * @param maxBlockBindings The maximum number of bindings per block.
-   * @param maxBlockSize The maximum number of distinct values per block, up to which this doubles with each block.
+   * @param maxBlockSize The maximum number of distinct values per block, up to which blockSize doubles with each block.
    * @return The blocks of bindings.
    */
   public static createBlocks(
