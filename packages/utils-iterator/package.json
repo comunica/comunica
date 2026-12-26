@@ -1,6 +1,6 @@
 {
   "name": "@comunica/utils-iterator",
-  "version": "5.5.0",
+  "version": "5.6.1",
   "description": "Async iterator utilities",
   "license": "MIT",
   "funding": {
@@ -40,8 +40,8 @@
     "build": "node \"../../node_modules/typescript/bin/tsc\""
   },
   "dependencies": {
-    "@comunica/types": "^5.5.0",
+    "@comunica/types": "^5.6.1",
     "@rdfjs/types": "*",
-    "asynciterator": "^3.10.0"
+    "asynciterator": "^3.12.3"
   }
 }

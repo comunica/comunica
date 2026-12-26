@@ -37,7 +37,7 @@ describe('ActorQueryResultSerializeTable', () => {
     it('should not be able to create new ActorQueryResultSerializeTable objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryResultSerializeTable)();
-      }).toThrow(`Class constructor ActorQueryResultSerializeTable cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

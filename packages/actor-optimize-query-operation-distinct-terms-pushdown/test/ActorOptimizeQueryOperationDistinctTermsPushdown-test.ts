@@ -171,6 +171,35 @@ describe('ActorOptimizeQueryOperationDistinctTermsPushdown', () => {
         expect(source.source.getSelectorShape).toHaveBeenCalledWith(expect.anything());
       });
 
+      it.each([
+        [
+          'a repeated variable',
+          AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('s')),
+        ],
+        [
+          'a triple term with variables',
+          AF.createPattern(
+            DF.variable('s'),
+            DF.variable('p'),
+            DF.quad(DF.variable('a'), DF.namedNode('p'), DF.namedNode('o')),
+          ),
+        ],
+        [
+          'a graph variable that is not projected',
+          AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'), DF.variable('g')),
+        ],
+      ])('should not optimize patterns with %s', async(_, pattern) => {
+        const source: IQuerySourceWrapper = <any> { source: { getSelectorShape: jest.fn() }};
+        const operation = AF.createDistinct(
+          AF.createProject(assignOperationSource(pattern, source), [ DF.variable('s') ]),
+        );
+
+        const { operation: operationOut } = await actor.run({ operation, context });
+
+        expect(operationOut).toEqual(operation);
+        expect(source.source.getSelectorShape).not.toHaveBeenCalled();
+      });
+
       it('should request the selector shape once for multiple distincts over the same source', async() => {
         const source: IQuerySourceWrapper = <any> {
           source: {

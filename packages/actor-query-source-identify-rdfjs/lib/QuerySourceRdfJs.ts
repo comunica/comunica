@@ -12,12 +12,13 @@ import type {
   MetadataVariable,
   QuerySourceReference,
 } from '@comunica/types';
-import { Algebra, AlgebraFactory, isKnownOperation, TypesComunica } from '@comunica/utils-algebra';
+import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, TypesComunica } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { SeekableMappingIterator } from '@comunica/utils-iterator';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
 import { ArrayIterator, AsyncIterator, wrap as wrapAsyncIterator } from 'asynciterator';
+import { termsToUniqueKey } from 'rdf-string';
 import type { QuadTermName } from 'rdf-terms';
 import { filterTermsNested, QUAD_TERM_NAMES, someTerms, someTermsNested, uniqTerms } from 'rdf-terms';
 import type { IRdfJsSourceExtended } from './IRdfJsSourceExtended';
@@ -195,20 +196,32 @@ export class QuerySourceRdfJs implements IQuerySource {
       'matchDistinctTerms' in this.source && this.source.matchDistinctTerms) {
       // Convert the terms mapping to an array of QuadTermName in the order of variables
       const termNames: any[] = operation.variables.map(variable => operation.terms[variable.value]);
-      const filters = operation.filters ? QUAD_TERM_NAMES.map(name => operation.filters![name]) : undefined;
+      // Same graph semantics as patterns
+      const unionDefaultGraph = Boolean(context.get(KeysQueryOperation.unionDefaultGraph));
+      const filters = operation.filters ?
+        QUAD_TERM_NAMES.map((name) => {
+          const term = operation.filters![name];
+          return unionDefaultGraph && term?.termType === 'DefaultGraph' ? undefined : term;
+        }) :
+        undefined;
 
       const rawStream = this.source.matchDistinctTerms(termNames, filters);
-      const it: AsyncIterator<RDF.Term[]> = rawStream instanceof AsyncIterator ?
+      let it: AsyncIterator<RDF.Term[]> = rawStream instanceof AsyncIterator ?
         rawStream :
         wrapAsyncIterator<RDF.Term[]>(rawStream, { autoStart: false });
+      const graphIndex = termNames.indexOf('graph');
+      const onlyNamedGraphs = graphIndex >= 0 && !unionDefaultGraph;
+      if (onlyNamedGraphs) {
+        it = it.filter(terms => terms[graphIndex].termType !== 'DefaultGraph');
+      }
       const bs = it.map<RDF.Bindings>(terms => this.bindingsFactory.bindings(
         operation.variables.map((variable, index) => [ variable, terms[index] ]),
       ));
       bs.setProperty('metadata', {
         state: new MetadataValidationState(),
         cardinality: {
-          type: 'exact',
-          value: this.source.countDistinctTerms!(termNames),
+          type: onlyNamedGraphs ? 'estimate' : 'exact',
+          value: this.source.countDistinctTerms!(termNames, filters),
         },
         // Force requestTime to zero, since this will be free for future calls, as we're fully indexed at this stage.
         requestTime: 0,
@@ -328,9 +341,9 @@ export class QuerySourceRdfJs implements IQuerySource {
   protected toUnionDefaultGraph(operation: Algebra.Pattern, unionDefaultGraph: boolean): Algebra.Pattern {
     if (unionDefaultGraph && operation.graph.termType === 'DefaultGraph') {
       const { subject, predicate, object } = operation;
-      return Object.assign(
+      return algebraUtils.copyMetadata(
         this.algebraFactory.createPattern(subject, predicate, object, this.dummyDefaultGraph),
-        { metadata: operation.metadata },
+        operation,
       );
     }
     return operation;
@@ -477,34 +490,7 @@ export class QuerySourceRdfJs implements IQuerySource {
    * @param terms The quad pattern terms, where undefined represents a wildcard.
    */
   public static getCardinalityCacheKey(...terms: (RDF.Term | undefined)[]): string | undefined {
-    let key = '';
-    for (const term of terms) {
-      if (!term) {
-        key += '?|';
-        continue;
-      }
-      switch (term.termType) {
-        case 'NamedNode':
-          key += `n${term.value}|`;
-          break;
-        case 'BlankNode':
-          key += `b${term.value}|`;
-          break;
-        case 'Literal':
-          key += `l${term.language}^${term.datatype.value}^${term.value}|`;
-          break;
-        case 'DefaultGraph':
-          key += 'd|';
-          break;
-        case 'Variable':
-          key += `v${term.value}|`;
-          break;
-        default:
-          // Quoted triples are matched structurally, so patterns containing them are never cached.
-          return undefined;
-      }
-    }
-    return key;
+    return terms.some(term => term?.termType === 'Quad') ? undefined : termsToUniqueKey(terms);
   }
 
   protected async setMetadata(
@@ -562,7 +548,13 @@ export class QuerySourceRdfJs implements IQuerySource {
 
         (<RDF.Stream>matches).on('error', reject);
         (<RDF.Stream>matches).on('end', () => resolve(i));
-        (<RDF.Stream>matches).on('data', () => i++);
+        (<RDF.Stream>matches).on('data', () => {
+          i++;
+          if (it.destroyed) {
+            (<any> matches).destroy?.();
+            resolve(i);
+          }
+        });
       });
     }
 

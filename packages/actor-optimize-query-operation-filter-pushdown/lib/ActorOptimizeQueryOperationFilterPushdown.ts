@@ -59,8 +59,9 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
           // Split conjunctive filters into separate filters
           if (isKnownSubType(filterOp.expression, Algebra.ExpressionTypes.OPERATOR) &&
             filterOp.expression.operator === '&&') {
-            this.logDebug(action.context, `Split conjunctive filter into ${filterOp.expression.args.length} nested filters`);
-            return filterOp.expression.args
+            const conjuncts = ActorOptimizeQueryOperationFilterPushdown.getConjuncts(filterOp.expression);
+            this.logDebug(action.context, `Split conjunctive filter into ${conjuncts.length} nested filters`);
+            return conjuncts
               .reduce((operation, expression) => algebraFactory.createFilter(operation, expression), filterOp.input);
           }
           return filterOp;
@@ -103,9 +104,10 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
           const variables = getExpressionVariables(filterOp.expression);
           const [ isModified, result ] = this
             .filterPushdown(filterOp.expression, variables, filterOp.input, algebraFactory, action.context);
-          if (isModified) {
-            repeat = true;
+          if (!isModified) {
+            return filterOp;
           }
+          repeat = true;
           return result;
         } },
       });
@@ -123,11 +125,11 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
           if (op.input.type === Algebra.Types.FILTER) {
             const { nestedExpressions, input } = this.getNestedFilterExpressions(op);
             this.logDebug(action.context, `Merge ${nestedExpressions.length} nested filters into conjunctive filter`);
-            return algebraFactory.createFilter(
+            return algebraUtils.copyMetadata(algebraFactory.createFilter(
               input,
               nestedExpressions.slice(1).reduce((previous, current) =>
                 algebraFactory.createOperatorExpression('&&', [ previous, current ]), nestedExpressions[0]),
-            );
+            ), op);
           }
           return op;
         } },
@@ -221,6 +223,17 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
   }
 
   /**
+   * Get the conjuncts of an expression, flattening nested conjunctions.
+   * @param expression An expression.
+   */
+  public static getConjuncts(expression: Algebra.Expression): Algebra.Expression[] {
+    if (isKnownSubType(expression, Algebra.ExpressionTypes.OPERATOR) && expression.operator === '&&') {
+      return expression.args.flatMap(arg => ActorOptimizeQueryOperationFilterPushdown.getConjuncts(arg));
+    }
+    return [ expression ];
+  }
+
+  /**
    * Check if the given operation contains a SERVICE clause of which the target is a variable.
    * Such clauses can only be evaluated once a bind-join has bound their target,
    * so they must remain direct entries of their join.
@@ -272,11 +285,56 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
   }
 
   /**
+   * Check if the given operations are connected through their in-scope variables.
+   * @param operations Operations.
+   */
+  public static areConnected(operations: Algebra.Operation[]): boolean {
+    const operationVariables = operations
+      .map(operation => new Set(algebraUtils.inScopeVariables(operation).map(variable => variable.value)));
+    const connectedVariables = new Set(operationVariables[0]);
+    const remaining = operationVariables.slice(1);
+    let added = true;
+    while (added) {
+      added = false;
+      for (let i = remaining.length - 1; i >= 0; i--) {
+        if ([ ...remaining[i] ].some(variable => connectedVariables.has(variable))) {
+          for (const variable of remaining[i]) {
+            connectedVariables.add(variable);
+          }
+          remaining.splice(i, 1);
+          added = true;
+        }
+      }
+    }
+    return remaining.length === 0;
+  }
+
+  /**
+   * Check if each expression variable either is bound by the given join entry in every solution,
+   * or is not bound by the other join entries.
+   * @param inputs The entries of a join.
+   * @param index The index of an entry.
+   * @param expressionVariables The variables of an expression.
+   */
+  public bindsSharedVariables(
+    inputs: Algebra.Operation[],
+    index: number,
+    expressionVariables: RDF.Variable[],
+  ): boolean {
+    const otherVariables = inputs
+      .filter((_, otherIndex) => otherIndex !== index)
+      .flatMap(other => algebraUtils.inScopeVariables(other));
+    const boundVariables = algebraUtils.getBoundVariableNames(inputs[index]);
+    return expressionVariables.every(variable => boundVariables.has(variable.value) ||
+      !otherVariables.some(otherVariable => otherVariable.equals(variable)));
+  }
+
+  /**
    * Recursively push down the given expression into the given operation if possible.
    * Different operators have different semantics for choosing whether or not to push down,
    * and how this pushdown is done.
-   * For every passed operator, it is checked whether or not the filter will have any effect on the operation.
-   * If not, the filter is voided.
+   * Filters are never voided when their variables do not occur in the operation,
+   * as an expression over unbound variables can still reject solutions, e.g., by producing an error.
    * @param expression An expression to push down.
    * @param expressionVariables The variables inside the given expression.
    * @param operation The operation to push down into.
@@ -316,7 +374,10 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       // Always pass
       const [ isModified, result ] = this
         .filterPushdown(expression, expressionVariables, operation.input, factory, context);
-      return [ isModified, factory.createFilter(result, operation.expression) ];
+      return [
+        isModified,
+        algebraUtils.copyMetadata(factory.createFilter(result, operation.expression), operation),
+      ];
     }
     if (isKnownOperation(operation, Algebra.Types.JOIN)) {
       // Don't push down for empty join
@@ -344,17 +405,31 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
         notOverlapping,
       } = this.getOverlappingOperations(operation, expressionVariables);
 
+      // Keep the filter if no entry can bind its variables
+      if (fullyOverlapping.length === 0 && partiallyOverlapping.length === 0) {
+        return [ false, factory.createFilter(operation, expression) ];
+      }
+
+      // Only push into entries that see the same values for the variables as the join
+      const inputs = operation.input;
+      const pushable = inputs.filter((input, index) => fullyOverlapping.includes(input) &&
+        this.bindsSharedVariables(inputs, index, expressionVariables));
+
       const joins: Algebra.Operation[] = [];
       let isModified = false;
-      if (fullyOverlapping.length > 0) {
+      if (pushable.length > 0) {
+        // The pushed filters already apply to the whole join, so other entries are kept as-is
         isModified = true;
-        joins.push(factory.createJoin(fullyOverlapping
+        joins.push(factory.createJoin(pushable
           .map(input => this.filterPushdown(expression, expressionVariables, input, factory, context)[1])));
-      }
-      if (partiallyOverlapping.length > 0) {
-        joins.push(factory.createFilter(factory.createJoin(partiallyOverlapping, false), expression));
-      }
-      if (notOverlapping.length > 0) {
+        joins.push(...operation.input.filter(input => !pushable.includes(input)));
+      } else {
+        const overlapping = operation.input.filter(input => !notOverlapping.includes(input));
+        // We avoid a sub-join of entries without shared variables (would lead to cartesian product).
+        if (!ActorOptimizeQueryOperationFilterPushdown.areConnected(overlapping)) {
+          return [ false, factory.createFilter(operation, expression) ];
+        }
+        joins.push(factory.createFilter(factory.createJoin(overlapping, false), expression));
         joins.push(...notOverlapping);
       }
 
@@ -368,23 +443,16 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
 
       return [ isModified, joins.length === 1 ? joins[0] : factory.createJoin(joins) ];
     }
-    if (isKnownOperation(operation, Algebra.Types.NOP)) {
-      // Keep expressions without variables, as these may still reject the single empty solution
-      if (expressionVariables.length === 0) {
-        return [ false, factory.createFilter(operation, expression) ];
-      }
-      return [ true, operation ];
-    }
     if (isKnownOperation(operation, Algebra.Types.PROJECT)) {
-      // Push down if variables overlap, or if there are no variables
-      if (expressionVariables.length === 0 || this.variablesIntersect(operation.variables, expressionVariables)) {
+      // Push down if all variables are projected, or if there are no variables
+      if (this.variablesSubSetOf(expressionVariables, operation.variables)) {
         return [ true, factory.createProject(
           this.filterPushdown(expression, expressionVariables, operation.input, factory, context)[1],
           operation.variables,
         ) ];
       }
-      // Void expression otherwise
-      return [ true, operation ];
+      // Otherwise, the expression would see variables that are not projected
+      return [ false, factory.createFilter(operation, expression) ];
     }
     if (isKnownOperation(operation, Algebra.Types.UNION)) {
       // Determine overlapping operations
@@ -406,11 +474,9 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
         unions.push(factory.createUnion(fullyOverlapping
           .map(input => this.filterPushdown(expression, expressionVariables, input, factory, context)[1])));
       }
-      if (partiallyOverlapping.length > 0) {
-        unions.push(factory.createFilter(factory.createUnion(partiallyOverlapping, false), expression));
-      }
-      if (notOverlapping.length > 0) {
-        unions.push(...notOverlapping);
+      if (partiallyOverlapping.length > 0 || notOverlapping.length > 0) {
+        unions.push(factory.createFilter(factory.createUnion(operation.input
+          .filter(input => !fullyOverlapping.includes(input)), false), expression));
       }
 
       if (unions.length > 1) {
@@ -422,13 +488,6 @@ export class ActorOptimizeQueryOperationFilterPushdown extends ActorOptimizeQuer
       }
 
       return [ isModified, unions.length === 1 ? unions[0] : factory.createUnion(unions) ];
-    }
-    if (isKnownOperation(operation, Algebra.Types.VALUES)) {
-      // Only keep filter if it overlaps with the variables, or if there are no variables
-      if (expressionVariables.length === 0 || this.variablesIntersect(operation.variables, expressionVariables)) {
-        return [ false, factory.createFilter(operation, expression) ];
-      }
-      return [ true, operation ];
     }
     if (isKnownOperation(operation, Algebra.Types.LEFT_JOIN)) {
       if (this.pushIntoLeftJoins) {

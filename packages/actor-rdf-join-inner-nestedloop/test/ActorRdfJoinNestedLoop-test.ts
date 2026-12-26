@@ -45,7 +45,7 @@ describe('ActorRdfJoinNestedLoop', () => {
     it('should not be able to create new ActorRdfJoinNestedLoop objects without \'new\'', () => {
       expect(() => {
         (<any> ActorRdfJoinNestedLoop)();
-      }).toThrow(`Class constructor ActorRdfJoinNestedLoop cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

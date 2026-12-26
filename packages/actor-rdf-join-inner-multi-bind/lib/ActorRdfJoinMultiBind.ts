@@ -20,7 +20,7 @@ import type {
   IQueryOperationResultBindings,
 } from '@comunica/types';
 import { AlgebraFactory, Algebra, algebraUtils, inScopeVariables } from '@comunica/utils-algebra';
-import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { BindingsFactory, bindingsToString } from '@comunica/utils-bindings-factory';
 import {
   getExpressionVariables,
   getOperationSource,
@@ -29,15 +29,26 @@ import {
   materializeOperation,
 } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import { MultiTransformIterator, TransformIterator, UnionIterator } from 'asynciterator';
+import {
+  ArrayIterator,
+  MultiTransformIterator,
+  TransformIterator,
+  UnionIterator,
+} from 'asynciterator';
+import { EndNotifyingMappingIterator } from './EndNotifyingMappingIterator';
 
 /**
  * A comunica Multi-way Bind RDF Join Actor.
  */
 export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTestSideData> {
+  public static readonly REUSE_BINDINGS_MAX = 1_000;
+  public static readonly REUSE_BINDINGS_TOTAL_MAX = 10_000;
+
   public readonly bindOrder: BindOrder;
   public readonly selectivityModifier: number;
   public readonly minMaxCardinalityRatio: number;
+  public readonly reuseBindingsMax: number;
+  public readonly reuseBindingsTotalMax: number;
   public readonly subQueryCost: number;
   public readonly lookupCost: number;
   public readonly mediatorJoinEntriesSort: MediatorRdfJoinEntriesSort;
@@ -54,11 +65,100 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     this.bindOrder = args.bindOrder;
     this.selectivityModifier = args.selectivityModifier;
     this.minMaxCardinalityRatio = args.minMaxCardinalityRatio;
+    this.reuseBindingsMax = args.reuseBindingsMax ?? ActorRdfJoinMultiBind.REUSE_BINDINGS_MAX;
+    this.reuseBindingsTotalMax = args.reuseBindingsTotalMax ?? ActorRdfJoinMultiBind.REUSE_BINDINGS_TOTAL_MAX;
     this.subQueryCost = args.subQueryCost ?? 100;
     this.lookupCost = args.lookupCost ?? 25;
     this.mediatorJoinEntriesSort = args.mediatorJoinEntriesSort;
     this.mediatorQueryOperation = args.mediatorQueryOperation;
     this.mediatorMergeBindingsContext = args.mediatorMergeBindingsContext;
+  }
+
+  /**
+   * Wrap an operation binder so it avoids duplicate identical requests.
+   * @param operations The operations that are bound.
+   * @param operationBinder A callback to retrieve the bindings stream of bound operations.
+   * @param bindingsMax The max bindings of a bound operation to keep, or 0 to disable reuse.
+   * @param bindingsTotalMax The max bindings to keep over all bound operations of a join, or 0 to disable reuse.
+   */
+  public static createReusingOperationBinder(
+    operations: Algebra.Operation[],
+    operationBinder: (boundOperations: Algebra.Operation[], operationBindings: Bindings) => Promise<BindingsStream>,
+    bindingsMax: number,
+    bindingsTotalMax: number,
+  ): (boundOperations: Algebra.Operation[], operationBindings: Bindings) => Promise<BindingsStream> {
+    if (bindingsMax <= 0 || bindingsTotalMax <= 0) {
+      return operationBinder;
+    }
+    // Intermediary results with equal variables produce the same bound operations
+    const variables = algebraUtils.getVariableNames(operations);
+    const reusableBindings = new Map<string, Bindings[]>();
+    // Keep track of evaluating bound operations, so we can reuse them.
+    const pendingBindings = new Map<string, Promise<Bindings[] | undefined>>();
+    let reusableBindingsTotal = 0;
+    return async(boundOperations: Algebra.Operation[], operationBindings: Bindings): Promise<BindingsStream> => {
+      const key = bindingsToString(operationBindings.filter((_, variable) => variables.has(variable.value)));
+      const reused = reusableBindings.get(key);
+      if (reused) {
+        return new ArrayIterator(reused, { autoStart: false });
+      }
+      const pending = pendingBindings.get(key);
+      if (pending) {
+        const pendingReused = await pending;
+        if (pendingReused) {
+          return new ArrayIterator(pendingReused, { autoStart: false });
+        }
+      }
+
+      // Record bindings, and let identical bound operations await them.
+      let recorded: Bindings[] | undefined = [];
+      let resolvePending: ((bindings: Bindings[] | undefined) => void) | undefined;
+      if (!pendingBindings.has(key)) {
+        pendingBindings.set(key, new Promise((resolve) => {
+          resolvePending = resolve;
+        }));
+      }
+      const settlePending = (): void => {
+        if (resolvePending) {
+          pendingBindings.delete(key);
+          resolvePending(recorded);
+          resolvePending = undefined;
+        }
+      };
+      const keepRecorded = (): void => {
+        if (recorded && !reusableBindings.has(key)) {
+          if (reusableBindingsTotal + recorded.length > bindingsTotalMax) {
+            reusableBindings.clear();
+            reusableBindingsTotal = 0;
+          }
+          reusableBindings.set(key, recorded);
+          reusableBindingsTotal += recorded.length;
+        }
+        settlePending();
+      };
+      const discardRecorded = (): void => {
+        recorded = undefined;
+        settlePending();
+      };
+
+      let source: BindingsStream;
+      try {
+        source = await operationBinder(boundOperations, operationBindings);
+      } catch (error: unknown) {
+        discardRecorded();
+        throw error;
+      }
+      source.on('end', keepRecorded);
+      source.on('error', discardRecorded);
+      return new EndNotifyingMappingIterator(source, (bindings) => {
+        if (recorded && recorded.length < bindingsMax) {
+          recorded.push(bindings);
+        } else {
+          discardRecorded();
+        }
+        return bindings;
+      }, discardRecorded);
+    };
   }
 
   /**
@@ -70,6 +170,10 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
    * @param operations The operations to bind with each binding of the base stream.
    * @param operationBinder A callback to retrieve the bindings stream of bound operations.
    * @param optional If the original bindings should be emitted when the resulting bindings stream is empty.
+   * @param algebraFactory The algebra factory.
+   * @param bindingsFactory The bindings factory.
+   * @param reuseBindingsMax The max bindings of a bound operation to keep, or 0 to disable reuse.
+   * @param reuseBindingsTotalMax The max bindings to keep over all bound operations of a join, or 0 to disable reuse.
    * @return {BindingsStream}
    */
   public static createBindStream(
@@ -81,9 +185,18 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     optional: boolean,
     algebraFactory: AlgebraFactory,
     bindingsFactory: BindingsFactory,
+    reuseBindingsMax = ActorRdfJoinMultiBind.REUSE_BINDINGS_MAX,
+    reuseBindingsTotalMax = ActorRdfJoinMultiBind.REUSE_BINDINGS_TOTAL_MAX,
   ): BindingsStream {
     // Enable auto-start on sub-bindings during depth-first binding for best performance.
     const autoStartSubBindings = bindOrder === 'depth-first';
+
+    const getBoundStream = ActorRdfJoinMultiBind.createReusingOperationBinder(
+      operations,
+      operationBinder,
+      reuseBindingsMax,
+      reuseBindingsTotalMax,
+    );
 
     // Create bindings function
     const binder = (bindings: Bindings): BindingsStream => {
@@ -97,7 +210,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
         { bindFilter: true },
       ));
       const bindingsMerger = (subBindings: Bindings): Bindings | undefined => subBindings.merge(bindings);
-      return new TransformIterator(async() => (await operationBinder(subOperations, bindings))
+      return new TransformIterator(async() => (await getBoundStream(subOperations, bindings))
         .transform({ map: bindingsMerger }), { maxBufferSize: 128, autoStart: autoStartSubBindings });
     };
 
@@ -175,6 +288,8 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
       false,
       algebraFactory,
       bindingsFactory,
+      this.reuseBindingsMax,
+      this.reuseBindingsTotalMax,
     );
 
     return {
@@ -249,8 +364,8 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
           if (op.metadata?.isHoistedLeftJoinFilter) {
             return { shortcut: false };
           }
-          // Other FILTERs are only bound when they are evaluated by a source and variables are in scope.
-          if (!boundVariables || !getOperationSource(op) ||
+          // Also bind if the source operation is wrapped with a local FILTER
+          if (!boundVariables || !(getOperationSource(op) ?? getOperationSource(op.input)) ||
             ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(op, boundVarNames)) {
             valid = false;
             return { shortcut: true };
@@ -395,10 +510,11 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
       persistedItems: 0,
       blockingItems: 0,
       requestTime: requestInitialTimes[0] +
-        cardinalityFirst * (
+        ActorRdfJoin.getRequestItemsTime(
+          cardinalityFirst,
           requestItemTimes[0] +
           receiveInitialCostRemaining +
-          cardinalityRemaining * receiveItemCostRemaining
+          ActorRdfJoin.getRequestItemsTime(cardinalityRemaining, receiveItemCostRemaining),
         ),
     }, { ...sideData, entriesUnsorted, entriesSorted });
   }
@@ -438,6 +554,22 @@ export interface IActorRdfJoinMultiBindArgs extends IActorRdfJoinArgs<IActorRdfJ
    * @default {25}
    */
   lookupCost?: number;
+  // TODO: in next major, make mandatory.
+  /**
+   * The max bindings of a bound operation to keep.
+   * Set to 0 to disable reuse.
+   * @range {integer}
+   * @default {1000}
+   */
+  reuseBindingsMax?: number;
+  // TODO: in next major, make mandatory.
+  /**
+   * The max bindings to keep over all bound operations of a join.
+   * Set to 0 to disable reuse.
+   * @range {integer}
+   * @default {10000}
+   */
+  reuseBindingsTotalMax?: number;
   /**
    * The join entries sort mediator
    */

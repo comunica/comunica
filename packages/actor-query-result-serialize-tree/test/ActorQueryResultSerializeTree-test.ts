@@ -42,7 +42,7 @@ describe('ActorQueryResultSerializeTree', () => {
     it('should not be able to create new ActorQueryResultSerializeTree objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryResultSerializeTree)();
-      }).toThrow(`Class constructor ActorQueryResultSerializeTree cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 

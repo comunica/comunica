@@ -1,4 +1,5 @@
 import type {
+  GeneralSuperTypeDict,
   IDateRepresentation,
   IDateTimeRepresentation,
   IDayTimeDurationRepresentation,
@@ -7,9 +8,60 @@ import type {
   ITimeZoneRepresentation,
   IYearMonthDurationRepresentation,
 } from '@comunica/types';
+import { TypeURL } from './Consts';
 import { simplifyDurationRepresentation } from './DateTimeHelpers';
 import { ParseError } from './Errors';
 import { maximumDayInMonthFor } from './SpecAlgos';
+
+// Lexical spaces of the numeric XSD datatypes, allowing surrounding whitespace
+const LEXICAL_INTEGER = /^[\t\n\r ]*[+-]?\d+[\t\n\r ]*$/u;
+const LEXICAL_DECIMAL = /^[\t\n\r ]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)[\t\n\r ]*$/u;
+const LEXICAL_FLOAT = /^[\t\n\r ]*(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?|[+-]?INF|NaN)[\t\n\r ]*$/u;
+
+/**
+ * Value ranges of the built-in datatypes derived from xsd:integer, as `[ min, max ]`.
+ * Each such datatype in `extensionTableInput` (TypeHandling.ts) must have an entry here.
+ */
+export const INTEGER_RANGES: Record<string, [bigint | number, bigint | number]> = {
+  [TypeURL.XSD_NON_POSITIVE_INTEGER]: [ Number.NEGATIVE_INFINITY, 0n ],
+  [TypeURL.XSD_NEGATIVE_INTEGER]: [ Number.NEGATIVE_INFINITY, -1n ],
+  [TypeURL.XSD_LONG]: [ -9_223_372_036_854_775_808n, 9_223_372_036_854_775_807n ],
+  [TypeURL.XSD_INT]: [ -2_147_483_648n, 2_147_483_647n ],
+  [TypeURL.XSD_SHORT]: [ -32_768n, 32_767n ],
+  [TypeURL.XSD_BYTE]: [ -128n, 127n ],
+  [TypeURL.XSD_NON_NEGATIVE_INTEGER]: [ 0n, Number.POSITIVE_INFINITY ],
+  [TypeURL.XSD_POSITIVE_INTEGER]: [ 1n, Number.POSITIVE_INFINITY ],
+  [TypeURL.XSD_UNSIGNED_LONG]: [ 0n, 18_446_744_073_709_551_615n ],
+  [TypeURL.XSD_UNSIGNED_INT]: [ 0n, 4_294_967_295n ],
+  [TypeURL.XSD_UNSIGNED_SHORT]: [ 0n, 65_535n ],
+  [TypeURL.XSD_UNSIGNED_BYTE]: [ 0n, 255n ],
+};
+const INTEGER_RANGE_ENTRIES = Object.entries(INTEGER_RANGES);
+// Cache of the combined value range per super type dict, or null if no range applies
+const INTEGER_RANGE_CACHE = new WeakMap<object, [bigint | number, bigint | number] | null>();
+
+function getIntegerRange(superTypeDict: Partial<GeneralSuperTypeDict>): [bigint | number, bigint | number] | null {
+  let range = INTEGER_RANGE_CACHE.get(superTypeDict);
+  if (range === undefined) {
+    let min: bigint | number = Number.NEGATIVE_INFINITY;
+    let max: bigint | number = Number.POSITIVE_INFINITY;
+    let found = false;
+    for (const [ type, [ typeMin, typeMax ]] of INTEGER_RANGE_ENTRIES) {
+      if (type in superTypeDict) {
+        found = true;
+        if (typeMin > min) {
+          min = typeMin;
+        }
+        if (typeMax < max) {
+          max = typeMax;
+        }
+      }
+    }
+    range = found ? [ min, max ] : null;
+    INTEGER_RANGE_CACHE.set(superTypeDict, range);
+  }
+  return range;
+}
 
 /**
  * Parses float datatypes (double, float).
@@ -19,33 +71,55 @@ import { maximumDayInMonthFor } from './SpecAlgos';
  * @param value the string to interpret as a number
  */
 export function parseXSDFloat(value: string): number | undefined {
-  const numb = Number(value);
-  if (Number.isNaN(numb)) {
-    if (value === 'NaN') {
-      return Number.NaN;
-    }
-    if (value === 'INF' || value === '+INF') {
-      return Number.POSITIVE_INFINITY;
-    }
-    if (value === '-INF') {
-      return Number.NEGATIVE_INFINITY;
-    }
+  if (!LEXICAL_FLOAT.test(value)) {
     return undefined;
   }
-  return numb;
+  const num = Number(value);
+  if (!Number.isNaN(num)) {
+    return num;
+  }
+  // Only NaN and INF remain, which Number does not parse
+  const trimmed = value.trim();
+  if (trimmed === 'NaN') {
+    return Number.NaN;
+  }
+  return trimmed === '-INF' ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
 }
 
 /**
- * Parses decimal datatypes (decimal, int, byte, nonPositiveInteger, etc...).
+ * Parses the xsd:decimal datatype.
  *
- * All other values, including NaN, INF, and floating point numbers all
- * return undefined;
+ * All invalid lexical values return undefined, including NaN, INF, and values with an exponent.
  *
  * @param value the string to interpret as a number
  */
 export function parseXSDDecimal(value: string): number | undefined {
-  const numb = Number(value);
-  return Number.isNaN(numb) ? undefined : numb;
+  return LEXICAL_DECIMAL.test(value) ? Number(value) : undefined;
+}
+
+/**
+ * Parses integer datatypes (integer, int, byte, nonPositiveInteger, etc...).
+ *
+ * All invalid lexical values return undefined,
+ * as well as values outside the range of a datatype in the given super types.
+ *
+ * @param value the string to interpret as a number
+ * @param superTypeDict the super types of the datatype, used to check value ranges
+ */
+export function parseXSDInteger(value: string, superTypeDict?: Partial<GeneralSuperTypeDict>): number | undefined {
+  if (!LEXICAL_INTEGER.test(value)) {
+    return undefined;
+  }
+  const num = Number(value);
+  const range = superTypeDict && getIntegerRange(superTypeDict);
+  if (range) {
+    // Safe integers compare exactly with the bigint bounds, larger values need BigInt to stay exact
+    const exact = Number.isSafeInteger(num) ? num : BigInt(value);
+    if (exact < range[0] || exact > range[1]) {
+      return undefined;
+    }
+  }
+  return num;
 }
 
 export function parseDateTime(dateTimeStr: string): IDateTimeRepresentation {

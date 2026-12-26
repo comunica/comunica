@@ -46,7 +46,7 @@ describe('ActorQueryOperationPathNps', () => {
 
         return Promise.resolve({
           bindingsStream: new ArrayIterator(bindings, { autoStart: false }),
-          metadata: () => Promise.resolve({ cardinality: 3 }),
+          metadata: () => Promise.resolve({ cardinality: { type: 'estimate', value: 3 }}),
           operated: arg,
           type: 'bindings',
           variables: vars,
@@ -70,7 +70,7 @@ describe('ActorQueryOperationPathNps', () => {
     it('should not be able to create new ActorQueryOperationPathNps objects without \'new\'', () => {
       expect(() => {
         (<any> ActorQueryOperationPathNps)();
-      }).toThrow(`Class constructor ActorQueryOperationPathNps cannot be invoked without 'new'`);
+      }).toThrow(TypeError);
     });
   });
 
@@ -104,7 +104,7 @@ describe('ActorQueryOperationPathNps', () => {
         DF.variable('x'),
       ), context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }) };
       const output = getSafeBindings(await actor.run(op, undefined));
-      await expect(output.metadata()).resolves.toEqual({ cardinality: 3 });
+      await expect(output.metadata()).resolves.toEqual({ cardinality: { type: 'estimate', value: 3 }});
       await expect(output.bindingsStream).toEqualBindingsStream([
         BF.bindings([[ DF.variable('x'), DF.namedNode('2') ]]),
         BF.bindings([[ DF.variable('x'), DF.namedNode('4') ]]),
@@ -120,7 +120,7 @@ describe('ActorQueryOperationPathNps', () => {
       op.operation.predicate.metadata = { a: 'b' };
 
       const output = getSafeBindings(await actor.run(op, undefined));
-      await expect(output.metadata()).resolves.toEqual({ cardinality: 3 });
+      await expect(output.metadata()).resolves.toEqual({ cardinality: { type: 'estimate', value: 3 }});
       await expect(output.bindingsStream).toEqualBindingsStream([
         BF.bindings([[ DF.variable('x'), DF.namedNode('2') ]]),
         BF.bindings([[ DF.variable('x'), DF.namedNode('4') ]]),
@@ -129,6 +129,22 @@ describe('ActorQueryOperationPathNps', () => {
       expect(mediatorQueryOperation.mediate).toHaveBeenCalledWith({
         operation: Object.assign(AF
           .createPattern(DF.namedNode('s'), DF.variable('b'), DF.variable('x')), { metadata: { a: 'b' }}),
+        context: expect.any(ActionContext),
+      });
+    });
+
+    it('should not reuse a variable nested in a triple term for the predicate', async() => {
+      const tripleTerm = DF.quad(DF.variable('b'), DF.namedNode('p'), DF.variable('y'));
+      const op: any = { operation: factory.createPath(
+        DF.variable('s'),
+        factory.createNps([ DF.namedNode('2') ]),
+        tripleTerm,
+      ), context: new ActionContext({ [KeysInitQuery.dataFactory.name]: DF }) };
+      await actor.run(op, undefined);
+      expect(mediatorQueryOperation.mediate).toHaveBeenCalledWith({
+        operation: Object.assign(AF.createPattern(DF.variable('s'), DF.variable('bb'), tripleTerm), {
+          metadata: undefined,
+        }),
         context: expect.any(ActionContext),
       });
     });

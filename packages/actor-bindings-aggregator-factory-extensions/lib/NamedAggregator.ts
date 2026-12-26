@@ -2,7 +2,8 @@ import type { IBindingsAggregator, IExpressionEvaluator, IExtensionAggregator } 
 import { bindingsToString } from '@comunica/utils-bindings-factory';
 import { UnboundVariableError } from '@comunica/utils-expression-evaluator';
 import type * as RDF from '@rdfjs/types';
-import { termToString } from 'rdf-string';
+import { BigSet } from 'big-collections';
+import { termsToUniqueKey } from 'rdf-string';
 
 /**
  * Aggregates bindings with an extension aggregate.
@@ -12,7 +13,7 @@ import { termToString } from 'rdf-string';
  * TODO(next major): extend AggregateEvaluator instead, once it supports lists of arguments.
  */
 export class NamedAggregator implements IBindingsAggregator {
-  private readonly putArguments = new Set<string>();
+  private readonly putArguments = new BigSet<string>();
   private errorOccurred = false;
 
   public constructor(
@@ -33,7 +34,7 @@ export class NamedAggregator implements IBindingsAggregator {
         return;
       }
       if (this.distinct) {
-        const key = JSON.stringify(args.map(arg => termToString(arg)));
+        const key = termsToUniqueKey(args);
         if (this.putArguments.has(key)) {
           return;
         }

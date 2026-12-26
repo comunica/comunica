@@ -4,6 +4,7 @@ import {
   CastError,
   declare,
   integer,
+  parseXSDInteger,
   TypeURL,
 } from '@comunica/utils-expression-evaluator';
 import type {
@@ -25,12 +26,11 @@ export class TermFunctionXsdToInteger extends TermFunctionBase {
           return integer(Math.trunc(val.typedValue));
         })
         .onString1(() => (val: Term) => {
-          // The xsd:integer lexical form, with surrounding whitespace collapsed
-          const match = /^[\t\n\r ]*([+-]?\d+)[\t\n\r ]*$/u.exec(val.str());
-          if (!match) {
+          const result = parseXSDInteger(val.str());
+          if (result === undefined) {
             throw new CastError(val, TypeURL.XSD_INTEGER);
           }
-          return integer(Number.parseInt(match[1], 10));
+          return integer(result);
         })
         .collect(),
     });
