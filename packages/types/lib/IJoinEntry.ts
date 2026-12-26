@@ -52,6 +52,11 @@ export interface IJoinFilter {
    * Bindings for which this is false certainly do not pass it.
    */
   test: (bindings: RDF.Bindings) => boolean;
+  /**
+   * If the test reads the values of terms, and not only compares terms, which is the default.
+   * Encoded terms must be decoded before tests that read values.
+   */
+  readsValues?: boolean;
 }
 
 /**

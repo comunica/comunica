@@ -362,6 +362,7 @@ describe('QuerySourceHypermedia', () => {
             operation: { operationType: 'wildcard' },
             synchronous: true,
             batch: true,
+            encodedTerms: true,
           }),
           queryBindings: jest.fn(() => new ArrayIterator([], { autoStart: false })),
           queryBindingsSynchronous: jest.fn(() => [ BF.fromRecord({ s: DF.namedNode('s') }) ]),
@@ -399,7 +400,7 @@ describe('QuerySourceHypermedia', () => {
         await (<any> source).directSourceProbe;
       }
 
-      it('should keep synchronous and batch lookups in the selector shape', async() => {
+      it('should keep synchronous and batch lookups in the selector shape, but not encoded terms', async() => {
         await expect(directSource.getSelectorShape(context)).resolves
           .toEqual({ type: 'operation', operation: { operationType: 'wildcard' }, synchronous: true, batch: true });
       });

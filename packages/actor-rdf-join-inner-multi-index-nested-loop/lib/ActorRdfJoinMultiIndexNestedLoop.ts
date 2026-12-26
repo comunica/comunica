@@ -17,12 +17,14 @@ import type {
   IJoinEntry,
   IJoinEntryWithMetadata,
   IJoinFilter,
+  IQuerySource,
   IQuerySourceWrapper,
   MetadataBindings,
 } from '@comunica/types';
 import { Algebra, AlgebraFactory, isKnownOperation } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { doesShapeAcceptOperation, getOperationSource, getSourceSelectorShape } from '@comunica/utils-query-operation';
+import type * as RDF from '@rdfjs/types';
 import type { IIndexNestedLoopLookup } from './IndexNestedLoopIterator';
 import { IndexNestedLoopIterator } from './IndexNestedLoopIterator';
 import { createParallelIndexNestedLoop } from './ParallelIndexNestedLoop';
@@ -85,34 +87,67 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
       await BindingsFactory.create(this.mediatorMergeBindingsContext, action.context, dataFactory) :
       undefined;
 
-    const filters = ActorRdfJoinMultiIndexNestedLoop.getLookupFilters(action, sideData.metadatas, [ first, ...order ]);
-    const synchronous = (await Promise.all(lookups.map(async(lookup, i) => {
-      const source = <IQuerySourceWrapper> getOperationSource(action.entries[order[i]].operation);
-      return doesShapeAcceptOperation(
-        await getSourceSelectorShape(source, action.context),
-        lookup.operation,
-        { synchronous: true },
-      );
-    }))).every(Boolean);
+    const joinFilters = ActorRdfJoinMultiIndexNestedLoop
+      .getLookupJoinFilters(action, sideData.metadatas, [ first, ...order ]);
+    const filters = joinFilters.map(depth => depth.map(filter => filter.test));
+
+    const shapes = await Promise.all(order.map(index => getSourceSelectorShape(
+      <IQuerySourceWrapper> getOperationSource(action.entries[index].operation),
+      action.context,
+    )));
+    const synchronous = lookups
+      .every((lookup, i) => doesShapeAcceptOperation(shapes[i], lookup.operation, { synchronous: true }));
+
+    // Lookups in blocks produce encoded terms of sources that support them, which are decoded once values are needed,
+    // so the first entry is requested again with them
+    let input = action.entries[first].output.bindingsStream;
+    let decoders: IQuerySource[] | undefined;
+    if (!synchronous) {
+      const sources = new Set(lookups
+        .filter((lookup, i) => doesShapeAcceptOperation(shapes[i], lookup.operation, { encodedTerms: true }))
+        .map(lookup => lookup.source));
+      const firstOperation = action.entries[first].operation;
+      const firstSource = isKnownOperation(firstOperation, Algebra.Types.PATTERN) ?
+        getOperationSource(firstOperation) :
+        undefined;
+      if (firstSource && doesShapeAcceptOperation(
+        await getSourceSelectorShape(firstSource, action.context),
+        firstOperation,
+        { encodedTerms: true },
+      )) {
+        sources.add(firstSource.source);
+        input.destroy();
+        input = firstSource.source.queryBindings(
+          firstOperation,
+          firstSource.context ? action.context.merge(firstSource.context) : action.context,
+          { encodedTerms: true },
+        );
+      }
+      decoders = sources.size > 0 ? [ ...sources ] : undefined;
+    }
     return {
       result: {
         type: 'bindings',
         bindingsStream: synchronous ?
           new IndexNestedLoopIterator(
-            action.entries[first].output.bindingsStream,
+            input,
             lookups,
             algebraFactory,
             bindingsFactory,
             filters,
           ) :
           createParallelIndexNestedLoop(
-            action.entries[first].output.bindingsStream,
+            input,
             lookups,
             algebraFactory,
             bindingsFactory,
             filters,
             this.lookupConcurrency,
             this.lookupBlockSize,
+            decoders,
+            joinFilters.map(depth => depth.filter(filter => filter.readsValues !== false)
+              .flatMap(filter => filter.variables)),
+            ActorRdfJoinMultiIndexNestedLoop.getReadVariables(action, sideData.metadatas),
           ),
         metadata: async() => {
           const metadata = await this.constructResultMetadata(action.entries, sideData.metadatas, action.context, {
@@ -145,17 +180,96 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
     metadatas: MetadataBindings[],
     steps: number[],
   ): ((bindings: Bindings) => boolean)[][] {
+    return ActorRdfJoinMultiIndexNestedLoop.getLookupJoinFilters(action, metadatas, steps)
+      .map(filters => filters.map(filter => filter.test));
+  }
+
+  /**
+   * The join filters of `getLookupFilters`, per depth.
+   */
+  public static getLookupJoinFilters(
+    action: IActionRdfJoin,
+    metadatas: MetadataBindings[],
+    steps: number[],
+  ): IJoinFilter[][] {
     let pending = ActorRdfJoinMultiIndexNestedLoop.getJoinFilters(action);
-    const depths: ((bindings: Bindings) => boolean)[][] = [];
+    const depths: IJoinFilter[][] = [];
     const certain = new Set<string>();
     for (const [ depth, index ] of steps.slice(0, -1).entries()) {
       const remaining = ActorRdfJoinMultiIndexNestedLoop.bindCertainly(certain, metadatas[index], pending);
       if (remaining.length < pending.length) {
-        depths[depth] = pending.filter(filter => !remaining.includes(filter)).map(filter => filter.test);
+        depths[depth] = pending.filter(filter => !remaining.includes(filter));
         pending = remaining;
       }
     }
     return depths;
+  }
+
+  /**
+   * The variables of the results of a join that may be read after it, which must be decoded.
+   * Others only occur in the patterns of the join, unless the query has a wildcard.
+   * @return The variables, or undefined if all variables may be read.
+   */
+  public static getReadVariables(action: IActionRdfJoin, metadatas: MetadataBindings[]): RDF.Variable[] | undefined {
+    const query = action.context.get(KeysInitQuery.query);
+    if (!query) {
+      return undefined;
+    }
+    const total = ActorRdfJoinMultiIndexNestedLoop.countVariables(query, new Map());
+    if (!total) {
+      return undefined;
+    }
+    const local = new Map<string, number>();
+    for (const entry of action.entries) {
+      if (!ActorRdfJoinMultiIndexNestedLoop.countVariables(entry.operation, local)) {
+        return undefined;
+      }
+    }
+    const variables = new Map<string, RDF.Variable>();
+    for (const metadata of metadatas) {
+      for (const { variable } of metadata.variables) {
+        if (total.get(variable.value) !== local.get(variable.value)) {
+          variables.set(variable.value, variable);
+        }
+      }
+    }
+    return [ ...variables.values() ];
+  }
+
+  /**
+   * Count the occurrences of variables in any value within an operation, except in metadata.
+   * @return The counts, or undefined if the operation contains a wildcard.
+   */
+  protected static countVariables(value: unknown, counts: Map<string, number>): Map<string, number> | undefined {
+    if (Array.isArray(value)) {
+      for (const element of value) {
+        if (!ActorRdfJoinMultiIndexNestedLoop.countVariables(element, counts)) {
+          return undefined;
+        }
+      }
+      return counts;
+    }
+    if (value === null || typeof value !== 'object') {
+      return counts;
+    }
+    const object = <Record<string, unknown>> value;
+    if (object.termType === 'Variable') {
+      const name = <string> object.value;
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+      return counts;
+    }
+    if (typeof object.termType === 'string' && object.termType !== 'Quad') {
+      return counts;
+    }
+    if (object.type === Algebra.Types.EXPRESSION && object.subType === Algebra.ExpressionTypes.WILDCARD) {
+      return undefined;
+    }
+    for (const [ key, child ] of Object.entries(object)) {
+      if (key !== 'metadata' && !ActorRdfJoinMultiIndexNestedLoop.countVariables(child, counts)) {
+        return undefined;
+      }
+    }
+    return counts;
   }
 
   /**

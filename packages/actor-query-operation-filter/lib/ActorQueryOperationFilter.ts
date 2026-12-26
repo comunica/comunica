@@ -170,6 +170,12 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
 
     const filters: IJoinFilter[] = [];
     for (const conjunct of conjuncts) {
+      // Comparisons of variables with IRIs do not read values, so encoded terms need not be decoded for them
+      const comparison = ActorQueryOperationFilter.getIriComparison(conjunct, operation.input);
+      if (comparison) {
+        filters.push(comparison);
+        continue;
+      }
       const evaluator = await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: conjunct, context });
       const { evaluateAsEBVSynchronously } = evaluator;
       if (evaluateAsEBVSynchronously) {
@@ -188,6 +194,34 @@ export class ActorQueryOperationFilter extends ActorQueryOperationTypedMediated<
       }
     }
     return filters;
+  }
+
+  /**
+   * A join filter for the comparison of a variable with an IRI by `=` or `!=`, which compares terms without values.
+   * Such comparisons are true only for the same IRI, also if the variable is bound to a literal.
+   */
+  public static getIriComparison(expression: Algebra.Expression, join: Algebra.Operation): IJoinFilter | undefined {
+    if (!isKnownSubType(expression, Algebra.ExpressionTypes.OPERATOR) ||
+      (expression.operator !== '=' && expression.operator !== '!=') || expression.args.length !== 2) {
+      return undefined;
+    }
+    const terms = expression.args.map(arg => isKnownSubType(arg, Algebra.ExpressionTypes.TERM) ? arg.term : undefined);
+    const variable = terms.find(term => term?.termType === 'Variable');
+    const iri = terms.find(term => term?.termType === 'NamedNode');
+    if (!variable || !iri) {
+      return undefined;
+    }
+    const equal = expression.operator === '=';
+    return {
+      join,
+      variables: [ variable ],
+      readsValues: false,
+      test(bindings) {
+        const term = bindings.get(variable);
+        // Errors of unbound variables are left to the filter afterwards
+        return !term || term.equals(iri) === equal;
+      },
+    };
   }
 }
 

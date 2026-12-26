@@ -259,16 +259,21 @@ export function deskolemizeQuad<Q extends RDF.BaseQuad = RDF.Quad>(
  * @param dataFactory The data factory.
  * @param pattern A quad pattern.
  * @param sourceId A source identifier.
+ * @param native If a term was produced by the source as it is, such as its encoded terms, which is kept.
  */
 export function deskolemizePattern(
   dataFactory: ComunicaDataFactory,
   pattern: Algebra.Pattern,
   sourceId: string,
+  native?: (term: RDF.Term) => boolean,
 ): Algebra.Pattern | undefined {
-  const subject = deskolemizeTermNested(dataFactory, pattern.subject, sourceId);
-  const predicate = subject && deskolemizeTermNested(dataFactory, pattern.predicate, sourceId);
-  const object = predicate && deskolemizeTermNested(dataFactory, pattern.object, sourceId);
-  const graph = object && deskolemizeTermNested(dataFactory, pattern.graph, sourceId);
+  const deskolemize = (term: RDF.Term): RDF.Term | null => native?.(term) ?
+    term :
+    deskolemizeTermNested(dataFactory, term, sourceId);
+  const subject = deskolemize(pattern.subject);
+  const predicate = subject && deskolemize(pattern.predicate);
+  const object = predicate && deskolemize(pattern.object);
+  const graph = object && deskolemize(pattern.graph);
   if (graph) {
     return algebraUtils.copyMetadata(AF.createPattern(subject, predicate, object, graph), pattern);
   }
@@ -319,8 +324,9 @@ export function deskolemizeOperation<O extends Algebra.Operation>(
  * Check if the given pattern contains blank nodes or skolemized named nodes, also within quoted triples.
  * Only such terms are changed by deskolemization.
  * @param pattern A quad pattern.
+ * @param native If a term was produced by the source as it is, such as its encoded terms, which is kept.
  */
-export function hasSkolemizedTerms(pattern: Algebra.Pattern): boolean {
-  return someTermsNested(<RDF.BaseQuad> <unknown> pattern, term => term.termType === 'BlankNode' ||
-    (term.termType === 'NamedNode' && term.value.startsWith(SKOLEM_PREFIX)));
+export function hasSkolemizedTerms(pattern: Algebra.Pattern, native?: (term: RDF.Term) => boolean): boolean {
+  return someTermsNested(<RDF.BaseQuad> <unknown> pattern, term => !native?.(term) && (term.termType === 'BlankNode' ||
+    (term.termType === 'NamedNode' && term.value.startsWith(SKOLEM_PREFIX))));
 }

@@ -1,11 +1,12 @@
 import type { Bindings, IQuerySource } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import type { IIndexNestedLoopLookup } from '../lib/IndexNestedLoopIterator';
-import { BlockIterator, createParallelIndexNestedLoop } from '../lib/ParallelIndexNestedLoop';
+import { BlockIterator, createParallelIndexNestedLoop, decodeBlock } from '../lib/ParallelIndexNestedLoop';
 import '@comunica/utils-jest';
 
 const DF = new DataFactory();
@@ -256,5 +257,193 @@ describe('createParallelIndexNestedLoop', () => {
     await expect(results).rejects.toThrow('lookup fails');
     process.off('unhandledRejection', unhandled);
     expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  describe('with encoded terms', () => {
+    const decoded = new Set<RDF.Term>();
+    // A source that answers lookups, and decodes terms
+    const decoder = (async: boolean): IQuerySource & { decodeTerms: jest.Mock } => <any> {
+      queryBindingsSynchronous: jest.fn(answer),
+      decodeTerms: jest.fn((terms: RDF.Term[]) => {
+        const decode = (): void => {
+          for (const value of terms) {
+            decoded.add(value);
+          }
+        };
+        if (!async) {
+          decode();
+          return undefined;
+        }
+        return new Promise<void>(resolve => setImmediate(() => {
+          decode();
+          resolve();
+        }));
+      }),
+    };
+
+    beforeEach(() => {
+      decoded.clear();
+    });
+
+    it('requests encoded terms from lookups', async() => {
+      const queryBindingsBatch = jest.fn((operations: any[]) => operations.map(answer));
+      const queryBindingsSynchronous = jest.fn(answer);
+      const queryBindings = jest.fn((operation: any) => new ArrayIterator(answer(operation), { autoStart: false }));
+      const decodeTerms = (): undefined => undefined;
+      const sources = <IQuerySource[]> <any[]> [
+        { queryBindingsBatch, decodeTerms },
+        { queryBindingsSynchronous, decodeTerms },
+        { queryBindings, decodeTerms },
+      ];
+      for (const source of sources) {
+        const it = createParallelIndexNestedLoop(input('ex:a'), [
+          lookup('?x', 'ex:p', '?y', source),
+        ], AF, BF, [], 4, 2, [ source ]);
+        await expect(it.toArray()).resolves.toHaveLength(2);
+      }
+      expect((<any> queryBindingsBatch.mock.calls[0])[2]).toEqual({ encodedTerms: true });
+      expect((<any> queryBindingsSynchronous.mock.calls[0])[2]).toEqual({ encodedTerms: true });
+      expect((<any> queryBindings.mock.calls[0])[2]).toEqual({ encodedTerms: true });
+    });
+
+    it('does not request encoded terms from other sources, and decodes the terms it binds in them', async() => {
+      for (const async of [ false, true ]) {
+        decoded.clear();
+        const other = <IQuerySource> <any> {
+          queryBindingsSynchronous: jest.fn((operation: any, _context: any, options: any) => {
+            expect(options).toBeUndefined();
+            expect(decoded.has(operation.subject)).toBe(operation.subject.value !== 'ex:a');
+            return answer(operation);
+          }),
+        };
+        const source = decoder(async);
+        const it = createParallelIndexNestedLoop(input('ex:a'), [
+          lookup('?x', 'ex:p', '?y', source),
+          lookup('?y', 'ex:q', '?z', other),
+        ], AF, BF, [], 4, 2, [ source ], [], []);
+        await expect(it.toArray()).resolves.toHaveLength(1);
+        expect(other.queryBindingsSynchronous).toHaveBeenCalledTimes(2);
+        // Only the terms of the lookups in other sources are decoded
+        expect([ ...decoded ].map(value => value.value).sort()).toEqual([ 'ex:b', 'ex:c' ]);
+      }
+    });
+
+    it('decodes for filters and for lookups in other sources together', async() => {
+      const source = decoder(true);
+      const filter = jest.fn(() => true);
+      const it = createParallelIndexNestedLoop(input('ex:a'), [
+        lookup('?x', 'ex:p', '?y', source),
+        lookup('?y', 'ex:q', '?z', syncSource),
+      ], AF, BF, [[], [ filter ]], 4, 2, [ source ], [[], [ DF.variable('x') ]], []);
+      await expect(it.toArray()).resolves.toHaveLength(1);
+      expect(filter).toHaveBeenCalledTimes(2);
+      expect([ ...decoded ].map(value => value.value).sort()).toEqual([ 'ex:a', 'ex:b', 'ex:c' ]);
+    });
+
+    it('decodes the read variables of results before producing them', async() => {
+      for (const async of [ false, true ]) {
+        decoded.clear();
+        const source = decoder(async);
+        const it = createParallelIndexNestedLoop(input('ex:a'), [
+          lookup('?x', 'ex:p', '?y', source),
+        ], AF, BF, [], 4, 2, [ source, <IQuerySource> <any> {} ], [], [ DF.variable('y') ]);
+        const results = await it.toArray();
+        expect(results).toHaveLength(2);
+        expect([ ...decoded ].map(value => value.value)).toEqual([ 'ex:b', 'ex:c' ]);
+      }
+    });
+
+    it('decodes all variables of results if it does not know which are read', async() => {
+      const it = createParallelIndexNestedLoop(input('ex:a'), [
+        lookup('?x', 'ex:p', '?y', syncSource),
+      ], AF, BF, [], 4, 2, [ decoder(true) ]);
+      await expect(it.toArray()).resolves.toHaveLength(2);
+      expect([ ...decoded ].map(value => value.value).sort()).toEqual([ 'ex:a', 'ex:b', 'ex:c' ]);
+    });
+
+    it('fails if results can not be decoded', async() => {
+      const source = <IQuerySource> <any> {
+        queryBindingsSynchronous: answer,
+        decodeTerms: () => Promise.reject(new Error('fails')),
+      };
+      const it = createParallelIndexNestedLoop(input('ex:a'), [
+        lookup('?x', 'ex:p', '?y', source),
+      ], AF, BF, [], 4, 2, [ source ]);
+      await expect(it.toArray()).rejects.toThrow('fails');
+    });
+
+    it('fails if terms that are looked up in other sources can not be decoded', async() => {
+      const source = <IQuerySource> <any> { decodeTerms: () => Promise.reject(new Error('fails')) };
+      const other = <IQuerySource> <any> { queryBindingsSynchronous: jest.fn(answer) };
+      const it = createParallelIndexNestedLoop(input('ex:a'), [
+        lookup('?x', 'ex:p', '?y', other),
+      ], AF, BF, [], 4, 2, [ source ]);
+      await expect(it.toArray()).rejects.toThrow('fails');
+      expect(other.queryBindingsSynchronous).not.toHaveBeenCalled();
+    });
+
+    it('decodes the variables of filters before applying them', async() => {
+      for (const async of [ false, true ]) {
+        decoded.clear();
+        const filter = jest.fn((bindings: Bindings) => decoded.has(bindings.get(DF.variable('x'))!));
+        const it = createParallelIndexNestedLoop(input('ex:a', 'ex:b'), [
+          lookup('?x', 'ex:p', '?y', syncSource),
+        ], AF, BF, [[ filter ]], 4, 2, [ decoder(async) ], [[ DF.variable('x') ]], [ DF.variable('unknown') ]);
+        await expect(it.toArray()).resolves.toHaveLength(2);
+        expect(filter).toHaveBeenCalledTimes(2);
+      }
+    });
+
+    it('looks up patterns with several variables once per combination of the same terms', async() => {
+      const queryBindingsSynchronous = jest.fn(() => []);
+      const source = <IQuerySource> <any> { queryBindingsSynchronous };
+      const a = DF.namedNode('ex:a');
+      const b = DF.namedNode('ex:b');
+      const encoded = new Set<RDF.Term>([ b ]);
+      const parents = [[ a, b ], [ a, b ], [ a, DF.namedNode('ex:b') ], [ DF.namedNode('ex:a'), b ], [ a, undefined ]]
+        .map(([ x, y ]) => BF.bindings(y ?
+            [[ DF.variable('x'), x! ], [ DF.variable('y'), y ]] :
+            [[ DF.variable('x'), x! ]]));
+      const it = createParallelIndexNestedLoop(new ArrayIterator<Bindings>(parents, { autoStart: false }), [
+        lookup('?x', '?y', '?z', source),
+      ], AF, BF, [], 4, 5, [
+        <IQuerySource> <any> { isEncodedTerm: (term: RDF.Term) => encoded.has(term) },
+        decoder(false),
+      ]);
+      await expect(it).toEqualBindingsStream([]);
+      // Terms are identified by their values, but encoded terms by their objects
+      expect(queryBindingsSynchronous).toHaveBeenCalledTimes(3);
+    });
+  });
+});
+
+describe('decodeBlock', () => {
+  const x = DF.variable('x');
+  const y = DF.variable('y');
+  const block = [
+    BF.bindings([[ x, DF.namedNode('ex:a') ], [ y, DF.namedNode('ex:b') ]]),
+    BF.bindings([[ x, DF.namedNode('ex:c') ]]),
+  ];
+
+  it('decodes the terms of the given variables in all sources', async() => {
+    const first = jest.fn(() => undefined);
+    const second = jest.fn(async() => {});
+    const sources = <IQuerySource[]> <any[]> [{ decodeTerms: first }, { decodeTerms: second }, {}];
+    await expect(decodeBlock(block, sources, [ y ])).resolves.toBeUndefined();
+    expect((<any> first.mock.calls[0])[0].map((value: RDF.Term) => value.value)).toEqual([ 'ex:b' ]);
+    expect((<any> second.mock.calls[0])[0].map((value: RDF.Term) => value.value)).toEqual([ 'ex:b' ]);
+  });
+
+  it('decodes all terms without variables', () => {
+    const decodeTerms = jest.fn(() => undefined);
+    expect(decodeBlock(block, <IQuerySource[]> <any[]> [{ decodeTerms }])).toBeUndefined();
+    expect((<any> decodeTerms.mock.calls[0])[0].map((value: RDF.Term) => value.value))
+      .toEqual([ 'ex:a', 'ex:b', 'ex:c' ]);
+  });
+
+  it('does not decode without terms', () => {
+    const decodeTerms = jest.fn(() => undefined);
+    expect(decodeBlock(block, <IQuerySource[]> <any[]> [{ decodeTerms }], [ DF.variable('z') ])).toBeUndefined();
+    expect(decodeTerms).not.toHaveBeenCalled();
   });
 });

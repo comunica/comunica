@@ -50,12 +50,19 @@ export class QuerySourceSkolemized implements IQuerySource {
   }
 
   /**
+   * If a term is an encoded term of the inner source, which is never skolemized.
+   */
+  public isEncodedTerm(term: RDF.Term): boolean {
+    return Boolean(this.innerSource.isEncodedTerm?.(term));
+  }
+
+  /**
    * Check if skolemization would not change the given operation and its results.
    * @param operation An operation.
    */
   protected canPassThrough(operation: Algebra.Operation): boolean {
     return isKnownOperation(operation, Algebra.Types.PATTERN) && this.innerSource.canContainBlankNodes?.() === false &&
-      !hasSkolemizedTerms(operation);
+      !hasSkolemizedTerms(operation, (term: RDF.Term) => this.isEncodedTerm(term));
   }
 
   public canContainBlankNodes(): boolean {
@@ -72,7 +79,7 @@ export class QuerySourceSkolemized implements IQuerySource {
     }
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
     const operationMapped = isKnownOperation(operation, Algebra.Types.PATTERN) ?
-      deskolemizePattern(dataFactory, operation, this.sourceId) :
+      deskolemizePattern(dataFactory, operation, this.sourceId, (term: RDF.Term) => this.isEncodedTerm(term)) :
       deskolemizeOperation(dataFactory, operation, this.sourceId);
     if (!operationMapped) {
       const it: BindingsStream = new ArrayIterator<RDF.Bindings>([], { autoStart: false });
@@ -90,33 +97,38 @@ export class QuerySourceSkolemized implements IQuerySource {
     );
   }
 
-  public queryBindingsSynchronous(operation: Algebra.Operation, context: IActionContext): Bindings[] | undefined {
+  public queryBindingsSynchronous(
+    operation: Algebra.Operation,
+    context: IActionContext,
+    options?: IQueryBindingsOptions,
+  ): Bindings[] | undefined {
     if (!this.innerSource.queryBindingsSynchronous) {
       return undefined;
     }
     if (this.canPassThrough(operation)) {
-      return this.innerSource.queryBindingsSynchronous(operation, context);
+      return this.innerSource.queryBindingsSynchronous(operation, context, options);
     }
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
     const operationMapped = isKnownOperation(operation, Algebra.Types.PATTERN) ?
-      deskolemizePattern(dataFactory, operation, this.sourceId) :
+      deskolemizePattern(dataFactory, operation, this.sourceId, (term: RDF.Term) => this.isEncodedTerm(term)) :
       deskolemizeOperation(dataFactory, operation, this.sourceId);
     if (!operationMapped) {
       return [];
     }
-    return this.innerSource.queryBindingsSynchronous(operationMapped, context)
+    return this.innerSource.queryBindingsSynchronous(operationMapped, context, options)
       ?.map(bindings => skolemizeBindings(dataFactory, bindings, this.sourceId));
   }
 
   public queryBindingsBatch(
     operations: Algebra.Operation[],
     context: IActionContext,
+    options?: IQueryBindingsOptions,
   ): Bindings[][] | Promise<Bindings[][]> | undefined {
     if (!this.innerSource.queryBindingsBatch) {
       return undefined;
     }
     if (operations.every(operation => this.canPassThrough(operation))) {
-      return this.innerSource.queryBindingsBatch(operations, context);
+      return this.innerSource.queryBindingsBatch(operations, context, options);
     }
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
     // Operations with terms of other sources have no results here
@@ -124,7 +136,7 @@ export class QuerySourceSkolemized implements IQuerySource {
     const indexes: number[] = [];
     for (const [ i, operation ] of operations.entries()) {
       const operationMapped = isKnownOperation(operation, Algebra.Types.PATTERN) ?
-        deskolemizePattern(dataFactory, operation, this.sourceId) :
+        deskolemizePattern(dataFactory, operation, this.sourceId, (term: RDF.Term) => this.isEncodedTerm(term)) :
         deskolemizeOperation(dataFactory, operation, this.sourceId);
       if (operationMapped) {
         mapped.push(operationMapped);
@@ -134,7 +146,7 @@ export class QuerySourceSkolemized implements IQuerySource {
     if (mapped.length === 0) {
       return operations.map(() => []);
     }
-    const batches = this.innerSource.queryBindingsBatch(mapped, context);
+    const batches = this.innerSource.queryBindingsBatch(mapped, context, options);
     if (!batches) {
       return undefined;
     }
@@ -146,6 +158,10 @@ export class QuerySourceSkolemized implements IQuerySource {
       return skolemized;
     };
     return Array.isArray(batches) ? finish(batches) : batches.then(finish);
+  }
+
+  public decodeTerms(terms: RDF.Term[]): Promise<void> | undefined {
+    return this.innerSource.decodeTerms?.(terms);
   }
 
   public queryBoolean(operation: Algebra.Ask, context: IActionContext): Promise<boolean> {
