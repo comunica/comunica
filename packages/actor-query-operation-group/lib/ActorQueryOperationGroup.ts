@@ -12,7 +12,7 @@ import type {
   IQueryOperationResult,
   MetadataVariable,
 } from '@comunica/types';
-import { Algebra } from '@comunica/utils-algebra';
+import { Algebra, isKnownSubType } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { ClosableTransformIterator } from '@comunica/utils-iterator';
 import { dropOrder } from '@comunica/utils-metadata';
@@ -41,13 +41,18 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
   /**
    * Check if the given group operation only counts all bindings of its input, without grouping.
    * @param operation A group operation.
+   * @param inputVariables The variables of the input. If given, counting the bindings of a variable is considered
+   * to count all bindings if this variable is always bound.
    */
-  public static isCountAll(operation: Algebra.Group): boolean {
-    return operation.variables.length === 0 &&
-      operation.aggregates.length === 1 &&
-      operation.aggregates[0].aggregator === 'count' &&
-      !operation.aggregates[0].distinct &&
-      operation.aggregates[0].expression.subType === 'wildcard';
+  public static isCountAll(operation: Algebra.Group, inputVariables?: MetadataVariable[]): boolean {
+    if (operation.variables.length > 0 || operation.aggregates.length !== 1) {
+      return false;
+    }
+    const { aggregator, distinct, expression } = operation.aggregates[0];
+    return aggregator === 'count' && !distinct &&
+      (isKnownSubType(expression, Algebra.ExpressionTypes.WILDCARD) ||
+        (isKnownSubType(expression, Algebra.ExpressionTypes.TERM) && Boolean(inputVariables
+          ?.some(({ variable, canBeUndef }) => !canBeUndef && variable.equals(expression.term)))));
   }
 
   public async runOperation(operation: Algebra.Group, context: IActionContext):
@@ -57,11 +62,10 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
 
     // Get result stream for the input query
     const { input, aggregates } = operation;
-    const countAll = ActorQueryOperationGroup.isCountAll(operation);
     const outputRaw = await this.mediatorQueryOperation.mediate({
       operation: input,
       context: context.delete(KeysQueryOperation.limitIndicator)
-        .set(KeysQueryOperation.exactCardinalityIndicator, countAll),
+        .set(KeysQueryOperation.exactCardinalityIndicator, ActorQueryOperationGroup.isCountAll(operation)),
     });
     const output = getSafeBindings(outputRaw);
 
@@ -74,11 +78,11 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
     }));
 
     const metadataInner = await output.metadata();
-    const variablesInner = metadataInner.variables.map(v => v.variable);
 
-    // If a count-star without grouping was requested,
+    // If a count of all bindings without grouping was requested,
     // we use the metadata's cardinality if it is exact, which is much cheaper.
-    if (countAll && metadataInner.cardinality.type === 'exact') {
+    if (metadataInner.cardinality.type === 'exact' &&
+      ActorQueryOperationGroup.isCountAll(operation, metadataInner.variables)) {
       output.bindingsStream.destroy();
       const count = dataFactory.literal(
         String(metadataInner.cardinality.value),
@@ -98,40 +102,16 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
       };
     }
 
-    // Wrap a new promise inside an iterator that completes when the stream has ended or when an error occurs
-    const bindingsStream = new ClosableTransformIterator(() => new Promise<BindingsStream>((resolve, reject) => {
+    const bindingsStream = new ClosableTransformIterator(async() => {
       const groups = new GroupsState(
         operation,
         this.mediatorBindingsAggregatorFactory,
         context,
         bindingsFactory,
-        variablesInner,
       );
-
-      // Phase 2: Collect aggregator results
-      // We can only return when the binding stream ends, when that happens
-      // we return the identified groups. Which are nothing more than Bindings
-      // of the grouping variables merged with the aggregate variables
-      // eslint-disable-next-line ts/no-misused-promises
-      output.bindingsStream.on('end', async() => {
-        try {
-          const bindingsStreamInner = new ArrayIterator(await groups.collectResults(), { autoStart: false });
-          resolve(bindingsStreamInner);
-        } catch (error: unknown) {
-          reject(error);
-        }
-      });
-
-      // Make sure to propagate any errors in the binding stream
-      output.bindingsStream.on('error', reject);
-
-      // Phase 1: Consume the stream, identify the groups and populate the aggregators.
-      // We need to bind this after the 'error' and 'end' listeners to avoid the
-      // stream having ended before those listeners are bound.
-      output.bindingsStream.on('data', (bindings) => {
-        groups.consumeBindings(bindings).catch(reject);
-      });
-    }), {
+      await ActorQueryOperationGroup.consumeStream(output.bindingsStream, groups);
+      return new ArrayIterator(await groups.collectResults(), { autoStart: false });
+    }, {
       autoStart: false,
       onClose: () => output.bindingsStream.destroy(),
     });
@@ -158,6 +138,48 @@ export class ActorQueryOperationGroup extends ActorQueryOperationTypedMediated<A
         };
       },
     };
+  }
+
+  /**
+   * Consume all bindings of a stream, without reading more bindings while the groups can not accept them.
+   * @param bindingsStream The stream to consume.
+   * @param groups The groups that consume the bindings.
+   * @return A promise that resolves when the stream has ended, and rejects if the stream or a group errors.
+   */
+  protected static consumeStream(bindingsStream: BindingsStream, groups: GroupsState): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let readable = false;
+      let consuming = false;
+      const consume = async(): Promise<void> => {
+        consuming = true;
+        while (readable) {
+          readable = false;
+          let bindings = bindingsStream.read();
+          while (bindings !== null) {
+            const waiting = groups.consumeBindings(bindings);
+            // Awaiting only when needed avoids a promise for every bindings object
+            if (waiting) {
+              await waiting;
+            }
+            bindings = bindingsStream.read();
+          }
+        }
+        consuming = false;
+        if (bindingsStream.done) {
+          resolve();
+        }
+      };
+      const onReadable = (): void => {
+        readable = true;
+        if (!consuming) {
+          consume().catch(reject);
+        }
+      };
+      bindingsStream.on('error', reject);
+      bindingsStream.on('end', onReadable);
+      bindingsStream.on('readable', onReadable);
+      onReadable();
+    });
   }
 
   /**

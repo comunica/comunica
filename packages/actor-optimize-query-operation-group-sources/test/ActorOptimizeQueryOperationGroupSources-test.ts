@@ -48,6 +48,23 @@ describe('ActorOptimizeQueryOperationGroupSources', () => {
     },
   };
 
+  const sourceSlice: IQuerySourceWrapper = <any> {
+    source: {
+      referenceValue: 'sourceSlice',
+      getSelectorShape: () => ({
+        type: 'disjunction',
+        children: [
+          { type: 'operation', operation: { operationType: 'type', type: Algebra.Types.PATTERN }},
+          {
+            type: 'operation',
+            operation: { operationType: 'type', type: Algebra.Types.SLICE },
+            children: [{ type: 'operation', operation: { operationType: 'type', type: Algebra.Types.PATTERN }}],
+          },
+        ],
+      }),
+    },
+  };
+
   const ctx = new ActionContext({ [KeysInitQuery.dataFactory.name]: DF });
 
   beforeEach(() => {
@@ -239,6 +256,68 @@ describe('ActorOptimizeQueryOperationGroupSources', () => {
             ),
             AF.createExistenceExpression(true, AF.createUnion([])),
           ));
+        });
+      });
+
+      describe('for a slice of a projection', () => {
+        const pattern = (): Algebra.Pattern =>
+          AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'));
+
+        it('should move the slice below the projection if the source accepts the slice', async() => {
+          const opIn = AF.createSlice(
+            AF.createProject(assignOperationSource(pattern(), sourceSlice), [ DF.variable('s') ]),
+            10,
+            5,
+          );
+          const opOut = await actor.groupOperation(opIn, ctx);
+          expect(opOut).toEqual(AF.createProject(
+            assignOperationSource(AF.createSlice(pattern(), 10, 5), sourceSlice),
+            [ DF.variable('s') ],
+          ));
+        });
+
+        it('should not move the slice if the source does not accept it', async() => {
+          const opIn = AF.createSlice(
+            AF.createProject(assignOperationSource(pattern(), sourcePattern), [ DF.variable('s') ]),
+            10,
+            5,
+          );
+          const opOut = await actor.groupOperation(opIn, ctx);
+          expect(opOut).toEqual(AF.createSlice(
+            AF.createProject(assignOperationSource(pattern(), sourcePattern), [ DF.variable('s') ]),
+            10,
+            5,
+          ));
+        });
+
+        it('should not move the slice if the source accepts the projection', async() => {
+          const opIn = AF.createSlice(
+            AF.createProject(assignOperationSource(pattern(), source1), [ DF.variable('s') ]),
+            10,
+          );
+          const opOut = await actor.groupOperation(opIn, ctx);
+          expect(opOut).toEqual(assignOperationSource(
+            AF.createSlice(AF.createProject(pattern(), [ DF.variable('s') ]), 10),
+            source1,
+          ));
+        });
+
+        it('should not move the slice if the input of the projection has no source', async() => {
+          const join = (): Algebra.Join => AF.createJoin([
+            assignOperationSource(pattern(), sourceSlice),
+            assignOperationSource(AF.createPattern(DF.variable('o'), DF.namedNode('q'), DF.variable('x')), source2),
+          ]);
+          const opIn = AF.createSlice(AF.createProject(join(), [ DF.variable('s') ]), 10, 5);
+          const opOut = await actor.groupOperation(opIn, ctx);
+          expect(opOut).toEqual(AF.createSlice(AF.createProject(join(), [ DF.variable('s') ]), 10, 5));
+        });
+
+        it('should not move the slice of another operation', async() => {
+          const opIn = AF.createSlice(AF.createOrderBy(assignOperationSource(pattern(), sourceSlice), []), 10, 5);
+          const opOut = await actor.groupOperation(opIn, ctx);
+          expect(opOut).toEqual(
+            AF.createSlice(AF.createOrderBy(assignOperationSource(pattern(), sourceSlice), []), 10, 5),
+          );
         });
       });
 

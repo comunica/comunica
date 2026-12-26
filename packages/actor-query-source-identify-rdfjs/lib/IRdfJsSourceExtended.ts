@@ -3,6 +3,27 @@ import type { EventEmitter } from 'node:events';
 import type * as RDF from '@rdfjs/types';
 import type { QuadTermName } from 'rdf-terms';
 
+/**
+ * Options for producing bindings, which sources only receive if they declare the corresponding feature.
+ */
+export interface IRdfJsBindingsOptions {
+  /**
+   * Variables of the pattern of which their values must not be bound.
+   * Only passed if the source declares the `unusedVariables` feature.
+   */
+  unusedVariables?: RDF.Variable[];
+  /**
+   * The number of bindings to skip.
+   * Only passed if the source declares the `offsetLimit` feature.
+   */
+  offset?: number;
+  /**
+   * The maximum number of bindings to produce.
+   * Only passed if the source declares the `offsetLimit` feature.
+   */
+  limit?: number;
+}
+
 export interface IRdfJsSourceExtended extends RDF.Source {
   /**
    * If false, this source certainly contains no blank nodes.
@@ -32,12 +53,22 @@ export interface IRdfJsSourceExtended extends RDF.Source {
      * Sources that would need to iterate over all quads of the predicate should not set this.
      */
     indexDistinctObjectCounts?: boolean;
+    /**
+     * If this is true, `matchBindings` accepts the `offset` and `limit` options.
+     */
+    offsetLimit?: boolean;
+    /**
+     * If this is true, `matchBindings` and `getBindings` accept the `unusedVariables` option,
+     * and do not bind those variables.
+     */
+    unusedVariables?: boolean;
   };
 
   /**
-   * Return an estimated count of the number of quads matching the given pattern.
+   * Return the number of quads matching the given pattern.
    *
-   * The better the estimate, the better the query engine will be able to optimize the query.
+   * This count is taken to be exact, and may be used as the result of COUNT queries.
+   * Sources of which counts may be estimates must implement `countQuadsCardinality` instead.
    *
    * @param subject   An optional subject.
    * @param predicate An optional predicate.
@@ -52,12 +83,32 @@ export interface IRdfJsSourceExtended extends RDF.Source {
   ) => Promise<number> | number;
 
   /**
+   * Return the number of quads matching the given pattern, and whether that number is exact or an estimate.
+   * If available, this is used instead of `countQuads`.
+   *
+   * Exact counts may be used as the result of COUNT queries.
+   * For estimates, the better the estimate, the better the query engine will be able to optimize the query.
+   *
+   * @param subject   An optional subject.
+   * @param predicate An optional predicate.
+   * @param object    An optional object.
+   * @param graph     An optional graph.
+   */
+  countQuadsCardinality?: (
+    subject?: RDF.Term,
+    predicate?: RDF.Term,
+    object?: RDF.Term,
+    graph?: RDF.Term,
+  ) => Promise<RDF.QueryResultCardinality> | RDF.QueryResultCardinality;
+
+  /**
    * Returns a stream that produces all bindings matching the pattern.
    * @param bindingsFactory The factory that will be used to create bindings.
    * @param subject The subject, which can be a variable.
    * @param predicate The predicate, which can be a variable.
    * @param object The object, which can be a variable.
    * @param graph The graph, which can be a variable.
+   * @param options Options, which are only passed if the source declares the corresponding feature.
    */
   matchBindings?: (
     bindingsFactory: RDF.BindingsFactory,
@@ -65,6 +116,7 @@ export interface IRdfJsSourceExtended extends RDF.Source {
     predicate: RDF.Term,
     object: RDF.Term,
     graph: RDF.Term,
+    options?: IRdfJsBindingsOptions,
   ) => EventEmitter;
 
   /**
@@ -80,6 +132,7 @@ export interface IRdfJsSourceExtended extends RDF.Source {
    * @param predicate The predicate, which can be a variable.
    * @param object The object, which can be a variable.
    * @param graph The graph, which can be a variable.
+   * @param options Options, which are only passed if the source declares the corresponding feature.
    */
   getBindings?: (
     bindingsFactory: RDF.BindingsFactory,
@@ -87,6 +140,7 @@ export interface IRdfJsSourceExtended extends RDF.Source {
     predicate: RDF.Term,
     object: RDF.Term,
     graph: RDF.Term,
+    options?: IRdfJsBindingsOptions,
   ) => RDF.Bindings[];
 
   matchNodes?: (graph: RDF.Term) => EventEmitter;

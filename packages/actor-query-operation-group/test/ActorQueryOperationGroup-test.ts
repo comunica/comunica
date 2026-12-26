@@ -295,7 +295,6 @@ describe('ActorQueryOperationGroup', () => {
           mediatorBindingsAggregatorFactory,
           context,
           BF,
-          [ DF.variable('x') ],
       );
       await expect(temp.collectResults()).resolves.toBeTruthy();
       await expect(temp.collectResults()).rejects.toThrow('collectResult');
@@ -308,11 +307,102 @@ describe('ActorQueryOperationGroup', () => {
           mediatorBindingsAggregatorFactory,
           context,
           BF,
-          [ DF.variable('x') ],
       );
       await expect(temp.collectResults()).resolves.toBeTruthy();
       await expect(temp.consumeBindings(BF.bindings([[ DF.variable('x'), DF.literal('aaa') ]])))
         .rejects.toThrow('collectResult');
+    });
+
+    describe('for multiple groups', () => {
+      const inputBindings = [ '1', '2', '1', '3' ].map(value => BF.bindings([[ DF.variable('x'), DF.literal(value) ]]));
+      const operation = <Algebra.Group> constructCase({ groupVariables: [ 'x' ], aggregates: [ countY, sumZ ]})
+        .op.operation;
+
+      const createAggregator = (): any => {
+        let count = 0;
+        return {
+          putBindingsSynchronously() {
+            count++;
+            return true;
+          },
+          result: async() => termInt(String(count)),
+        };
+      };
+      const createOutput = (): any => ({ ...createAggregator(), createAggregator });
+
+      it.each([
+        [ 'once if they can be created', [ createOutput, createOutput ], 2 ],
+        [ 'for every group if one can not be created', [ createOutput, createAggregator ], 6 ],
+      ])('should set up aggregators %s', async(_, create, mediations) => {
+        const mediator = {
+          mediate: jest.fn(async({ expr }: any) => create[expr === operation.aggregates[0] ? 0 : 1]()),
+        };
+        const groups = new GroupsState(operation, <any> mediator, context, BF);
+        for (const bindings of inputBindings) {
+          await groups.consumeBindings(bindings);
+        }
+        await expect(groups.collectResults()).resolves.toEqualBindingsArray([[ '1', '2' ], [ '2', '1' ], [ '3', '1' ]]
+          .map(([ x, count ]) => BF.bindings([
+            [ DF.variable('x'), DF.literal(x) ],
+            [ operation.aggregates[0].variable, termInt(count) ],
+            [ operation.aggregates[1].variable, termInt(count) ],
+          ])));
+        expect(mediator.mediate).toHaveBeenCalledTimes(mediations);
+      });
+    });
+
+    describe('for aggregators that are not synchronous', () => {
+      let puts: ((error?: Error) => void)[];
+      let groups: GroupsState;
+
+      beforeEach(async() => {
+        puts = [];
+        groups = new GroupsState(
+          <Algebra.Group> constructCase({ aggregates: [ countY ]}).op.operation,
+          <any> {
+            mediate: async() => ({
+              putBindings: () => new Promise<void>((resolve, reject) => {
+                puts.push(error => error ? reject(error) : resolve());
+              }),
+              result: async() => termInt(String(puts.length)),
+            }),
+          },
+          context,
+          BF,
+        );
+        await groups.consumeBindings(BF.bindings());
+      });
+
+      it('should only wait once many puts are pending', async() => {
+        for (let i = 1; i < GroupsState.MAX_PENDING_PUTS - 1; i++) {
+          expect(groups.consumeBindings(BF.bindings())).toBeUndefined();
+        }
+        const waiting = groups.consumeBindings(BF.bindings());
+        expect(waiting).toBeInstanceOf(Promise);
+
+        for (const put of puts) {
+          put();
+        }
+        await expect(waiting).resolves.toBeUndefined();
+        expect(groups.consumeBindings(BF.bindings())).toBeUndefined();
+      });
+
+      it('should wait for pending puts before collecting results', async() => {
+        const results = groups.collectResults();
+        await expect(Promise.race([ results, new Promise(resolve => setImmediate(resolve, 'pending')) ]))
+          .resolves.toBe('pending');
+
+        puts[0]();
+        await expect(results).resolves.toEqualBindingsArray([
+          BF.bindings([[ DF.variable('count'), termInt('1') ]]),
+        ]);
+      });
+
+      it('should reject when collecting results if a put rejected', async() => {
+        puts[0](new Error('put error'));
+        await new Promise(setImmediate);
+        await expect(groups.collectResults()).rejects.toThrow('put error');
+      });
     });
   });
 
@@ -336,6 +426,10 @@ describe('ActorQueryOperationGroup', () => {
         BF.bindings([[ DF.variable('x'), DF.literal('2') ]]),
         BF.bindings([[ DF.variable('x'), DF.literal('2') ]]),
       ];
+      const countX: any = {
+        ...countAll,
+        expression: { type: 'expression', subType: 'term', term: DF.variable('x') },
+      };
       const inputOp: any = { type: Algebra.Types.PATTERN };
 
       it('should use an exact cardinality of a pattern without consuming it', async() => {
@@ -364,6 +458,30 @@ describe('ActorQueryOperationGroup', () => {
           termOrder: undefined,
           canSeek: undefined,
         });
+      });
+
+      it.each([
+        [ 'use an exact cardinality for a variable that is always bound', false, '10' ],
+        [ 'count the bindings of a variable that can be undefined', true, '3' ],
+      ])('should %s', async(_, canBeUndef, expected) => {
+        const { actor, op, mediatorQueryOperation } = constructCase({
+          inputBindings,
+          inputVariables: [ 'x' ],
+          aggregates: [ countX ],
+          inputOp,
+        });
+        const mediate = mediatorQueryOperation.mediate;
+        mediatorQueryOperation.mediate = async(arg: any) => ({
+          ...await mediate(arg),
+          metadata: async() => ({
+            cardinality: { type: 'exact', value: 10 },
+            variables: [{ variable: DF.variable('x'), canBeUndef }],
+          }),
+        });
+        const output = <any> await actor.run(op, undefined);
+        await expect(output.bindingsStream).toEqualBindingsStream([
+          BF.bindings([[ DF.variable('c'), termInt(expected) ]]),
+        ]);
       });
 
       it('should count the bindings of a pattern for an estimated cardinality', async() => {
@@ -412,10 +530,16 @@ describe('ActorQueryOperationGroup', () => {
         expect(ActorQueryOperationGroup.isCountAll(group([], [ countAll, countAll ]))).toBe(false);
         expect(ActorQueryOperationGroup.isCountAll(group([], [{ ...countAll, distinct: true }]))).toBe(false);
         expect(ActorQueryOperationGroup.isCountAll(group([], [{ ...countAll, aggregator: 'sum' }]))).toBe(false);
-        expect(ActorQueryOperationGroup.isCountAll(group([], [{
-          ...countAll,
-          expression: { type: 'expression', subType: 'term', term: DF.variable('x') },
-        }]))).toBe(false);
+        expect(ActorQueryOperationGroup.isCountAll(group([], [ countX ]))).toBe(false);
+      });
+
+      it('should apply to counts of variables that are always bound', () => {
+        const x = DF.variable('x');
+        const group: any = { variables: [], aggregates: [ countX ]};
+        expect(ActorQueryOperationGroup.isCountAll(group, [{ variable: x, canBeUndef: false }])).toBe(true);
+        expect(ActorQueryOperationGroup.isCountAll(group, [{ variable: x, canBeUndef: true }])).toBe(false);
+        expect(ActorQueryOperationGroup.isCountAll(group, [{ variable: DF.variable('y'), canBeUndef: false }]))
+          .toBe(false);
       });
 
       it.each([
@@ -992,6 +1116,26 @@ describe('ActorQueryOperationGroup', () => {
         output.bindingsStream.destroy();
         expect(input.destroyed).toBe(true);
       });
+    });
+
+    it('should not read more bindings while its groups can not accept them', async() => {
+      const { op, actor } = constructCase({
+        inputBindings: [ '1', '2', '3' ].map(value => BF.bindings([[ DF.variable('y'), DF.literal(value) ]])),
+        aggregates: [ countY ],
+      });
+      let accept: () => void;
+      const consumeBindings = jest.spyOn(GroupsState.prototype, 'consumeBindings')
+        .mockImplementation(() => new Promise((resolve) => {
+          accept = resolve;
+        }));
+      const result = arrayifyStream((<any> await actor.run(op, undefined)).bindingsStream);
+      for (let i = 1; i <= 3; i++) {
+        await new Promise(setImmediate);
+        expect(consumeBindings).toHaveBeenCalledTimes(i);
+        accept!();
+      }
+      await expect(result).resolves.toHaveLength(1);
+      consumeBindings.mockRestore();
     });
 
     it('should reject in case something unexpected happens when collecting results', async() => {

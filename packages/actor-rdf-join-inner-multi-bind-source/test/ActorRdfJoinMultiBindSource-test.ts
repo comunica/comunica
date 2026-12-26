@@ -1132,17 +1132,38 @@ describe('ActorRdfJoinMultiBindSource', () => {
           );
         });
 
-        it('rejects if the smallest stream is not much smaller than the largest stream', async() => {
-          await expect(makeActor().getJoinCoefficients(getAction(), {
-            metadatas: [ meta(10, [ 'a' ]), meta(200, [ 'a', 'c' ]), meta(300, [ 'd' ]) ],
-          })).resolves.toFailTest(
-            'Actor actor can only bind across sources if the smallest stream is much smaller than largest stream',
+        it('skips remaining operations with too few results for their number of sources', async() => {
+          const action = getAction();
+          action.entries[2].operation = assignOperationSource(
+            AF.createPattern(DF.variable('a'), DF.namedNode('ex:q'), DF.variable('d')),
+            source1,
           );
+          const result = await makeActor().getJoinCoefficients(action, {
+            metadatas: [ meta(10, [ 'a' ]), meta(79, [ 'a', 'c' ]), meta(80, [ 'a', 'd' ]) ],
+          });
+          expect(result.getSideData().bindIndex).toBe(1);
+          expect(result.getSideData().targets).toHaveLength(1);
+        });
+
+        it('rejects if the smallest stream is not much smaller than the stream to bind on', async() => {
+          await expect(makeActor().getJoinCoefficients(getAction(), {
+            metadatas: [ meta(10, [ 'a' ]), meta(79, [ 'a', 'c' ]), meta(300, [ 'd' ]) ],
+          })).resolves.toFailTest(
+            'Actor actor can only bind across sources ' +
+            'if the smallest stream is much smaller than the stream to bind on',
+          );
+        });
+
+        it('binds on the first remaining operation that shares a variable for unknown cardinalities', async() => {
+          const result = await makeActor().getJoinCoefficients(getAction(), {
+            metadatas: [[ 'a' ], [ 'a', 'c' ], [ 'd' ]].map(variables => meta(Number.POSITIVE_INFINITY, variables)),
+          });
+          expect(result.getSideData().bindIndex).toBe(0);
         });
 
         it('accepts a configured cardinality ratio', async() => {
           await expect(makeActor(2).getJoinCoefficients(getAction(), {
-            metadatas: [ meta(10, [ 'a' ]), meta(200, [ 'a', 'c' ]), meta(300, [ 'd' ]) ],
+            metadatas: [ meta(10, [ 'a' ]), meta(40, [ 'a', 'c' ]), meta(300, [ 'd' ]) ],
           })).resolves.toPassTest({
             iterations: 1,
             persistedItems: 10,

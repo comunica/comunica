@@ -23,6 +23,26 @@ describe('ActorRdfJoinMinusHash', () => {
     context = new ActionContext();
   });
 
+  it('should count the persisted and blocking items of the right entry', async() => {
+    const entry = (value: number): any => ({
+      output: {
+        type: 'bindings',
+        metadata: async() => ({
+          cardinality: { type: 'estimate', value },
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
+        }),
+      },
+    });
+    const actor = new ActorRdfJoinMinusHash({
+      name: 'actor',
+      bus,
+      mediatorJoinSelectivity: <any> {},
+      canHandleUndefs: false,
+    });
+    const result = await actor.test({ type: 'minus', entries: [ entry(5), entry(1_000) ], context });
+    expect(result.getOrThrow()).toMatchObject({ persistedItems: 1_000, blockingItems: 1_000 });
+  });
+
   describe('An ActorRdfJoinMinusHash instance with canHandleUndefs false', () => {
     let mediatorJoinSelectivity: Mediator<
     Actor<IActionRdfJoinSelectivity, IActorTest, IActorRdfJoinSelectivityOutput>,

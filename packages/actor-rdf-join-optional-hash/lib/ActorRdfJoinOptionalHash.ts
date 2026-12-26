@@ -47,6 +47,13 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
       new BindingsIndexDef(commonVariables, bindingsToCompactString);
   }
 
+  /**
+   * With undefs, right bindings can match under multiple keys, so they must all be known before joining.
+   */
+  protected isBlocking(): boolean {
+    return this.blocking || this.canHandleUndefs;
+  }
+
   public async getOutput(action: IActionRdfJoin): Promise<IActorRdfJoinOutputInner> {
     const buffer = action.entries[1].output;
     const output = action.entries[0].output;
@@ -55,7 +62,7 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
     const commonVariables = ActorRdfJoin.overlappingVariables(metadatas);
 
     let bindingsStream: BindingsStream;
-    if (this.blocking) {
+    if (this.isBlocking()) {
       // -- Blocking optional ---
 
       bindingsStream = new ClosableTransformIterator(async() => {
@@ -64,7 +71,8 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
           .constructIndex(this.canHandleUndefs, commonVariables);
         await new Promise((resolve) => {
           buffer.bindingsStream.on('data', (bindings) => {
-            const iterator = index.getFirst(bindings, true) ?? index.put(bindings, []);
+            // Store undefs under their own key, as they can match with multiple other keys.
+            const iterator = index.getFirst(bindings, false) ?? index.put(bindings, []);
             iterator.push(bindings);
           });
           buffer.bindingsStream.on('end', resolve);
@@ -177,8 +185,9 @@ export class ActorRdfJoinOptionalHash extends ActorRdfJoin {
     }
     return passTestWithSideData({
       iterations,
-      persistedItems: metadatas[0].cardinality.value,
-      blockingItems: this.blocking ? metadatas[0].cardinality.value : 0,
+      persistedItems: metadatas[1].cardinality.value,
+      // Not blocking only pays off if both sides can be requested at the same time.
+      blockingItems: this.isBlocking() || !requestItemTimes.some(time => time > 0) ? metadatas[1].cardinality.value : 0,
       requestTime: requestInitialTimes[0] +
         ActorRdfJoin.getRequestItemsTime(metadatas[0].cardinality.value, requestItemTimes[0]) +
         requestInitialTimes[1] + ActorRdfJoin.getRequestItemsTime(metadatas[1].cardinality.value, requestItemTimes[1]),
@@ -195,6 +204,7 @@ export interface IActorRdfJoinOptionalHashArgs extends IActorRdfJoinArgs {
   /**
    * If the join will block when collecting the optional stream.
    * If true, performance will be better.
+   * This is always the case if canHandleUndefs is true.
    */
   blocking: boolean;
 }
