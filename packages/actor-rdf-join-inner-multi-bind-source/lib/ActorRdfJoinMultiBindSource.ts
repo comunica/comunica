@@ -482,7 +482,7 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
    */
   blockSize: number;
   /**
-   * The maximum amount of bindings to send to the source per block, up to which this amount doubles with each block.
+   * The maximum amount of bindings to send to the source per block, up to which blockSize doubles with each block.
    * @range {integer}
    * @default {256}
    */
