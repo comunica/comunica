@@ -3311,6 +3311,14 @@ describe('QuerySourceSparql', () => {
       expect(signal.aborted).toBe(true);
     });
 
+    it('should abort if a signal that is given multiple times aborts', () => {
+      const controllerA = new AbortController();
+      const signal = QuerySourceSparql.abortSignalOfAll([ controllerA.signal, controllerA.signal ])!;
+      expect(signal.aborted).toBe(false);
+      controllerA.abort();
+      expect(signal.aborted).toBe(true);
+    });
+
     it('should consider signals that already aborted', () => {
       const controllerA = new AbortController();
       controllerA.abort();

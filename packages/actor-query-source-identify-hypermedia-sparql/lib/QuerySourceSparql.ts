@@ -476,17 +476,19 @@ export class QuerySourceSparql implements IQuerySource {
    * @return An abort signal, or undefined if a signal is undefined, as that one is never aborted.
    */
   public static abortSignalOfAll(signals: (AbortSignal | undefined)[]): AbortSignal | undefined {
-    if (signals.some(signal => !signal)) {
+    // Signals may be added multiple times.
+    const distinctSignals = new Set(signals);
+    if (distinctSignals.has(undefined)) {
       return undefined;
     }
     const abortController = new AbortController();
-    let pending = signals.length;
+    let pending = distinctSignals.size;
     const onAbort = (): void => {
       if (--pending === 0) {
         abortController.abort();
       }
     };
-    for (const signal of <AbortSignal[]> signals) {
+    for (const signal of <Set<AbortSignal>> distinctSignals) {
       if (signal.aborted) {
         onAbort();
       } else {
