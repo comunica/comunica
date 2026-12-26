@@ -2040,6 +2040,40 @@ SELECT ?person ?name ?book ?title {
           ]);
         });
       });
+
+      describe('with a failing SPARQL endpoint', () => {
+        const endpoint1 = 'http://example.org/failing1/sparql';
+        const endpoint2 = 'http://example.org/failing2/sparql';
+        let context: QueryStringContext;
+        beforeEach(() => {
+          const store1 = RdfStore.createDefault();
+          store1.addQuad(DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o')));
+          const endpointsFetch = createSparqlEndpointsFetch({ [endpoint1]: store1 });
+          context = {
+            sources: [{ type: 'sparql', value: endpoint1 }, { type: 'sparql', value: endpoint2 }],
+            fetch: async(input: RequestInfo | URL, init?: RequestInit) =>
+              String(input instanceof Request ? input.url : input).startsWith(endpoint2) ?
+                new Response('Internal error', { status: 500 }) :
+                endpointsFetch(input, init),
+          };
+        });
+
+        it('should fail outside of lenient mode', async() => {
+          const bindingsStream = await engine.queryBindings(`SELECT * { ?s <ex:p> ?o }`, context);
+          await expect(bindingsStream.toArray()).rejects
+            .toThrow(`Invalid SPARQL endpoint response from ${endpoint2} (HTTP status 500)`);
+        });
+
+        it('should produce the results of the other endpoints in lenient mode', async() => {
+          const bindingsStream = await engine.queryBindings(`SELECT * { ?s <ex:p> ?o }`, { ...context, lenient: true });
+          await expect(bindingsStream).toEqualBindingsStream([
+            BF.bindings([
+              [ DF.variable('s'), DF.namedNode('ex:s') ],
+              [ DF.variable('o'), DF.namedNode('ex:o') ],
+            ]),
+          ]);
+        });
+      });
     });
 
     describe('compositefile source', () => {
