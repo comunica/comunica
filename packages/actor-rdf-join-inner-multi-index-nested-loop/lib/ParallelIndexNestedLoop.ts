@@ -3,7 +3,6 @@ import type { AlgebraFactory } from '@comunica/utils-algebra';
 import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { materializeOperation, materializeTerm } from '@comunica/utils-query-operation';
-import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator, MultiTransformIterator, TransformIterator } from 'asynciterator';
 import { termToString } from 'rdf-string';
@@ -86,7 +85,8 @@ export function createParallelIndexNestedLoop(
     // Lookups are identified by the values of their variables, and by term objects if they have one variable
     const variables = isKnownOperation(lookup.operation, Algebra.Types.PATTERN) ?
         [ lookup.operation.subject, lookup.operation.predicate, lookup.operation.object, lookup.operation.graph ]
-          .filter((term): term is RDF.Variable => term.termType === 'Variable') :
+          .filter(term => term.termType === 'Variable')
+          .map(term => term.value) :
       undefined;
     const key = (parent: Bindings, index: number): unknown => {
       if (!variables) {
