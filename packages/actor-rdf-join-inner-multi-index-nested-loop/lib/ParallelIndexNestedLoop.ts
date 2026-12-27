@@ -105,8 +105,6 @@ export function createParallelIndexNestedLoop(
   concurrency: number,
   blockSize: number,
   decoders?: IQuerySource[],
-  filterVariables: RDF.Variable[][] = [],
-  readVariables?: RDF.Variable[],
 ): BindingsStream {
   const encodedOptions: IQueryBindingsOptions = { encodedTerms: true };
   // Encoded terms are identified by object, as sources produce the same object for the same term,
@@ -211,13 +209,10 @@ export function createParallelIndexNestedLoop(
     // Filters read values, and so do lookups in other sources than those of the encoded terms
     const foreignDecoders = decoders?.filter(decoder => decoder !== lookup.source) ?? [];
     const decode = (input: Bindings[]): Promise<void> | undefined => {
-      const filterDecoding = levelFilters && decoders ?
-        decodeBlock(input, decoders, filterVariables[level]) :
-        undefined;
-      const lookupDecoding = foreignDecoders.length > 0 ? decodeBlock(input, foreignDecoders, variables) : undefined;
-      return filterDecoding && lookupDecoding ?
-        Promise.all([ filterDecoding, lookupDecoding ]).then(() => {}) :
-        filterDecoding ?? lookupDecoding;
+      if (levelFilters && levelFilters.length > 0 && decoders) {
+        return decodeBlock(input, decoders);
+      }
+      return foreignDecoders.length > 0 ? decodeBlock(input, foreignDecoders, variables) : undefined;
     };
     blocks = new MultiTransformIterator<Bindings[], Bindings[]>(new BlockIterator(blocks, blockSize, true), {
       autoStart: false,
@@ -239,7 +234,7 @@ export function createParallelIndexNestedLoop(
         }
         done();
       };
-      const decoding = decoders ? decodeBlock(block, decoders, readVariables) : undefined;
+      const decoding = decoders ? decodeBlock(block, decoders) : undefined;
       if (decoding) {
         decoding.then(emit, (error: Error) => output.destroy(error));
       } else {

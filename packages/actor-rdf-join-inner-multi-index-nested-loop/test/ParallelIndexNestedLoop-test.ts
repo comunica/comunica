@@ -320,45 +320,41 @@ describe('createParallelIndexNestedLoop', () => {
         const it = createParallelIndexNestedLoop(input('ex:a'), [
           lookup('?x', 'ex:p', '?y', source),
           lookup('?y', 'ex:q', '?z', other),
-        ], AF, BF, [], 4, 2, [ source ], [], []);
+        ], AF, BF, [], 4, 2, [ source ]);
         await expect(it.toArray()).resolves.toHaveLength(1);
         expect(other.queryBindingsSynchronous).toHaveBeenCalledTimes(2);
-        // Only the terms of the lookups in other sources are decoded
-        expect([ ...decoded ].map(value => value.value).sort()).toEqual([ 'ex:b', 'ex:c' ]);
       }
     });
 
-    it('decodes for filters and for lookups in other sources together', async() => {
+    it('decodes all variables for filters, also for lookups in other sources', async() => {
       const source = decoder(true);
-      const filter = jest.fn(() => true);
+      const filter = jest.fn((bindings: Bindings) => decoded.has(bindings.get(DF.variable('x'))!));
+      const other = <IQuerySource> <any> {
+        queryBindingsSynchronous: jest.fn((operation: any) => {
+          expect(decoded.has(operation.subject)).toBe(true);
+          return answer(operation);
+        }),
+      };
       const it = createParallelIndexNestedLoop(input('ex:a'), [
         lookup('?x', 'ex:p', '?y', source),
-        lookup('?y', 'ex:q', '?z', syncSource),
-      ], AF, BF, [[], [ filter ]], 4, 2, [ source ], [[], [ DF.variable('x') ]], []);
+        lookup('?y', 'ex:q', '?z', other),
+      ], AF, BF, [[], [ filter ]], 4, 2, [ source ]);
       await expect(it.toArray()).resolves.toHaveLength(1);
       expect(filter).toHaveBeenCalledTimes(2);
-      expect([ ...decoded ].map(value => value.value).sort()).toEqual([ 'ex:a', 'ex:b', 'ex:c' ]);
+      expect(source.decodeTerms).toHaveBeenCalledTimes(2);
     });
 
-    it('decodes the read variables of results before producing them', async() => {
+    it('decodes all variables of results before producing them', async() => {
       for (const async of [ false, true ]) {
         decoded.clear();
         const source = decoder(async);
         const it = createParallelIndexNestedLoop(input('ex:a'), [
           lookup('?x', 'ex:p', '?y', source),
-        ], AF, BF, [], 4, 2, [ source, <IQuerySource> <any> {} ], [], [ DF.variable('y') ]);
+        ], AF, BF, [], 4, 2, [ source, <IQuerySource> <any> {} ]);
         const results = await it.toArray();
         expect(results).toHaveLength(2);
-        expect([ ...decoded ].map(value => value.value)).toEqual([ 'ex:b', 'ex:c' ]);
+        expect([ ...decoded ].map(value => value.value).sort()).toEqual([ 'ex:a', 'ex:b', 'ex:c' ]);
       }
-    });
-
-    it('decodes all variables of results if it does not know which are read', async() => {
-      const it = createParallelIndexNestedLoop(input('ex:a'), [
-        lookup('?x', 'ex:p', '?y', syncSource),
-      ], AF, BF, [], 4, 2, [ decoder(true) ]);
-      await expect(it.toArray()).resolves.toHaveLength(2);
-      expect([ ...decoded ].map(value => value.value).sort()).toEqual([ 'ex:a', 'ex:b', 'ex:c' ]);
     });
 
     it('fails if results can not be decoded', async() => {
@@ -382,13 +378,13 @@ describe('createParallelIndexNestedLoop', () => {
       expect(other.queryBindingsSynchronous).not.toHaveBeenCalled();
     });
 
-    it('decodes the variables of filters before applying them', async() => {
+    it('decodes the bindings before applying filters', async() => {
       for (const async of [ false, true ]) {
         decoded.clear();
         const filter = jest.fn((bindings: Bindings) => decoded.has(bindings.get(DF.variable('x'))!));
         const it = createParallelIndexNestedLoop(input('ex:a', 'ex:b'), [
           lookup('?x', 'ex:p', '?y', syncSource),
-        ], AF, BF, [[ filter ]], 4, 2, [ decoder(async) ], [[ DF.variable('x') ]], [ DF.variable('unknown') ]);
+        ], AF, BF, [[ filter ]], 4, 2, [ decoder(async) ]);
         await expect(it.toArray()).resolves.toHaveLength(2);
         expect(filter).toHaveBeenCalledTimes(2);
       }
