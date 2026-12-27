@@ -11,6 +11,7 @@ import {
   getSourceSelectorShape,
   passFullOperationToSource,
   removeShapeFlag,
+  removeShapeFlags,
 } from '../lib/FragmentSelectorShapes';
 
 const AF = new AlgebraFactory();
@@ -617,6 +618,28 @@ describe('FragmentSelectorShapes', () => {
           type: Algebra.Types.NOP,
         },
       }, AF.createNop(), { synchronous: true })).toBeFalsy();
+    });
+
+    it('should accept valid batch', () => {
+      expect(doesShapeAcceptOperation({
+        type: 'operation',
+        batch: true,
+        operation: {
+          operationType: 'type',
+          type: Algebra.Types.NOP,
+        },
+      }, AF.createNop(), { batch: true })).toBeTruthy();
+    });
+
+    it('should not accept invalid batch', () => {
+      expect(doesShapeAcceptOperation({
+        type: 'operation',
+        synchronous: true,
+        operation: {
+          operationType: 'type',
+          type: Algebra.Types.NOP,
+        },
+      }, AF.createNop(), { batch: true })).toBeFalsy();
     });
 
     it('should not accept shapes with unsupported sub-operations', () => {
@@ -1269,6 +1292,25 @@ describe('FragmentSelectorShapes', () => {
       expect(removeShapeFlag({ type: 'arity', min: 1, child: sync }, 'synchronous'))
         .toEqual({ type: 'arity', min: 1, child: plain });
       expect(removeShapeFlag({ ...sync, joinBindings: true }, 'joinBindings')).toEqual(sync);
+      expect(removeShapeFlag({ ...sync, batch: true }, 'batch')).toEqual(sync);
+    });
+  });
+
+  describe('#removeShapeFlags', () => {
+    const plain: FragmentSelectorShape = { type: 'operation', operation: { operationType: 'wildcard' }};
+    const flagged: FragmentSelectorShape = { ...plain, synchronous: true, batch: true };
+
+    it('should keep shapes without the flags', () => {
+      const shape: FragmentSelectorShape = { ...plain, joinBindings: true, children: [ plain ]};
+      expect(removeShapeFlags(shape, [ 'synchronous', 'batch' ])).toBe(shape);
+    });
+
+    it('should remove all given flags', () => {
+      expect(removeShapeFlags(flagged, [ 'synchronous', 'batch' ])).toEqual(plain);
+      expect(removeShapeFlags({ ...plain, batch: true }, [ 'synchronous', 'batch' ])).toEqual(plain);
+      expect(removeShapeFlags({ type: 'disjunction', children: [ flagged ]}, [ 'synchronous', 'batch' ]))
+        .toEqual({ type: 'disjunction', children: [ plain ]});
+      expect(removeShapeFlags(flagged, [ 'batch' ])).toEqual({ ...plain, synchronous: true });
     });
   });
 

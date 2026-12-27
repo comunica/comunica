@@ -222,6 +222,63 @@ describe('QuerySourceSkolemized', () => {
     });
   });
 
+  describe('queryBindingsBatch', () => {
+    const context = new ActionContext({ [KeysInitQuery.dataFactory.name]: DF });
+    const inScope = AF.createPattern(
+      DF.namedNode('s'),
+      DF.namedNode('p'),
+      new BlankNodeScoped('bc_0_a1', DF.namedNode('urn:comunica_skolem:source_0:a1')),
+    );
+    const outOfScope = AF.createPattern(
+      DF.namedNode('s'),
+      DF.namedNode('p'),
+      new BlankNodeScoped('bc_0_a1', DF.namedNode('urn:comunica_skolem:source_1:a1')),
+    );
+    const results = (): any[][] => [[ BF.fromRecord({ a: DF.blankNode('a1') }) ]];
+    const skolemized = [
+      BF.fromRecord({ a: new BlankNodeScoped('bc_0_a1', DF.namedNode('urn:comunica_skolem:source_0:a1')) }),
+    ];
+
+    it('should not handle inner sources without batches', () => {
+      expect(source.queryBindingsBatch([ inScope ], context)).toBeUndefined();
+    });
+
+    it('should not handle operations that the inner source can not look up together', () => {
+      Object.assign(sourceInner, { queryBindingsBatch: jest.fn(() => undefined) });
+      expect(source.queryBindingsBatch([ inScope ], context)).toBeUndefined();
+    });
+
+    it('should deskolemize the operations and skolemize the bindings, without operations out of scope', () => {
+      Object.assign(sourceInner, { queryBindingsBatch: jest.fn(results) });
+      const batches = source.queryBindingsBatch([ outOfScope, inScope ], context)!;
+      expect((<any[]> batches)[0]).toEqual([]);
+      expect((<any[]> batches)[1]).toEqualBindingsArray(skolemized);
+      expect(sourceInner.queryBindingsBatch).toHaveBeenCalledWith([
+        AF.createPattern(DF.namedNode('s'), DF.namedNode('p'), DF.blankNode('a1')),
+      ], context);
+    });
+
+    it('should not look up operations that are all out of scope', () => {
+      Object.assign(sourceInner, { queryBindingsBatch: jest.fn(results) });
+      expect(source.queryBindingsBatch([ outOfScope, outOfScope ], context)).toEqual([[], []]);
+      expect(sourceInner.queryBindingsBatch).not.toHaveBeenCalled();
+    });
+
+    it('should skolemize bindings once the inner source has loaded them', async() => {
+      Object.assign(sourceInner, { queryBindingsBatch: jest.fn(async() => results()) });
+      const batches = await source.queryBindingsBatch([ AF.createJoin([ inScope ]) ], context)!;
+      expect(batches[0]).toEqualBindingsArray(skolemized);
+    });
+
+    it('should pass through operations if the inner source has no blank nodes', () => {
+      const plain = AF.createPattern(DF.namedNode('s'), DF.variable('p'), DF.namedNode('o'));
+      const batches = results();
+      Object.assign(sourceInner, { canContainBlankNodes: () => false, queryBindingsBatch: jest.fn(() => batches) });
+      expect(source.queryBindingsBatch([ plain ], context)).toBe(batches);
+      expect((<any> sourceInner.queryBindingsBatch).mock.calls[0][0][0]).toBe(plain);
+    });
+  });
+
   describe('canContainBlankNodes', () => {
     it('should be true for inner sources that do not tell', () => {
       expect(source.canContainBlankNodes()).toBe(true);

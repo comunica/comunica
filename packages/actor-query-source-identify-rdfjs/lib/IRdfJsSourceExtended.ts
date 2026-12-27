@@ -143,6 +143,19 @@ export interface IRdfJsSourceExtended extends RDF.Source {
     options?: IRdfJsBindingsOptions,
   ) => RDF.Bindings[];
 
+  /**
+   * Returns the batch of bindings matching the given quad patterns.
+   * @param bindingsFactory The factory that will be used to create bindings.
+   * @param patterns The subject, predicate, object and graph of each pattern.
+   * @param options Options for all patterns, which are only passed if the source declares the corresponding feature.
+   * @return The bindings of each pattern.
+   */
+  getBindingsBatch?: (
+    bindingsFactory: RDF.BindingsFactory,
+    patterns: RDF.Term[][],
+    options?: IRdfJsBindingsOptions,
+  ) => RDF.Bindings[][] | Promise<RDF.Bindings[][]>;
+
   matchNodes?: (graph: RDF.Term) => EventEmitter;
 
   /**

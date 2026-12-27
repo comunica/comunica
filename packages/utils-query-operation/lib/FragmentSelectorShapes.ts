@@ -11,6 +11,7 @@ import { getDataDestinationValue, getServiceExecutorLookup } from './Utils';
  * @param options.joinBindings If additional bindings will be pushed down to the source for joining.
  * @param options.filterBindings If additional bindings will be pushed down to the source for filtering.
  * @param options.synchronous If the operation will be passed to the source's `queryBindingsSynchronous`.
+ * @param options.batch If the operation will be passed to the source's `queryBindingsBatch`.
  */
 export function doesShapeAcceptOperation(
   shape: FragmentSelectorShape,
@@ -45,6 +46,11 @@ export function doesShapeAcceptOperationInContext(
 }
 
 /**
+ * A flag of selector shapes that can be removed.
+ */
+export type FragmentSelectorShapeFlag = 'joinBindings' | 'filterBindings' | 'synchronous' | 'batch';
+
+/**
  * Remove a flag from the given shape and all of its nested shapes.
  * @param shape A selector shape.
  * @param flag The flag to remove.
@@ -52,25 +58,43 @@ export function doesShapeAcceptOperationInContext(
  */
 export function removeShapeFlag(
   shape: FragmentSelectorShape,
-  flag: 'joinBindings' | 'filterBindings' | 'synchronous',
+  flag: FragmentSelectorShapeFlag,
+): FragmentSelectorShape {
+  return removeShapeFlags(shape, [ flag ]);
+}
+
+/**
+ * Remove flags from the given shape and all of its nested shapes.
+ * @param shape A selector shape.
+ * @param flags The flags to remove.
+ * @return The shape without the flags, which is the given shape if it has none of them.
+ */
+export function removeShapeFlags(
+  shape: FragmentSelectorShape,
+  flags: FragmentSelectorShapeFlag[],
 ): FragmentSelectorShape {
   switch (shape.type) {
     case 'operation': {
-      const children = shape.children?.map(child => removeShapeFlag(child, flag));
-      if (!shape[flag] && (!children || children.every((child, i) => child === shape.children![i]))) {
+      const children = shape.children?.map(child => removeShapeFlags(child, flags));
+      if (flags.every(flag => !shape[flag]) &&
+        (!children || children.every((child, i) => child === shape.children![i]))) {
         return shape;
       }
-      const { [flag]: _flag, ...rest } = shape;
+      let rest = shape;
+      for (const flag of flags) {
+        const { [flag]: _flag, ...others } = rest;
+        rest = others;
+      }
       return children ? { ...rest, children } : rest;
     }
     case 'conjunction':
     case 'disjunction': {
-      const children = shape.children.map(child => removeShapeFlag(child, flag));
+      const children = shape.children.map(child => removeShapeFlags(child, flags));
       return children.every((child, i) => child === shape.children[i]) ? shape : { ...shape, children };
     }
     case 'negation':
     case 'arity': {
-      const child = removeShapeFlag(shape.child, flag);
+      const child = removeShapeFlags(shape.child, flags);
       return child === shape.child ? shape : { ...shape, child };
     }
   }
@@ -114,6 +138,9 @@ function doesShapeAcceptOperationRecurseShape(
     return false;
   }
   if (options?.synchronous && !shapeActive.synchronous) {
+    return false;
+  }
+  if (options?.batch && !shapeActive.batch) {
     return false;
   }
 
@@ -279,6 +306,7 @@ export type FragmentSelectorShapeTestFlags = {
   joinBindings?: boolean;
   filterBindings?: boolean;
   synchronous?: boolean;
+  batch?: boolean;
   wildcardAcceptAllExtensionFunctions?: boolean;
 };
 

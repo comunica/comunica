@@ -1,0 +1,260 @@
+import type { Bindings, IQuerySource } from '@comunica/types';
+import { AlgebraFactory } from '@comunica/utils-algebra';
+import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import type { AsyncIterator } from 'asynciterator';
+import { ArrayIterator } from 'asynciterator';
+import { DataFactory } from 'rdf-data-factory';
+import type { IIndexNestedLoopLookup } from '../lib/IndexNestedLoopIterator';
+import { BlockIterator, createParallelIndexNestedLoop } from '../lib/ParallelIndexNestedLoop';
+import '@comunica/utils-jest';
+
+const DF = new DataFactory();
+const AF = new AlgebraFactory(DF);
+const BF = new BindingsFactory(DF);
+
+describe('BlockIterator', () => {
+  it('groups items into blocks', async() => {
+    await expect(new BlockIterator(new ArrayIterator([ 1, 2, 3, 4, 5 ], { autoStart: false }), 2, false).toArray())
+      .resolves.toEqual([[ 1, 2 ], [ 3, 4 ], [ 5 ]]);
+  });
+
+  it('splits and joins arrays into blocks', async() => {
+    const arrays = new ArrayIterator([[ 1, 2, 3 ], [], [ 4 ]], { autoStart: false });
+    await expect(new BlockIterator(arrays, 2, true).toArray()).resolves.toEqual([[ 1, 2 ], [ 3, 4 ]]);
+  });
+
+  it('produces no blocks without items', async() => {
+    const empty = new ArrayIterator<number>([], { autoStart: false });
+    await expect(new BlockIterator(empty, 2, false).toArray()).resolves.toEqual([]);
+  });
+});
+
+describe('createParallelIndexNestedLoop', () => {
+  // Answers patterns with a variable object from a fixed subject-predicate-object table.
+  const table: Record<string, string[]> = {
+    'ex:a ex:p': [ 'ex:b', 'ex:c' ],
+    'ex:b ex:q': [ 'ex:d' ],
+    'ex:c ex:q': [],
+  };
+  function answer(operation: any): Bindings[] {
+    return (table[`${operation.subject.value} ${operation.predicate.value}`] ?? [])
+      .map(value => BF.bindings([[ operation.object, DF.namedNode(value) ]]));
+  }
+  const syncSource = <IQuerySource> <any> {
+    queryBindingsSynchronous: jest.fn(answer),
+    queryBindings: jest.fn(),
+  };
+  const asyncSource = <IQuerySource> <any> {
+    queryBindings: jest.fn((operation: any) => new ArrayIterator(answer(operation), { autoStart: false })),
+  };
+  const context = <any> {};
+  const term = (value: string): any => value.startsWith('?') ? DF.variable(value.slice(1)) : DF.namedNode(value);
+  const lookup = (subject: string, predicate: string, object: string, source: IQuerySource):
+  IIndexNestedLoopLookup => ({
+    operation: AF.createPattern(term(subject), term(predicate), term(object)),
+    source,
+    context,
+  });
+  const input = (...values: string[]): AsyncIterator<Bindings> => new ArrayIterator<Bindings>(
+    values.map(value => BF.bindings([[ DF.variable('x'), DF.namedNode(value) ]])),
+    { autoStart: false },
+  );
+  const settle = async(): Promise<void> => {
+    for (let i = 0; i < 10; i++) {
+      await new Promise(resolve => setImmediate(resolve));
+    }
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('joins every input binding with consecutive lookups', async() => {
+    const it = createParallelIndexNestedLoop(input('ex:a'), [
+      lookup('?x', 'ex:p', '?y', asyncSource),
+      lookup('?y', 'ex:q', '?z', syncSource),
+    ], AF, BF, [], 4, 2);
+    await expect(it).toEqualBindingsStream([
+      BF.bindings([
+        [ DF.variable('x'), DF.namedNode('ex:a') ],
+        [ DF.variable('y'), DF.namedNode('ex:b') ],
+        [ DF.variable('z'), DF.namedNode('ex:d') ],
+      ]),
+    ]);
+    expect(asyncSource.queryBindings).toHaveBeenCalledTimes(1);
+    expect(syncSource.queryBindingsSynchronous).toHaveBeenCalledTimes(2);
+    expect(syncSource.queryBindings).not.toHaveBeenCalled();
+  });
+
+  it('does not look up bindings that do not pass the filters of their level', async() => {
+    const filters: ((bindings: Bindings) => boolean)[][] = [];
+    filters[1] = [ bindings => bindings.get('y')!.value !== 'ex:b' ];
+    const it = createParallelIndexNestedLoop(input('ex:a'), [
+      lookup('?x', 'ex:p', '?y', asyncSource),
+      lookup('?y', 'ex:q', '?z', syncSource),
+    ], AF, BF, filters, 4, 2);
+    await expect(it).toEqualBindingsStream([]);
+    expect(syncSource.queryBindingsSynchronous).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not look up blocks that the filters of their level reject', async() => {
+    const queryBindingsBatch = jest.fn();
+    const it = createParallelIndexNestedLoop(input('ex:a', 'ex:b'), [
+      lookup('?x', 'ex:p', '?y', <IQuerySource> <any> { queryBindingsBatch }),
+    ], AF, BF, [[ () => false ]], 4, 2);
+    await expect(it).toEqualBindingsStream([]);
+    expect(queryBindingsBatch).not.toHaveBeenCalled();
+  });
+
+  it('drops results that conflict with the binding they were looked up for', async() => {
+    const source = <IQuerySource> <any> {
+      queryBindings: () => new ArrayIterator([
+        BF.bindings([[ DF.variable('x'), DF.namedNode('ex:other') ]]),
+        BF.bindings([[ DF.variable('y'), DF.namedNode('ex:b') ]]),
+      ], { autoStart: false }),
+    };
+    const it = createParallelIndexNestedLoop(input('ex:a'), [ lookup('?x', 'ex:p', '?y', source) ], AF, BF, [], 4, 2);
+    await expect(it).toEqualBindingsStream([
+      BF.bindings([
+        [ DF.variable('x'), DF.namedNode('ex:a') ],
+        [ DF.variable('y'), DF.namedNode('ex:b') ],
+      ]),
+    ]);
+  });
+
+  it('keeps bindings for which a lookup has empty results', async() => {
+    const source = <IQuerySource> <any> { queryBindingsSynchronous: () => [ BF.bindings(), BF.bindings() ]};
+    const it = createParallelIndexNestedLoop(input('ex:a'), [ lookup('?x', 'ex:p', '?_y', source) ], AF, BF, [], 4, 2);
+    await expect(it).toEqualBindingsStream([
+      BF.bindings([[ DF.variable('x'), DF.namedNode('ex:a') ]]),
+      BF.bindings([[ DF.variable('x'), DF.namedNode('ex:a') ]]),
+    ]);
+  });
+
+  it('binds operations other than patterns, and looks them all up', async() => {
+    const queryBindingsSynchronous = jest.fn(() => []);
+    const source = <IQuerySource> <any> { queryBindingsSynchronous };
+    const operation = AF.createJoin([ lookup('?x', 'ex:p', '?y', source).operation ]);
+    const it = createParallelIndexNestedLoop(input('ex:a', 'ex:a'), [{ operation, source, context }], AF, BF, [], 4, 2);
+    await expect(it).toEqualBindingsStream([]);
+    expect(queryBindingsSynchronous).toHaveBeenCalledTimes(2);
+    const bound = (<any> queryBindingsSynchronous.mock.calls[0])[0];
+    expect(bound.type).toBe('join');
+    expect(bound.input[0].subject).toEqual(DF.namedNode('ex:a'));
+  });
+
+  it('looks up identical patterns of a block once', async() => {
+    const it = createParallelIndexNestedLoop(input('ex:a', 'ex:b', 'ex:a', 'ex:a'), [
+      lookup('?x', 'ex:p', '?y', syncSource),
+    ], AF, BF, [], 4, 3);
+    await expect(it.toArray()).resolves.toHaveLength(6);
+    // Blocks [ a, b, a ] and [ a ]
+    expect(syncSource.queryBindingsSynchronous).toHaveBeenCalledTimes(3);
+  });
+
+  it('looks up patterns with several variables once per combination of values', async() => {
+    const queryBindingsSynchronous = jest.fn(() => []);
+    const source = <IQuerySource> <any> { queryBindingsSynchronous };
+    const parents: Bindings[] = [[ 'ex:a', 'ex:b' ], [ 'ex:a', 'ex:b' ], [ 'ex:a', undefined ], [ 'ex:a', undefined ]]
+      .map(([ x, y ]) => BF.bindings(y ?
+          [[ DF.variable('x'), DF.namedNode(x!) ], [ DF.variable('y'), DF.namedNode(y) ]] :
+          [[ DF.variable('x'), DF.namedNode(x!) ]]));
+    const it = createParallelIndexNestedLoop(new ArrayIterator<Bindings>(parents, { autoStart: false }), [
+      lookup('?x', '?y', '?z', source),
+    ], AF, BF, [], 4, 4);
+    await expect(it).toEqualBindingsStream([]);
+    expect(queryBindingsSynchronous).toHaveBeenCalledTimes(2);
+  });
+
+  it('looks up patterns with an unbound variable once', async() => {
+    const queryBindingsSynchronous = jest.fn(() => []);
+    const source = <IQuerySource> <any> { queryBindingsSynchronous };
+    const it = createParallelIndexNestedLoop(input('ex:a', 'ex:b'), [
+      lookup('?w', 'ex:p', 'ex:o', source),
+    ], AF, BF, [], 4, 2);
+    await expect(it).toEqualBindingsStream([]);
+    expect(queryBindingsSynchronous).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes blocks to sources that look up operations together', async() => {
+    for (const promise of [ false, true ]) {
+      const queryBindingsBatch = jest.fn((operations: any[]) => {
+        const results = operations.map(answer);
+        return promise ? Promise.resolve(results) : results;
+      });
+      const source = <IQuerySource> <any> { queryBindingsBatch };
+      const it = createParallelIndexNestedLoop(input('ex:a', 'ex:b', 'ex:a'), [
+        lookup('?x', 'ex:p', '?y', source),
+      ], AF, BF, [], 4, 8);
+      await expect(it.toArray()).resolves.toHaveLength(4);
+      expect(queryBindingsBatch).toHaveBeenCalledTimes(1);
+      expect((<any> queryBindingsBatch.mock.calls[0])[0].map((operation: any) => operation.subject.value))
+        .toEqual([ 'ex:a', 'ex:b' ]);
+    }
+  });
+
+  it('looks up operations one by one if the source can not look them up together', async() => {
+    const source = <IQuerySource> <any> {
+      queryBindingsBatch: jest.fn(() => undefined),
+      queryBindings: jest.fn((operation: any) => new ArrayIterator(answer(operation), { autoStart: false })),
+    };
+    const lookups = [ lookup('?x', 'ex:p', '?y', source) ];
+    const it = createParallelIndexNestedLoop(input('ex:a', 'ex:b'), lookups, AF, BF, [], 4, 2);
+    await expect(it.toArray()).resolves.toHaveLength(2);
+    expect(source.queryBindings).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps at most the given number of blocks in flight', async() => {
+    const pending: (() => void)[] = [];
+    const source = <IQuerySource> <any> {
+      queryBindingsBatch: jest.fn((operations: any[]) => new Promise(resolve => pending
+        .push(() => resolve(operations.map(() => []))))),
+    };
+    const it = createParallelIndexNestedLoop(
+      input('ex:a', 'ex:b', 'ex:c', 'ex:d', 'ex:e', 'ex:f', 'ex:g', 'ex:h'),
+      [ lookup('?x', 'ex:p', '?y', source) ],
+      AF,
+      BF,
+      [],
+      2,
+      2,
+    );
+    const results = it.toArray();
+    await settle();
+    expect(source.queryBindingsBatch).toHaveBeenCalledTimes(2);
+    while (pending.length > 0) {
+      pending.shift()!();
+      await settle();
+    }
+    await expect(results).resolves.toEqual([]);
+    expect(source.queryBindingsBatch).toHaveBeenCalledTimes(4);
+  });
+
+  it('fails once a lookup of a later block fails while an earlier block is still in flight', async() => {
+    const pending: (() => void)[] = [];
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
+    const source = <IQuerySource> <any> {
+      queryBindingsBatch: jest.fn((operations: any[]) => pending.length === 0 ?
+        new Promise(resolve => pending.push(() => resolve(operations.map(() => [])))) :
+        Promise.reject(new Error('lookup fails'))),
+    };
+    const it = createParallelIndexNestedLoop(
+      input('ex:a', 'ex:b', 'ex:c', 'ex:d'),
+      [ lookup('?x', 'ex:p', '?y', source) ],
+      AF,
+      BF,
+      [],
+      2,
+      2,
+    );
+    const results = it.toArray();
+    await settle();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(source.queryBindingsBatch).toHaveBeenCalledTimes(2);
+    pending.shift()!();
+    await expect(results).rejects.toThrow('lookup fails');
+    process.off('unhandledRejection', unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+});

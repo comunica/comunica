@@ -108,6 +108,46 @@ export class QuerySourceSkolemized implements IQuerySource {
       ?.map(bindings => skolemizeBindings(dataFactory, bindings, this.sourceId));
   }
 
+  public queryBindingsBatch(
+    operations: Algebra.Operation[],
+    context: IActionContext,
+  ): Bindings[][] | Promise<Bindings[][]> | undefined {
+    if (!this.innerSource.queryBindingsBatch) {
+      return undefined;
+    }
+    if (operations.every(operation => this.canPassThrough(operation))) {
+      return this.innerSource.queryBindingsBatch(operations, context);
+    }
+    const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
+    // Operations with terms of other sources have no results here
+    const mapped: Algebra.Operation[] = [];
+    const indexes: number[] = [];
+    for (const [ i, operation ] of operations.entries()) {
+      const operationMapped = isKnownOperation(operation, Algebra.Types.PATTERN) ?
+        deskolemizePattern(dataFactory, operation, this.sourceId) :
+        deskolemizeOperation(dataFactory, operation, this.sourceId);
+      if (operationMapped) {
+        mapped.push(operationMapped);
+        indexes.push(i);
+      }
+    }
+    if (mapped.length === 0) {
+      return operations.map(() => []);
+    }
+    const batches = this.innerSource.queryBindingsBatch(mapped, context);
+    if (!batches) {
+      return undefined;
+    }
+    const finish = (results: Bindings[][]): Bindings[][] => {
+      const skolemized: Bindings[][] = operations.map(() => []);
+      for (const [ j, i ] of indexes.entries()) {
+        skolemized[i] = results[j].map(bindings => skolemizeBindings(dataFactory, bindings, this.sourceId));
+      }
+      return skolemized;
+    };
+    return Array.isArray(batches) ? finish(batches) : batches.then(finish);
+  }
+
   public queryBoolean(operation: Algebra.Ask, context: IActionContext): Promise<boolean> {
     return this.innerSource.queryBoolean(operation, context);
   }
