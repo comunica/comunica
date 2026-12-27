@@ -1,13 +1,28 @@
 import type { IIdOrder } from '@comunica/types';
+import { BlankNodeScoped } from '@comunica/utils-data-factory';
 import type * as RDF from '@rdfjs/types';
+
+/**
+ * A skolemized blank node that keeps the encoded term of the source that it was skolemized from.
+ */
+class BlankNodeSkolemized extends BlankNodeScoped {
+  public readonly source: RDF.Term;
+  public readonly skolemizedTerms: SkolemizedTerms;
+
+  public constructor(value: string, skolemized: RDF.NamedNode, source: RDF.Term, skolemizedTerms: SkolemizedTerms) {
+    super(value, skolemized);
+    this.source = source;
+    this.skolemizedTerms = skolemizedTerms;
+  }
+}
 
 /**
  * The encoded terms of a source that blank nodes were skolemized from,
  * so that the id orders of the source can still compare them, and its streams can still seek to them.
+ * Skolemized blank nodes keep these terms themselves, as a map of them is slow for many blank nodes.
  */
 export class SkolemizedTerms {
   private readonly isEncodedTerm: (term: RDF.Term) => boolean;
-  private readonly terms = new WeakMap<RDF.Term, RDF.Term>();
   private readonly scopes = new Map<unknown, object>();
 
   /**
@@ -18,14 +33,16 @@ export class SkolemizedTerms {
   }
 
   /**
-   * Remember the term of the source that a blank node was skolemized from, if it is an encoded term.
-   * @param skolemized The skolemized blank node.
+   * Create a skolemized blank node, which keeps the term of the source that it was skolemized from,
+   * if it is an encoded term.
+   * @param value The value of the skolemized blank node.
+   * @param skolemized The skolemized named node.
    * @param term The term of the source.
    */
-  public add(skolemized: RDF.Term, term: RDF.Term): void {
-    if (this.isEncodedTerm(term)) {
-      this.terms.set(skolemized, term);
-    }
+  public create(value: string, skolemized: RDF.NamedNode, term: RDF.Term): BlankNodeScoped {
+    return this.isEncodedTerm(term) ?
+      new BlankNodeSkolemized(value, skolemized, term, this) :
+      new BlankNodeScoped(value, skolemized);
   }
 
   /**
@@ -33,7 +50,7 @@ export class SkolemizedTerms {
    * @param term A term.
    */
   public get(term: RDF.Term): RDF.Term | undefined {
-    return this.terms.get(term);
+    return term instanceof BlankNodeSkolemized && term.skolemizedTerms === this ? term.source : undefined;
   }
 
   /**

@@ -40,15 +40,21 @@ export function getSourceId(sourceIds: Map<QuerySourceReference, string>, source
  * @param dataFactory The data factory.
  * @param term Any RDF term.
  * @param sourceId A source identifier.
+ * @param skolemizedTerms If given, skolemized blank nodes keep the encoded terms of the source that they were from.
  * @return If the given term was a blank node, this will return a skolemized named node, otherwise the original term.
  */
 export function skolemizeTerm(
   dataFactory: ComunicaDataFactory,
   term: RDF.Term,
   sourceId: string,
+  skolemizedTerms?: SkolemizedTerms,
 ): RDF.Term | BlankNodeScoped {
   if (term.termType === 'BlankNode') {
-    return new BlankNodeScoped(`bc_${sourceId}_${term.value}`, dataFactory.namedNode(`${SKOLEM_PREFIX}${sourceId}:${term.value}`));
+    const value = `bc_${sourceId}_${term.value}`;
+    const skolemized = dataFactory.namedNode(`${SKOLEM_PREFIX}${sourceId}:${term.value}`);
+    return skolemizedTerms ?
+      skolemizedTerms.create(value, skolemized, term) :
+      new BlankNodeScoped(value, skolemized);
   }
   return term;
 }
@@ -73,7 +79,7 @@ export function skolemizeQuad<Q extends RDF.BaseQuad = RDF.Quad>(
  * @param dataFactory The data factory.
  * @param bindings An RDF bindings object.
  * @param sourceId A source identifier.
- * @param skolemizedTerms If given, the terms that blank nodes are skolemized from are remembered in it.
+ * @param skolemizedTerms If given, skolemized blank nodes keep the encoded terms of the source that they were from.
  * @return The skolemized bindings.
  */
 export function skolemizeBindings(
@@ -97,11 +103,7 @@ export function skolemizeBindings(
     if (term.termType === 'Quad') {
       return skolemizeQuad(dataFactory, term, sourceId);
     }
-    const skolemized = skolemizeTerm(dataFactory, term, sourceId);
-    if (skolemizedTerms && skolemized !== term) {
-      skolemizedTerms.add(skolemized, term);
-    }
-    return skolemized;
+    return skolemizeTerm(dataFactory, term, sourceId, skolemizedTerms);
   });
 }
 
@@ -133,7 +135,7 @@ export function skolemizeQuadStream(
  * @param dataFactory The data factory.
  * @param iterator An RDF bindings stream.
  * @param sourceId A source identifier.
- * @param skolemizedTerms If given, the terms that blank nodes are skolemized from are remembered in it,
+ * @param skolemizedTerms If given, skolemized blank nodes keep the encoded terms of the source that they were from,
  *   so that the id order of the stream, if any, is kept, and seeks go to the terms of the source.
  *   Otherwise, the id order is dropped, as it cannot compare skolemized blank nodes.
  * @return The skolemized bindings stream.

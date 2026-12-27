@@ -1,3 +1,4 @@
+import { BlankNodeScoped } from '@comunica/utils-data-factory';
 import { DataFactory } from 'rdf-data-factory';
 import { SkolemizedTerms } from '../lib/SkolemizedTerms';
 
@@ -12,25 +13,37 @@ describe('SkolemizedTerms', () => {
     compare: (left: any, right: any) => ids.get(left.value)! - ids.get(right.value)!,
   };
 
-  it('returns the remembered terms of skolemized blank nodes', () => {
+  const named = DF.namedNode('urn:comunica_skolem:source_0:a');
+
+  it('creates skolemized blank nodes that keep the terms of the source', () => {
     const terms = new SkolemizedTerms(() => true);
-    const skolemized = DF.blankNode('bc_0_a');
-    terms.add(skolemized, DF.blankNode('a'));
-    expect(terms.get(skolemized)).toEqual(DF.blankNode('a'));
+    const term = DF.blankNode('a');
+    const skolemized = terms.create('bc_0_a', named, term);
+    expect(skolemized).toBeInstanceOf(BlankNodeScoped);
+    expect(skolemized.value).toBe('bc_0_a');
+    expect(skolemized.skolemized).toBe(named);
+    expect(skolemized.equals(DF.blankNode('bc_0_a'))).toBe(true);
+    expect(terms.get(skolemized)).toBe(term);
     expect(terms.get(DF.blankNode('bc_0_a'))).toBeUndefined();
+    expect(terms.get(new BlankNodeScoped('bc_0_a', named))).toBeUndefined();
   });
 
-  it('only remembers encoded terms', () => {
+  it('only keeps encoded terms', () => {
     const terms = new SkolemizedTerms(term => term.value === 'encoded');
-    const skolemized = DF.blankNode('bc_0_plain');
-    terms.add(skolemized, DF.blankNode('plain'));
+    const skolemized = terms.create('bc_0_plain', named, DF.blankNode('plain'));
+    expect(Object.getPrototypeOf(skolemized)).toBe(BlankNodeScoped.prototype);
+    expect(terms.get(skolemized)).toBeUndefined();
+  });
+
+  it('does not return the terms of other sources', () => {
+    const terms = new SkolemizedTerms(() => true);
+    const skolemized = new SkolemizedTerms(() => true).create('bc_1_a', named, DF.blankNode('a'));
     expect(terms.get(skolemized)).toBeUndefined();
   });
 
   it('compares skolemized blank nodes in an id order as their remembered terms', () => {
     const terms = new SkolemizedTerms(() => true);
-    const skolemized = DF.blankNode('bc_0_b');
-    terms.add(skolemized, DF.blankNode('b'));
+    const skolemized = terms.create('bc_0_b', named, DF.blankNode('b'));
     const wrapped = terms.wrapIdOrder(idOrder);
     expect(wrapped.order).toBe(idOrder.order);
     expect(wrapped.compare(skolemized, DF.blankNode('a'))).toBe(-1);
