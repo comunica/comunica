@@ -143,10 +143,7 @@ export interface IQuerySource {
   ) => Bindings[][] | Promise<Bindings[][]> | undefined;
 
   /**
-   * Decodes the given terms of this source that were produced with the `encodedTerms` option,
-   * so that their values can be read. Other terms are ignored.
-   *
-   * This is optional, for sources that can produce encoded terms.
+   * Decodes the given terms of this source.
    *
    * @param terms The terms to decode.
    * @return A promise if data had to be loaded, or undefined.
@@ -154,8 +151,7 @@ export interface IQuerySource {
   decodeTerms?: (terms: RDF.Term[]) => Promise<void> | undefined;
 
   /**
-   * If the given term is an encoded term of this source, of which the value is not read without decoding it.
-   * Encoded terms of a source are never skolemized.
+   * If the given term is an encoded term of this source.
    */
   isEncodedTerm?: (term: RDF.Term) => boolean;
 
@@ -261,10 +257,8 @@ export interface IQueryBindingsOptions {
    */
   filterBindings?: { bindings: BindingsStream; metadata: MetadataBindings };
   /**
-   * If the source may produce encoded terms, which are compared by their ids in the source,
-   * and of which values can only be read once they are passed to `decodeTerms`.
-   * Encoded terms can be bound in operations of the same source without being decoded.
-   * This can only be done if the source accepts encodedTerms in the selector shape.
+   * If the source may produce encoded terms.
+   * If enabled, the source should accept encodedTerms in the selector shape.
    */
   encodedTerms?: boolean;
 }

@@ -50,7 +50,7 @@ export class QuerySourceSkolemized implements IQuerySource {
   }
 
   /**
-   * If a term is an encoded term of the inner source, which is never skolemized.
+   * If a term is an encoded term of the inner source, which is kept as is.
    */
   public isEncodedTerm(term: RDF.Term): boolean {
     return Boolean(this.innerSource.isEncodedTerm?.(term));

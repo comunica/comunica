@@ -259,15 +259,16 @@ export function deskolemizeQuad<Q extends RDF.BaseQuad = RDF.Quad>(
  * @param dataFactory The data factory.
  * @param pattern A quad pattern.
  * @param sourceId A source identifier.
- * @param native If a term was produced by the source as it is, such as its encoded terms, which is kept.
+ * @param isEncodedTerm If a term is an encoded term of the source, which is kept as is.
  */
 export function deskolemizePattern(
   dataFactory: ComunicaDataFactory,
   pattern: Algebra.Pattern,
   sourceId: string,
-  native?: (term: RDF.Term) => boolean,
+  isEncodedTerm?: (term: RDF.Term) => boolean,
 ): Algebra.Pattern | undefined {
-  const deskolemize = (term: RDF.Term): RDF.Term | null => native?.(term) ?
+  // Encoded terms in patterns are IRIs and literals, as blank nodes are skolemized, and reading them decodes them
+  const deskolemize = (term: RDF.Term): RDF.Term | null => isEncodedTerm?.(term) ?
     term :
     deskolemizeTermNested(dataFactory, term, sourceId);
   const subject = deskolemize(pattern.subject);
@@ -324,9 +325,10 @@ export function deskolemizeOperation<O extends Algebra.Operation>(
  * Check if the given pattern contains blank nodes or skolemized named nodes, also within quoted triples.
  * Only such terms are changed by deskolemization.
  * @param pattern A quad pattern.
- * @param native If a term was produced by the source as it is, such as its encoded terms, which is kept.
+ * @param isEncodedTerm If a term is an encoded term of the source, which is not skolemized.
  */
-export function hasSkolemizedTerms(pattern: Algebra.Pattern, native?: (term: RDF.Term) => boolean): boolean {
-  return someTermsNested(<RDF.BaseQuad> <unknown> pattern, term => !native?.(term) && (term.termType === 'BlankNode' ||
+export function hasSkolemizedTerms(pattern: Algebra.Pattern, isEncodedTerm?: (term: RDF.Term) => boolean): boolean {
+  return someTermsNested(<RDF.BaseQuad> <unknown> pattern, term => !isEncodedTerm?.(term) &&
+    (term.termType === 'BlankNode' ||
     (term.termType === 'NamedNode' && term.value.startsWith(SKOLEM_PREFIX))));
 }

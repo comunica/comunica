@@ -169,7 +169,6 @@ describe('ActorRdfJoinMerge', () => {
     it('merges in the id order of entries in the same one', () => {
       const merge = ActorRdfJoinMerge.getMergeOrder([ idMetadata([ VAR_A, VAR_B ]), idMetadata([ VAR_A ]) ]);
       expect(merge.mergeKey).toEqual(ORDER_A_ASC);
-      expect(merge.compare).toBe(compare);
       expect(merge.idOrder?.scope).toBe(scope);
     });
 

@@ -95,9 +95,6 @@ export function decodeBlock(
 
 /**
  * Joins the input with the lookups level by level, passing blocks of bindings between levels.
- * With `decoders`, lookups in those sources produce encoded terms, which are decoded before they are read:
- * the variables of the filters per level, the variables of lookups in other sources,
- * and the given variables that are read after the join, or else all.
  */
 export function createParallelIndexNestedLoop(
   input: BindingsStream,
