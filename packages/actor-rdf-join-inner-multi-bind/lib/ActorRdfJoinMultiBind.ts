@@ -19,7 +19,7 @@ import type {
   IJoinEntryWithMetadata,
   IQueryOperationResultBindings,
 } from '@comunica/types';
-import { AlgebraFactory, Algebra, algebraUtils, inScopeVariables } from '@comunica/utils-algebra';
+import { AlgebraFactory, Algebra, algebraUtils, inScopeVariables, isKnownOperation } from '@comunica/utils-algebra';
 import { BindingsFactory, bindingsToString } from '@comunica/utils-bindings-factory';
 import {
   getExpressionVariables,
@@ -342,7 +342,14 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
           const leftVars = new Set(inScopeVariables(leftOp).map(v => v.value));
           const rightVars = inScopeVariables(rightOp).map(v => v.value);
 
-          const conflict = rightVars.some(v => !leftVars.has(v) && boundVarNames.includes(v));
+          // The expression of an OPTIONAL, also when pushed down into its right operation, is scoped to the OPTIONAL
+          const expressions: Algebra.Expression[] = op.expression ? [ op.expression ] : [];
+          if (isKnownOperation(rightOp, Algebra.Types.FILTER) && rightOp.metadata?.isHoistedLeftJoinFilter) {
+            expressions.push(rightOp.expression);
+          }
+          const conflict = rightVars.some(v => !leftVars.has(v) && boundVarNames.includes(v)) ||
+            expressions.some(expression =>
+              ActorRdfJoinMultiBind.expressionUsesOutOfScopeVariables(expression, op, boundVarNames));
           if (conflict) {
             valid = false;
             return { shortcut: true };
