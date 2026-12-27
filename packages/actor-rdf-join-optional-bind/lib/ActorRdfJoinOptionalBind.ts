@@ -14,8 +14,7 @@ import type { TestResult } from '@comunica/core';
 import { passTestWithSideData, failTest } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
 import type { Bindings, BindingsStream, ComunicaDataFactory } from '@comunica/types';
-import type { Algebra } from '@comunica/utils-algebra';
-import { AlgebraFactory, algebraUtils, inScopeVariables } from '@comunica/utils-algebra';
+import { Algebra, AlgebraFactory, algebraUtils, inScopeVariables } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { getSafeBindings, groupRepeatedSubOperations } from '@comunica/utils-query-operation';
 
@@ -25,6 +24,7 @@ import { getSafeBindings, groupRepeatedSubOperations } from '@comunica/utils-que
 export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
   public readonly bindOrder: BindOrder;
   public readonly selectivityModifier: number;
+  public readonly subQueryCost: number;
   public readonly mediatorQueryOperation: MediatorQueryOperation;
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
 
@@ -40,6 +40,7 @@ export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
     });
     this.bindOrder = args.bindOrder;
     this.selectivityModifier = args.selectivityModifier;
+    this.subQueryCost = args.subQueryCost ?? 100;
     this.mediatorQueryOperation = args.mediatorQueryOperation;
     this.mediatorMergeBindingsContext = args.mediatorMergeBindingsContext;
   }
@@ -133,8 +134,14 @@ export class ActorRdfJoinOptionalBind extends ActorRdfJoin {
       context: action.context,
     })).selectivity * this.selectivityModifier;
 
+    // As in multi-bind, each binding plans and runs a bound operation that is not a single pattern again.
+    // This is left out when the entries report a page size and request time, as TPF sources do.
+    const subPlanCost = bindOperation.type !== Algebra.Types.PATTERN && !requestItemTimes.some(time => time > 0) ?
+      this.subQueryCost :
+      1;
+
     return passTestWithSideData({
-      iterations: metadatas[0].cardinality.value * (1 + metadatas[1].cardinality.value * selectivity),
+      iterations: metadatas[0].cardinality.value * (subPlanCost + metadatas[1].cardinality.value * selectivity),
       persistedItems: 0,
       blockingItems: 0,
       requestTime: requestInitialTimes[0] +
@@ -160,6 +167,14 @@ export interface IActorRdfJoinOptionalBindArgs extends IActorRdfJoinArgs {
    * @default {0.000001}
    */
   selectivityModifier: number;
+  // TODO: in next major, make mandatory.
+  /**
+   * The cost of planning and evaluating one bound operation that is not a single pattern, expressed in produced rows.
+   * Not applied when the entries report a page size and request time, as TPF sources do.
+   * @range {double}
+   * @default {100}
+   */
+  subQueryCost?: number;
   /**
    * The query operation mediator
    */
