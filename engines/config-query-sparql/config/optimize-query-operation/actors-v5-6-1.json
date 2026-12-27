@@ -142,7 +142,8 @@
       "@type": "ActorOptimizeQueryOperationGroupSources",
       "beforeActors": [
         { "@id": "urn:comunica:default:optimize-query-operation/actors#filter-equality-join" },
-        { "@id": "urn:comunica:default:optimize-query-operation/actors#annotate-union-order" }
+        { "@id": "urn:comunica:default:optimize-query-operation/actors#annotate-union-order" },
+        { "@id": "urn:comunica:default:optimize-query-operation/actors#annotate-unused-variables" }
       ]
     },
     {

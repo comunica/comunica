@@ -13,15 +13,29 @@ import type {
   MetadataVariable,
   QuerySourceReference,
 } from '@comunica/types';
-import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, TypesComunica } from '@comunica/utils-algebra';
+import {
+  Algebra,
+  AlgebraFactory,
+  algebraUtils,
+  inScopeVariables,
+  isKnownOperation,
+  TypesComunica,
+} from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { SeekableMappingIterator } from '@comunica/utils-iterator';
 import { MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
-import { ArrayIterator, AsyncIterator, wrap as wrapAsyncIterator } from 'asynciterator';
+import { ArrayIterator, AsyncIterator, MultiTransformIterator, wrap as wrapAsyncIterator } from 'asynciterator';
 import { termsToUniqueKey } from 'rdf-string';
 import type { QuadTermName } from 'rdf-terms';
-import { filterTermsNested, QUAD_TERM_NAMES, someTerms, someTermsNested, uniqTerms } from 'rdf-terms';
+import {
+  filterTermsNested,
+  mapTermsNested,
+  QUAD_TERM_NAMES,
+  someTerms,
+  someTermsNested,
+  uniqTerms,
+} from 'rdf-terms';
 import type { IRdfJsBindingsOptions, IRdfJsSourceExtended } from './IRdfJsSourceExtended';
 
 /**
@@ -153,6 +167,16 @@ export class QuerySourceRdfJs implements IQuerySource {
         children: [ selectorShape ],
       });
     }
+    if ('features' in this.source && this.source.features?.bgp) {
+      // Joins of operations of this shape, of which joins of patterns are evaluated by the source at once
+      additionalShapes.push({
+        type: 'operation',
+        operation: {
+          operationType: 'type',
+          type: Algebra.Types.JOIN,
+        },
+      });
+    }
     if (additionalShapes.length > 0) {
       selectorShape = {
         type: 'disjunction',
@@ -262,6 +286,10 @@ export class QuerySourceRdfJs implements IQuerySource {
       }
       // Slices of the other operations that this source accepts are applied to their bindings
       return QuerySourceRdfJs.sliceBindings(this.queryBindings(operation.input, context), operation);
+    }
+
+    if (isKnownOperation(operation, Algebra.Types.JOIN)) {
+      return this.queryJoin(operation, context);
     }
 
     if (!isKnownOperation(operation, Algebra.Types.PATTERN)) {
@@ -425,6 +453,128 @@ export class QuerySourceRdfJs implements IQuerySource {
   public static sliceCount(count: number, slice: Algebra.Slice): number {
     const skipped = Math.max(0, count - slice.start);
     return slice.length === undefined ? skipped : Math.min(skipped, slice.length);
+  }
+
+  /**
+   * Evaluate a join of patterns, as a basic graph pattern by the source if it can,
+   * and otherwise operation by operation, binding each to the solutions of the ones before it.
+   * Operations other than patterns are evaluated first, and bind the basic graph pattern of the patterns.
+   * @param operation A join of operations of this source, possibly nested.
+   * @param context The action context.
+   */
+  protected queryJoin(operation: Algebra.Join, context: IActionContext): BindingsStream {
+    const inputs = QuerySourceRdfJs.joinedOperations(operation);
+    const patterns = inputs.filter(input => isKnownOperation(input, Algebra.Types.PATTERN));
+    if (patterns.length < inputs.length) {
+      return this.queryJoinNested([
+        ...inputs.filter(input => !isKnownOperation(input, Algebra.Types.PATTERN)),
+        ...patterns.length > 0 ? [ this.algebraFactory.createJoin(patterns, false) ] : [],
+      ], context);
+    }
+    const source = <IRdfJsSourceExtended> this.source;
+    const variables = QuerySourceRdfJs.getJoinVariables(operation, patterns);
+    // The default graph of a source is only the union of its graphs if it has none
+    const rawStream = context.get(KeysQueryOperation.unionDefaultGraph) ?
+      undefined :
+      source.matchBgp?.(patterns, variables);
+    if (!rawStream) {
+      return this.queryJoinNested(patterns, context);
+    }
+    const it: AsyncIterator<(RDF.Term | undefined)[]> = rawStream instanceof AsyncIterator ?
+      rawStream :
+      wrapAsyncIterator<(RDF.Term | undefined)[]>(rawStream, { autoStart: false });
+    const bindings = it.map<RDF.Bindings>(row => this.bindingsFactory.bindings(variables
+      .flatMap((variable, index) => row[index] ? [ <[RDF.Variable, RDF.Term]> [ variable, row[index] ] ] : [])));
+    Promise.resolve(source.countBgp?.(patterns, variables) ?? Number.POSITIVE_INFINITY)
+      .then(cardinality => bindings.setProperty('metadata', {
+        state: new MetadataValidationState(),
+        cardinality: { type: 'estimate', value: cardinality },
+        // The source decides how to evaluate the patterns, and fetches what it needs itself
+        requestTime: 0,
+        variables: variables.map(variable => ({ variable, canBeUndef: false })),
+      }))
+      .catch(error => bindings.destroy(error));
+    return bindings;
+  }
+
+  /**
+   * Evaluate operations one by one, binding the patterns among them to the solutions of the operations before.
+   * @param operations Operations of this source to join.
+   * @param context The action context.
+   */
+  protected queryJoinNested(operations: Algebra.Operation[], context: IActionContext): BindingsStream {
+    const [ first, ...rest ] = operations;
+    const firstBindings = this.queryBindings(first, context);
+    if (rest.length === 0) {
+      return firstBindings;
+    }
+    const bindings = new MultiTransformIterator<Bindings, Bindings>(firstBindings, {
+      multiTransform: binding => this
+        .queryJoinNested(rest.map(input => this.bindOperation(input, binding)), context)
+        .map(other => binding.merge(other) ?? null),
+      autoStart: false,
+    });
+    const variables = uniqTerms(operations.flatMap(input => inScopeVariables(input)))
+      .map(variable => ({ variable, canBeUndef: false }));
+    firstBindings.getProperty('metadata', (metadata: Record<string, any>) => bindings.setProperty('metadata', {
+      state: new MetadataValidationState(),
+      cardinality: { type: 'estimate', value: metadata.cardinality.value },
+      requestTime: 0,
+      variables,
+    }));
+    return bindings;
+  }
+
+  /**
+   * Replace the variables of the patterns of an operation by the terms they are bound to.
+   * Operations other than patterns and joins of patterns are left as they are.
+   * @param operation An operation.
+   * @param bindings Bindings.
+   */
+  protected bindOperation(operation: Algebra.Operation, bindings: Bindings): Algebra.Operation {
+    if (isKnownOperation(operation, Algebra.Types.JOIN)) {
+      return Object.assign(
+        this.algebraFactory.createJoin(operation.input.map(input => this.bindOperation(input, bindings)), false),
+        { metadata: operation.metadata },
+      );
+    }
+    if (!isKnownOperation(operation, Algebra.Types.PATTERN)) {
+      return operation;
+    }
+    const bind = (term: RDF.Term): RDF.Term => {
+      if (term.termType === 'Variable') {
+        return bindings.get(term) ?? term;
+      }
+      return term.termType === 'Quad' ? mapTermsNested(term, bind) : term;
+    };
+    return Object.assign(this.algebraFactory.createPattern(
+      bind(operation.subject),
+      bind(operation.predicate),
+      bind(operation.object),
+      bind(operation.graph),
+    ), { metadata: operation.metadata });
+  }
+
+  /**
+   * The operations of a join, with those of nested joins.
+   * @param operation A join.
+   */
+  public static joinedOperations(operation: Algebra.Join): Algebra.Operation[] {
+    return operation.input.flatMap(input => isKnownOperation(input, Algebra.Types.JOIN) ?
+      QuerySourceRdfJs.joinedOperations(input) :
+        [ input ]);
+  }
+
+  /**
+   * The variables of a join of patterns that the query uses outside of it.
+   * These are all variables if the join is not annotated with those that are only used within it.
+   * @param operation A join.
+   * @param patterns Its patterns.
+   */
+  public static getJoinVariables(operation: Algebra.Join, patterns: Algebra.Pattern[]): RDF.Variable[] {
+    const unused = <string[] | undefined> operation.metadata?.unusedVariables ?? [];
+    return uniqTerms(patterns.flatMap(pattern => getVariables(pattern)))
+      .filter(variable => !unused.includes(variable.value));
   }
 
   /**
