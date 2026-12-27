@@ -8,6 +8,7 @@ import {
   getMetadataQuads,
   MetadataValidationState,
   onFirstMetadataRequest,
+  projectIdOrder,
   projectTermOrder,
   setCardinalityType,
 } from '../lib';
@@ -180,6 +181,7 @@ describe('Utils', () => {
         order,
         availableOrders: [],
         termOrder: order,
+        idOrder: { scope: {}, compare: () => 0, order },
         canSeek: true,
       };
       expect(dropOrder(<any> metadata)).toEqual({ cardinality: { type: 'exact', value: 3 }});
@@ -205,6 +207,28 @@ describe('Utils', () => {
 
     it('should drop a term order that starts with another term', () => {
       expect(projectTermOrder([ b, a ], [ a.term ])).toBeUndefined();
+    });
+  });
+
+  describe('projectIdOrder', () => {
+    const a = { term: DF.variable('a'), direction: <const> 'asc' };
+    const b = { term: DF.variable('b'), direction: <const> 'asc' };
+    const idOrder = { scope: {}, compare: () => 0, order: [ a, b ]};
+
+    it('should keep no id order', () => {
+      expect(projectIdOrder(undefined, [ a.term ])).toBeUndefined();
+    });
+
+    it('should keep an id order on the given terms', () => {
+      expect(projectIdOrder(idOrder, [ b.term, a.term ])).toBe(idOrder);
+    });
+
+    it('should cut an id order at the first other term', () => {
+      expect(projectIdOrder(idOrder, [ a.term ])).toEqual({ ...idOrder, order: [ a ]});
+    });
+
+    it('should drop an id order that starts with another term', () => {
+      expect(projectIdOrder(idOrder, [ b.term ])).toBeUndefined();
     });
   });
 });

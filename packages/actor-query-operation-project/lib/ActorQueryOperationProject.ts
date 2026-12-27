@@ -15,7 +15,7 @@ import type {
 } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 import { BlankNodeBindingsScoped, BlankNodeLocalizer } from '@comunica/utils-data-factory';
-import { projectTermOrder } from '@comunica/utils-metadata';
+import { projectIdOrder, projectTermOrder } from '@comunica/utils-metadata';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import { mapTermsNested, someTermsNested } from 'rdf-terms';
@@ -86,6 +86,7 @@ export class ActorQueryOperationProject extends ActorQueryOperationTypedMediated
         ...outputMetadata,
         variables: variablesOutput,
         termOrder: projectTermOrder(outputMetadata.termOrder, operation.variables),
+        idOrder: projectIdOrder(outputMetadata.idOrder, operation.variables),
       }),
     };
   }
