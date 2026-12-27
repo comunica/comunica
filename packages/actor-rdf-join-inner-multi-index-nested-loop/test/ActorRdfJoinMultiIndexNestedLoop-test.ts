@@ -586,14 +586,8 @@ describe('ActorRdfJoinMultiIndexNestedLoop', () => {
           variables: [ DF.variable('reviewer') ],
           test,
         },
-        {
-          join: AF.createJoin(entries.map(joinEntry => joinEntry.operation)),
-          variables: [ DF.variable('review') ],
-          readsValues: false,
-          test,
-        },
       ]);
-      // The reviewer of the filter that reads values; the results read nothing
+      // The reviewer of the filter; the results read nothing
       expect(decoded.flat().map(term => term.value)).toEqual([ 'ex:person1' ]);
       expect(test).toHaveBeenCalledWith(expect.anything());
     });

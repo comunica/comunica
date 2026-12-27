@@ -145,8 +145,7 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
             this.lookupConcurrency,
             this.lookupBlockSize,
             decoders,
-            joinFilters.map(depth => depth.filter(filter => filter.readsValues !== false)
-              .flatMap(filter => filter.variables)),
+            joinFilters.map(depth => depth.flatMap(filter => filter.variables)),
             ActorRdfJoinMultiIndexNestedLoop.getReadVariables(action, sideData.metadatas),
           ),
         metadata: async() => {
