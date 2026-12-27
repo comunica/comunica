@@ -1926,6 +1926,37 @@ SELECT ?person ?name ?book ?title {
         await expect(bindingsStream.toArray()).resolves.toHaveLength(10);
       });
 
+      it('should pass blocks of bindings to a SPARQL endpoint for a pattern that a local store also has', async() => {
+        const endpoint = 'http://example.org/mixed-labels/sparql';
+        const store = RdfStore.createDefault();
+        for (let i = 0; i < 20; i++) {
+          store.addQuad(DF.quad(DF.namedNode(`ex:i${i}`), DF.namedNode('ex:type'), DF.namedNode('ex:Thing')));
+        }
+        store.addQuad(DF.quad(DF.namedNode('ex:i0'), DF.namedNode('ex:label'), DF.literal('local')));
+        const endpointStore = RdfStore.createDefault();
+        for (let i = 0; i < 2_000; i++) {
+          endpointStore.addQuad(DF.quad(DF.namedNode(`ex:i${i}`), DF.namedNode('ex:label'), DF.literal(`${i}`)));
+        }
+        const endpointFetch = createSparqlEndpointsFetch({ [endpoint]: endpointStore });
+        const queries: string[] = [];
+        const bindings = await (await engine.queryBindings(`SELECT ?item ?label WHERE {
+          ?item <ex:type> <ex:Thing> .
+          ?item <ex:label> ?label .
+        }`, {
+          sources: [ store, { type: 'sparql', value: endpoint }],
+          fetch: async(input: RequestInfo | URL, init?: RequestInit) => {
+            const url = new URL(input instanceof Request ? input.url : input);
+            queries.push(url.searchParams.get('query') ?? new URLSearchParams(String(init?.body)).get('query') ?? '');
+            return endpointFetch(input, init);
+          },
+        })).toArray();
+        expect(bindings).toHaveLength(21);
+        // The store can not receive bindings, but the endpoint still receives them in a block
+        const labelQueries = queries.filter(query => query.includes('<ex:label>') && !query.includes('COUNT'));
+        expect(labelQueries).toHaveLength(1);
+        expect(labelQueries[0]).toContain('VALUES');
+      });
+
       it('should not prune a SPARQL endpoint for a class of which its VoID description has no count', async() => {
         const endpoint1 = 'http://example.org/void-class1/sparql';
         const endpoint2 = 'http://example.org/void-class2/sparql';
