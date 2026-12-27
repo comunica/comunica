@@ -131,6 +131,9 @@ describe('ActorRdfJoinOptionalBindSource', () => {
     const other = AF.createPattern(DF.variable('b'), DF.namedNode('ex:r'), DF.variable('c'));
     const usingA = AF.createTermExpression(DF.variable('a'));
     const usingC = AF.createTermExpression(DF.variable('c'));
+    const patternUsingA = AF.createPattern(DF.variable('a'), DF.namedNode('ex:q'), DF.variable('d'));
+    // ?a is bound in only one branch
+    const maybeA = AF.createUnion([ pattern, other ]);
     const joinValues = (operation: Algebra.Operation): Algebra.Operation =>
       ActorRdfJoinOptionalBindSource.joinValues(AF, values, operation);
     const joined = AF.createJoin([ values, pattern ], false);
@@ -153,38 +156,49 @@ describe('ActorRdfJoinOptionalBindSource', () => {
         .toEqual(AF.createUnion([ joined, AF.createJoin([ values, other ], false) ], false));
     });
 
-    it('should join values with the input of a BIND that does not use them', () => {
+    it('should join values with the input of a BIND that only uses them where its input binds them', () => {
       expect(joinValues(AF.createExtend(pattern, DF.variable('x'), usingA)))
         .toEqual(AF.createExtend(joined, DF.variable('x'), usingA));
     });
 
-    it('should not join values with the input of a BIND that binds or uses them out of its scope', () => {
+    it('should not join values with the input of a BIND that binds them or that its input may leave unbound', () => {
       for (const operation of [
         AF.createExtend(pattern, DF.variable('a'), usingC),
         AF.createExtend(other, DF.variable('x'), usingA),
+        AF.createExtend(maybeA, DF.variable('x'), usingA),
       ]) {
         expect(joinValues(operation)).toEqual(AF.createJoin([ values, operation ], false));
       }
     });
 
-    it('should join values with the input of a FILTER that only uses them in its scope', () => {
+    it('should join values with the input of a FILTER that only uses them where its input binds them', () => {
       expect(joinValues(AF.createFilter(pattern, usingA))).toEqual(AF.createFilter(joined, usingA));
-      const filter = AF.createFilter(other, usingA);
-      expect(joinValues(filter)).toEqual(AF.createJoin([ values, filter ], false));
+      for (const filter of [ AF.createFilter(other, usingA), AF.createFilter(maybeA, usingA) ]) {
+        expect(joinValues(filter)).toEqual(AF.createJoin([ values, filter ], false));
+      }
     });
 
-    it('should join values with the left input of an OPTIONAL whose right input and expression do not use them', () => {
+    it('should join values with the left input of an OPTIONAL that binds the ones its right input uses', () => {
       expect(joinValues(AF.createLeftJoin(pattern, other, usingC)))
         .toEqual(AF.createLeftJoin(joined, other, usingC));
-      for (const operation of [ AF.createLeftJoin(pattern, other, usingA), AF.createLeftJoin(other, pattern) ]) {
+      expect(joinValues(AF.createLeftJoin(pattern, patternUsingA, usingA)))
+        .toEqual(AF.createLeftJoin(joined, patternUsingA, usingA));
+      for (const operation of [
+        AF.createLeftJoin(other, pattern),
+        AF.createLeftJoin(other, patternUsingA),
+        AF.createLeftJoin(other, other, usingA),
+        AF.createLeftJoin(maybeA, patternUsingA),
+      ]) {
         expect(joinValues(operation)).toEqual(AF.createJoin([ values, operation ], false));
       }
     });
 
-    it('should join values with the left input of a MINUS whose right input does not use them', () => {
+    it('should join values with the left input of a MINUS that binds the ones its right input uses', () => {
       expect(joinValues(AF.createMinus(pattern, other))).toEqual(AF.createMinus(joined, other));
-      const minus = AF.createMinus(other, pattern);
-      expect(joinValues(minus)).toEqual(AF.createJoin([ values, minus ], false));
+      expect(joinValues(AF.createMinus(pattern, patternUsingA))).toEqual(AF.createMinus(joined, patternUsingA));
+      for (const minus of [ AF.createMinus(other, pattern), AF.createMinus(maybeA, patternUsingA) ]) {
+        expect(joinValues(minus)).toEqual(AF.createJoin([ values, minus ], false));
+      }
     });
   });
 
