@@ -34,6 +34,12 @@ function sourceWithShape(joinBindings: boolean): any {
   };
 }
 
+// ?c only occurs in the right operation of the OPTIONAL, so binding it would change the results
+const nestedOptional = AF.createLeftJoin(
+  AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b')),
+  AF.createPattern(DF.variable('b'), DF.namedNode('ex:r'), DF.variable('c')),
+);
+
 describe('ActorRdfJoinOptionalBindSource', () => {
   let bus: any;
   let context: IActionContext;
@@ -137,6 +143,22 @@ describe('ActorRdfJoinOptionalBindSource', () => {
     });
   });
 
+  describe('getBindableVariables', () => {
+    const variables = [ DF.variable('a'), DF.variable('c'), DF.variable('x') ];
+
+    it('should return the variables of the operation that it can be bound on', () => {
+      expect(ActorRdfJoinOptionalBindSource.getBindableVariables(right, variables)).toEqual([ DF.variable('a') ]);
+      expect(ActorRdfJoinOptionalBindSource.getBindableVariables(nestedOptional, variables))
+        .toEqual([ DF.variable('a') ]);
+    });
+
+    it('should return all variables of an operation with a source', () => {
+      expect(ActorRdfJoinOptionalBindSource
+        .getBindableVariables(assignOperationSource(nestedOptional, sourceWithShape(true)), variables))
+        .toEqual([ DF.variable('a'), DF.variable('c') ]);
+    });
+  });
+
   describe('getKey', () => {
     it('should distinguish quoted triples with the same string', () => {
       const [ s, p ] = [ DF.namedNode('s'), DF.namedNode('p') ];
@@ -176,6 +198,13 @@ describe('ActorRdfJoinOptionalBindSource', () => {
           blockingItems: 0,
           requestTime: 0,
         });
+    });
+
+    it('should reject a right operation that can not be bound on any variable', async() => {
+      const action = createAction([]);
+      action.entries[1].operation = nestedOptional;
+      await expect(actor.getJoinCoefficients(action, { metadatas: [ meta(2, [ 'c' ]), meta(10, [ 'a', 'b', 'c' ]) ]}))
+        .resolves.toFailTest('Actor actor can not bind any variable into the right entry');
     });
 
     it('should reject a right operation with a single source that does not accept bindings', async() => {
@@ -315,6 +344,20 @@ describe('ActorRdfJoinOptionalBindSource', () => {
         .toEqual([ DF.variable('a'), DF.variable('c'), rowVariable ]);
     });
 
+    it('should only pass variables the right operation can be bound on, and those of the expression', async() => {
+      const a1 = BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ], [ DF.variable('c'), DF.literal('1') ]]);
+      const action = createAction([ a1 ]);
+      action.entries[1].operation = nestedOptional;
+      await (await (<any> actor).getOutput(action)).result.bindingsStream.toArray();
+      const withExpression = createAction([ a1 ], AF.createTermExpression(DF.variable('c')));
+      withExpression.entries[1].operation = nestedOptional;
+      await (await (<any> actor).getOutput(withExpression)).result.bindingsStream.toArray();
+      expect((<Algebra.Values> (<Algebra.Join> operations[0]).input[0]).variables)
+        .toEqual([ DF.variable('a'), rowVariable ]);
+      expect((<Algebra.Values> (<Algebra.Join> (<Algebra.Filter> operations[1]).input).input[0]).variables)
+        .toEqual([ DF.variable('a'), DF.variable('c'), rowVariable ]);
+    });
+
     it('should join blocks with each branch of a union', async() => {
       const branch1 = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p1'), DF.variable('b'));
       const branch2 = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p2'), DF.variable('b'));
@@ -400,6 +443,22 @@ describe('ActorRdfJoinOptionalBindSource', () => {
       expect(operations).toEqual([
         AF.createPattern(DF.blankNode('x'), DF.namedNode('ex:p'), DF.variable('b')),
       ]);
+    });
+
+    it('should only bind the variables that the right operation can be bound on one by one', async() => {
+      const blank = BF.bindings([[ DF.variable('a'), DF.blankNode('x') ], [ DF.variable('c'), DF.literal('1') ]]);
+      const action = createAction([ blank ]);
+      action.entries[1].operation = nestedOptional;
+      mediatorQueryOperation.mediate.mockImplementation(async() => ({
+        type: 'bindings',
+        bindingsStream: new ArrayIterator([], { autoStart: false }),
+      }));
+      const { result } = await (<any> actor).getOutput(action);
+      await expect((result).bindingsStream.toArray()).resolves.toEqualBindingsArray([ blank ]);
+      expect(mediatorQueryOperation.mediate.mock.calls[0][0].operation).toEqual(AF.createLeftJoin(
+        AF.createPattern(DF.blankNode('x'), DF.namedNode('ex:p'), DF.variable('b')),
+        AF.createPattern(DF.variable('b'), DF.namedNode('ex:r'), DF.variable('c')),
+      ));
     });
 
     it('should bind bindings with blank nodes into the right operation and the expression', async() => {

@@ -1,3 +1,4 @@
+import { ActorRdfJoinMultiBind } from '@comunica/actor-rdf-join-inner-multi-bind';
 import { ActorRdfJoinOptionalBind } from '@comunica/actor-rdf-join-optional-bind';
 import type { MediatorQueryOperation } from '@comunica/bus-query-operation';
 import type {
@@ -100,6 +101,34 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     );
   }
 
+  /**
+   * The variables of the right operation that it can be bound on without changing its results.
+   * Unless the operation is sent to a single source as a whole,
+   * this excludes, for instance, a variable that only occurs in a nested OPTIONAL.
+   * @param operation The right operation.
+   * @param leftVariables The variables of the left bindings.
+   */
+  public static getBindableVariables(operation: Algebra.Operation, leftVariables: RDF.Variable[]): RDF.Variable[] {
+    const variables = getVariableNames(operation);
+    const wholeToSource = getOperationSource(operation) !== undefined;
+    return leftVariables.filter(variable => variables.has(variable.value) &&
+      (wholeToSource || ActorRdfJoinMultiBind.canBindWithOperation(operation, [ variable ])));
+  }
+
+  /**
+   * The variables of the left bindings to pass to the right operation:
+   * those it can be bound on, and those of the expression, as that is evaluated over the joined results.
+   * @param action The join action.
+   * @param leftVariables The variables of the left bindings.
+   */
+  public static getKeyVariables(action: IActionRdfJoin, leftVariables: RDF.Variable[]): RDF.Variable[] {
+    const bindableVariables = ActorRdfJoinOptionalBindSource
+      .getBindableVariables(action.entries[1].operation, leftVariables);
+    const expressionVariables = action.expression ? getVariableNames(action.expression) : new Set<string>();
+    return leftVariables.filter(variable => bindableVariables.includes(variable) ||
+      expressionVariables.has(variable.value));
+  }
+
   protected async getOutput(action: IActionRdfJoin): Promise<IActorRdfJoinOutputInner> {
     const dataFactory: ComunicaDataFactory = action.context.getSafe(KeysInitQuery.dataFactory);
     const algebraFactory = new AlgebraFactory(dataFactory);
@@ -107,11 +136,10 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     // Destroy the right stream, since its results are obtained per block
     action.entries[1].output.bindingsStream.destroy();
 
-    // The variables of the left bindings that occur in the right operation or the expression
-    const variables = getVariableNames(ActorRdfJoinOptionalBind.getBindOperation(action));
-    const keyVariables = (await action.entries[0].output.metadata()).variables
-      .map(({ variable }) => variable)
-      .filter(variable => variables.has(variable.value));
+    const keyVariables = ActorRdfJoinOptionalBindSource.getKeyVariables(
+      action,
+      (await action.entries[0].output.metadata()).variables.map(({ variable }) => variable),
+    );
 
     // Slice the left stream into blocks, so we avoid blocking too long.
     const chunks = ActorRdfJoinOptionalBindSource.createBlocks(
@@ -233,7 +261,8 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
       const bindOperation = ActorRdfJoinOptionalBind.getBindOperation(action);
       const bindingsFactory = new BindingsFactory(dataFactory);
       for (const [ key, binding ] of blankNodeBindings) {
-        const operation = materializeOperation(bindOperation, binding, algebraFactory, bindingsFactory, {
+        const keyBinding = binding.filter((_, variable) => keyVariables.some(key => key.equals(variable)));
+        const operation = materializeOperation(bindOperation, keyBinding, algebraFactory, bindingsFactory, {
           bindFilter: true,
         });
         evaluations.push(this.evaluate(operation, action.context).then((results) => {
@@ -325,6 +354,11 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     // This is not captured by the costs below if request times are unknown, as all binding joins would cost 0.
     if (metadatas[1].cardinality.value === 0) {
       return failTest(`Actor ${this.name} can not bind on an empty right entry`);
+    }
+    // Blocks that do not restrict the right operation would read all of it once per block
+    const leftVariables = metadatas[0].variables.map(({ variable }) => variable);
+    if (ActorRdfJoinOptionalBindSource.getBindableVariables(action.entries[1].operation, leftVariables).length === 0) {
+      return failTest(`Actor ${this.name} can not bind any variable into the right entry`);
     }
     // Blocks only save requests to sources that accept bindings, e.g., SPARQL endpoints, but not local files
     if (!await ActorRdfJoinOptionalBindSource.hasSourceAcceptingBindings(action.entries[1].operation, action.context)) {
