@@ -619,6 +619,28 @@ describe('FragmentSelectorShapes', () => {
       }, AF.createNop(), { synchronous: true })).toBeFalsy();
     });
 
+    it('should accept valid batch', () => {
+      expect(doesShapeAcceptOperation({
+        type: 'operation',
+        batch: true,
+        operation: {
+          operationType: 'type',
+          type: Algebra.Types.NOP,
+        },
+      }, AF.createNop(), { batch: true })).toBeTruthy();
+    });
+
+    it('should not accept invalid batch', () => {
+      expect(doesShapeAcceptOperation({
+        type: 'operation',
+        synchronous: true,
+        operation: {
+          operationType: 'type',
+          type: Algebra.Types.NOP,
+        },
+      }, AF.createNop(), { batch: true })).toBeFalsy();
+    });
+
     it('should not accept shapes with unsupported sub-operations', () => {
       expect(doesShapeAcceptOperation({
         type: 'operation',
@@ -1269,6 +1291,7 @@ describe('FragmentSelectorShapes', () => {
       expect(removeShapeFlag({ type: 'arity', min: 1, child: sync }, 'synchronous'))
         .toEqual({ type: 'arity', min: 1, child: plain });
       expect(removeShapeFlag({ ...sync, joinBindings: true }, 'joinBindings')).toEqual(sync);
+      expect(removeShapeFlag({ ...sync, batch: true }, 'batch')).toEqual(sync);
     });
   });
 

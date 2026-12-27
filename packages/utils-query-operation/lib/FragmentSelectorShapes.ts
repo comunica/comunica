@@ -11,6 +11,7 @@ import { getDataDestinationValue, getServiceExecutorLookup } from './Utils';
  * @param options.joinBindings If additional bindings will be pushed down to the source for joining.
  * @param options.filterBindings If additional bindings will be pushed down to the source for filtering.
  * @param options.synchronous If the operation will be passed to the source's `queryBindingsSynchronous`.
+ * @param options.batch If the operation will be passed to the source's `queryBindingsBatch`.
  */
 export function doesShapeAcceptOperation(
   shape: FragmentSelectorShape,
@@ -52,7 +53,7 @@ export function doesShapeAcceptOperationInContext(
  */
 export function removeShapeFlag(
   shape: FragmentSelectorShape,
-  flag: 'joinBindings' | 'filterBindings' | 'synchronous',
+  flag: 'joinBindings' | 'filterBindings' | 'synchronous' | 'batch',
 ): FragmentSelectorShape {
   switch (shape.type) {
     case 'operation': {
@@ -114,6 +115,9 @@ function doesShapeAcceptOperationRecurseShape(
     return false;
   }
   if (options?.synchronous && !shapeActive.synchronous) {
+    return false;
+  }
+  if (options?.batch && !shapeActive.batch) {
     return false;
   }
 
@@ -279,6 +283,7 @@ export type FragmentSelectorShapeTestFlags = {
   joinBindings?: boolean;
   filterBindings?: boolean;
   synchronous?: boolean;
+  batch?: boolean;
   wildcardAcceptAllExtensionFunctions?: boolean;
 };
 

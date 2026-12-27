@@ -16,7 +16,7 @@ import type {
 import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, TypesComunica } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { SeekableMappingIterator } from '@comunica/utils-iterator';
-import { MetadataValidationState } from '@comunica/utils-metadata';
+import { MetadataValidationState, onFirstMetadataRequest } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
 import { ArrayIterator, AsyncIterator, wrap as wrapAsyncIterator } from 'asynciterator';
 import { termsToUniqueKey } from 'rdf-string';
@@ -122,6 +122,7 @@ export class QuerySourceRdfJs implements IQuerySource {
         this.dataFactory.variable('o'),
       ],
       ...'getBindings' in this.source && this.source.getBindings ? { synchronous: true } : {},
+      ...'getBindingsBatch' in this.source && this.source.getBindingsBatch ? { batch: true } : {},
     };
     const additionalShapes: FragmentSelectorShape[] = [];
     if ('features' in this.source && this.source.features?.indexNodes) {
@@ -335,13 +336,16 @@ export class QuerySourceRdfJs implements IQuerySource {
         const variables = getVariables(operation)
           .filter(variable => !unusedVariables.some(unused => unused.equals(variable)))
           .map(variable => ({ variable, canBeUndef: false }));
-        this.setMetadata(it, pattern, context, forceEstimateCardinality, {
-          variables,
-          ...order.length > 0 && {
-            termOrder: order.map(([ , variable ]) => ({ term: variable, direction: <const> 'asc' })),
-            canSeek: Boolean(seekTo),
-          },
-        }, sourceSlice).catch(error => it.destroy(error));
+        // Counting can take as long as a lookup, so only count once someone asks for the metadata
+        onFirstMetadataRequest(it, () => {
+          this.setMetadata(it, pattern, context, forceEstimateCardinality, {
+            variables,
+            ...order.length > 0 && {
+              termOrder: order.map(([ , variable ]) => ({ term: variable, direction: <const> 'asc' })),
+              canSeek: Boolean(seekTo),
+            },
+          }, sourceSlice).catch(error => it.destroy(error));
+        });
       }
 
       return slice && !sourceSlice ? QuerySourceRdfJs.sliceBindings(it, slice) : it;
@@ -490,7 +494,7 @@ export class QuerySourceRdfJs implements IQuerySource {
     const graph = operation.graph.termType === 'DefaultGraph' && unionDefaultGraph ?
       this.dummyDefaultGraph :
       operation.graph;
-    let bindings = this.source.getBindings(
+    const bindings = this.source.getBindings(
       this.bindingsFactory,
       operation.subject,
       operation.predicate,
@@ -498,16 +502,50 @@ export class QuerySourceRdfJs implements IQuerySource {
       graph,
       ...QuerySourceRdfJs.bindingsOptions(this.getUnusedVariables(operation)),
     );
+    return this.applyGraphSemantics(bindings, graph, unionDefaultGraph);
+  }
+
+  /**
+   * Bindings of a lookup with the given graph, as queryBindings produces them.
+   */
+  protected applyGraphSemantics(bindings: Bindings[], graph: RDF.Term, unionDefaultGraph: boolean): Bindings[] {
     if (graph.termType === 'Variable') {
       if (unionDefaultGraph) {
         if (graph === this.dummyDefaultGraph) {
-          bindings = bindings.map(binding => binding.delete(this.dummyDefaultGraph));
+          return bindings.map(binding => binding.delete(this.dummyDefaultGraph));
         }
       } else {
-        bindings = bindings.filter(binding => binding.get(graph)!.termType !== 'DefaultGraph');
+        return bindings.filter(binding => binding.get(graph)!.termType !== 'DefaultGraph');
       }
     }
     return bindings;
+  }
+
+  public queryBindingsBatch(
+    operations: Algebra.Operation[],
+    context: IActionContext,
+  ): Bindings[][] | Promise<Bindings[][]> | undefined {
+    if (!('getBindingsBatch' in this.source) || !this.source.getBindingsBatch || operations.some(operation =>
+      !isKnownOperation(operation, Algebra.Types.PATTERN) || QuerySourceRdfJs.hasQuotedVariables(operation))) {
+      return undefined;
+    }
+    const patterns = <Algebra.Pattern[]> operations;
+    if (patterns.length === 0) {
+      return [];
+    }
+    const unionDefaultGraph = Boolean(context.get(KeysQueryOperation.unionDefaultGraph));
+    const graphs = patterns.map(pattern => pattern.graph.termType === 'DefaultGraph' && unionDefaultGraph ?
+      this.dummyDefaultGraph :
+      pattern.graph);
+    // All operations are the same operation bound to different bindings, with the same unused variables
+    const batches = this.source.getBindingsBatch(
+      this.bindingsFactory,
+      patterns.map((pattern, i) => [ pattern.subject, pattern.predicate, pattern.object, graphs[i] ]),
+      ...QuerySourceRdfJs.bindingsOptions(this.getUnusedVariables(patterns[0])),
+    );
+    const finish = (results: RDF.Bindings[][]): Bindings[][] => results
+      .map((bindings, i) => this.applyGraphSemantics(bindings, graphs[i], unionDefaultGraph));
+    return Array.isArray(batches) ? finish(batches) : batches.then(finish);
   }
 
   /**

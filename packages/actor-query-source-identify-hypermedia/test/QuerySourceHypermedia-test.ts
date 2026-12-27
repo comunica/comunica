@@ -361,9 +361,11 @@ describe('QuerySourceHypermedia', () => {
             type: 'operation',
             operation: { operationType: 'wildcard' },
             synchronous: true,
+            batch: true,
           }),
           queryBindings: jest.fn(() => new ArrayIterator([], { autoStart: false })),
           queryBindingsSynchronous: jest.fn(() => [ BF.fromRecord({ s: DF.namedNode('s') }) ]),
+          queryBindingsBatch: jest.fn(() => [[ BF.fromRecord({ s: DF.namedNode('s') }) ]]),
         };
         sourceMetadata = { first: [], next: []};
         cachePolicy = undefined;
@@ -397,9 +399,9 @@ describe('QuerySourceHypermedia', () => {
         await (<any> source).directSourceProbe;
       }
 
-      it('should keep synchronous lookups in the selector shape', async() => {
+      it('should keep synchronous and batch lookups in the selector shape', async() => {
         await expect(directSource.getSelectorShape(context)).resolves
-          .toEqual({ type: 'operation', operation: { operationType: 'wildcard' }, synchronous: true });
+          .toEqual({ type: 'operation', operation: { operationType: 'wildcard' }, synchronous: true, batch: true });
       });
 
       it('should remove synchronous lookups from the selector shape if links can be followed', async() => {
@@ -471,7 +473,7 @@ describe('QuerySourceHypermedia', () => {
 
         valid = false;
         await expect(directSource.getSelectorShape(context)).resolves
-          .toEqual({ type: 'operation', operation: { operationType: 'wildcard' }, synchronous: true });
+          .toEqual({ type: 'operation', operation: { operationType: 'wildcard' }, synchronous: true, batch: true });
         expect((<any> directSource).directSourceState).toBeDefined();
         expect((<any> directSource).directSourceState).not.toBe(firstState);
       });
@@ -542,6 +544,20 @@ describe('QuerySourceHypermedia', () => {
         delete inner.queryBindingsSynchronous;
         await probe();
         expect(directSource.queryBindingsSynchronous(<Algebra.Pattern> operation, context)).toBeUndefined();
+      });
+
+      it('should look up batches in the first source', async() => {
+        expect(directSource.queryBindingsBatch([ operation ], context)).toBeUndefined();
+        await (<any> directSource).directSourceProbe;
+        expect(directSource.queryBindingsBatch([ operation ], context))
+          .toEqual([[ BF.fromRecord({ s: DF.namedNode('s') }) ]]);
+        expect(inner.queryBindingsBatch).toHaveBeenCalledWith([ operation ], context);
+      });
+
+      it('should not look up batches in a first source without batch lookups', async() => {
+        delete inner.queryBindingsBatch;
+        await probe();
+        expect(directSource.queryBindingsBatch([ operation ], context)).toBeUndefined();
       });
 
       it('should query the first source within the context of its link', async() => {
