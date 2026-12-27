@@ -14,7 +14,7 @@ import type {
 } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { removeShapeFlag } from '@comunica/utils-query-operation';
+import { removeShapeFlags } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { TransformIterator } from 'asynciterator';
@@ -66,11 +66,11 @@ export class QuerySourceHypermedia implements IQuerySource {
 
   public async getSelectorShape(context: IActionContext): Promise<FragmentSelectorShape> {
     const source = await this.getSourceCached(this.firstLink, {}, context);
+    const shape = await source.source.getSelectorShape(context);
     // Encoded terms are not decoded here
-    const shape = removeShapeFlag(await source.source.getSelectorShape(context), 'encodedTerms');
-    return await this.hasDirectSourceState(source, context) ?
-      shape :
-      removeShapeFlag(removeShapeFlag(shape, 'synchronous'), 'batch');
+    return removeShapeFlags(shape, await this.hasDirectSourceState(source, context) ?
+        [ 'encodedTerms' ] :
+        [ 'encodedTerms', 'synchronous', 'batch' ]);
   }
 
   /**

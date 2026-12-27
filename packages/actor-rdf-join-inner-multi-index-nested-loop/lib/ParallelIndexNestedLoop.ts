@@ -10,8 +10,8 @@ import { termToString } from 'rdf-string';
 import type { IIndexNestedLoopLookup } from './IndexNestedLoopIterator';
 
 /**
- * Groups items, or arrays of items, into arrays of about a given size.
- * Larger arrays are split, and smaller ones are joined, of which the last one may be smaller.
+ * Groups items into arrays of about a given size.
+ * Larger arrays are split, and smaller ones are joined.
  */
 export class BlockIterator<T> extends TransformIterator<T | T[], T[]> {
   private block: T[] = [];
@@ -95,12 +95,9 @@ export function decodeBlock(
 
 /**
  * Joins the input with the lookups level by level, passing blocks of bindings between levels.
- * Each level looks up blocks with up to `concurrency` blocks in flight, and looks up identical operations once.
- * Blocks are passed to sources that look up operations together, and are otherwise looked up one by one.
  * With `decoders`, lookups in those sources produce encoded terms, which are decoded before they are read:
  * the variables of the filters per level, the variables of lookups in other sources,
  * and the given variables that are read after the join, or else all.
- * Optional lookups are not supported.
  */
 export function createParallelIndexNestedLoop(
   input: BindingsStream,
