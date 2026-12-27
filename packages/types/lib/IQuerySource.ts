@@ -127,7 +127,7 @@ export interface IQuerySource {
   /**
    * Returns the bindings of several operations, so that the source can load the data they need together.
    *
-   * This is optional. All operations must be the same operation bound to different bindings.
+   * This is optional.
    * When present, `batch` should be `true` in the selector shape, for the operations that can be passed here.
    *
    * @param {Algebra.Operation[]} operations The operations to evaluate.

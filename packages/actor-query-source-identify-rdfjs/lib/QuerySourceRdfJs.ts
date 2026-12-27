@@ -336,7 +336,6 @@ export class QuerySourceRdfJs implements IQuerySource {
         const variables = getVariables(operation)
           .filter(variable => !unusedVariables.some(unused => unused.equals(variable)))
           .map(variable => ({ variable, canBeUndef: false }));
-        // Counting can take as long as a lookup, so only count once someone asks for the metadata
         onFirstMetadataRequest(it, () => {
           this.setMetadata(it, pattern, context, forceEstimateCardinality, {
             variables,
@@ -505,9 +504,6 @@ export class QuerySourceRdfJs implements IQuerySource {
     return this.applyGraphSemantics(bindings, graph, unionDefaultGraph);
   }
 
-  /**
-   * Bindings of a lookup with the given graph, as queryBindings produces them.
-   */
   protected applyGraphSemantics(bindings: Bindings[], graph: RDF.Term, unionDefaultGraph: boolean): Bindings[] {
     if (graph.termType === 'Variable') {
       if (unionDefaultGraph) {
@@ -533,15 +529,20 @@ export class QuerySourceRdfJs implements IQuerySource {
     if (patterns.length === 0) {
       return [];
     }
+    // Patterns are only looked up together if they have the same options
+    const unusedVariables = patterns.map(pattern => this.getUnusedVariables(pattern));
+    if (unusedVariables.some(variables => variables.length !== unusedVariables[0].length ||
+      variables.some((variable, i) => !variable.equals(unusedVariables[0][i])))) {
+      return undefined;
+    }
     const unionDefaultGraph = Boolean(context.get(KeysQueryOperation.unionDefaultGraph));
     const graphs = patterns.map(pattern => pattern.graph.termType === 'DefaultGraph' && unionDefaultGraph ?
       this.dummyDefaultGraph :
       pattern.graph);
-    // All operations are the same operation bound to different bindings, with the same unused variables
     const batches = this.source.getBindingsBatch(
       this.bindingsFactory,
       patterns.map((pattern, i) => [ pattern.subject, pattern.predicate, pattern.object, graphs[i] ]),
-      ...QuerySourceRdfJs.bindingsOptions(this.getUnusedVariables(patterns[0])),
+      ...QuerySourceRdfJs.bindingsOptions(unusedVariables[0]),
     );
     const finish = (results: RDF.Bindings[][]): Bindings[][] => results
       .map((bindings, i) => this.applyGraphSemantics(bindings, graphs[i], unionDefaultGraph));

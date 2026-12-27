@@ -14,7 +14,7 @@ import type {
 } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { removeShapeFlag } from '@comunica/utils-query-operation';
+import { removeShapeFlags } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { TransformIterator } from 'asynciterator';
@@ -69,7 +69,7 @@ export class QuerySourceHypermedia implements IQuerySource {
     const shape = await source.source.getSelectorShape(context);
     return await this.hasDirectSourceState(source, context) ?
       shape :
-      removeShapeFlag(removeShapeFlag(shape, 'synchronous'), 'batch');
+      removeShapeFlags(shape, [ 'synchronous', 'batch' ]);
   }
 
   /**

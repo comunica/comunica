@@ -1811,6 +1811,19 @@ describe('QuerySourceRdfJs', () => {
       expect(getBindingsBatch.mock.calls[0][2]).toEqual({ unusedVariables: [ DF.variable('o') ]});
     });
 
+    it('should not handle patterns with different unused variables', () => {
+      (<any> store).features.unusedVariables = true;
+      const [ first, second ] = lookups();
+      Object.assign(first, { metadata: { unusedVariables: [ 'o' ]}});
+      expect(source.queryBindingsBatch([ first, second ], ctx)).toBeUndefined();
+      const other = Object.assign(
+        AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.namedNode('o3')),
+        { metadata: { unusedVariables: [ 's' ]}},
+      );
+      expect(source.queryBindingsBatch([ first, other ], ctx)).toBeUndefined();
+      expect(getBindingsBatch).not.toHaveBeenCalled();
+    });
+
     it('should return no bindings for no patterns', () => {
       expect(source.queryBindingsBatch([], ctx)).toEqual([]);
       expect(getBindingsBatch).not.toHaveBeenCalled();
