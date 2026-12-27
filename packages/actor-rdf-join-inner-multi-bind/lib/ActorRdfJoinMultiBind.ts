@@ -317,7 +317,17 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     };
 
     algebraUtils.visitOperation(operation, {
-      [Algebra.Types.EXTEND]: skipHandler,
+      [Algebra.Types.EXTEND]: {
+        preVisitor: (op: Algebra.Extend) => {
+          // A BIND's variable must not be bound already.
+          if (!boundVariables || boundVarNames.includes(op.variable.value) ||
+            ActorRdfJoinMultiBind.expressionUsesOutOfScopeVariables(op.expression, op.input, boundVarNames)) {
+            valid = false;
+            return { shortcut: true };
+          }
+          return { shortcut: false };
+        },
+      },
       [Algebra.Types.GROUP]: skipHandler,
       [Algebra.Types.LEFT_JOIN]: {
         preVisitor: (op: Algebra.LeftJoin) => {
@@ -366,7 +376,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
           }
           // Also bind if the source operation is wrapped with a local FILTER
           if (!boundVariables || !(getOperationSource(op) ?? getOperationSource(op.input)) ||
-            ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(op, boundVarNames)) {
+            ActorRdfJoinMultiBind.expressionUsesOutOfScopeVariables(op.expression, op.input, boundVarNames)) {
             valid = false;
             return { shortcut: true };
           }
@@ -389,20 +399,25 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
   }
 
   /**
-   * Check if the expression of the given FILTER uses any of the given variables
-   * that are not in scope of the FILTER's input.
-   * @param filter A FILTER operation.
+   * Check if the given expression uses any of the given variables
+   * that are not in scope of the operation on which it is evaluated.
+   * @param expression An expression.
+   * @param input The operation on which the expression is evaluated.
    * @param variableNames Variable names.
    */
-  public static filterUsesOutOfScopeVariables(filter: Algebra.Filter, variableNames: string[]): boolean {
+  public static expressionUsesOutOfScopeVariables(
+    expression: Algebra.Expression,
+    input: Algebra.Operation,
+    variableNames: string[],
+  ): boolean {
     let expressionVariables: RDF.Variable[];
     try {
-      expressionVariables = getExpressionVariables(filter.expression);
+      expressionVariables = getExpressionVariables(expression);
     } catch {
       // Unknown expression types are considered unsafe
       return true;
     }
-    const inputVariableNames = new Set(inScopeVariables(filter.input).map(variable => variable.value));
+    const inputVariableNames = new Set(inScopeVariables(input).map(variable => variable.value));
     return expressionVariables
       .some(variable => variableNames.includes(variable.value) && !inputVariableNames.has(variable.value));
   }
@@ -451,7 +466,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     const boundVariables = metadatas[0].variables.map(variable => variable.variable);
     if (remainingEntries
       .some(entry => !ActorRdfJoinMultiBind.canBindWithOperation(entry.operation, boundVariables))) {
-      return failTest(`Actor ${this.name} can not bind on Extend, Group, or conflicting LeftJoin/Minus/Filter operations`);
+      return failTest(`Actor ${this.name} can not bind on Group, or conflicting Extend/LeftJoin/Minus/Filter operations`);
     }
 
     // Reject binding on modified operations, since using the output directly would be significantly more efficient.
