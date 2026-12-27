@@ -1371,6 +1371,29 @@ SELECT ?person ?label WHERE {
         ]);
       });
 
+      it('should not bind a variable into a BIND whose input may leave it unbound', async() => {
+        const store = RdfStore.createDefault();
+        store.addQuad(DF.quad(DF.namedNode('ex:a1'), DF.namedNode('ex:doi'), DF.literal('d1')));
+        // Many other articles, so that the BIND is joined by binding
+        for (let i = 0; i < 2_000; i++) {
+          store.addQuad(DF.quad(DF.namedNode(`ex:x${i}`), DF.namedNode('ex:doi'), DF.literal(`x${i}`)));
+          store.addQuad(DF.quad(DF.namedNode(`ex:x${i}`), DF.namedNode('ex:code'), DF.literal(`c${i}`)));
+        }
+
+        // The group is evaluated on its own, where ?code is unbound in the first branch of the union
+        const result = <QueryBindings> await engine.query(`SELECT ?article ?label WHERE {
+          VALUES (?doi ?code) { ("d1" "c") }
+          {
+            { ?article <ex:doi> ?doi } UNION { ?article <ex:doi> ?doi . ?article <ex:code> ?code }
+            BIND(COALESCE(?code, "none") AS ?label)
+          }
+        }`, { sources: [ store ]});
+
+        await expect(result.execute()).resolves.toEqualBindingsStream([
+          BF.fromRecord({ article: DF.namedNode('ex:a1'), label: DF.literal('none') }),
+        ]);
+      });
+
       it('should handle filters inside the optional block', async() => {
         const store = new Store();
 
