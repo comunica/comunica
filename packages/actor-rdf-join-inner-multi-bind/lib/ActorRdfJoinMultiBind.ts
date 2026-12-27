@@ -319,7 +319,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     algebraUtils.visitOperation(operation, {
       [Algebra.Types.EXTEND]: {
         preVisitor: (op: Algebra.Extend) => {
-          // A BIND's variable must not be bound already, and its expression only sees the variables of its input.
+          // A BIND's variable must not be bound already.
           if (!boundVariables || boundVarNames.includes(op.variable.value) ||
             ActorRdfJoinMultiBind.expressionUsesOutOfScopeVariables(op.expression, op.input, boundVarNames)) {
             valid = false;
