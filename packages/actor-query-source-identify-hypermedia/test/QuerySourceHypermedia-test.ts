@@ -394,9 +394,9 @@ describe('QuerySourceHypermedia', () => {
         );
       });
 
-      async function probe(source = directSource): Promise<void> {
-        source.queryBindings(operation, context).destroy();
-        await (<any> source).directSourceProbe;
+      async function probe(source = directSource, queryContext = context): Promise<void> {
+        source.queryBindings(operation, queryContext).destroy();
+        await (<any> source).probeDirectSource(queryContext).probe;
       }
 
       it('should keep synchronous and batch lookups in the selector shape', async() => {
@@ -464,18 +464,52 @@ describe('QuerySourceHypermedia', () => {
         expect(directSource.queryBindings(operation, context)).toBe(inner.queryBindings.mock.results.at(-1).value);
       });
 
-      it('should probe the first source again once it was fetched again', async() => {
+      it('should probe the first source again for a query that fetched it again', async() => {
         let valid = true;
         cachePolicy = { satisfiesWithoutRevalidation: async() => valid };
         await directSource.getSelectorShape(context);
-        const firstState = (<any> directSource).directSourceState;
-        expect(firstState).toBeDefined();
+        const firstState = (<any> directSource).getDirectSource(context).state;
 
         valid = false;
-        await expect(directSource.getSelectorShape(context)).resolves
+        const otherQuery = context.set(KeysInitQuery.queryTimestampHighResolution, 2);
+        await expect(directSource.getSelectorShape(otherQuery)).resolves
           .toEqual({ type: 'operation', operation: { operationType: 'wildcard' }, synchronous: true, batch: true });
-        expect((<any> directSource).directSourceState).toBeDefined();
-        expect((<any> directSource).directSourceState).not.toBe(firstState);
+        const otherState = (<any> directSource).getDirectSource(otherQuery).state;
+        expect(otherState).not.toBe(firstState);
+        expect((<any> directSource).getDirectSource(context).state).toBe(firstState);
+      });
+
+      it('should delegate the operations of each query to its own state of the first source', async() => {
+        const sources: any[] = [];
+        const perFetch = new QuerySourceHypermedia(
+          10,
+          { url: 'firstUrl' },
+          64,
+          {
+            ...(<any> directSource).mediators,
+            mediatorQuerySourceDereferenceLink: {
+              async mediate({ link }: any) {
+                const fetched = { ...inner, queryBindings: jest.fn(() => new ArrayIterator([], { autoStart: false })) };
+                sources.push(fetched);
+                return { link, source: fetched, metadata: sourceMetadata, cachePolicy };
+              },
+            },
+          },
+          DF,
+          BF,
+        );
+        cachePolicy = { satisfiesWithoutRevalidation: async() => false };
+        const otherQuery = context.set(KeysInitQuery.queryTimestampHighResolution, 2);
+        await probe(perFetch);
+        await probe(perFetch, otherQuery);
+        expect(sources).toHaveLength(2);
+
+        perFetch.queryBindings(operation, context);
+        perFetch.queryBindings(operation, otherQuery);
+        perFetch.queryBindings(operation, context);
+        expect(sources[0].queryBindings).toHaveBeenCalledTimes(2);
+        expect(sources[1].queryBindings).toHaveBeenCalledTimes(1);
+        expect(sources[1].queryBindings).toHaveBeenCalledWith(operation, otherQuery, undefined);
       });
 
       it('should share the link check with the state of the first source', async() => {
@@ -527,14 +561,15 @@ describe('QuerySourceHypermedia', () => {
         );
         const it = failing.queryBindings(operation, context);
         const error = new Promise(resolve => it.on('error', resolve));
-        await (<any> failing).directSourceProbe;
         await expect(error).resolves.toThrow('dereference failure');
+        await (<any> failing).probeDirectSource(context).probe;
+        expect((<any> failing).getDirectSource(context)).toBeUndefined();
         expect((<any> failing).directSourceState).toBeUndefined();
       });
 
       it('should look up synchronously in the first source', async() => {
         expect(directSource.queryBindingsSynchronous(<Algebra.Pattern> operation, context)).toBeUndefined();
-        await (<any> directSource).directSourceProbe;
+        await (<any> directSource).probeDirectSource(context).probe;
         expect(directSource.queryBindingsSynchronous(<Algebra.Pattern> operation, context))
           .toEqualBindingsArray([ BF.fromRecord({ s: DF.namedNode('s') }) ]);
         expect(inner.queryBindingsSynchronous).toHaveBeenCalledWith(operation, context);
@@ -548,7 +583,7 @@ describe('QuerySourceHypermedia', () => {
 
       it('should look up batches in the first source', async() => {
         expect(directSource.queryBindingsBatch([ operation ], context)).toBeUndefined();
-        await (<any> directSource).directSourceProbe;
+        await (<any> directSource).probeDirectSource(context).probe;
         expect(directSource.queryBindingsBatch([ operation ], context))
           .toEqual([[ BF.fromRecord({ s: DF.namedNode('s') }) ]]);
         expect(inner.queryBindingsBatch).toHaveBeenCalledWith([ operation ], context);
@@ -698,6 +733,12 @@ describe('QuerySourceHypermedia', () => {
     });
 
     describe('getSourceCached', () => {
+      let otherQuery: IActionContext;
+
+      beforeEach(() => {
+        otherQuery = context.set(KeysInitQuery.queryTimestampHighResolution, 2);
+      });
+
       it('should return sources', async() => {
         const src1 = await source.getSourceCached({ url: 'startUrl' }, {}, context);
         expect(src1).toMatchObject({
@@ -744,16 +785,39 @@ describe('QuerySourceHypermedia', () => {
         await expect(src1).resolves.toBe(await src2);
       });
 
+      it('should reuse a source across queries if its cache policy remains valid', async() => {
+        const src1 = await source.getSourceCached({ url: 'cachepolicytrue' }, {}, context);
+        const src2 = await source.getSourceCached({ url: 'cachepolicytrue' }, {}, otherQuery);
+        expect(src1).toBe(src2);
+      });
+
       it('should not cache asynchronously if source has a cache policy that does not remain valid', async() => {
         const src1 = await source.getSourceCached({ url: 'cachepolicyfalse' }, {}, context);
-        const src2 = await source.getSourceCached({ url: 'cachepolicyfalse' }, {}, context);
+        const src2 = await source.getSourceCached({ url: 'cachepolicyfalse' }, {}, otherQuery);
         expect(src1).not.toBe(src2);
       });
 
       it('should not cache synchronously if source has a cache policy that does not remain valid', async() => {
         const src1 = source.getSourceCached({ url: 'cachepolicyfalse' }, {}, context);
-        const src2 = source.getSourceCached({ url: 'cachepolicyfalse' }, {}, context);
+        const src2 = source.getSourceCached({ url: 'cachepolicyfalse' }, {}, otherQuery);
         await expect(src1).resolves.not.toBe(await src2);
+      });
+
+      it('should keep a source within a query if its cache policy does not remain valid', async() => {
+        const src1 = await source.getSourceCached({ url: 'cachepolicyfalse' }, {}, context);
+        const src2 = await source.getSourceCached({ url: 'cachepolicyfalse' }, {}, context);
+        expect(src1).toBe(src2);
+      });
+
+      it('should keep the source of a query when another query fetches it again', async() => {
+        const spy = jest.spyOn(utilMediators.mediatorQuerySourceDereferenceLink, 'mediate');
+        spy.mockClear();
+        const src1 = await source.getSourceCached({ url: 'cachepolicyfalse' }, {}, context);
+        const src2 = await source.getSourceCached({ url: 'cachepolicyfalse' }, {}, otherQuery);
+        await expect(source.getSourceCached({ url: 'cachepolicyfalse' }, {}, context)).resolves.toBe(src1);
+        await expect(source.getSourceCached({ url: 'cachepolicyfalse' }, {}, otherQuery)).resolves.toBe(src2);
+        expect(src1).not.toBe(src2);
+        expect(spy).toHaveBeenCalledTimes(2);
       });
 
       it('should not cache sources that could not be resolved', async() => {
@@ -783,11 +847,32 @@ describe('QuerySourceHypermedia', () => {
         const srcFailing = source.getSourceCached({ url: 'startUrl' }, {}, context);
         // Replace the cache entry before the first source fails
         source.sourcesState.delete('startUrl');
-        const srcNew = source.getSourceCached({ url: 'startUrl' }, {}, context);
+        const srcNew = source.getSourceCached({ url: 'startUrl' }, {}, otherQuery);
         rejectFirst!(new Error('Source does not exist'));
 
         await expect(srcFailing).rejects.toThrow('Source does not exist');
         expect(source.sourcesState.get('startUrl')).toBe(srcNew);
+
+        spy.mockRestore();
+      });
+
+      it('should not remove a newer state of a query when an older source could not be resolved', async() => {
+        const spy = jest.spyOn(utilMediators.mediatorQuerySourceDereferenceLink, 'mediate');
+        spy.mockClear();
+        let rejectFirst: (error: Error) => void;
+        spy.mockReturnValueOnce(<any> new Promise((_resolve, reject) => {
+          rejectFirst = reject;
+        }));
+
+        const srcFailing = source.getSourceCached({ url: 'startUrl' }, {}, context);
+        // Replace both cache entries before the first source fails
+        source.sourcesState.delete('startUrl');
+        (<any> source).querySourcesState.clear();
+        const srcNew = source.getSourceCached({ url: 'startUrl' }, {}, context);
+        rejectFirst!(new Error('Source does not exist'));
+
+        await expect(srcFailing).rejects.toThrow('Source does not exist');
+        await expect(source.getSourceCached({ url: 'startUrl' }, {}, context)).resolves.toBe(await srcNew);
 
         spy.mockRestore();
       });

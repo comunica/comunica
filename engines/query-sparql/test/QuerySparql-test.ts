@@ -3148,6 +3148,37 @@ WHERE { }
       });
     });
 
+    describe('concurrent queries over the same document', () => {
+      const works = [ 1, 2, 3, 4, 5, 6, 7 ];
+      const document = `@prefix ex: <http://example.org/> .
+${works.map(i => `ex:work${i} ex:creator ex:me ; ex:identifier [ ex:value "id${i}" ] .`).join('\n')}`;
+
+      it('should give each query all results, and fetch the document once per query', async() => {
+        let fetches = 0;
+        const context: QueryStringContext = {
+          sources: [ 'http://example.org/concurrent/document' ],
+          // Without cache headers, a response may only be reused within the query that fetched it
+          async fetch() {
+            fetches++;
+            await new Promise(resolve => setTimeout(resolve, 10));
+            return new Response(document, { status: 200, headers: { 'content-type': 'text/turtle' }});
+          },
+        };
+        const query = `PREFIX ex: <http://example.org/>
+SELECT ?work ?value WHERE {
+  ?work ex:creator ex:me .
+  OPTIONAL { ?work ex:identifier ?id . ?id ex:value ?value }
+}`;
+        const run = async(): Promise<string[]> => (await arrayifyStream(await engine.queryBindings(query, context)))
+          .map(bindings => `${bindings.get('work')!.value} ${bindings.get('value')?.value}`)
+          .sort();
+
+        const expected = works.map(i => `http://example.org/work${i} id${i}`);
+        await expect(Promise.all([ run(), run() ])).resolves.toEqual([ expected, expected ]);
+        expect(fetches).toBe(2);
+      });
+    });
+
     // Several of these cases mirror https://github.com/bergos/comunica-tests,
     // which checks the behaviour that shacl-engine (https://github.com/rdf-ext/shacl-engine)
     // relies on for SHACL pre-binding. Their names are referenced per test below.
