@@ -2,6 +2,7 @@ import { MetadataValidationState } from '@comunica/utils-metadata';
 import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
+import { SkolemizedTerms } from '../lib/SkolemizedTerms';
 import { skolemizeBindingsStream, skolemizeQuadStream } from '../lib/utils';
 
 const DF = new DataFactory();
@@ -37,5 +38,28 @@ describe.each([
     metadata1.state.invalidate();
     await new Promise(resolve => setImmediate(resolve));
     await expect(getMetadata(skolemized)).resolves.toBe(metadata2);
+  });
+});
+
+describe('skolemizeBindingsStream id orders', () => {
+  const getMetadata = (iterator: AsyncIterator<any>): Promise<any> =>
+    new Promise(resolve => iterator.getProperty('metadata', resolve));
+  const idOrder = { scope: 'dictionary', order: [], compare: () => 0 };
+
+  it('drops an id order without skolemized terms', async() => {
+    const inner = new ArrayIterator<any>([], { autoStart: false });
+    const skolemized = skolemizeBindingsStream(DF, inner, '1');
+    inner.setProperty('metadata', { state: new MetadataValidationState(), idOrder });
+    await expect(getMetadata(skolemized)).resolves.toMatchObject({ idOrder: undefined });
+  });
+
+  it('keeps an id order with skolemized terms, in the scope of the source', async() => {
+    const inner = new ArrayIterator<any>([], { autoStart: false });
+    const terms = new SkolemizedTerms(() => true);
+    const skolemized = skolemizeBindingsStream(DF, inner, '1', terms);
+    inner.setProperty('metadata', { state: new MetadataValidationState(), idOrder });
+    const { idOrder: kept } = await getMetadata(skolemized);
+    expect(kept.order).toBe(idOrder.order);
+    expect(kept.scope).toBe(terms.wrapIdOrder(idOrder).scope);
   });
 });

@@ -13,6 +13,7 @@ import { onFirstMetadataRequest } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { mapTermsNested, someTermsNested } from 'rdf-terms';
+import type { SkolemizedTerms } from './SkolemizedTerms';
 
 export const SKOLEM_PREFIX = 'urn:comunica_skolem:source_';
 
@@ -72,12 +73,14 @@ export function skolemizeQuad<Q extends RDF.BaseQuad = RDF.Quad>(
  * @param dataFactory The data factory.
  * @param bindings An RDF bindings object.
  * @param sourceId A source identifier.
+ * @param skolemizedTerms If given, the terms that blank nodes are skolemized from are remembered in it.
  * @return The skolemized bindings.
  */
 export function skolemizeBindings(
   dataFactory: ComunicaDataFactory,
   bindings: RDF.Bindings,
   sourceId: string,
+  skolemizedTerms?: SkolemizedTerms,
 ): RDF.Bindings {
   // Only blank nodes are skolemized, so bindings without them can be returned as-is.
   let hasBlankNodes = false;
@@ -94,7 +97,11 @@ export function skolemizeBindings(
     if (term.termType === 'Quad') {
       return skolemizeQuad(dataFactory, term, sourceId);
     }
-    return skolemizeTerm(dataFactory, term, sourceId);
+    const skolemized = skolemizeTerm(dataFactory, term, sourceId);
+    if (skolemizedTerms && skolemized !== term) {
+      skolemizedTerms.add(skolemized, term);
+    }
+    return skolemized;
   });
 }
 
@@ -126,20 +133,24 @@ export function skolemizeQuadStream(
  * @param dataFactory The data factory.
  * @param iterator An RDF bindings stream.
  * @param sourceId A source identifier.
+ * @param skolemizedTerms If given, the terms that blank nodes are skolemized from are remembered in it,
+ *   so that the id order of the stream, if any, is kept, and seeks go to the terms of the source.
+ *   Otherwise, the id order is dropped, as it cannot compare skolemized blank nodes.
  * @return The skolemized bindings stream.
  */
 export function skolemizeBindingsStream(
   dataFactory: ComunicaDataFactory,
   iterator: BindingsStream,
   sourceId: string,
+  skolemizedTerms?: SkolemizedTerms,
 ): BindingsStream {
   const ret = new SeekableMappingIterator(
     iterator,
-    bindings => skolemizeBindings(dataFactory, bindings, sourceId),
+    bindings => skolemizeBindings(dataFactory, bindings, sourceId, skolemizedTerms),
     (target) => {
       let deskolemized = target;
       for (const [ key, value ] of target) {
-        const term = deskolemizeTerm(dataFactory, value, sourceId);
+        const term = skolemizedTerms?.get(value) ?? deskolemizeTerm(dataFactory, value, sourceId);
         // A term skolemized by another source has no counterpart here, so there is nothing to skip to.
         if (term === null) {
           return;
@@ -154,7 +165,9 @@ export function skolemizeBindingsStream(
 
   function inheritMetadata(): void {
     iterator.getProperty('metadata', (metadata: MetadataBindings) => {
-      ret.setProperty('metadata', metadata);
+      ret.setProperty('metadata', metadata.idOrder ?
+          { ...metadata, idOrder: skolemizedTerms?.wrapIdOrder(metadata.idOrder) } :
+        metadata);
       metadata.state.addInvalidateListener(inheritMetadata);
     });
   }

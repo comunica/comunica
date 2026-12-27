@@ -14,6 +14,7 @@ import { MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator } from 'asynciterator';
+import { SkolemizedTerms } from './SkolemizedTerms';
 import {
   deskolemizeOperation,
   deskolemizePattern,
@@ -35,10 +36,17 @@ export class QuerySourceSkolemized implements IQuerySource {
    * ID of the inner source, see KeysQuerySourceIdentify.sourceIds.
    */
   public readonly sourceId: string;
+  /**
+   * The encoded terms of the inner source that blank nodes were skolemized from, if it has encoded terms.
+   */
+  protected readonly skolemizedTerms: SkolemizedTerms | undefined;
 
   public constructor(innerSource: IQuerySource, sourceId: string) {
     this.innerSource = innerSource;
     this.sourceId = sourceId;
+    this.skolemizedTerms = innerSource.isEncodedTerm ?
+      new SkolemizedTerms(term => this.isEncodedTerm(term)) :
+      undefined;
   }
 
   public async getSelectorShape(context: IActionContext): Promise<FragmentSelectorShape> {
@@ -94,6 +102,7 @@ export class QuerySourceSkolemized implements IQuerySource {
       dataFactory,
       this.innerSource.queryBindings(operationMapped, context, options),
       this.sourceId,
+      this.skolemizedTerms,
     );
   }
 
@@ -116,7 +125,7 @@ export class QuerySourceSkolemized implements IQuerySource {
       return [];
     }
     return this.innerSource.queryBindingsSynchronous(operationMapped, context, options)
-      ?.map(bindings => skolemizeBindings(dataFactory, bindings, this.sourceId));
+      ?.map(bindings => skolemizeBindings(dataFactory, bindings, this.sourceId, this.skolemizedTerms));
   }
 
   public queryBindingsBatch(
@@ -153,7 +162,8 @@ export class QuerySourceSkolemized implements IQuerySource {
     const finish = (results: Bindings[][]): Bindings[][] => {
       const skolemized: Bindings[][] = operations.map(() => []);
       for (const [ j, i ] of indexes.entries()) {
-        skolemized[i] = results[j].map(bindings => skolemizeBindings(dataFactory, bindings, this.sourceId));
+        skolemized[i] = results[j]
+          .map(bindings => skolemizeBindings(dataFactory, bindings, this.sourceId, this.skolemizedTerms));
       }
       return skolemized;
     };

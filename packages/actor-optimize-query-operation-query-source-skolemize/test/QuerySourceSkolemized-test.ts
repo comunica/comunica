@@ -467,6 +467,36 @@ describe('QuerySourceSkolemized', () => {
       expect((<any> sourceInner.queryBindings).mock.calls[0][0]).toEqual(pattern);
     });
 
+    it('should keep the id order of streams for the encoded blank nodes it skolemizes', async() => {
+      const other = DF.blankNode('other');
+      const ids = new Map([[ encoded, 2 ], [ other, 1 ]]);
+      const idOrder = {
+        scope: 'dictionary',
+        order: [{ term: DF.variable('a'), direction: 'asc' }],
+        compare: (left: any, right: any) => ids.get(left)! - ids.get(right)!,
+      };
+      Object.assign(sourceInner, {
+        isEncodedTerm: (term: any) => ids.has(term),
+        queryBindings: jest.fn(() => {
+          const it = new ArrayIterator([ BF.fromRecord({ a: encoded }) ], { autoStart: false });
+          it.setProperty('metadata', { state: new MetadataValidationState(), idOrder });
+          return it;
+        }),
+        queryBindingsSynchronous: jest.fn(() => [ BF.fromRecord({ a: other }) ]),
+        queryBindingsBatch: jest.fn(() => [[ BF.fromRecord({ a: other }) ]]),
+      });
+      source = new QuerySourceSkolemized(sourceInner, '0');
+      const pattern = AF.createPattern(DF.variable('a'), DF.namedNode('p'), DF.namedNode('o'));
+      const stream = source.queryBindings(pattern, context, options);
+      const metadata: any = await new Promise(resolve => stream.getProperty('metadata', resolve));
+      const [ bindings ] = await stream.toArray();
+      const [ synchronous ] = source.queryBindingsSynchronous(pattern, context, options)!;
+      const [[ batched ]] = <any[][]> source.queryBindingsBatch([ pattern ], context, options);
+      expect(metadata.idOrder.scope).not.toBe('dictionary');
+      expect(metadata.idOrder.compare(bindings.get('a'), synchronous.get('a'))).toBe(1);
+      expect(metadata.idOrder.compare(batched.get('a'), bindings.get('a'))).toBe(-1);
+    });
+
     it('should pass through patterns with encoded terms if the inner source has no blank nodes', async() => {
       Object.assign(sourceInner, { canContainBlankNodes: () => false });
       const pattern = AF.createPattern(DF.namedNode('s'), DF.namedNode('p'), encoded);
