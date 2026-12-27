@@ -319,8 +319,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     algebraUtils.visitOperation(operation, {
       [Algebra.Types.EXTEND]: {
         preVisitor: (op: Algebra.Extend) => {
-          // Binding the target variable would remove the BIND,
-          // and binding variables of the expression that the input does not bind would change their scope.
+          // A BIND's variable must not be bound already, and its expression only sees the variables of its input.
           if (!boundVariables || boundVarNames.includes(op.variable.value) ||
             ActorRdfJoinMultiBind.expressionUsesOutOfScopeVariables(op.expression, op.input, boundVarNames)) {
             valid = false;
@@ -377,7 +376,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
           }
           // Also bind if the source operation is wrapped with a local FILTER
           if (!boundVariables || !(getOperationSource(op) ?? getOperationSource(op.input)) ||
-            ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(op, boundVarNames)) {
+            ActorRdfJoinMultiBind.expressionUsesOutOfScopeVariables(op.expression, op.input, boundVarNames)) {
             valid = false;
             return { shortcut: true };
           }
@@ -404,6 +403,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
    * that are not in scope of the FILTER's input.
    * @param filter A FILTER operation.
    * @param variableNames Variable names.
+   * @deprecated Use {@link expressionUsesOutOfScopeVariables} instead.
    */
   public static filterUsesOutOfScopeVariables(filter: Algebra.Filter, variableNames: string[]): boolean {
     return ActorRdfJoinMultiBind.expressionUsesOutOfScopeVariables(filter.expression, filter.input, variableNames);

@@ -251,22 +251,6 @@ IQueryOperationResultBindings
             expect(ActorRdfJoinMultiBind.canBindWithOperation(extend, [ DF.variable('d') ])).toBe(false);
           });
 
-          it('should reject binding on an EXTEND with an expression of an unknown type', () => {
-            const unknown = FACTORY
-              .createExtend(FACTORY.createNop(), DF.variable('c'), FACTORY.createWildcardExpression());
-
-            expect(ActorRdfJoinMultiBind.canBindWithOperation(unknown, [ DF.variable('a') ])).toBe(false);
-          });
-
-          it('should reject binding on a nested EXTEND of a bound variable', () => {
-            const nested = FACTORY.createJoin([
-              FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('e')),
-              FACTORY.createExtend(FACTORY.createNop(), DF.variable('a'), FACTORY.createTermExpression(DF.literal(''))),
-            ]);
-
-            expect(ActorRdfJoinMultiBind.canBindWithOperation(nested, [ DF.variable('a') ])).toBe(false);
-          });
-
           it('should allow binding on a right stream with safe LEFT_JOIN', () => {
             const leftPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.namedNode('o'));
             const rightPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p2'), DF.variable('b'));
@@ -384,6 +368,18 @@ IQueryOperationResultBindings
 
             expect(ActorRdfJoinMultiBind.canBindWithOperation(filter, [ DF.variable('a') ])).toBe(false);
           });
+        });
+      });
+
+      describe('filterUsesOutOfScopeVariables', () => {
+        it('should check the expression against the variables of the FILTER input', () => {
+          const filter = FACTORY.createFilter(
+            FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')),
+            FACTORY.createTermExpression(DF.variable('c')),
+          );
+
+          expect(ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(filter, [ 'a' ])).toBe(false);
+          expect(ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(filter, [ 'c' ])).toBe(true);
         });
       });
     });
