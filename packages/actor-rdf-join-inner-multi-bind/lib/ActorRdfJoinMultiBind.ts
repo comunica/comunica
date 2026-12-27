@@ -399,17 +399,6 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
   }
 
   /**
-   * Check if the expression of the given FILTER uses any of the given variables
-   * that are not in scope of the FILTER's input.
-   * @param filter A FILTER operation.
-   * @param variableNames Variable names.
-   * @deprecated Use {@link expressionUsesOutOfScopeVariables} instead.
-   */
-  public static filterUsesOutOfScopeVariables(filter: Algebra.Filter, variableNames: string[]): boolean {
-    return ActorRdfJoinMultiBind.expressionUsesOutOfScopeVariables(filter.expression, filter.input, variableNames);
-  }
-
-  /**
    * Check if the given expression uses any of the given variables
    * that are not in scope of the operation on which it is evaluated.
    * @param expression An expression.

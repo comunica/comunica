@@ -370,18 +370,6 @@ IQueryOperationResultBindings
           });
         });
       });
-
-      describe('filterUsesOutOfScopeVariables', () => {
-        it('should check the expression against the variables of the FILTER input', () => {
-          const filter = FACTORY.createFilter(
-            FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')),
-            FACTORY.createTermExpression(DF.variable('c')),
-          );
-
-          expect(ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(filter, [ 'a' ])).toBe(false);
-          expect(ActorRdfJoinMultiBind.filterUsesOutOfScopeVariables(filter, [ 'c' ])).toBe(true);
-        });
-      });
     });
 
     describe('getJoinCoefficients', () => {
