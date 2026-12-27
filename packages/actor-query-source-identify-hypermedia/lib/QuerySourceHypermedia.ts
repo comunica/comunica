@@ -66,7 +66,8 @@ export class QuerySourceHypermedia implements IQuerySource {
 
   public async getSelectorShape(context: IActionContext): Promise<FragmentSelectorShape> {
     const source = await this.getSourceCached(this.firstLink, {}, context);
-    const shape = await source.source.getSelectorShape(context);
+    // Encoded terms are not decoded here
+    const shape = removeShapeFlag(await source.source.getSelectorShape(context), 'encodedTerms');
     return await this.hasDirectSourceState(source, context) ?
       shape :
       removeShapeFlag(removeShapeFlag(shape, 'synchronous'), 'batch');

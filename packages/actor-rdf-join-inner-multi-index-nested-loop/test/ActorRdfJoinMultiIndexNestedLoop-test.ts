@@ -4,6 +4,7 @@ import type { MediatorRdfJoinSelectivity } from '@comunica/bus-rdf-join-selectiv
 import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import { ActionContext, Bus } from '@comunica/core';
 import type {
+  Bindings,
   IActionContext,
   IJoinEntry,
   IJoinEntryWithMetadata,
@@ -422,6 +423,228 @@ describe('ActorRdfJoinMultiIndexNestedLoop', () => {
         ]),
       ]);
       expect(queryBindingsSynchronous).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('with encoded terms', () => {
+    const joined = [
+      BF.bindings([
+        [ DF.variable('review'), DF.namedNode('ex:review1') ],
+        [ DF.variable('reviewer'), DF.namedNode('ex:person1') ],
+        [ DF.variable('name'), DF.namedNode('ex:name1') ],
+      ]),
+    ];
+    let decodeTerms: jest.Mock;
+    let shapeFlags: Record<string, boolean>;
+    let asyncSource: IQuerySourceWrapper;
+
+    beforeEach(() => {
+      decodeTerms = jest.fn(async() => {});
+      shapeFlags = { batch: true, encodedTerms: true };
+      const getBindings = (operation: Algebra.Pattern): Bindings[] =>
+        store.getBindings(BF, operation.subject, operation.predicate, operation.object, DF.defaultGraph());
+      asyncSource = <any> {
+        source: {
+          getSelectorShape: async() => ({ type: 'operation', operation: { operationType: 'wildcard' }, ...shapeFlags }),
+          queryBindings: jest.fn((operation: Algebra.Pattern) =>
+            new ArrayIterator(getBindings(operation), { autoStart: false })),
+          queryBindingsBatch: jest.fn(async(operations: Algebra.Pattern[]) => operations.map(getBindings)),
+          decodeTerms,
+        },
+      };
+    });
+
+    async function asyncEntries(wrapper = asyncSource, indexes = [ 0, 2 ]): Promise<IJoinEntry[]> {
+      const entries = reviewEntries();
+      for (const i of indexes) {
+        const op = <Algebra.Pattern> entries[i].operation;
+        entries[i] = entry(
+          assignOperationSource(AF.createPattern(op.subject, op.predicate, op.object), wrapper),
+          await entries[i].output.metadata(),
+        );
+      }
+      return entries;
+    }
+
+    async function run(
+      query?: Algebra.Operation,
+      joinFilters?: (entries: IJoinEntry[]) => IJoinFilter[],
+    ): Promise<RDF.Term[][]> {
+      const entries = await asyncEntries(asyncSource, [ 0, 1, 2 ]);
+      let actionContext = query ? context.set(KeysInitQuery.query, query) : context;
+      if (joinFilters) {
+        actionContext = actionContext.set(KeysQueryOperation.joinFilters, joinFilters(entries));
+      }
+      const action: IActionRdfJoin = { type: 'inner', entries, context: actionContext };
+      const result = await actor.run(action, (await actor.test(action)).getSideData());
+      await expect(result.bindingsStream).toEqualBindingsStream(joined);
+      return decodeTerms.mock.calls.map(call => call[0]);
+    }
+
+    it('should request the first entry again with encoded terms, and look up with them', async() => {
+      const entries = await asyncEntries();
+      const action: IActionRdfJoin = { type: 'inner', entries, context };
+      const sideData = (await actor.test(action)).getSideData();
+      expect(sideData.first).toBe(2);
+      const result = await actor.run(action, sideData);
+      await expect(result.bindingsStream).toEqualBindingsStream(joined);
+      expect(entries[2].output.bindingsStream.destroyed).toBe(true);
+      expect(asyncSource.source.queryBindings)
+        .toHaveBeenCalledWith(entries[2].operation, context, { encodedTerms: true });
+      expect((<any> asyncSource.source.queryBindingsBatch).mock.calls[0][2]).toEqual({ encodedTerms: true });
+    });
+
+    it('should request the first entry again within the context of its source', async() => {
+      const wrapper: IQuerySourceWrapper = { ...asyncSource, context: new ActionContext({ x: 'y' }) };
+      const entries = await asyncEntries(wrapper);
+      const action: IActionRdfJoin = { type: 'inner', entries, context };
+      const result = await actor.run(action, (await actor.test(action)).getSideData());
+      await expect(result.bindingsStream).toEqualBindingsStream(joined);
+      expect((<any> asyncSource.source.queryBindings).mock.calls[0][1])
+        .toEqual(context.merge(new ActionContext({ x: 'y' })));
+    });
+
+    it('should not request the first entry again if it is not a pattern', async() => {
+      const entries = await asyncEntries();
+      entries[2] = entry(
+        assignOperationSource(AF.createJoin([ entries[2].operation ]), asyncSource),
+        await entries[2].output.metadata(),
+      );
+      const action: IActionRdfJoin = { type: 'inner', entries, context };
+      const sideData = (await actor.test(action)).getSideData();
+      expect(sideData.first).toBe(2);
+      const result = await actor.run(action, sideData);
+      await expect(result.bindingsStream).toEqualBindingsStream(joined);
+      expect(asyncSource.source.queryBindings).not.toHaveBeenCalled();
+      expect((<any> asyncSource.source.queryBindingsBatch).mock.calls[0][2]).toEqual({ encodedTerms: true });
+    });
+
+    it('should not request the first entry again in a source without encoded terms', async() => {
+      const entries = await asyncEntries();
+      entries[2] = entry(pattern('?reviewer', 'ex:name', '?name'), await entries[2].output.metadata());
+      const queryBindings = jest.spyOn(<any> source.source, 'queryBindings');
+      const action: IActionRdfJoin = { type: 'inner', entries, context };
+      const sideData = (await actor.test(action)).getSideData();
+      expect(sideData.first).toBe(2);
+      const result = await actor.run(action, sideData);
+      await expect(result.bindingsStream).toEqualBindingsStream(joined);
+      expect(queryBindings).not.toHaveBeenCalled();
+      expect((<any> asyncSource.source.queryBindingsBatch).mock.calls[0][2]).toEqual({ encodedTerms: true });
+    });
+
+    it('should not request encoded terms from sources that do not declare them', async() => {
+      shapeFlags = { batch: true };
+      const decoded = await run();
+      expect(asyncSource.source.queryBindings).not.toHaveBeenCalled();
+      expect((<any> asyncSource.source.queryBindingsBatch).mock.calls[0][2]).toBeUndefined();
+      expect(decoded).toEqual([]);
+    });
+
+    it('should not request encoded terms for synchronous lookups', async() => {
+      const entries = reviewEntries();
+      const queryBindings = jest.spyOn(<any> source.source, 'queryBindings');
+      const queryBindingsSynchronous = jest.spyOn(<any> source.source, 'queryBindingsSynchronous');
+      const action: IActionRdfJoin = { type: 'inner', entries, context };
+      const result = await actor.run(action, (await actor.test(action)).getSideData());
+      await expect(result.bindingsStream).toEqualBindingsStream(joined);
+      expect(queryBindings).not.toHaveBeenCalled();
+      expect(queryBindingsSynchronous.mock.calls[0]).toHaveLength(2);
+    });
+
+    it('should decode the terms that are looked up in sources without encoded terms', async() => {
+      const entries = await asyncEntries();
+      const queryBindingsSynchronous = jest.spyOn(<any> source.source, 'queryBindingsSynchronous');
+      const action: IActionRdfJoin = { type: 'inner', entries, context };
+      const result = await actor.run(action, (await actor.test(action)).getSideData());
+      await expect(result.bindingsStream).toEqualBindingsStream(joined);
+      expect(queryBindingsSynchronous.mock.calls[0][2]).toBeUndefined();
+      expect(decodeTerms.mock.calls[0][0].map((term: RDF.Term) => term.value)).toEqual([ 'ex:review1' ]);
+    });
+
+    it('should decode all variables of results without a query', async() => {
+      const decoded = await run();
+      expect(decoded.flat().map(term => term.value).sort())
+        .toEqual([ 'ex:name1', 'ex:person1', 'ex:review1' ]);
+    });
+
+    it('should only decode the variables of results that the query reads elsewhere', async() => {
+      const decoded = await run(AF.createProject(
+        AF.createJoin(reviewEntries().map(joinEntry => joinEntry.operation)),
+        [ DF.variable('name') ],
+      ));
+      expect(decoded.flat().map(term => term.value)).toEqual([ 'ex:name1' ]);
+    });
+
+    it('should decode the variables of join filters before applying them', async() => {
+      const test = jest.fn(() => true);
+      const decoded = await run(AF.createProject(
+        AF.createJoin(reviewEntries().map(joinEntry => joinEntry.operation)),
+        [],
+      ), entries => [
+        {
+          join: AF.createJoin(entries.map(joinEntry => joinEntry.operation)),
+          variables: [ DF.variable('reviewer') ],
+          test,
+        },
+        {
+          join: AF.createJoin(entries.map(joinEntry => joinEntry.operation)),
+          variables: [ DF.variable('review') ],
+          readsValues: false,
+          test,
+        },
+      ]);
+      // The reviewer of the filter that reads values; the results read nothing
+      expect(decoded.flat().map(term => term.value)).toEqual([ 'ex:person1' ]);
+      expect(test).toHaveBeenCalledWith(expect.anything());
+    });
+  });
+
+  describe('getReadVariables', () => {
+    const variables = (names: string[]): MetadataBindings[] => [ metadata(1, names) ];
+
+    function action(query: Algebra.Operation | undefined, entries = reviewEntries()): IActionRdfJoin {
+      return { type: 'inner', entries, context: query ? context.set(KeysInitQuery.query, query) : context };
+    }
+
+    it('should not know which variables are read without a query', () => {
+      expect(ActorRdfJoinMultiIndexNestedLoop.getReadVariables(action(undefined), variables([ 'review' ])))
+        .toBeUndefined();
+    });
+
+    it('should not know which variables are read for queries with a wildcard', () => {
+      const query = AF.createGroup(AF.createJoin(reviewEntries().map(joinEntry => joinEntry.operation)), [], [
+        AF.createBoundAggregate(DF.variable('c'), 'count', AF.createWildcardExpression(), false),
+      ]);
+      expect(ActorRdfJoinMultiIndexNestedLoop.getReadVariables(action(query), variables([ 'review' ])))
+        .toBeUndefined();
+    });
+
+    it('should not know which variables are read for entries with a wildcard', () => {
+      const entries = reviewEntries();
+      entries[0] = { ...entries[0], operation: AF.createExtend(
+        entries[0].operation,
+        DF.variable('x'),
+        AF.createWildcardExpression(),
+      ) };
+      const query = AF.createProject(AF.createJoin(reviewEntries().map(joinEntry => joinEntry.operation)), []);
+      expect(ActorRdfJoinMultiIndexNestedLoop.getReadVariables(action(query, entries), variables([ 'review' ])))
+        .toBeUndefined();
+    });
+
+    it('should return the variables that occur outside the entries, also within quoted triples', () => {
+      const quoted = AF.createPattern(
+        DF.quad(DF.variable('review'), DF.namedNode('ex:p'), DF.variable('o')),
+        DF.namedNode('ex:q'),
+        DF.literal('x'),
+      );
+      const query = AF.createProject(AF.createJoin([
+        ...reviewEntries().map(joinEntry => joinEntry.operation),
+        quoted,
+      ]), [ DF.variable('reviewer') ]);
+      expect(ActorRdfJoinMultiIndexNestedLoop.getReadVariables(
+        action(query),
+        [ metadata(1, [ 'review', 'reviewer' ]), metadata(1, [ 'reviewer', 'name' ]) ],
+      )).toEqual([ DF.variable('review'), DF.variable('reviewer') ]);
     });
   });
 

@@ -641,6 +641,28 @@ describe('FragmentSelectorShapes', () => {
       }, AF.createNop(), { batch: true })).toBeFalsy();
     });
 
+    it('should accept valid encodedTerms', () => {
+      expect(doesShapeAcceptOperation({
+        type: 'operation',
+        encodedTerms: true,
+        operation: {
+          operationType: 'type',
+          type: Algebra.Types.NOP,
+        },
+      }, AF.createNop(), { encodedTerms: true })).toBeTruthy();
+    });
+
+    it('should not accept invalid encodedTerms', () => {
+      expect(doesShapeAcceptOperation({
+        type: 'operation',
+        batch: true,
+        operation: {
+          operationType: 'type',
+          type: Algebra.Types.NOP,
+        },
+      }, AF.createNop(), { encodedTerms: true })).toBeFalsy();
+    });
+
     it('should not accept shapes with unsupported sub-operations', () => {
       expect(doesShapeAcceptOperation({
         type: 'operation',
@@ -1292,6 +1314,7 @@ describe('FragmentSelectorShapes', () => {
         .toEqual({ type: 'arity', min: 1, child: plain });
       expect(removeShapeFlag({ ...sync, joinBindings: true }, 'joinBindings')).toEqual(sync);
       expect(removeShapeFlag({ ...sync, batch: true }, 'batch')).toEqual(sync);
+      expect(removeShapeFlag({ ...sync, encodedTerms: true }, 'encodedTerms')).toEqual(sync);
     });
   });
 

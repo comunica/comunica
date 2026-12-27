@@ -8,7 +8,8 @@ import { ActorRdfJoin } from '@comunica/bus-rdf-join';
 import type { TestResult } from '@comunica/core';
 import { failTest, passTestWithSideData } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
-import type { IJoinEntry, MetadataBindings, TermsOrder } from '@comunica/types';
+import type { IIdOrder, IJoinEntry, MetadataBindings, TermsOrder } from '@comunica/types';
+import { compareTerms } from '@comunica/utils-iterator';
 import type * as RDF from '@rdfjs/types';
 import { createKeyComparator, MergeJoinIterator } from './MergeJoinIterator';
 
@@ -50,8 +51,30 @@ export class ActorRdfJoinMerge extends ActorRdfJoin<IActorRdfJoinMergeTestSideDa
    * @param metadatas Metadata of the join entries.
    */
   public static getCommonOrderPrefix(metadatas: MetadataBindings[]): TermsOrder<RDF.Variable> {
-    const orderLeft = metadatas[0].termOrder;
-    const orderRight = metadatas[1].termOrder;
+    return ActorRdfJoinMerge.getCommonPrefix(metadatas, metadatas[0].termOrder, metadatas[1].termOrder);
+  }
+
+  /**
+   * The merge key and comparator of entries in the term order, or else in the same id order.
+   */
+  public static getMergeOrder(metadatas: MetadataBindings[]): IMergeOrder {
+    const mergeKey = ActorRdfJoinMerge.getCommonOrderPrefix(metadatas);
+    const [ left, right ] = metadatas.map(metadata => metadata.idOrder);
+    if (mergeKey.length > 0 || !left || !right || left.scope !== right.scope) {
+      return { mergeKey, compare: compareTerms };
+    }
+    return {
+      mergeKey: ActorRdfJoinMerge.getCommonPrefix(metadatas, left.order, right.order),
+      compare: left.compare,
+      idOrder: left,
+    };
+  }
+
+  protected static getCommonPrefix(
+    metadatas: MetadataBindings[],
+    orderLeft: TermsOrder<RDF.Variable> | undefined,
+    orderRight: TermsOrder<RDF.Variable> | undefined,
+  ): TermsOrder<RDF.Variable> {
     if (!orderLeft || !orderRight) {
       return [];
     }
@@ -78,11 +101,11 @@ export class ActorRdfJoinMerge extends ActorRdfJoin<IActorRdfJoinMergeTestSideDa
     action: IActionRdfJoin,
     sideData: IActorRdfJoinMergeTestSideData,
   ): Promise<IActorRdfJoinOutputInner> {
-    const { entriesSorted, metadatas, mergeKey } = sideData;
+    const { entriesSorted, metadatas, mergeKey, compare, idOrder } = sideData;
     const bindingsStream = new MergeJoinIterator(
       entriesSorted[0].output.bindingsStream,
       entriesSorted[1].output.bindingsStream,
-      createKeyComparator(mergeKey),
+      createKeyComparator(mergeKey, compare),
     );
     return {
       result: {
@@ -90,7 +113,7 @@ export class ActorRdfJoinMerge extends ActorRdfJoin<IActorRdfJoinMergeTestSideDa
         bindingsStream,
         metadata: async() => await this.constructResultMetadata(entriesSorted, metadatas, action.context, {
           // Merging preserves the order of the key that was merged on, so chained merge joins stay applicable.
-          termOrder: mergeKey,
+          ...idOrder ? { idOrder: { ...idOrder, order: mergeKey }} : { termOrder: mergeKey },
         }),
       },
     };
@@ -100,7 +123,7 @@ export class ActorRdfJoinMerge extends ActorRdfJoin<IActorRdfJoinMergeTestSideDa
     action: IActionRdfJoin,
     sideData: IActorRdfJoinTestSideData,
   ): Promise<TestResult<IMediatorTypeJoinCoefficients, IActorRdfJoinMergeTestSideData>> {
-    const mergeKey = ActorRdfJoinMerge.getCommonOrderPrefix(sideData.metadatas);
+    const { mergeKey, compare, idOrder } = ActorRdfJoinMerge.getMergeOrder(sideData.metadatas);
     if (mergeKey.length === 0) {
       return failTest(`Actor ${this.name} can only join entries that are sorted on a shared variable`);
     }
@@ -132,7 +155,7 @@ export class ActorRdfJoinMerge extends ActorRdfJoin<IActorRdfJoinMergeTestSideDa
       blockingItems: 0,
       requestTime: requestInitialTimes[0] + ActorRdfJoin.getRequestItemsTime(cardinalityBig, requestItemTimes[0]) +
         requestInitialTimes[1] + ActorRdfJoin.getRequestItemsTime(cardinalitySmall, requestItemTimes[1]),
-    }, { ...sideData, metadatas, entriesSorted, mergeKey });
+    }, { ...sideData, metadatas, entriesSorted, mergeKey, compare, idOrder });
   }
 }
 
@@ -147,4 +170,18 @@ export interface IActorRdfJoinMergeTestSideData extends IActorRdfJoinTestSideDat
    * The order prefix that both entries are sorted on.
    */
   mergeKey: TermsOrder<RDF.Variable>;
+  /**
+   * Compares the terms of the key.
+   */
+  compare: (left: RDF.Term, right: RDF.Term) => number;
+  /**
+   * The id order that the entries are sorted in, if not the term order.
+   */
+  idOrder?: IIdOrder<RDF.Variable>;
+}
+
+export interface IMergeOrder {
+  mergeKey: TermsOrder<RDF.Variable>;
+  compare: (left: RDF.Term, right: RDF.Term) => number;
+  idOrder?: IIdOrder<RDF.Variable>;
 }
