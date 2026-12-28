@@ -1,0 +1,19 @@
+{
+  "name": "benchmark-bsbm-hdt-10k",
+  "version": "5.6.1",
+  "private": true,
+  "scripts": {
+    "jbr": "cross-env NODE_OPTIONS=--max-old-space-size=8192 jbr",
+    "validate": "jbr validate",
+    "hdt-files": "hdt-js counts generated/dataset.hdt",
+    "performance": "jbr prepare && npm run hdt-files && jbr run && psbr csv bsbm combinations/combination_*/output",
+    "performance:ci": "jbr prepare -c 0 && npm run hdt-files && jbr run -c 0 && psbr csv bsbm combinations/combination_0/output"
+  },
+  "dependencies": {
+    "@jbr-experiment/bsbm": "^6.0.0",
+    "@jbr-hook/cli": "^6.0.0",
+    "cross-env": "^7.0.3",
+    "hdt-js": "^0.1.0",
+    "jbr": "^6.0.0"
+  }
+}
