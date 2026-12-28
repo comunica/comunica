@@ -138,8 +138,15 @@ describe('createFileServer', () => {
   });
 
   it('responds 500 on errors', async() => {
+    // The message differs across JavaScript engines
+    let message: string | undefined;
+    try {
+      decodeURIComponent('/%E0%A4%A');
+    } catch (error: unknown) {
+      message = (<Error> error).message;
+    }
     const res = await fetch(`${url}/%E0%A4%A`);
     expect(res.status).toBe(500);
-    await expect(res.text()).resolves.toBe('URI malformed');
+    await expect(res.text()).resolves.toBe(message);
   });
 });
