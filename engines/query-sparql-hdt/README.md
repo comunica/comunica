@@ -6,10 +6,9 @@
 Comunica SPARQL HDT is a SPARQL query engine for JavaScript that can query over [HDT files](https://www.rdfhdt.org/),
 which are compressed and indexed files for storing large RDF datasets.
 
-HDT files are read with [hdt-js](https://github.com/rubensworks/hdt.js), which is written in TypeScript.
-Local files can be queried in Node.js.
-Remote files can be queried by URL in Node.js and in browsers, if their server supports HTTP range requests,
-in which case only the needed parts of the file are downloaded.
+HDT files are read with [hdt-js](https://github.com/rubensworks/hdt.js).
+Both local and remote HDT files can be queried, both in Node.js and in browser environments.
+For remote files, this supports querying from HDT files using HTTP range requests, which avoids downloading HDT files completely.
 
 This module is part of the [Comunica framework](https://comunica.dev/).
 [Click here to learn more about Comunica and HDT](https://comunica.dev/docs/query/advanced/hdt/).
