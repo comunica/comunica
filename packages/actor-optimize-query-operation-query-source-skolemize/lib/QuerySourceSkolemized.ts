@@ -14,7 +14,7 @@ import { MetadataValidationState } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator } from 'asynciterator';
-import { SkolemizedTerms } from './SkolemizedTerms';
+import { EncodedBlankNodeMapping } from './EncodedBlankNodeMapping';
 import {
   deskolemizeOperation,
   deskolemizePattern,
@@ -37,15 +37,15 @@ export class QuerySourceSkolemized implements IQuerySource {
    */
   public readonly sourceId: string;
   /**
-   * The encoded terms of the inner source that blank nodes were skolemized from, if it has encoded terms.
+   * For sources that encode terms, the mapping of their blank nodes to skolemized ones.
    */
-  protected readonly skolemizedTerms: SkolemizedTerms | undefined;
+  protected readonly blankNodeMapping: EncodedBlankNodeMapping | undefined;
 
   public constructor(innerSource: IQuerySource, sourceId: string) {
     this.innerSource = innerSource;
     this.sourceId = sourceId;
-    this.skolemizedTerms = innerSource.isEncodedTerm ?
-      new SkolemizedTerms(term => this.isEncodedTerm(term)) :
+    this.blankNodeMapping = innerSource.isEncodedTerm ?
+      new EncodedBlankNodeMapping(term => this.isEncodedTerm(term)) :
       undefined;
   }
 
@@ -102,7 +102,7 @@ export class QuerySourceSkolemized implements IQuerySource {
       dataFactory,
       this.innerSource.queryBindings(operationMapped, context, options),
       this.sourceId,
-      this.skolemizedTerms,
+      this.blankNodeMapping,
     );
   }
 
@@ -125,7 +125,7 @@ export class QuerySourceSkolemized implements IQuerySource {
       return [];
     }
     return this.innerSource.queryBindingsSynchronous(operationMapped, context, options)
-      ?.map(bindings => skolemizeBindings(dataFactory, bindings, this.sourceId, this.skolemizedTerms));
+      ?.map(bindings => skolemizeBindings(dataFactory, bindings, this.sourceId, this.blankNodeMapping));
   }
 
   public queryBindingsBatch(
@@ -163,7 +163,7 @@ export class QuerySourceSkolemized implements IQuerySource {
       const skolemized: Bindings[][] = operations.map(() => []);
       for (const [ j, i ] of indexes.entries()) {
         skolemized[i] = results[j]
-          .map(bindings => skolemizeBindings(dataFactory, bindings, this.sourceId, this.skolemizedTerms));
+          .map(bindings => skolemizeBindings(dataFactory, bindings, this.sourceId, this.blankNodeMapping));
       }
       return skolemized;
     };

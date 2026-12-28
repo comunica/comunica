@@ -5,23 +5,21 @@ import type * as RDF from '@rdfjs/types';
 /**
  * A skolemized blank node that keeps the encoded term of the source that it was skolemized from.
  */
-class BlankNodeSkolemized extends BlankNodeScoped {
+class BlankNodeSkolemizedEncoded extends BlankNodeScoped {
   public readonly source: RDF.Term;
-  public readonly skolemizedTerms: SkolemizedTerms;
+  public readonly mapping: EncodedBlankNodeMapping;
 
-  public constructor(value: string, skolemized: RDF.NamedNode, source: RDF.Term, skolemizedTerms: SkolemizedTerms) {
+  public constructor(value: string, skolemized: RDF.NamedNode, source: RDF.Term, mapping: EncodedBlankNodeMapping) {
     super(value, skolemized);
     this.source = source;
-    this.skolemizedTerms = skolemizedTerms;
+    this.mapping = mapping;
   }
 }
 
 /**
- * The encoded terms of a source that blank nodes were skolemized from,
- * so that the id orders of the source can still compare them, and its streams can still seek to them.
- * Skolemized blank nodes keep these terms themselves, as a map of them is slow for many blank nodes.
+ * Maps skolemized blank nodes to the encoded terms of a source, so that its id orders and seeks apply to them.
  */
-export class SkolemizedTerms {
+export class EncodedBlankNodeMapping {
   private readonly isEncodedTerm: (term: RDF.Term) => boolean;
   private readonly scopes = new Map<unknown, object>();
 
@@ -41,7 +39,7 @@ export class SkolemizedTerms {
    */
   public create(value: string, skolemized: RDF.NamedNode, term: RDF.Term): BlankNodeScoped {
     return this.isEncodedTerm(term) ?
-      new BlankNodeSkolemized(value, skolemized, term, this) :
+      new BlankNodeSkolemizedEncoded(value, skolemized, term, this) :
       new BlankNodeScoped(value, skolemized);
   }
 
@@ -50,7 +48,7 @@ export class SkolemizedTerms {
    * @param term A term.
    */
   public get(term: RDF.Term): RDF.Term | undefined {
-    return term instanceof BlankNodeSkolemized && term.skolemizedTerms === this ? term.source : undefined;
+    return term instanceof BlankNodeSkolemizedEncoded && term.mapping === this ? term.source : undefined;
   }
 
   /**

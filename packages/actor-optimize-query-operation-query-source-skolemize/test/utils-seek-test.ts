@@ -1,7 +1,7 @@
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { ArrayIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
-import { SkolemizedTerms } from '../lib/SkolemizedTerms';
+import { EncodedBlankNodeMapping } from '../lib/EncodedBlankNodeMapping';
 import { skolemizeBindingsStream } from '../lib/utils';
 
 const DF = new DataFactory();
@@ -31,7 +31,7 @@ describe('skolemizeBindingsStream seek forwarding', () => {
     const term = DF.blankNode('b1');
     const inner: any = new ArrayIterator([ BF.bindings([[ v, term ]]) ], { autoStart: false });
     inner.seek = (target: any) => sought.push(target);
-    const terms = new SkolemizedTerms(() => true);
+    const terms = new EncodedBlankNodeMapping(() => true);
     const out: any = skolemizeBindingsStream(DF, inner, '0', terms);
 
     const [ bindings ] = await out.toArray();

@@ -2,7 +2,7 @@ import { MetadataValidationState } from '@comunica/utils-metadata';
 import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
-import { SkolemizedTerms } from '../lib/SkolemizedTerms';
+import { EncodedBlankNodeMapping } from '../lib/EncodedBlankNodeMapping';
 import { skolemizeBindingsStream, skolemizeQuadStream } from '../lib/utils';
 
 const DF = new DataFactory();
@@ -46,16 +46,16 @@ describe('skolemizeBindingsStream id orders', () => {
     new Promise(resolve => iterator.getProperty('metadata', resolve));
   const idOrder = { scope: 'dictionary', order: [], compare: () => 0 };
 
-  it('drops an id order without skolemized terms', async() => {
+  it('drops an id order without a blank node mapping', async() => {
     const inner = new ArrayIterator<any>([], { autoStart: false });
     const skolemized = skolemizeBindingsStream(DF, inner, '1');
     inner.setProperty('metadata', { state: new MetadataValidationState(), idOrder });
     await expect(getMetadata(skolemized)).resolves.toMatchObject({ idOrder: undefined });
   });
 
-  it('keeps an id order with skolemized terms, in the scope of the source', async() => {
+  it('keeps an id order with a blank node mapping, in the scope of the source', async() => {
     const inner = new ArrayIterator<any>([], { autoStart: false });
-    const terms = new SkolemizedTerms(() => true);
+    const terms = new EncodedBlankNodeMapping(() => true);
     const skolemized = skolemizeBindingsStream(DF, inner, '1', terms);
     inner.setProperty('metadata', { state: new MetadataValidationState(), idOrder });
     const { idOrder: kept } = await getMetadata(skolemized);

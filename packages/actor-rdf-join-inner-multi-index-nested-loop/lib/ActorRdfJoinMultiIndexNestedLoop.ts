@@ -95,8 +95,7 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
     const synchronous = lookups
       .every((lookup, i) => doesShapeAcceptOperation(shapes[i], lookup.operation, { synchronous: true }));
 
-    // Lookups in blocks produce encoded terms of sources that support them, which are decoded once values are needed,
-    // so the first entry is requested again with them
+    // For lookups in blocks, request encoded terms from the sources that support them, and decode them afterwards
     let input = action.entries[first].output.bindingsStream;
     let decoders: IQuerySource[] | undefined;
     if (!synchronous) {

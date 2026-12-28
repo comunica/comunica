@@ -1,10 +1,10 @@
 import { BlankNodeScoped } from '@comunica/utils-data-factory';
 import { DataFactory } from 'rdf-data-factory';
-import { SkolemizedTerms } from '../lib/SkolemizedTerms';
+import { EncodedBlankNodeMapping } from '../lib/EncodedBlankNodeMapping';
 
 const DF = new DataFactory();
 
-describe('SkolemizedTerms', () => {
+describe('EncodedBlankNodeMapping', () => {
   const v = DF.variable('v');
   const ids = new Map([[ 'a', 2 ], [ 'b', 1 ]]);
   const idOrder = {
@@ -16,7 +16,7 @@ describe('SkolemizedTerms', () => {
   const named = DF.namedNode('urn:comunica_skolem:source_0:a');
 
   it('creates skolemized blank nodes that keep the terms of the source', () => {
-    const terms = new SkolemizedTerms(() => true);
+    const terms = new EncodedBlankNodeMapping(() => true);
     const term = DF.blankNode('a');
     const skolemized = terms.create('bc_0_a', named, term);
     expect(skolemized).toBeInstanceOf(BlankNodeScoped);
@@ -29,20 +29,20 @@ describe('SkolemizedTerms', () => {
   });
 
   it('only keeps encoded terms', () => {
-    const terms = new SkolemizedTerms(term => term.value === 'encoded');
+    const terms = new EncodedBlankNodeMapping(term => term.value === 'encoded');
     const skolemized = terms.create('bc_0_plain', named, DF.blankNode('plain'));
     expect(Object.getPrototypeOf(skolemized)).toBe(BlankNodeScoped.prototype);
     expect(terms.get(skolemized)).toBeUndefined();
   });
 
   it('does not return the terms of other sources', () => {
-    const terms = new SkolemizedTerms(() => true);
-    const skolemized = new SkolemizedTerms(() => true).create('bc_1_a', named, DF.blankNode('a'));
+    const terms = new EncodedBlankNodeMapping(() => true);
+    const skolemized = new EncodedBlankNodeMapping(() => true).create('bc_1_a', named, DF.blankNode('a'));
     expect(terms.get(skolemized)).toBeUndefined();
   });
 
   it('compares skolemized blank nodes in an id order as their remembered terms', () => {
-    const terms = new SkolemizedTerms(() => true);
+    const terms = new EncodedBlankNodeMapping(() => true);
     const skolemized = terms.create('bc_0_b', named, DF.blankNode('b'));
     const wrapped = terms.wrapIdOrder(idOrder);
     expect(wrapped.order).toBe(idOrder.order);
@@ -51,11 +51,11 @@ describe('SkolemizedTerms', () => {
   });
 
   it('scopes id orders to the source, the same for each order of the same scope', () => {
-    const terms = new SkolemizedTerms(() => true);
+    const terms = new EncodedBlankNodeMapping(() => true);
     const scope = terms.wrapIdOrder(idOrder).scope;
     expect(scope).not.toBe(idOrder.scope);
     expect(terms.wrapIdOrder({ ...idOrder }).scope).toBe(scope);
     expect(terms.wrapIdOrder({ ...idOrder, scope: 'other' }).scope).not.toBe(scope);
-    expect(new SkolemizedTerms(() => true).wrapIdOrder(idOrder).scope).not.toBe(scope);
+    expect(new EncodedBlankNodeMapping(() => true).wrapIdOrder(idOrder).scope).not.toBe(scope);
   });
 });

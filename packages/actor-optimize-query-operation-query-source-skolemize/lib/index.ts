@@ -1,4 +1,4 @@
 export * from './ActorOptimizeQueryOperationQuerySourceSkolemize';
 export * from './QuerySourceSkolemized';
-export * from './SkolemizedTerms';
+export * from './EncodedBlankNodeMapping';
 export * from './utils';

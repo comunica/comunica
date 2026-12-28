@@ -168,7 +168,7 @@ export interface IActorRdfJoinMergeTestSideData extends IActorRdfJoinTestSideDat
    */
   mergeKey: TermsOrder<RDF.Variable>;
   /**
-   * The id order that both entries are sorted in, of which the comparator is used, if not the term order.
+   * The id order that both entries are sorted in.
    */
   idOrder?: IIdOrder<RDF.Variable>;
 }

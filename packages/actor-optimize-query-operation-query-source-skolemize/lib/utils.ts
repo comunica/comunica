@@ -13,7 +13,7 @@ import { onFirstMetadataRequest } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { mapTermsNested, someTermsNested } from 'rdf-terms';
-import type { SkolemizedTerms } from './SkolemizedTerms';
+import type { EncodedBlankNodeMapping } from './EncodedBlankNodeMapping';
 
 export const SKOLEM_PREFIX = 'urn:comunica_skolem:source_';
 
@@ -40,20 +40,20 @@ export function getSourceId(sourceIds: Map<QuerySourceReference, string>, source
  * @param dataFactory The data factory.
  * @param term Any RDF term.
  * @param sourceId A source identifier.
- * @param skolemizedTerms If given, skolemized blank nodes keep the encoded terms of the source that they were from.
+ * @param blankNodeMapping If given, the mapping of skolemized blank nodes to encoded terms of the source.
  * @return If the given term was a blank node, this will return a skolemized named node, otherwise the original term.
  */
 export function skolemizeTerm(
   dataFactory: ComunicaDataFactory,
   term: RDF.Term,
   sourceId: string,
-  skolemizedTerms?: SkolemizedTerms,
+  blankNodeMapping?: EncodedBlankNodeMapping,
 ): RDF.Term | BlankNodeScoped {
   if (term.termType === 'BlankNode') {
     const value = `bc_${sourceId}_${term.value}`;
     const skolemized = dataFactory.namedNode(`${SKOLEM_PREFIX}${sourceId}:${term.value}`);
-    return skolemizedTerms ?
-      skolemizedTerms.create(value, skolemized, term) :
+    return blankNodeMapping ?
+      blankNodeMapping.create(value, skolemized, term) :
       new BlankNodeScoped(value, skolemized);
   }
   return term;
@@ -79,14 +79,14 @@ export function skolemizeQuad<Q extends RDF.BaseQuad = RDF.Quad>(
  * @param dataFactory The data factory.
  * @param bindings An RDF bindings object.
  * @param sourceId A source identifier.
- * @param skolemizedTerms If given, skolemized blank nodes keep the encoded terms of the source that they were from.
+ * @param blankNodeMapping If given, the mapping of skolemized blank nodes to encoded terms of the source.
  * @return The skolemized bindings.
  */
 export function skolemizeBindings(
   dataFactory: ComunicaDataFactory,
   bindings: RDF.Bindings,
   sourceId: string,
-  skolemizedTerms?: SkolemizedTerms,
+  blankNodeMapping?: EncodedBlankNodeMapping,
 ): RDF.Bindings {
   // Only blank nodes are skolemized, so bindings without them can be returned as-is.
   let hasBlankNodes = false;
@@ -103,7 +103,7 @@ export function skolemizeBindings(
     if (term.termType === 'Quad') {
       return skolemizeQuad(dataFactory, term, sourceId);
     }
-    return skolemizeTerm(dataFactory, term, sourceId, skolemizedTerms);
+    return skolemizeTerm(dataFactory, term, sourceId, blankNodeMapping);
   });
 }
 
@@ -135,24 +135,22 @@ export function skolemizeQuadStream(
  * @param dataFactory The data factory.
  * @param iterator An RDF bindings stream.
  * @param sourceId A source identifier.
- * @param skolemizedTerms If given, skolemized blank nodes keep the encoded terms of the source that they were from,
- *   so that the id order of the stream, if any, is kept, and seeks go to the terms of the source.
- *   Otherwise, the id order is dropped, as it cannot compare skolemized blank nodes.
+ * @param blankNodeMapping If given, the mapping of skolemized blank nodes, which keeps the id order of the stream.
  * @return The skolemized bindings stream.
  */
 export function skolemizeBindingsStream(
   dataFactory: ComunicaDataFactory,
   iterator: BindingsStream,
   sourceId: string,
-  skolemizedTerms?: SkolemizedTerms,
+  blankNodeMapping?: EncodedBlankNodeMapping,
 ): BindingsStream {
   const ret = new SeekableMappingIterator(
     iterator,
-    bindings => skolemizeBindings(dataFactory, bindings, sourceId, skolemizedTerms),
+    bindings => skolemizeBindings(dataFactory, bindings, sourceId, blankNodeMapping),
     (target) => {
       let deskolemized = target;
       for (const [ key, value ] of target) {
-        const term = skolemizedTerms?.get(value) ?? deskolemizeTerm(dataFactory, value, sourceId);
+        const term = blankNodeMapping?.get(value) ?? deskolemizeTerm(dataFactory, value, sourceId);
         // A term skolemized by another source has no counterpart here, so there is nothing to skip to.
         if (term === null) {
           return;
@@ -168,7 +166,7 @@ export function skolemizeBindingsStream(
   function inheritMetadata(): void {
     iterator.getProperty('metadata', (metadata: MetadataBindings) => {
       ret.setProperty('metadata', metadata.idOrder ?
-          { ...metadata, idOrder: skolemizedTerms?.wrapIdOrder(metadata.idOrder) } :
+          { ...metadata, idOrder: blankNodeMapping?.wrapIdOrder(metadata.idOrder) } :
         metadata);
       metadata.state.addInvalidateListener(inheritMetadata);
     });

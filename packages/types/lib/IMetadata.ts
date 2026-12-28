@@ -102,8 +102,7 @@ export type MetadataBindings = IMetadata<RDF.Variable> & {
    */
   variables: MetadataVariable[];
   /**
-   * The order of the bindings in an order of a source's own encoding of terms, such as dictionary ids,
-   * rather than in the term order.
+   * The order of the bindings in an order of a source's own encoding of terms, such as dictionary ids.
    */
   idOrder?: IIdOrder<RDF.Variable>;
 };

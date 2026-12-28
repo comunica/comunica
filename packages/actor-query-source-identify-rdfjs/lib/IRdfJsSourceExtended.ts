@@ -72,8 +72,7 @@ export interface IRdfJsSourceExtended extends RDF.Source {
      */
     encodedTerms?: boolean;
     /**
-     * If this is true, encoded terms are lazy: they decode themselves once their values are read,
-     * so that they can be used in place of other terms.
+     * If this is true, encoded terms are lazy: they decode themselves once their values are read.
      */
     lazyTerms?: boolean;
   };
