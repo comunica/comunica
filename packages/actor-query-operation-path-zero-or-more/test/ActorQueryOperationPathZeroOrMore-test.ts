@@ -416,6 +416,26 @@ describe('ActorQueryOperationPathZeroOrMore', () => {
       ]);
     });
 
+    it('should return all nodes without walking the path if both variables are equal', async() => {
+      const op: any = { operation: factory.createPath(
+        DF.variable('x'),
+        factory.createZeroOrMorePath(
+          assignOperationSource(factory.createLink(DF.namedNode('p')), source1),
+        ),
+        DF.variable('x'),
+      ), context: new ActionContext({
+        [KeysInitQuery.dataFactory.name]: DF,
+        [KeysQueryOperation.isPathArbitraryLengthDistinctKey.name]: true,
+      }) };
+      const output = getSafeBindings(await actor.run(op, undefined));
+      await expect(output.bindingsStream).toEqualBindingsStream([
+        BF.bindings([[ DF.variable('x'), DF.namedNode('1') ]]),
+        BF.bindings([[ DF.variable('x'), DF.namedNode('2') ]]),
+        BF.bindings([[ DF.variable('x'), DF.namedNode('3') ]]),
+      ]);
+      expect(mediatorQueryOperation.mediate).toHaveBeenCalledTimes(1);
+    });
+
     it('should support zeroOrMore paths with 2 variables with variable graph', async() => {
       const op: any = { operation: factory.createPath(
         DF.variable('x'),
@@ -454,21 +474,6 @@ describe('ActorQueryOperationPathZeroOrMore', () => {
           [ DF.variable('g'), DF.namedNode('2') ],
         ]),
         BF.bindings([
-          [ DF.variable('x'), DF.namedNode('1') ],
-          [ DF.variable('y'), DF.namedNode('1') ],
-          [ DF.variable('g'), DF.namedNode('2') ],
-        ]),
-        BF.bindings([
-          [ DF.variable('x'), DF.namedNode('1') ],
-          [ DF.variable('y'), DF.namedNode('2') ],
-          [ DF.variable('g'), DF.namedNode('2') ],
-        ]),
-        BF.bindings([
-          [ DF.variable('x'), DF.namedNode('1') ],
-          [ DF.variable('y'), DF.namedNode('3') ],
-          [ DF.variable('g'), DF.namedNode('2') ],
-        ]),
-        BF.bindings([
           [ DF.variable('x'), DF.namedNode('2') ],
           [ DF.variable('y'), DF.namedNode('2') ],
           [ DF.variable('g'), DF.namedNode('3') ],
@@ -482,36 +487,6 @@ describe('ActorQueryOperationPathZeroOrMore', () => {
           [ DF.variable('x'), DF.namedNode('2') ],
           [ DF.variable('y'), DF.namedNode('3') ],
           [ DF.variable('g'), DF.namedNode('3') ],
-        ]),
-        BF.bindings([
-          [ DF.variable('x'), DF.namedNode('2') ],
-          [ DF.variable('y'), DF.namedNode('2') ],
-          [ DF.variable('g'), DF.namedNode('3') ],
-        ]),
-        BF.bindings([
-          [ DF.variable('x'), DF.namedNode('2') ],
-          [ DF.variable('y'), DF.namedNode('1') ],
-          [ DF.variable('g'), DF.namedNode('3') ],
-        ]),
-        BF.bindings([
-          [ DF.variable('x'), DF.namedNode('2') ],
-          [ DF.variable('y'), DF.namedNode('3') ],
-          [ DF.variable('g'), DF.namedNode('3') ],
-        ]),
-        BF.bindings([
-          [ DF.variable('x'), DF.namedNode('3') ],
-          [ DF.variable('y'), DF.namedNode('3') ],
-          [ DF.variable('g'), DF.namedNode('4') ],
-        ]),
-        BF.bindings([
-          [ DF.variable('x'), DF.namedNode('3') ],
-          [ DF.variable('y'), DF.namedNode('1') ],
-          [ DF.variable('g'), DF.namedNode('4') ],
-        ]),
-        BF.bindings([
-          [ DF.variable('x'), DF.namedNode('3') ],
-          [ DF.variable('y'), DF.namedNode('2') ],
-          [ DF.variable('g'), DF.namedNode('4') ],
         ]),
         BF.bindings([
           [ DF.variable('x'), DF.namedNode('3') ],
@@ -551,7 +526,7 @@ describe('ActorQueryOperationPathZeroOrMore', () => {
           { variable: DF.variable('y'), canBeUndef: false },
         ],
       });
-      await expect(output.bindingsStream.toArray()).resolves.toHaveLength(20);
+      await expect(output.bindingsStream.toArray()).resolves.toHaveLength(10);
 
       expect(mediatorQueryOperation.mediate).toHaveBeenCalledWith({
         context: expect.any(ActionContext),

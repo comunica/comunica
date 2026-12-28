@@ -1,7 +1,7 @@
 import { ActorAbstractPath } from '@comunica/actor-abstract-path';
 import type { MediatorMergeBindingsContext } from '@comunica/bus-merge-bindings-context';
 import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-operation';
-import { KeysInitQuery } from '@comunica/context-entries';
+import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import type {
   IQueryOperationResultBindings,
   Bindings,
@@ -11,8 +11,7 @@ import type {
 } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { getSafeBindings, groupRepeatedSubOperations } from '@comunica/utils-query-operation';
-import { BufferedIterator, MultiTransformIterator, TransformIterator } from 'asynciterator';
+import { getSafeBindings } from '@comunica/utils-query-operation';
 
 /**
  * A comunica Path OneOrMore Query Operation Actor.
@@ -40,12 +39,16 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
       return tripleTermPatterns;
     }
 
-    const distinct = await this.isPathArbitraryLengthDistinct(algebraFactory, context, operation);
-    if (distinct.operation) {
-      return distinct.operation;
+    if (ActorAbstractPath.hasDistinctVariables(operation)) {
+      // Walking from all subjects already produces distinct results
+      context = context.set(KeysQueryOperation.isPathArbitraryLengthDistinctKey, false);
+    } else {
+      const distinct = await this.isPathArbitraryLengthDistinct(algebraFactory, context, operation);
+      if (distinct.operation) {
+        return distinct.operation;
+      }
+      context = distinct.context;
     }
-
-    context = distinct.context;
 
     const predicate = <Algebra.OneOrMorePath> operation.predicate;
 
@@ -90,57 +93,19 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
       const results = getSafeBindings(
         await this.mediatorQueryOperation.mediate({ context, operation: single }),
       );
-      const subjectVar = operation.subject;
-      const objectVar = operation.object;
-
-      const termHashes = {};
-      // The path is walked by evaluating one sub-path per reached term,
-      // so group those evaluations in the physical query plan
-      const alpContext = groupRepeatedSubOperations(context, 'alp', this.name);
-
-      const bindingsStream: MultiTransformIterator<Bindings, Bindings> = new MultiTransformIterator(
-        results.bindingsStream,
-        {
-          multiTransform: (bindings: Bindings) => {
-            const subject = bindings.get(subjectVar);
-            const object = bindings.get(objectVar);
-            const graph = operation.graph.termType === 'Variable' ? bindings.get(operation.graph) : operation.graph;
-            return new TransformIterator<Bindings>(
-              async() => {
-                const it = new BufferedIterator<Bindings>();
-                await this.getSubjectAndObjectBindingsPredicateStar(
-                  subjectVar,
-                  objectVar,
-                  subject!,
-                  object!,
-                  predicate.path,
-                  graph!,
-                  alpContext,
-                  termHashes,
-                  {},
-                  it,
-                  { count: 0 },
-                  algebraFactory,
-                  bindingsFactory,
-                );
-                return it.map<Bindings>((item) => {
-                  if (operation.graph.termType === 'Variable') {
-                    item = item.set(operation.graph, graph!);
-                  }
-                  return item;
-                });
-              },
-              { autoStart: false, maxBufferSize: 128 },
-            );
-          },
-          autoStart: false,
-        },
-      );
       return {
         type: 'bindings',
-        bindingsStream,
+        bindingsStream: this.walkFromAllSubjects(
+          operation,
+          predicate.path,
+          results.bindingsStream,
+          context,
+          algebraFactory,
+          bindingsFactory,
+        ),
         // Results are expanded one by one, and only into new values for the object
-        metadata: async() => this.getPathMetadata(operation, await results.metadata(), [ subjectVar, operation.graph ]),
+        metadata: async() => this
+          .getPathMetadata(operation, await results.metadata(), [ operation.subject, operation.graph ]),
       };
     }
     if (operation.subject.termType === 'Variable' && operation.object.termType !== 'Variable') {

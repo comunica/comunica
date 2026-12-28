@@ -8,6 +8,7 @@ import { failTest, passTestVoid } from '@comunica/core';
 import type {
   IQueryOperationResultBindings,
   Bindings,
+  BindingsStream,
   IActionContext,
   MetadataBindings,
   IQuerySourceWrapper,
@@ -16,6 +17,7 @@ import type {
 import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { ClosableIterator } from '@comunica/utils-iterator';
 import { dropOrder, projectTermOrder, setCardinalityType } from '@comunica/utils-metadata';
 import {
   assignOperationSource,
@@ -34,6 +36,7 @@ import {
 import { termsToUniqueKey, termToUniqueKey } from 'rdf-string';
 import { matchPatternMappings, someTermsNested } from 'rdf-terms';
 import { PathVariableObjectIterator } from './PathVariableObjectIterator';
+import { PathWalker } from './PathWalker';
 
 /**
  * An abstract actor that handles Path operations.
@@ -369,6 +372,58 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     return results.metadata;
   }
 
+  /**
+   * If the subject and object of a path are different variables, which are also not the graph.
+   * @param operation A path operation.
+   */
+  public static hasDistinctVariables(operation: Algebra.Path): boolean {
+    return operation.subject.termType === 'Variable' && operation.object.termType === 'Variable' &&
+      !operation.subject.equals(operation.object) &&
+      !operation.graph.equals(operation.subject) && !operation.graph.equals(operation.object);
+  }
+
+  /**
+   * Walk a path from all subjects, for paths with a different variable as subject and object.
+   * All results are distinct.
+   * @param operation The path operation.
+   * @param predicate The path of a single step.
+   * @param starts Bindings with every subject, and as object the terms to start walking from.
+   * @param context The action context.
+   * @param algebraFactory The algebra factory.
+   * @param bindingsFactory The bindings factory.
+   */
+  public walkFromAllSubjects(
+    operation: Algebra.Path,
+    predicate: Algebra.Operation,
+    starts: BindingsStream,
+    context: IActionContext,
+    algebraFactory: AlgebraFactory,
+    bindingsFactory: BindingsFactory,
+  ): BindingsStream {
+    const subjectVar = <RDF.Variable> operation.subject;
+    const objectVar = <RDF.Variable> operation.object;
+    const graphVar = operation.graph.termType === 'Variable' ? operation.graph : undefined;
+    // The path is walked by evaluating one sub-path per reached term,
+    // so group those evaluations in the physical query plan
+    const walkContext = groupRepeatedSubOperations(context, 'alp', this.name);
+    const walker = new PathWalker(algebraFactory, predicate, walkContext, this.mediatorQueryOperation);
+
+    const bindingsStream = new MultiTransformIterator<Bindings, Bindings>(starts, {
+      multiTransform: (start: Bindings) => {
+        const subject = start.get(subjectVar)!;
+        const graph = graphVar ? start.get(graphVar)! : operation.graph;
+        return walker.walk(subject, start.get(objectVar)!, graph).map<Bindings>(object => bindingsFactory.bindings([
+          [ subjectVar, subject ],
+          [ objectVar, object ],
+          ...graphVar ? [ <[RDF.Variable, RDF.Term]> [ graphVar, graph ] ] : [],
+        ]));
+      },
+      autoStart: false,
+    });
+    return new ClosableIterator(bindingsStream, { onClose: () => walker.destroy() });
+  }
+
+  // TODO (next-major): remove this function, as it is replaced by walkFromAllSubjects
   /**
    * Pushes all terms to iterator `it` that are a solution of ?s predicate* ?o.
    * @param {string} subjectVar String representation of subjectVariable
