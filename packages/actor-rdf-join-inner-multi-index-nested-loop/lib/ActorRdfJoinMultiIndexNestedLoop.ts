@@ -17,6 +17,7 @@ import type {
   IJoinEntry,
   IJoinEntryWithMetadata,
   IJoinFilter,
+  IQuerySource,
   IQuerySourceWrapper,
   MetadataBindings,
 } from '@comunica/types';
@@ -86,33 +87,60 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
       undefined;
 
     const filters = ActorRdfJoinMultiIndexNestedLoop.getLookupFilters(action, sideData.metadatas, [ first, ...order ]);
-    const synchronous = (await Promise.all(lookups.map(async(lookup, i) => {
-      const source = <IQuerySourceWrapper> getOperationSource(action.entries[order[i]].operation);
-      return doesShapeAcceptOperation(
-        await getSourceSelectorShape(source, action.context),
-        lookup.operation,
-        { synchronous: true },
-      );
-    }))).every(Boolean);
+
+    const shapes = await Promise.all(order.map(index => getSourceSelectorShape(
+      <IQuerySourceWrapper> getOperationSource(action.entries[index].operation),
+      action.context,
+    )));
+    const synchronous = lookups
+      .every((lookup, i) => doesShapeAcceptOperation(shapes[i], lookup.operation, { synchronous: true }));
+
+    // For lookups in blocks, request encoded terms from the sources that support them, and decode them afterwards
+    let input = action.entries[first].output.bindingsStream;
+    let decoders: IQuerySource[] | undefined;
+    if (!synchronous) {
+      const sources = new Set(lookups
+        .filter((lookup, i) => doesShapeAcceptOperation(shapes[i], lookup.operation, { encodedTerms: true }))
+        .map(lookup => lookup.source));
+      const firstOperation = action.entries[first].operation;
+      const firstSource = isKnownOperation(firstOperation, Algebra.Types.PATTERN) ?
+        getOperationSource(firstOperation) :
+        undefined;
+      if (firstSource && doesShapeAcceptOperation(
+        await getSourceSelectorShape(firstSource, action.context),
+        firstOperation,
+        { encodedTerms: true },
+      )) {
+        sources.add(firstSource.source);
+        input.destroy();
+        input = firstSource.source.queryBindings(
+          firstOperation,
+          firstSource.context ? action.context.merge(firstSource.context) : action.context,
+          { encodedTerms: true },
+        );
+      }
+      decoders = sources.size > 0 ? [ ...sources ] : undefined;
+    }
     return {
       result: {
         type: 'bindings',
         bindingsStream: synchronous ?
           new IndexNestedLoopIterator(
-            action.entries[first].output.bindingsStream,
+            input,
             lookups,
             algebraFactory,
             bindingsFactory,
             filters,
           ) :
           createParallelIndexNestedLoop(
-            action.entries[first].output.bindingsStream,
+            input,
             lookups,
             algebraFactory,
             bindingsFactory,
             filters,
             this.lookupConcurrency,
             this.lookupBlockSize,
+            decoders,
           ),
         metadata: async() => {
           const metadata = await this.constructResultMetadata(action.entries, sideData.metadatas, action.context, {

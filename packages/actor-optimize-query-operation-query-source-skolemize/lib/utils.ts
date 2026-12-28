@@ -13,6 +13,7 @@ import { onFirstMetadataRequest } from '@comunica/utils-metadata';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { mapTermsNested, someTermsNested } from 'rdf-terms';
+import type { EncodedBlankNodeMapping } from './EncodedBlankNodeMapping';
 
 export const SKOLEM_PREFIX = 'urn:comunica_skolem:source_';
 
@@ -39,15 +40,21 @@ export function getSourceId(sourceIds: Map<QuerySourceReference, string>, source
  * @param dataFactory The data factory.
  * @param term Any RDF term.
  * @param sourceId A source identifier.
+ * @param blankNodeMapping If given, the mapping of skolemized blank nodes to encoded terms of the source.
  * @return If the given term was a blank node, this will return a skolemized named node, otherwise the original term.
  */
 export function skolemizeTerm(
   dataFactory: ComunicaDataFactory,
   term: RDF.Term,
   sourceId: string,
+  blankNodeMapping?: EncodedBlankNodeMapping,
 ): RDF.Term | BlankNodeScoped {
   if (term.termType === 'BlankNode') {
-    return new BlankNodeScoped(`bc_${sourceId}_${term.value}`, dataFactory.namedNode(`${SKOLEM_PREFIX}${sourceId}:${term.value}`));
+    const value = `bc_${sourceId}_${term.value}`;
+    const skolemized = dataFactory.namedNode(`${SKOLEM_PREFIX}${sourceId}:${term.value}`);
+    return blankNodeMapping ?
+      blankNodeMapping.create(value, skolemized, term) :
+      new BlankNodeScoped(value, skolemized);
   }
   return term;
 }
@@ -72,12 +79,14 @@ export function skolemizeQuad<Q extends RDF.BaseQuad = RDF.Quad>(
  * @param dataFactory The data factory.
  * @param bindings An RDF bindings object.
  * @param sourceId A source identifier.
+ * @param blankNodeMapping If given, the mapping of skolemized blank nodes to encoded terms of the source.
  * @return The skolemized bindings.
  */
 export function skolemizeBindings(
   dataFactory: ComunicaDataFactory,
   bindings: RDF.Bindings,
   sourceId: string,
+  blankNodeMapping?: EncodedBlankNodeMapping,
 ): RDF.Bindings {
   // Only blank nodes are skolemized, so bindings without them can be returned as-is.
   let hasBlankNodes = false;
@@ -94,7 +103,7 @@ export function skolemizeBindings(
     if (term.termType === 'Quad') {
       return skolemizeQuad(dataFactory, term, sourceId);
     }
-    return skolemizeTerm(dataFactory, term, sourceId);
+    return skolemizeTerm(dataFactory, term, sourceId, blankNodeMapping);
   });
 }
 
@@ -126,20 +135,22 @@ export function skolemizeQuadStream(
  * @param dataFactory The data factory.
  * @param iterator An RDF bindings stream.
  * @param sourceId A source identifier.
+ * @param blankNodeMapping If given, the mapping of skolemized blank nodes, which keeps the id order of the stream.
  * @return The skolemized bindings stream.
  */
 export function skolemizeBindingsStream(
   dataFactory: ComunicaDataFactory,
   iterator: BindingsStream,
   sourceId: string,
+  blankNodeMapping?: EncodedBlankNodeMapping,
 ): BindingsStream {
   const ret = new SeekableMappingIterator(
     iterator,
-    bindings => skolemizeBindings(dataFactory, bindings, sourceId),
+    bindings => skolemizeBindings(dataFactory, bindings, sourceId, blankNodeMapping),
     (target) => {
       let deskolemized = target;
       for (const [ key, value ] of target) {
-        const term = deskolemizeTerm(dataFactory, value, sourceId);
+        const term = blankNodeMapping?.get(value) ?? deskolemizeTerm(dataFactory, value, sourceId);
         // A term skolemized by another source has no counterpart here, so there is nothing to skip to.
         if (term === null) {
           return;
@@ -154,7 +165,9 @@ export function skolemizeBindingsStream(
 
   function inheritMetadata(): void {
     iterator.getProperty('metadata', (metadata: MetadataBindings) => {
-      ret.setProperty('metadata', metadata);
+      ret.setProperty('metadata', metadata.idOrder ?
+          { ...metadata, idOrder: blankNodeMapping?.wrapIdOrder(metadata.idOrder) } :
+        metadata);
       metadata.state.addInvalidateListener(inheritMetadata);
     });
   }
@@ -259,16 +272,22 @@ export function deskolemizeQuad<Q extends RDF.BaseQuad = RDF.Quad>(
  * @param dataFactory The data factory.
  * @param pattern A quad pattern.
  * @param sourceId A source identifier.
+ * @param isEncodedTerm If a term is an encoded term of the source, which is kept as is.
  */
 export function deskolemizePattern(
   dataFactory: ComunicaDataFactory,
   pattern: Algebra.Pattern,
   sourceId: string,
+  isEncodedTerm?: (term: RDF.Term) => boolean,
 ): Algebra.Pattern | undefined {
-  const subject = deskolemizeTermNested(dataFactory, pattern.subject, sourceId);
-  const predicate = subject && deskolemizeTermNested(dataFactory, pattern.predicate, sourceId);
-  const object = predicate && deskolemizeTermNested(dataFactory, pattern.object, sourceId);
-  const graph = object && deskolemizeTermNested(dataFactory, pattern.graph, sourceId);
+  // Encoded terms in patterns are IRIs and literals, as blank nodes are skolemized, and reading them decodes them
+  const deskolemize = (term: RDF.Term): RDF.Term | null => isEncodedTerm?.(term) ?
+    term :
+    deskolemizeTermNested(dataFactory, term, sourceId);
+  const subject = deskolemize(pattern.subject);
+  const predicate = subject && deskolemize(pattern.predicate);
+  const object = predicate && deskolemize(pattern.object);
+  const graph = object && deskolemize(pattern.graph);
   if (graph) {
     return algebraUtils.copyMetadata(AF.createPattern(subject, predicate, object, graph), pattern);
   }
@@ -319,8 +338,10 @@ export function deskolemizeOperation<O extends Algebra.Operation>(
  * Check if the given pattern contains blank nodes or skolemized named nodes, also within quoted triples.
  * Only such terms are changed by deskolemization.
  * @param pattern A quad pattern.
+ * @param isEncodedTerm If a term is an encoded term of the source, which is not skolemized.
  */
-export function hasSkolemizedTerms(pattern: Algebra.Pattern): boolean {
-  return someTermsNested(<RDF.BaseQuad> <unknown> pattern, term => term.termType === 'BlankNode' ||
-    (term.termType === 'NamedNode' && term.value.startsWith(SKOLEM_PREFIX)));
+export function hasSkolemizedTerms(pattern: Algebra.Pattern, isEncodedTerm?: (term: RDF.Term) => boolean): boolean {
+  return someTermsNested(<RDF.BaseQuad> <unknown> pattern, term => !isEncodedTerm?.(term) &&
+    (term.termType === 'BlankNode' ||
+    (term.termType === 'NamedNode' && term.value.startsWith(SKOLEM_PREFIX))));
 }
