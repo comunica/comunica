@@ -1,0 +1,89 @@
+import { QuerySourceRdfJs } from '@comunica/actor-query-source-identify-rdfjs';
+import type { MediatorHttp } from '@comunica/bus-http';
+import type { MediatorMergeBindingsContext } from '@comunica/bus-merge-bindings-context';
+import type {
+  IActionQuerySourceIdentify,
+  IActorQuerySourceIdentifyOutput,
+  IActorQuerySourceIdentifyArgs,
+} from '@comunica/bus-query-source-identify';
+import { ActorQuerySourceIdentify } from '@comunica/bus-query-source-identify';
+import { KeysHttp, KeysInitQuery } from '@comunica/context-entries';
+import type { IActorTest, TestResult } from '@comunica/core';
+import { ActionContext, failTest, passTestVoid } from '@comunica/core';
+import type { ComunicaDataFactory, IActionContext } from '@comunica/types';
+import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { HdtDocument } from 'hdt-js';
+
+/**
+ * A comunica HDT Query Source Identify Actor.
+ */
+export class ActorQuerySourceIdentifyHdt extends ActorQuerySourceIdentify {
+  public readonly mediatorHttp: MediatorHttp;
+  public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
+
+  public constructor(args: IActorQuerySourceIdentifyHdtArgs) {
+    super(args);
+    this.mediatorHttp = args.mediatorHttp;
+    this.mediatorMergeBindingsContext = args.mediatorMergeBindingsContext;
+  }
+
+  public async test(action: IActionQuerySourceIdentify): Promise<TestResult<IActorTest>> {
+    const source = action.querySourceUnidentified;
+    if (source.type !== 'hdt') {
+      return failTest(`${this.name} requires a single query source with hdt type to be present in the context.`);
+    }
+    if (typeof source.value !== 'string') {
+      return failTest(`${this.name} received an invalid hdt query source.`);
+    }
+    return passTestVoid();
+  }
+
+  public async run(action: IActionQuerySourceIdentify): Promise<IActorQuerySourceIdentifyOutput> {
+    const dataFactory: ComunicaDataFactory = action.context.getSafe(KeysInitQuery.dataFactory);
+    const querySourceContext = action.querySourceUnidentified.context ?? new ActionContext();
+    const document = await this.openDocument(
+      <string> action.querySourceUnidentified.value,
+      action.context.merge(querySourceContext),
+      dataFactory,
+    );
+    return {
+      querySource: {
+        source: new QuerySourceRdfJs(
+          document,
+          dataFactory,
+          await BindingsFactory.create(this.mediatorMergeBindingsContext, action.context, dataFactory),
+        ),
+        context: querySourceContext,
+      },
+    };
+  }
+
+  /**
+   * Open an HDT file, or an HDT file on a server through HTTP range requests.
+   * @param value A path or an HTTP(S) URL.
+   * @param context The context for the HTTP requests.
+   * @param dataFactory The factory for the terms of the document.
+   */
+  public openDocument(value: string, context: IActionContext, dataFactory: ComunicaDataFactory): Promise<HdtDocument> {
+    if (/^https?:\/\//iu.test(value)) {
+      // Identified sources are reused across queries, so requests must not stop with the query that opened it.
+      const httpContext = context.delete(KeysHttp.httpAbortSignal);
+      return HdtDocument.fromUrl(value, {
+        dataFactory,
+        fetch: (input, init) => this.mediatorHttp.mediate({ context: httpContext, input: <RequestInfo> input, init }),
+      });
+    }
+    return HdtDocument.fromFile(value, { dataFactory });
+  }
+}
+
+export interface IActorQuerySourceIdentifyHdtArgs extends IActorQuerySourceIdentifyArgs {
+  /**
+   * The HTTP mediator, for HDT files on servers.
+   */
+  mediatorHttp: MediatorHttp;
+  /**
+   * A mediator for creating binding context merge handlers
+   */
+  mediatorMergeBindingsContext: MediatorMergeBindingsContext;
+}

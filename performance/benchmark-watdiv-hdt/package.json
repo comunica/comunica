@@ -1,0 +1,20 @@
+{
+  "name": "benchmark-watdiv-hdt",
+  "version": "5.6.1",
+  "private": true,
+  "scripts": {
+    "jbr": "cross-env NODE_OPTIONS=--max-old-space-size=8192 jbr",
+    "validate": "jbr validate",
+    "fetch-assets": "curl -L https://github.com/comunica/comunica-performance-assets/raw/master/watdiv-100.zip?download= > watdiv-100.zip && unzip watdiv-100.zip -x dataset.nt -d generated/ && rm watdiv-100.zip && touch generated/dataset.nt",
+    "hdt-files": "hdt-js counts generated/dataset.hdt && hdt-js ranks generated/dataset.hdt",
+    "performance": "npm run fetch-assets && jbr prepare && npm run hdt-files && jbr run && psbr tex query combinations/combination_*/output --svg --logY --overrideCombinationLabels Local,HTTP",
+    "performance:ci": "npm run fetch-assets && jbr prepare -c ${BENCHMARK_COMBINATION:-0} && npm run hdt-files && jbr run -c ${BENCHMARK_COMBINATION:-0}"
+  },
+  "dependencies": {
+    "@jbr-experiment/watdiv": "^6.0.0",
+    "@jbr-hook/cli": "^6.0.0",
+    "cross-env": "^7.0.3",
+    "hdt-js": "^0.1.0",
+    "jbr": "^6.0.0"
+  }
+}

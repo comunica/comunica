@@ -35,6 +35,9 @@ module.exports = function(engine, exposeEndpoints = false) {
         if (source.type === 'rdfjsSource') {
           source.type = 'rdfjs';
         }
+        if (source.type === 'hdtFile') {
+          source.type = 'hdt';
+        }
         return source;
       });
       const serviceFetch = createServiceFetch(engine, options.serviceData);
