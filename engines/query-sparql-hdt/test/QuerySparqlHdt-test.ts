@@ -85,6 +85,13 @@ describe('System test: QuerySparqlHdt', () => {
         .toArray();
       expect(bindings[0].get('c')!.value).toBe('5');
     });
+
+    it('should identify a path ending in .hdt without type', async() => {
+      const bindings = await (await engine.queryBindings('SELECT * WHERE { ?s ?p ?o }', {
+        sources: [ join(assets, 'test.hdt') ],
+      })).toArray();
+      expect(bindings).toHaveLength(5);
+    });
   });
 
   describe('over a remote HDT file', () => {
@@ -113,6 +120,17 @@ describe('System test: QuerySparqlHdt', () => {
       await expect((await engine.queryBindings('SELECT * WHERE { ?s ?p ?o }', context)).toArray())
         .resolves.toHaveLength(5);
       expect(fetch).toHaveBeenCalledTimes(requests);
+    });
+
+    it('should identify a URL ending in .hdt without type, and only request ranges', async() => {
+      const fetch = jest.fn(globalThis.fetch);
+      const bindings = await (await engine.queryBindings('SELECT * WHERE { ?s ?p ?o }', { sources: [ url ], fetch }))
+        .toArray();
+      expect(bindings).toHaveLength(5);
+      expect(fetch).toHaveBeenCalledWith(url, expect.anything());
+      for (const [ , init ] of fetch.mock.calls) {
+        expect(new Headers(init?.headers).has('range')).toBe(true);
+      }
     });
   });
 });

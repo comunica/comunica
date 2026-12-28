@@ -20,6 +20,7 @@ const bytes = readFileSync(path);
 const keySource = new ActionContextKey<string>('source');
 const pattern = new AlgebraFactory(DF)
   .createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'), DF.defaultGraph());
+const failure = 'actor requires a single query source with hdt type, or without type and ending in .hdt.';
 
 describe('ActorQuerySourceIdentifyHdt', () => {
   let bus: any;
@@ -64,9 +65,39 @@ describe('ActorQuerySourceIdentifyHdt', () => {
           .resolves.toPassTestVoid();
       });
 
-      it('should not test on sources without hdt type', async() => {
+      it('should test on paths ending in .hdt without type', async() => {
         await expect(actor.test({ querySourceUnidentified: { value: path }, context }))
-          .resolves.toFailTest('actor requires a single query source with hdt type to be present in the context.');
+          .resolves.toPassTestVoid();
+      });
+
+      it('should test on URLs of which the path ends in .hdt without type', async() => {
+        await expect(actor.test({ querySourceUnidentified: { value: 'https://example.org/data.HDT?a=b#c' }, context }))
+          .resolves.toPassTestVoid();
+      });
+
+      it('should not test on sources without type not ending in .hdt', async() => {
+        await expect(actor.test({ querySourceUnidentified: { value: 'data.ttl' }, context }))
+          .resolves.toFailTest(failure);
+      });
+
+      it('should not test on URLs of which only the query ends in .hdt without type', async() => {
+        await expect(actor.test({ querySourceUnidentified: { value: 'http://example.org/data?file=a.hdt' }, context }))
+          .resolves.toFailTest(failure);
+      });
+
+      it('should not test on invalid URLs without type', async() => {
+        await expect(actor.test({ querySourceUnidentified: { value: 'http://[a.hdt' }, context }))
+          .resolves.toFailTest(failure);
+      });
+
+      it('should not test on sources without type and without string value', async() => {
+        await expect(actor.test({ querySourceUnidentified: { value: <any> {}}, context }))
+          .resolves.toFailTest(failure);
+      });
+
+      it('should not test on sources with another type ending in .hdt', async() => {
+        await expect(actor.test({ querySourceUnidentified: { type: 'file', value: path }, context }))
+          .resolves.toFailTest(failure);
       });
 
       it('should not test on hdt sources without string value', async() => {

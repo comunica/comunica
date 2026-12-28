@@ -6,6 +6,8 @@ A [Query Source Identify](https://github.com/comunica/comunica/tree/master/packa
 which it reads with [hdt-js](https://github.com/rubensworks/hdt.js).
 
 This actor handles sources with the `hdt` type, such as `{ type: 'hdt', value: 'path/to/file.hdt' }` or `hdt@path/to/file.hdt` on the command line.
+It also handles sources without a type of which the path, or the path of the HTTP(S) URL, ends in `.hdt`, such as `path/to/file.hdt` or `https://example.org/file.hdt?version=1`.
+This actor must be placed before the hypermedia actor, which would otherwise dereference such sources as RDF documents.
 Values starting with `http://` or `https://` are read over HTTP range requests through the [HTTP bus](https://github.com/comunica/comunica/tree/master/packages/bus-http),
 and other values are read as local files.
 

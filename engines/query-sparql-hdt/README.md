@@ -40,6 +40,15 @@ Show 100 triples from a remote HDT file:
 $ comunica-sparql-hdt hdt@https://example.org/dataset.hdt "CONSTRUCT WHERE { ?s ?p ?o } LIMIT 100"
 ```
 
+The `hdt@` type may be left out for paths and URLs of which the path ends in `.hdt`:
+
+```bash
+$ comunica-sparql-hdt https://example.org/dataset.hdt "CONSTRUCT WHERE { ?s ?p ?o } LIMIT 100"
+```
+
+Other HDT files, such as those served at a URL without `.hdt`, need the `hdt@` type.
+Without it, they are dereferenced as RDF documents, which fails.
+
 Show the help with all options:
 
 ```bash
@@ -87,6 +96,7 @@ const bindingsStream = await myEngine.queryBindings(`
   } LIMIT 100`, {
   sources: [ { type: 'hdt', value: 'datasets/dataset.hdt' } ],
 });
+// As the path ends in .hdt, sources: [ 'datasets/dataset.hdt' ] is the same
 
 // Consume results as a stream (best performance)
 bindingsStream.on('data', (binding) => {

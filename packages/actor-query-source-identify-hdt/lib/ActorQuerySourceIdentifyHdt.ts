@@ -17,6 +17,8 @@ import { HdtDocument } from 'hdt-js';
 
 /**
  * A comunica HDT Query Source Identify Actor.
+ * It identifies sources with the hdt type,
+ * and sources without a type of which the path or URL path ends in `.hdt`.
  */
 export class ActorQuerySourceIdentifyHdt extends ActorQuerySourceIdentify {
   public readonly mediatorHttp?: MediatorHttp;
@@ -29,14 +31,38 @@ export class ActorQuerySourceIdentifyHdt extends ActorQuerySourceIdentify {
   }
 
   public async test(action: IActionQuerySourceIdentify): Promise<TestResult<IActorTest>> {
+    // Nothing is awaited, so that this actor wins the race with the hypermedia actor after it
     const source = action.querySourceUnidentified;
-    if (source.type !== 'hdt') {
-      return failTest(`${this.name} requires a single query source with hdt type to be present in the context.`);
+    if (source.type === 'hdt') {
+      if (typeof source.value !== 'string') {
+        return failTest(`${this.name} received an invalid hdt query source.`);
+      }
+      return passTestVoid();
     }
-    if (typeof source.value !== 'string') {
-      return failTest(`${this.name} received an invalid hdt query source.`);
+    if (source.type === undefined && typeof source.value === 'string' &&
+      ActorQuerySourceIdentifyHdt.hasHdtExtension(source.value)) {
+      return passTestVoid();
     }
-    return passTestVoid();
+    return failTest(`${this.name} requires a single query source with hdt type, or without type and ending in .hdt.`);
+  }
+
+  /**
+   * If the path of a file, or the path of an HTTP(S) URL, ends in `.hdt`.
+   * @param value A path or a URL.
+   */
+  public static hasHdtExtension(value: string): boolean {
+    if (ActorQuerySourceIdentifyHdt.isHttpUrl(value)) {
+      return URL.canParse(value) && /\.hdt$/iu.test(new URL(value).pathname);
+    }
+    return /\.hdt$/iu.test(value);
+  }
+
+  /**
+   * If the value is an HTTP(S) URL, case-insensitively.
+   * @param value A path or a URL.
+   */
+  public static isHttpUrl(value: string): boolean {
+    return /^https?:\/\//iu.test(value);
   }
 
   public async run(action: IActionQuerySourceIdentify): Promise<IActorQuerySourceIdentifyOutput> {
@@ -66,7 +92,7 @@ export class ActorQuerySourceIdentifyHdt extends ActorQuerySourceIdentify {
    * @param dataFactory The factory for the terms of the document.
    */
   public openDocument(value: string, context: IActionContext, dataFactory: ComunicaDataFactory): Promise<HdtDocument> {
-    if (/^https?:\/\//iu.test(value)) {
+    if (ActorQuerySourceIdentifyHdt.isHttpUrl(value)) {
       // Identified sources are reused across queries, so requests must not stop with the query that opened it.
       const httpContext = context.delete(KeysHttp.httpAbortSignal);
       const mediatorHttp = this.mediatorHttp;
