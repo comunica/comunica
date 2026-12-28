@@ -1,5 +1,6 @@
 import { QuerySourceRdfJs } from '@comunica/actor-query-source-identify-rdfjs';
 import type { MediatorHttp } from '@comunica/bus-http';
+import type { ActorHttpInvalidateListenable } from '@comunica/bus-http-invalidate';
 import type { MediatorMergeBindingsContext } from '@comunica/bus-merge-bindings-context';
 import type {
   IActionQuerySourceIdentify,
@@ -18,7 +19,7 @@ import { HdtDocument } from 'hdt-js';
  * A comunica HDT Query Source Identify Actor.
  */
 export class ActorQuerySourceIdentifyHdt extends ActorQuerySourceIdentify {
-  public readonly mediatorHttp: MediatorHttp;
+  public readonly mediatorHttp?: MediatorHttp;
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
 
   public constructor(args: IActorQuerySourceIdentifyHdtArgs) {
@@ -68,9 +69,12 @@ export class ActorQuerySourceIdentifyHdt extends ActorQuerySourceIdentify {
     if (/^https?:\/\//iu.test(value)) {
       // Identified sources are reused across queries, so requests must not stop with the query that opened it.
       const httpContext = context.delete(KeysHttp.httpAbortSignal);
+      const mediatorHttp = this.mediatorHttp;
       return HdtDocument.fromUrl(value, {
         dataFactory,
-        fetch: (input, init) => this.mediatorHttp.mediate({ context: httpContext, input: <RequestInfo> input, init }),
+        fetch: mediatorHttp ?
+            (input, init) => mediatorHttp.mediate({ context: httpContext, input: <RequestInfo> input, init }) :
+          undefined,
       });
     }
     return HdtDocument.fromFile(value, { dataFactory });
@@ -80,10 +84,23 @@ export class ActorQuerySourceIdentifyHdt extends ActorQuerySourceIdentify {
 export interface IActorQuerySourceIdentifyHdtArgs extends IActorQuerySourceIdentifyArgs {
   /**
    * The HTTP mediator, for HDT files on servers.
+   * Without it, these files are requested with the global fetch function.
    */
-  mediatorHttp: MediatorHttp;
+  mediatorHttp?: MediatorHttp;
   /**
    * A mediator for creating binding context merge handlers
    */
   mediatorMergeBindingsContext: MediatorMergeBindingsContext;
+  /**
+   * @deprecated Ignored, as HDT documents are queried through the RDF/JS query source.
+   */
+  httpInvalidator?: ActorHttpInvalidateListenable;
+  /**
+   * @deprecated Ignored, as HDT documents are queried through the RDF/JS query source.
+   */
+  maxBufferSize?: number;
+  /**
+   * @deprecated Ignored, as HDT documents are queried through the RDF/JS query source.
+   */
+  pageSize?: number;
 }

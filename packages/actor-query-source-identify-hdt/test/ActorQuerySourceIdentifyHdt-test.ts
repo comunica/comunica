@@ -132,4 +132,43 @@ describe('ActorQuerySourceIdentifyHdt', () => {
       });
     });
   });
+
+  describe('An ActorQuerySourceIdentifyHdt instance with the arguments of earlier versions', () => {
+    let actor: ActorQuerySourceIdentifyHdt;
+    let context: IActionContext;
+
+    beforeEach(() => {
+      actor = new ActorQuerySourceIdentifyHdt({
+        name: 'actor',
+        bus,
+        mediatorMergeBindingsContext,
+        httpInvalidator: <any> {},
+        maxBufferSize: 128,
+        pageSize: 8192,
+      });
+      context = new ActionContext({ [KeysInitQuery.dataFactory.name]: DF });
+    });
+
+    it('should open a local file', async() => {
+      const { querySource } = await actor.run({ querySourceUnidentified: { type: 'hdt', value: path }, context });
+      await expect((<QuerySourceRdfJs> querySource.source).queryBindings(pattern, context).toArray())
+        .resolves.toHaveLength(5);
+    });
+
+    it('should open a remote file with the global fetch function', async() => {
+      const fetch = jest.spyOn(globalThis, 'fetch')
+        .mockImplementation((input, init) => mediatorHttp.mediate({ input, init }));
+      try {
+        const { querySource } = await actor.run({
+          querySourceUnidentified: { type: 'hdt', value: 'http://example.org/test.hdt' },
+          context,
+        });
+        await expect((<QuerySourceRdfJs> querySource.source).queryBindings(pattern, context).toArray())
+          .resolves.toHaveLength(5);
+        expect(fetch).toHaveBeenCalledWith('http://example.org/test.hdt', expect.anything());
+      } finally {
+        fetch.mockRestore();
+      }
+    });
+  });
 });
