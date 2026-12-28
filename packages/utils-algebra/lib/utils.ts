@@ -503,8 +503,16 @@ export function getVariableNames(value: object): Set<string> {
     if (child.termType === 'Variable') {
       names.add(child.value);
     }
-  });
+  }, skipTerms);
   return names;
+}
+
+/**
+ * Stops a traversal at RDF terms, except at quoted triples, which can contain variables.
+ * @param value A value in the traversal.
+ */
+function skipTerms(value: any): TransformContext {
+  return typeof value.termType === 'string' && value.termType !== 'Quad' ? { continue: false, copy: false } : {};
 }
 
 /**
@@ -529,7 +537,7 @@ export function renameVariables<T extends Algebra.Operation | Algebra.Expression
         .map(([ name, term ]) => [ names.get(name), term ])));
     }
     return copy;
-  });
+  }, skipTerms);
 }
 
 /**

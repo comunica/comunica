@@ -6,6 +6,7 @@ import type { IActorTest, TestResult } from '@comunica/core';
 import { failTest, passTestVoid } from '@comunica/core';
 import type {
   IActionContext,
+  IIdOrder,
   IQueryOperationResult,
   IQueryOperationResultBindings,
   MetadataBindings,
@@ -17,7 +18,7 @@ import type * as RDF from '@rdfjs/types';
 import { OrderedUnionIterator } from './OrderedUnionIterator';
 
 /**
- * A union actor that keeps term orders of its inputs.
+ * A union actor that keeps the term orders or id orders of its inputs.
  */
 export class ActorQueryOperationUnionOrdered extends ActorQueryOperationTypedMediated<Algebra.Union> {
   public readonly mediatorRdfMetadataAccumulate: MediatorRdfMetadataAccumulate;
@@ -36,7 +37,39 @@ export class ActorQueryOperationUnionOrdered extends ActorQueryOperationTypedMed
     metadatas: MetadataBindings[],
     variables: string[],
   ): TermsOrder<RDF.Variable> | undefined {
-    const orders = metadatas.map(metadata => metadata.termOrder ?? []);
+    return ActorQueryOperationUnionOrdered
+      .getUsefulPrefix(metadatas.map(metadata => metadata.termOrder ?? []), metadatas, variables);
+  }
+
+  /**
+   * The longest id order that all inputs are sorted on, in the same scope.
+   * @param metadatas The metadata of the inputs.
+   * @param variables The names of the variables on which an order is useful.
+   */
+  public static getUsefulIdOrder(
+    metadatas: MetadataBindings[],
+    variables: string[],
+  ): IIdOrder<RDF.Variable> | undefined {
+    const idOrder = metadatas[0]?.idOrder;
+    if (!idOrder || metadatas.some(metadata => metadata.idOrder?.scope !== idOrder.scope)) {
+      return undefined;
+    }
+    const order = ActorQueryOperationUnionOrdered
+      .getUsefulPrefix(metadatas.map(metadata => metadata.idOrder!.order), metadatas, variables);
+    return order && { ...idOrder, order };
+  }
+
+  /**
+   * The longest prefix of the given orders that they share, on variables that all inputs bind.
+   * @param orders The orders of the inputs.
+   * @param metadatas The metadata of the inputs.
+   * @param variables The names of the variables on which an order is useful.
+   */
+  protected static getUsefulPrefix(
+    orders: TermsOrder<RDF.Variable>[],
+    metadatas: MetadataBindings[],
+    variables: string[],
+  ): TermsOrder<RDF.Variable> | undefined {
     const prefix: TermsOrder<RDF.Variable> = [];
     for (let i = 0; i < Math.min(...orders.map(order => order.length)); i++) {
       const entry = orders[0][i];
@@ -69,11 +102,17 @@ export class ActorQueryOperationUnionOrdered extends ActorQueryOperationTypedMed
       const metadatas = await Promise.all(outputs.map(output => output.metadata()));
       const unionMetadata = await ActorQueryOperationUnion
         .unionMetadata(metadatas, true, context, this.mediatorRdfMetadataAccumulate);
-      const termOrder = bindingsStream.useOrder(ActorQueryOperationUnionOrdered.getUsefulOrder(metadatas, variables));
-      if (!termOrder) {
+      const termOrder = ActorQueryOperationUnionOrdered.getUsefulOrder(metadatas, variables);
+      const idOrder = termOrder ? undefined : ActorQueryOperationUnionOrdered.getUsefulIdOrder(metadatas, variables);
+      const order = bindingsStream.useOrder(termOrder ?? idOrder?.order, idOrder?.compare);
+      if (!order) {
         return unionMetadata;
       }
-      return { ...unionMetadata, termOrder, canSeek: metadatas.every(entry => entry.canSeek) || undefined };
+      return {
+        ...unionMetadata,
+        ...idOrder ? { idOrder: { ...idOrder, order }} : { termOrder: order },
+        canSeek: metadatas.every(entry => entry.canSeek) || undefined,
+      };
     };
     return { type: 'bindings', bindingsStream, metadata };
   }

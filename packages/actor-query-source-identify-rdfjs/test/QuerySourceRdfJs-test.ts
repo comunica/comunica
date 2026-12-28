@@ -51,6 +51,29 @@ describe('QuerySourceRdfJs', () => {
       });
     });
 
+    it('should return a selector shape with batch lookups for sources with getBindingsBatch', async() => {
+      store = RdfStore.createDefault();
+      store.features.indexDistinctTerms = false;
+      Object.assign(store, { getBindingsBatch: () => []});
+      source = new QuerySourceRdfJs(store, DF, BF);
+      await expect(source.getSelectorShape()).resolves.toEqual(expect.objectContaining({
+        type: 'operation',
+        synchronous: true,
+        batch: true,
+      }));
+    });
+
+    it('should return a selector shape with encoded terms for sources that produce them', async() => {
+      store = RdfStore.createDefault();
+      store.features.indexDistinctTerms = false;
+      (<any> store.features).encodedTerms = true;
+      source = new QuerySourceRdfJs(store, DF, BF);
+      await expect(source.getSelectorShape()).resolves.toEqual(expect.objectContaining({
+        type: 'operation',
+        encodedTerms: true,
+      }));
+    });
+
     it('should return a selector shape without synchronous lookups for sources without getBindings', async() => {
       source = new QuerySourceRdfJs(new Store(), DF, BF);
       await expect(source.getSelectorShape()).resolves.toEqual({
@@ -692,7 +715,8 @@ describe('QuerySourceRdfJs', () => {
         AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o')),
         { metadata: { key: 'value' }},
       );
-      await source.queryBindings(pattern, ctx).toArray();
+      const data = source.queryBindings(pattern, ctx);
+      await new Promise(resolve => data.getProperty('metadata', resolve));
       const matched: any = setMetadata.mock.calls[0][1];
       expect(matched).not.toBe(pattern);
       expect(matched.graph).toEqual(DF.variable('__comunica:defaultGraph'));
@@ -918,6 +942,24 @@ describe('QuerySourceRdfJs', () => {
         ctx,
       );
       await expect(arrayifyStream(data)).rejects.toThrow(new Error('RdfJsSource error'));
+    });
+
+    it('should delegate errors of counting once the metadata is requested', async() => {
+      store = <any> {
+        matchBindings: () => new ArrayIterator([], { autoStart: false }),
+        countQuads: async() => {
+          throw new Error('Count error');
+        },
+      };
+      source = new QuerySourceRdfJs(store, DF, BF);
+
+      const data = source.queryBindings(
+        AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o')),
+        ctx,
+      );
+      const error = new Promise(resolve => data.on('error', resolve));
+      data.getProperty('metadata');
+      await expect(error).resolves.toEqual(new Error('Count error'));
     });
 
     it('should delegate errors when matchBindings is unavailable', async() => {
@@ -1725,6 +1767,197 @@ describe('QuerySourceRdfJs', () => {
     });
   });
 
+  describe('queryBindingsBatch', () => {
+    let getBindingsBatch: jest.Mock;
+
+    beforeEach(() => {
+      store.addQuad(DF.quad(DF.namedNode('s1'), DF.namedNode('p'), DF.namedNode('o1')));
+      store.addQuad(DF.quad(DF.namedNode('s1'), DF.namedNode('p'), DF.namedNode('o2'), DF.namedNode('g')));
+      store.addQuad(DF.quad(DF.namedNode('s2'), DF.namedNode('p'), DF.namedNode('o3')));
+      getBindingsBatch = jest.fn((bindingsFactory: any, patterns: RDF.Term[][], ...options: any[]) => patterns
+        .map(([ subject, predicate, object, graph ]) => (<any> store)
+          .getBindings(bindingsFactory, subject, predicate, object, graph, ...options)));
+      (<any> store).getBindingsBatch = getBindingsBatch;
+    });
+
+    const lookups = (graph: RDF.Term = DF.defaultGraph()): Algebra.Pattern[] => [ 's1', 's2' ]
+      .map(subject => AF.createPattern(DF.namedNode(subject), DF.namedNode('p'), DF.variable('o'), graph));
+
+    it('should return the bindings of each pattern', () => {
+      expect(source.queryBindingsBatch(lookups(), ctx)).toEqual([
+        [ BF.bindings([[ DF.variable('o'), DF.namedNode('o1') ]]) ],
+        [ BF.bindings([[ DF.variable('o'), DF.namedNode('o3') ]]) ],
+      ]);
+      expect(getBindingsBatch).toHaveBeenCalledTimes(1);
+    });
+
+    it('should return the bindings of each pattern once the source has loaded them', async() => {
+      const batch = getBindingsBatch.getMockImplementation()!;
+      getBindingsBatch.mockImplementation(async(...args: any[]) => batch(...args));
+      await expect(source.queryBindingsBatch(lookups(), ctx)).resolves.toEqual([
+        [ BF.bindings([[ DF.variable('o'), DF.namedNode('o1') ]]) ],
+        [ BF.bindings([[ DF.variable('o'), DF.namedNode('o3') ]]) ],
+      ]);
+    });
+
+    it('should only bind graph variables to named graphs', () => {
+      const results = <any[][]> source.queryBindingsBatch(lookups(DF.variable('g')), ctx);
+      expect(results[0]).toEqualBindingsArray([
+        BF.bindings([[ DF.variable('o'), DF.namedNode('o2') ], [ DF.variable('g'), DF.namedNode('g') ]]),
+      ]);
+      expect(results[1]).toEqual([]);
+    });
+
+    it('should return the bindings of all graphs in union default graph mode', () => {
+      ctx = ctx.set(KeysQueryOperation.unionDefaultGraph, true);
+      const results = source.queryBindingsBatch(lookups(), ctx);
+      expect((<any> results)[0]).toHaveLength(2);
+      expect((<any> results)[0][1]).toEqual(BF.bindings([[ DF.variable('o'), DF.namedNode('o2') ]]));
+    });
+
+    it('should pass the unused variables of the patterns to sources that support them', () => {
+      (<any> store).features.unusedVariables = true;
+      const patterns = lookups().map(pattern => Object.assign(pattern, { metadata: { unusedVariables: [ 'o' ]}}));
+      expect(Array.isArray(source.queryBindingsBatch(patterns, ctx))).toBe(true);
+      expect(getBindingsBatch.mock.calls[0][2]).toEqual({ unusedVariables: [ DF.variable('o') ]});
+    });
+
+    it('should not handle patterns with different unused variables', () => {
+      (<any> store).features.unusedVariables = true;
+      const [ first, second ] = lookups();
+      Object.assign(first, { metadata: { unusedVariables: [ 'o' ]}});
+      expect(source.queryBindingsBatch([ first, second ], ctx)).toBeUndefined();
+      const other = Object.assign(
+        AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.namedNode('o3')),
+        { metadata: { unusedVariables: [ 's' ]}},
+      );
+      expect(source.queryBindingsBatch([ first, other ], ctx)).toBeUndefined();
+      expect(getBindingsBatch).not.toHaveBeenCalled();
+    });
+
+    it('should return no bindings for no patterns', () => {
+      expect(source.queryBindingsBatch([], ctx)).toEqual([]);
+      expect(getBindingsBatch).not.toHaveBeenCalled();
+    });
+
+    it('should not handle operations other than patterns, or quoted triples', () => {
+      expect(source.queryBindingsBatch([ AF.createJoin(lookups()) ], ctx)).toBeUndefined();
+      const pattern = lookups()[0];
+      (<any> pattern).object = DF.quad(DF.variable('a'), DF.namedNode('b'), DF.variable('c'));
+      expect(source.queryBindingsBatch([ pattern ], ctx)).toBeUndefined();
+      expect(getBindingsBatch).not.toHaveBeenCalled();
+    });
+
+    it('should not handle sources without batches', () => {
+      delete (<any> store).getBindingsBatch;
+      expect(source.queryBindingsBatch(lookups(), ctx)).toBeUndefined();
+    });
+  });
+
+  describe('encoded terms', () => {
+    const pattern = AF.createPattern(DF.namedNode('s1'), DF.namedNode('p'), DF.variable('o'));
+    const options = { encodedTerms: true };
+    let rdfStore: RdfStore;
+    let matchBindings: jest.SpyInstance;
+    let getBindings: jest.SpyInstance;
+
+    beforeEach(() => {
+      rdfStore = <RdfStore> store;
+      rdfStore.addQuad(DF.quad(DF.namedNode('s1'), DF.namedNode('p'), DF.namedNode('o1')));
+      (<any> rdfStore.features).encodedTerms = true;
+      matchBindings = jest.spyOn(rdfStore, 'matchBindings');
+      getBindings = jest.spyOn(<any> rdfStore, 'getBindings');
+      Object.assign(rdfStore, {
+        getBindingsBatch: jest.fn((bindingsFactory: any, patterns: RDF.Term[][], ...rest: any[]) =>
+          patterns.map(terms => (<any> rdfStore).getBindings(bindingsFactory, ...terms, ...rest))),
+      });
+    });
+
+    it('should be requested from sources that support them', async() => {
+      await expect(source.queryBindings(pattern, ctx, options)).toEqualBindingsStream([
+        BF.bindings([[ DF.variable('o'), DF.namedNode('o1') ]]),
+      ]);
+      expect(matchBindings.mock.calls[0][5]).toEqual(options);
+      expect(source.queryBindingsSynchronous(pattern, ctx, options)).toHaveLength(1);
+      expect(getBindings.mock.calls[0][5]).toEqual(options);
+      expect(source.queryBindingsBatch([ pattern ], ctx, options)).toHaveLength(1);
+      expect((<any> rdfStore).getBindingsBatch.mock.calls[0][2]).toEqual(options);
+    });
+
+    it('should be requested together with slices', async() => {
+      (<any> rdfStore.features).offsetLimit = true;
+      source = new QuerySourceRdfJs(store, DF, BF);
+      source.queryBindings(AF.createSlice(pattern, 1, 2), ctx, options);
+      expect(matchBindings.mock.calls[0][5]).toEqual({ offset: 1, limit: 2, encodedTerms: true });
+    });
+
+    it('should not be requested if not asked for', () => {
+      source.queryBindings(pattern, ctx);
+      expect(matchBindings.mock.calls[0]).toHaveLength(5);
+      source.queryBindingsSynchronous(pattern, ctx);
+      expect(getBindings.mock.calls[0]).toHaveLength(5);
+    });
+
+    it('should not be requested from sources that do not support them', () => {
+      (<any> rdfStore.features).encodedTerms = false;
+      source.queryBindings(pattern, ctx, options);
+      expect(matchBindings.mock.calls[0]).toHaveLength(5);
+      source = new QuerySourceRdfJs(new Store(), DF, BF);
+      expect((<any> source).encodedTerms(options)).toBe(false);
+    });
+
+    it('should be requested from sources with lazy terms', () => {
+      source.queryBindings(pattern, ctx);
+      expect(matchBindings.mock.calls[0]).toHaveLength(5);
+      (<any> rdfStore.features).lazyTerms = true;
+      source.queryBindings(pattern, ctx);
+      expect(matchBindings.mock.calls[1][5]).toEqual(options);
+    });
+
+    it('should be decoded by sources that decode them', async() => {
+      const terms = [ DF.namedNode('a') ];
+      expect(source.decodeTerms(terms)).toBeUndefined();
+      expect(source.isEncodedTerm(terms[0])).toBe(false);
+      const decodeTerms = jest.fn(async() => {});
+      const isEncodedTerm = jest.fn(() => true);
+      Object.assign(rdfStore, { decodeTerms, isEncodedTerm });
+      await expect(source.decodeTerms(terms)).resolves.toBeUndefined();
+      expect(decodeTerms).toHaveBeenCalledWith(terms);
+      expect(source.isEncodedTerm(terms[0])).toBe(true);
+      Object.assign(rdfStore, { isEncodedTerm: undefined });
+      expect(source.isEncodedTerm(terms[0])).toBe(false);
+    });
+
+    it('should report the order of scans in the encoding of the source', async() => {
+      const scope = {};
+      const compare = (): number => 0;
+      (<any> store).matchBindings = () => {
+        const it: any = new ArrayIterator([], { autoStart: false });
+        it.resultOrder = [ 'subject', 'object' ];
+        it.resultOrderComparator = { scope, compare };
+        return it;
+      };
+      const data = source.queryBindings(
+        AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o')),
+        ctx,
+      );
+      const metadata: any = await new Promise(resolve => data.getProperty('metadata', resolve));
+      expect(metadata).toMatchObject({
+        idOrder: {
+          scope,
+          compare,
+          order: [
+            { term: DF.variable('s'), direction: 'asc' },
+            { term: DF.variable('o'), direction: 'asc' },
+          ],
+        },
+        canSeek: false,
+      });
+      expect(metadata.termOrder).toBeUndefined();
+      await expect(data).toEqualBindingsStream([]);
+    });
+  });
+
   describe('cardinality caching', () => {
     const pattern = AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o'));
 
@@ -1784,6 +2017,19 @@ describe('QuerySourceRdfJs', () => {
       await expect(cardinalityOf(source.queryBindings(pattern, ctx))).resolves.toBe(2);
 
       expect(countQuads).toHaveBeenCalledTimes(2);
+    });
+
+    it('should only count once the metadata is requested', async() => {
+      const countQuads = jest.spyOn(<any> store, 'countQuads');
+      const data = source.queryBindings(pattern, ctx);
+      expect(data.getProperty('other')).toBeUndefined();
+      expect(countQuads).not.toHaveBeenCalled();
+
+      await expect(cardinalityOf(data)).resolves.toBe(2);
+      await expect(cardinalityOf(data)).resolves.toBe(2);
+      await expect(data.toArray()).resolves.toHaveLength(2);
+
+      expect(countQuads).toHaveBeenCalledTimes(1);
     });
 
     it('should not cache patterns that are cheap to count', async() => {

@@ -135,6 +135,76 @@ describe('ActorRdfJoinMultiMerge', () => {
     });
   });
 
+  describe('with id orders', () => {
+    // An id order that is the reverse of the term order
+    const scope = {};
+    const compare = (left: RDF.Term, right: RDF.Term): number => right.value.localeCompare(left.value);
+    function idMetadata(
+      cardinality: number,
+      variables: MetadataVariable[],
+      idOrder: TermsOrder<RDF.Variable>,
+      idScope = scope,
+    ): MetadataBindings {
+      return {
+        ...metadata(cardinality, variables, undefined, true),
+        idOrder: { scope: idScope, compare, order: idOrder },
+      };
+    }
+
+    it('prefers the term order of an entry', () => {
+      const meta = { ...idMetadata(1, [ variable('a') ], order('a')), termOrder: order('b') };
+      expect(ActorRdfJoinMultiMerge.getOrder(meta)).toEqual({ order: order('b') });
+      expect(ActorRdfJoinMultiMerge.getOrder(idMetadata(1, [ variable('a') ], order('a'))))
+        .toEqual({ order: order('a'), idOrder: meta.idOrder });
+    });
+
+    it('groups entries by the id order they are sorted in', () => {
+      const other = {};
+      const result = ActorRdfJoinMultiMerge.getMergeVariable([
+        idMetadata(1, [ variable('a') ], order('a'), other),
+        idMetadata(3, [ variable('a') ], order('a')),
+        metadata(1, [ variable('a') ], order('a')),
+        idMetadata(2, [ variable('a') ], order('a')),
+        idMetadata(1, [ variable('a') ], order('a'), other),
+        idMetadata(4, [ variable('a') ], order('a')),
+      ]);
+      expect(result?.indexes).toEqual([ 3, 1, 5 ]);
+      expect(result?.idOrder?.scope).toBe(scope);
+    });
+
+    it('merges entries with the comparator of their id order', async() => {
+      const action: IActionRdfJoin = {
+        type: 'inner',
+        entries: [
+          entry(
+            [
+              bind({ a: '2', b: 'b1', c: 'c2' }),
+              bind({ a: '2', b: 'b0', c: 'c2' }),
+              bind({ a: '1', b: 'b1', c: 'c1' }),
+            ],
+            idMetadata(3, [ variable('a'), variable('b'), variable('c') ], orders('a', 'b')),
+          ),
+          entry(
+            [ bind({ a: '2', b: 'b1', d: 'd2' }), bind({ a: '1', b: 'b1', d: 'd1' }) ],
+            idMetadata(2, [ variable('a'), variable('b'), variable('d') ], orders('a', 'b')),
+          ),
+          entry(
+            [ bind({ a: '3', b: 'b1', e: 'e3' }), bind({ a: '2', b: 'b1', e: 'e2' }) ],
+            idMetadata(2, [ variable('a'), variable('b'), variable('e') ], orders('a', 'b')),
+          ),
+        ],
+        context,
+      };
+      const { result } = await (<any> actor).getOutput(action, (await actor.test(action)).getSideData());
+      await expect(arrayifyStream(result.bindingsStream)).resolves.toEqualBindingsArray([
+        bind({ a: '2', b: 'b1', c: 'c2', d: 'd2', e: 'e2' }),
+      ]);
+      const meta = await result.metadata();
+      expect(meta.termOrder).toBeUndefined();
+      expect(meta.idOrder).toEqual({ scope, compare, order: orders('a', 'b') });
+    });
+  });
+
   describe('getMergeKey', () => {
     const A = DF.variable('a');
 

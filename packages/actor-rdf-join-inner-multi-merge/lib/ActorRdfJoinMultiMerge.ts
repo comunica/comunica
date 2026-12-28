@@ -10,7 +10,14 @@ import { KeysInitQuery } from '@comunica/context-entries';
 import type { TestResult } from '@comunica/core';
 import { failTest, passTestWithSideData } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
-import type { Bindings, ComunicaDataFactory, IJoinEntry, MetadataBindings, TermsOrder } from '@comunica/types';
+import type {
+  Bindings,
+  ComunicaDataFactory,
+  IIdOrder,
+  IJoinEntry,
+  MetadataBindings,
+  TermsOrder,
+} from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
 import { compareTerms } from '@comunica/utils-iterator';
 import type * as RDF from '@rdfjs/types';
@@ -64,23 +71,40 @@ export class ActorRdfJoinMultiMerge extends ActorRdfJoin<IActorRdfJoinMultiMerge
    */
   public static getMergeVariable(
     metadatas: MetadataBindings[],
-  ): { variable: RDF.Variable; indexes: number[] } | undefined {
-    const groups = new Map<string, { variable: RDF.Variable; indexes: number[]; smallest: number }>();
+  ): { variable: RDF.Variable; indexes: number[]; idOrder?: IIdOrder<RDF.Variable> } | undefined {
+    const groups = new Map<string, {
+      variable: RDF.Variable;
+      indexes: number[];
+      smallest: number;
+      idOrder?: IIdOrder<RDF.Variable>;
+    }>();
+    // Entries in the same id order are merged like entries in the term order
+    const scopes = new Map<unknown, number>();
     for (const [ index, metadata ] of metadatas.entries()) {
-      const first = metadata.termOrder?.[0];
+      const { order, idOrder } = ActorRdfJoinMultiMerge.getOrder(metadata);
+      const first = order?.[0];
       if (first?.direction !== 'asc' ||
         metadata.variables.some(entry => entry.canBeUndef && entry.variable.equals(first.term))) {
         continue;
       }
-      let group = groups.get(first.term.value);
+      if (idOrder && !scopes.has(idOrder.scope)) {
+        scopes.set(idOrder.scope, scopes.size + 1);
+      }
+      const key = `${idOrder ? scopes.get(idOrder.scope) : 0} ${first.term.value}`;
+      let group = groups.get(key);
       if (!group) {
-        group = { variable: first.term, indexes: [], smallest: Number.POSITIVE_INFINITY };
-        groups.set(first.term.value, group);
+        group = { variable: first.term, indexes: [], smallest: Number.POSITIVE_INFINITY, idOrder };
+        groups.set(key, group);
       }
       group.indexes.push(index);
       group.smallest = Math.min(group.smallest, metadata.cardinality.value);
     }
-    let best: { variable: RDF.Variable; indexes: number[]; smallest: number } | undefined;
+    let best: {
+      variable: RDF.Variable;
+      indexes: number[];
+      smallest: number;
+      idOrder?: IIdOrder<RDF.Variable>;
+    } | undefined;
     for (const group of groups.values()) {
       if (!best || group.indexes.length > best.indexes.length ||
         (group.indexes.length === best.indexes.length && group.smallest < best.smallest)) {
@@ -93,7 +117,20 @@ export class ActorRdfJoinMultiMerge extends ActorRdfJoin<IActorRdfJoinMultiMerge
     // A key is checked against the entries in this order, so the smallest ones come first.
     const indexes = [ ...best.indexes ]
       .sort((left, right) => metadatas[left].cardinality.value - metadatas[right].cardinality.value);
-    return { variable: best.variable, indexes };
+    return { variable: best.variable, indexes, idOrder: best.idOrder };
+  }
+
+  /**
+   * The order of an entry: its term order, or else its id order.
+   */
+  public static getOrder(metadata: MetadataBindings): {
+    order: TermsOrder<RDF.Variable> | undefined;
+    idOrder?: IIdOrder<RDF.Variable>;
+  } {
+    if (metadata.termOrder !== undefined || !metadata.idOrder) {
+      return { order: metadata.termOrder };
+    }
+    return { order: metadata.idOrder.order, idOrder: metadata.idOrder };
   }
 
   /**
@@ -105,10 +142,11 @@ export class ActorRdfJoinMultiMerge extends ActorRdfJoin<IActorRdfJoinMultiMerge
    */
   public static getMergeKey(variable: RDF.Variable, metadatas: MetadataBindings[]): TermsOrder<RDF.Variable> {
     const key: TermsOrder<RDF.Variable> = [{ term: variable, direction: 'asc' }];
-    for (const { term } of metadatas[0].termOrder!.slice(1)) {
+    const orders = metadatas.map(metadata => ActorRdfJoinMultiMerge.getOrder(metadata).order!);
+    for (const { term } of orders[0].slice(1)) {
       const index = key.length;
-      if (!metadatas.every(metadata => metadata.termOrder![index]?.term.equals(term) &&
-        metadata.termOrder![index].direction === 'asc' &&
+      if (!metadatas.every((metadata, i) => orders[i][index]?.term.equals(term) &&
+        orders[i][index].direction === 'asc' &&
         metadata.variables.some(entry => entry.variable.equals(term) && !entry.canBeUndef))) {
         break;
       }
@@ -121,16 +159,17 @@ export class ActorRdfJoinMultiMerge extends ActorRdfJoin<IActorRdfJoinMultiMerge
     action: IActionRdfJoin,
     sideData: IActorRdfJoinMultiMergeTestSideData,
   ): Promise<IActorRdfJoinOutputInner> {
-    const { variable, indexes } = sideData;
+    const { variable, indexes, idOrder } = sideData;
     const entries = indexes.map(index => action.entries[index]);
     const metadatas = indexes.map(index => sideData.metadatas[index]);
     const termOrder = ActorRdfJoinMultiMerge.getMergeKey(variable, metadatas);
+    const compare = idOrder?.compare ?? compareTerms;
     const compareFirst = (left: Bindings, right: Bindings): number =>
-      compareTerms(left.get(variable)!, right.get(variable)!);
+      compare(left.get(variable)!, right.get(variable)!);
     const keyVariables = termOrder.map(entry => entry.term);
     const compareAll = (left: Bindings, right: Bindings): number => {
       for (const keyVariable of keyVariables) {
-        const comparison = compareTerms(left.get(keyVariable)!, right.get(keyVariable)!);
+        const comparison = compare(left.get(keyVariable)!, right.get(keyVariable)!);
         if (comparison !== 0) {
           return comparison;
         }
@@ -149,7 +188,7 @@ export class ActorRdfJoinMultiMerge extends ActorRdfJoin<IActorRdfJoinMultiMerge
       type: <const> 'bindings',
       bindingsStream,
       metadata: async() => await this.constructResultMetadata(entries, metadatas, action.context, {
-        termOrder,
+        ...idOrder ? { idOrder: { ...idOrder, order: termOrder }} : { termOrder },
         canSeek,
       }),
     };
@@ -245,4 +284,8 @@ export interface IActorRdfJoinMultiMergeTestSideData extends IActorRdfJoinTestSi
    * The indexes of the entries that are merged.
    */
   indexes: number[];
+  /**
+   * The id order that the merged entries are sorted in, if not the term order.
+   */
+  idOrder?: IIdOrder<RDF.Variable>;
 }

@@ -26,6 +26,7 @@ The following entry configs correspond to the default engines:
 | `config-default`      | [`@comunica/query-sparql`](https://github.com/comunica/comunica/tree/master/engines/query-sparql)                       |
 | `config-file`         | [`@comunica/query-sparql-file`](https://github.com/comunica/comunica/tree/master/engines/query-sparql-file)             |
 | `config-file-browser` | The browser variant of `@comunica/query-sparql-file`                                                                    |
+| `config-hdt`          | [`@comunica/query-sparql-hdt`](https://github.com/comunica/comunica/tree/master/engines/query-sparql-hdt)               |
 | `config-rdfjs`        | [`@comunica/query-sparql-rdfjs`](https://github.com/comunica/comunica/tree/master/engines/query-sparql-rdfjs)           |
 | `config-rdfjs-lite`   | [`@comunica/query-sparql-rdfjs-lite`](https://github.com/comunica/comunica/tree/master/engines/query-sparql-rdfjs-lite) |
 

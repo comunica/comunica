@@ -4114,7 +4114,7 @@ async@^3.2.3:
   resolved "https://registry.npmjs.org/async/-/async-3.2.5.tgz"
   integrity sha512-baNZyqaaLhyLVKm/DlvdW051MSgO6b8eVfIezl9E5PqWxFgzLm/wQntEW4zOytVburDEr0JlALEpdOFwvErLsg==
 
-asynciterator@^3.12.0, asynciterator@^3.12.3, asynciterator@^3.9.0:
+asynciterator@^3.10.0, asynciterator@^3.12.0, asynciterator@^3.12.3, asynciterator@^3.9.0:
   version "3.12.3"
   resolved "https://registry.yarnpkg.com/asynciterator/-/asynciterator-3.12.3.tgz#318a55f2ee4f0884981d0a567371bd43b83caa5c"
   integrity sha512-5gZLyRc3DoWNAkaOvMdMD7aBBrW0om9btSbO60AuKLYvxm7OUOxKvkrICZ3oMrMo5j/ZE0lHNbk4OhwvskqmIQ==
@@ -7628,6 +7628,16 @@ hasown@^2.0.4:
   integrity sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==
   dependencies:
     function-bind "^1.1.2"
+
+hdt-js@^0.1.0:
+  version "0.1.0"
+  resolved "https://registry.yarnpkg.com/hdt-js/-/hdt-js-0.1.0.tgz#9dbac2de61976dc3e47be66310e7db82c19414bc"
+  integrity sha512-fQWySNWEWbmmsXxC1OE3kWtsLQ29o/QBCQLM6JiXa/fBxvJRV8naDphM7uDXPEs82QRCKOP59u3Fg4TZKr7aGg==
+  dependencies:
+    "@rdfjs/types" "^2.0.0"
+    asynciterator "^3.10.0"
+    big-collections "^1.1.0"
+    rdf-data-factory "^2.0.0"
 
 homedir-polyfill@^1.0.1:
   version "1.0.3"
