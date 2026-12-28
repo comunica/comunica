@@ -122,7 +122,38 @@ export interface IQuerySource {
   queryBindingsSynchronous?: (
     operation: Algebra.Operation,
     context: IActionContext,
+    options?: IQueryBindingsOptions,
   ) => Bindings[] | undefined;
+
+  /**
+   * Returns the bindings of several operations, so that the source can load the data they need together.
+   *
+   * This is optional.
+   * When present, `batch` should be `true` in the selector shape, for the operations that can be passed here.
+   *
+   * @param {Algebra.Operation[]} operations The operations to evaluate.
+   * @param {IActionContext} context        The query context.
+   * @return The bindings of each operation, without waiting if no data had to be loaded,
+   *         or undefined if the operations can not be evaluated together.
+   */
+  queryBindingsBatch?: (
+    operations: Algebra.Operation[],
+    context: IActionContext,
+    options?: IQueryBindingsOptions,
+  ) => Bindings[][] | Promise<Bindings[][]> | undefined;
+
+  /**
+   * Decodes the given terms of this source.
+   *
+   * @param terms The terms to decode.
+   * @return A promise if data had to be loaded, or undefined.
+   */
+  decodeTerms?: (terms: RDF.Term[]) => Promise<void> | undefined;
+
+  /**
+   * If the given term is an encoded term of this source.
+   */
+  isEncodedTerm?: (term: RDF.Term) => boolean;
 
   /**
    * If this source may currently return blank nodes.
@@ -225,6 +256,11 @@ export interface IQueryBindingsOptions {
    * which means that a projection and filtering step might be needed beforehand.
    */
   filterBindings?: { bindings: BindingsStream; metadata: MetadataBindings };
+  /**
+   * If the source may produce encoded terms.
+   * If enabled, the source should accept encodedTerms in the selector shape.
+   */
+  encodedTerms?: boolean;
 }
 
 /**
@@ -288,6 +324,14 @@ export type FragmentSelectorShape = {
    * If operations of this shape can be passed to `queryBindingsSynchronous`.
    */
   synchronous?: true;
+  /**
+   * If operations of this shape can be passed to `queryBindingsBatch`.
+   */
+  batch?: true;
+  /**
+   * If operations of this shape can be passed with the `encodedTerms` option.
+   */
+  encodedTerms?: true;
 } | {
   type: 'conjunction';
   children: FragmentSelectorShape[];

@@ -21,6 +21,12 @@ const BF = new BindingsFactory(DF);
 const a = DF.variable('a');
 const b = DF.variable('b');
 const ascA: TermsOrder<RDF.Variable> = [{ term: a, direction: 'asc' }];
+// Compares terms in the reverse of their values, to tell it apart from the term order.
+const idOrderA = {
+  scope: 'ids',
+  compare: (left: RDF.Term, right: RDF.Term) => right.value.localeCompare(left.value),
+  order: ascA,
+};
 
 function metadata(
   termOrder: TermsOrder<RDF.Variable> | undefined,
@@ -134,6 +140,37 @@ describe('ActorQueryOperationUnionOrdered', () => {
     });
   });
 
+  describe('getUsefulIdOrder', () => {
+    it('returns the id order that all inputs share', () => {
+      expect(ActorQueryOperationUnionOrdered.getUsefulIdOrder([
+        { ...metadata(undefined), idOrder: idOrderA },
+        { ...metadata(undefined), idOrder: { ...idOrderA }},
+      ], [ 'a' ])).toEqual(idOrderA);
+    });
+
+    it('returns no id order if an input has none', () => {
+      expect(ActorQueryOperationUnionOrdered.getUsefulIdOrder([
+        { ...metadata(undefined), idOrder: idOrderA },
+        metadata(undefined),
+      ], [ 'a' ])).toBeUndefined();
+      expect(ActorQueryOperationUnionOrdered.getUsefulIdOrder([ metadata(ascA) ], [ 'a' ])).toBeUndefined();
+    });
+
+    it('returns no id order if the inputs are in different scopes', () => {
+      expect(ActorQueryOperationUnionOrdered.getUsefulIdOrder([
+        { ...metadata(undefined), idOrder: idOrderA },
+        { ...metadata(undefined), idOrder: { ...idOrderA, scope: 'other' }},
+      ], [ 'a' ])).toBeUndefined();
+    });
+
+    it('returns no id order if it does not start with a useful variable', () => {
+      expect(ActorQueryOperationUnionOrdered.getUsefulIdOrder([
+        { ...metadata(undefined), idOrder: idOrderA },
+        { ...metadata(undefined), idOrder: idOrderA },
+      ], [ 'b' ])).toBeUndefined();
+    });
+  });
+
   describe('test', () => {
     it('fails on unions without annotation', async() => {
       await expect(actor.test({ operation: union([]), context })).resolves
@@ -162,6 +199,20 @@ describe('ActorQueryOperationUnionOrdered', () => {
         canSeek: true,
       });
       expect(values(await output.bindingsStream.toArray())).toEqual([ '1', '2', '3' ]);
+    });
+
+    it('emits the inputs in their shared id order', async() => {
+      const output = getSafeBindings(await actor.run({
+        operation: union([
+          input([ '3', '1' ], { ...metadata(undefined, true), idOrder: idOrderA }),
+          input([ '2' ], { ...metadata(undefined, true), idOrder: idOrderA }),
+        ], [ 'a' ]),
+        context,
+      }, undefined));
+      const result = await output.metadata();
+      expect(result).toMatchObject({ idOrder: { scope: 'ids', order: ascA }, canSeek: true });
+      expect(result.termOrder).toBeUndefined();
+      expect(values(await output.bindingsStream.toArray())).toEqual([ '3', '2', '1' ]);
     });
 
     it('does not report seeking unless all inputs can seek', async() => {

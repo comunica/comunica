@@ -3296,6 +3296,57 @@ describe('QuerySourceSparql', () => {
     });
   });
 
+  describe('with join bindings and forced HTTP GET', () => {
+    it('should split the bindings over multiple requests', async() => {
+      const queries: string[] = [];
+      const mediator: any = {
+        mediate: jest.fn(async(action: any) => {
+          const query = new URL(action.input).searchParams.get('query')!;
+          queries.push(query);
+          const subjects = isCountQuery(query) ? [] : [ ...query.matchAll(/<ex:(\d+)>/gu) ].map(match => match[0]);
+          return {
+            headers: new Headers({ 'Content-Type': 'application/sparql-results+json' }),
+            body: Readable.from([ JSON.stringify({ head: {}, results: { bindings: subjects.length > 0 ?
+              subjects.map(subject => ({ s: { type: 'uri', value: subject.slice(1, -1) }})) :
+                [{ count: { type: 'literal', value: '7' }}]}}) ]),
+            ok: true,
+            status: 200,
+          };
+        }),
+      };
+      source = new QuerySourceSparql(
+        url,
+        url,
+        ctx,
+        mediator,
+        mediatorQuerySerialize,
+        'values',
+        DF,
+        AF,
+        BF,
+        true,
+        64,
+        10,
+        true,
+        false,
+        0,
+        false,
+        {},
+      );
+      const bindings = Array.from({ length: 60 }, (_, index) => BF.fromRecord({ s: DF.namedNode(`ex:${index}`) }));
+      const stream = source.queryBindings(AF.createPattern(DF.variable('s'), iriP, iriO), ctx, { joinBindings: {
+        bindings: <any> new ArrayIterator(bindings, { autoStart: false }),
+        metadata: <any> { variables: [{ variable: DF.variable('s'), canBeUndef: false }]},
+      }});
+      await expect(stream).toEqualBindingsStream(bindings, true);
+      expect(queries.map(query => query.match(/<ex:/gu)!.length)).toEqual([ 25, 25, 10 ]);
+
+      await expect(new Promise(resolve => stream.getProperty('metadata', resolve))).resolves
+        .toMatchObject({ cardinality: { type: 'exact', value: 7 }});
+      expect(queries).toHaveLength(4);
+    });
+  });
+
   describe('abortSignalOfAll', () => {
     it('should be undefined if a signal is undefined', () => {
       expect(QuerySourceSparql.abortSignalOfAll([ new AbortController().signal, undefined ])).toBeUndefined();
@@ -3308,6 +3359,14 @@ describe('QuerySourceSparql', () => {
       controllerA.abort();
       expect(signal.aborted).toBe(false);
       controllerB.abort();
+      expect(signal.aborted).toBe(true);
+    });
+
+    it('should abort if a signal that is given multiple times aborts', () => {
+      const controllerA = new AbortController();
+      const signal = QuerySourceSparql.abortSignalOfAll([ controllerA.signal, controllerA.signal ])!;
+      expect(signal.aborted).toBe(false);
+      controllerA.abort();
       expect(signal.aborted).toBe(true);
     });
 
@@ -3672,6 +3731,125 @@ describe('QuerySourceSparql', () => {
       const operation = assignOperationEquivalentQueryString(pattern, 'SELECT * WHERE { ?s ?p ?o }');
       await expect(createSource(1_000).queryBindings(operation, ctx).toArray()).resolves.toHaveLength(1_000);
       expect(queries).toEqual([ 'SELECT * WHERE { ?s ?p ?o }' ]);
+    });
+  });
+
+  describe('lenient mode', () => {
+    const pattern = AF.createPattern(iriS, DF.variable('p'), iriO);
+    const construct = AF.createConstruct(pattern, []);
+    const errorMessage = `Invalid SPARQL endpoint response from ${url} (HTTP status 500):\nempty body`;
+    let lenientCtx: IActionContext;
+
+    // An endpoint that fails every request
+    const failingMediator: any = {
+      mediate: () => ({
+        headers: new Headers({ 'Content-Type': 'application/sparql-results+json' }),
+        body: Readable.from([ 'empty body' ]),
+        ok: false,
+        status: 500,
+      }),
+    };
+
+    function createSource(mediator: any): QuerySourceSparql {
+      return new QuerySourceSparql(
+        url,
+        url,
+        ctx,
+        mediator,
+        mediatorQuerySerialize,
+        'values',
+        DF,
+        AF,
+        BF,
+        false,
+        64,
+        10,
+        true,
+        true,
+        0,
+        false,
+        {},
+      );
+    }
+
+    beforeEach(() => {
+      lenientCtx = ctx.set(KeysInitQuery.lenient, true);
+    });
+
+    it('should end bindings without results for a failing endpoint', async() => {
+      source = createSource(failingMediator);
+      await expect(source.queryBindings(pattern, lenientCtx).toArray()).resolves.toEqual([]);
+      expect(logger.warn).toHaveBeenCalledWith(`Ignoring an error on a request to ${url}: ${errorMessage}`);
+    });
+
+    it('should end bindings without a logger', async() => {
+      source = createSource(failingMediator);
+      await expect(source.queryBindings(pattern, lenientCtx.delete(KeysCore.log)).toArray()).resolves.toEqual([]);
+    });
+
+    it('should keep the bindings that were received before an error', async() => {
+      const body = new PassThrough();
+      body.write(`{ "head": { "vars": [ "p" ] }, "results": { "bindings": [
+        { "p": { "type": "uri", "value": "p1" } },
+        { "p": { "type": "uri", "value": "p2" } },`);
+      source = createSource({
+        mediate: () => ({
+          headers: new Headers({ 'Content-Type': 'application/sparql-results+json' }),
+          body,
+          ok: true,
+        }),
+      });
+      const stream = source.queryBindings(pattern, lenientCtx);
+      const bindings: RDF.Bindings[] = [];
+      await new Promise<void>((resolve, reject) => {
+        stream.on('error', reject);
+        stream.on('end', resolve);
+        stream.on('data', (data: RDF.Bindings) => {
+          bindings.push(data);
+          if (bindings.length === 2) {
+            body.destroy(new Error('Connection lost'));
+          }
+        });
+      });
+      expect(bindings).toEqualBindingsArray([
+        BF.fromRecord({ p: DF.namedNode('p1') }),
+        BF.fromRecord({ p: DF.namedNode('p2') }),
+      ]);
+      expect(logger.warn)
+        .toHaveBeenCalledWith(`Ignoring an error on a request to ${url}: Connection lost`);
+    });
+
+    it('should emit errors on bindings for the target of a SERVICE SILENT clause', async() => {
+      source = createSource(failingMediator);
+      await expect(source.queryBindings(pattern, lenientCtx.set(KeysQueryOperation.silent, true)).toArray())
+        .rejects.toThrow(new Error(errorMessage));
+    });
+
+    it('should emit errors on bindings of a query that was aborted', async() => {
+      const abortController = new AbortController();
+      abortController.abort();
+      source = createSource(failingMediator);
+      await expect(source
+        .queryBindings(pattern, lenientCtx.set(KeysHttp.httpAbortSignal, abortController.signal)).toArray())
+        .rejects.toThrow(new Error(errorMessage));
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it('should emit errors on bindings outside of lenient mode', async() => {
+      source = createSource(failingMediator);
+      await expect(source.queryBindings(pattern, lenientCtx.set(KeysInitQuery.lenient, false)).toArray())
+        .rejects.toThrow(new Error(errorMessage));
+    });
+
+    it('should end quads without results for a failing endpoint', async() => {
+      source = createSource(failingMediator);
+      await expect(source.queryQuads(construct, lenientCtx).toArray()).resolves.toEqual([]);
+      expect(logger.warn).toHaveBeenCalledWith(`Ignoring an error on a request to ${url}: ${errorMessage}`);
+    });
+
+    it('should still fail ASK queries for a failing endpoint', async() => {
+      source = createSource(failingMediator);
+      await expect(source.queryBoolean(AF.createAsk(pattern), lenientCtx)).rejects.toThrow(new Error(errorMessage));
     });
   });
 

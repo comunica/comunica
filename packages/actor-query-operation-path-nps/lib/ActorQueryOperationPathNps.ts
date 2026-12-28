@@ -4,7 +4,6 @@ import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-
 import { KeysInitQuery } from '@comunica/context-entries';
 import type { ComunicaDataFactory, IActionContext, IQueryOperationResult } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
-import { setCardinalityType } from '@comunica/utils-metadata';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 
 /**
@@ -35,7 +34,8 @@ export class ActorQueryOperationPathNps extends ActorAbstractPath {
     return {
       type: 'bindings',
       bindingsStream,
-      metadata: async() => setCardinalityType(await output.metadata(), 'estimate'),
+      metadata: async() => this
+        .getPathMetadata(operation, await output.metadata(), algebraUtils.inScopeVariables(operation)),
     };
   }
 }

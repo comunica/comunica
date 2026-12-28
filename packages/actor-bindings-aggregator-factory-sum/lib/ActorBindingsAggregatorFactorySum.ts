@@ -37,15 +37,13 @@ export class ActorBindingsAggregatorFactorySum extends ActorBindingsAggregatorFa
 
   public async run({ expr, context }: IActionBindingsAggregatorFactory):
   Promise<IActorBindingsAggregatorFactoryOutput> {
-    return new SumAggregator(
-      await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context }),
-      expr.distinct,
-      context.getSafe(KeysInitQuery.dataFactory),
-      await this.mediatorFunctionFactory.mediate({
-        functionName: SparqlOperator.ADDITION,
-        context,
-        requireTermExpression: true,
-      }),
-    );
+    const evaluator = await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context });
+    const dataFactory = context.getSafe(KeysInitQuery.dataFactory);
+    const additionFunction = await this.mediatorFunctionFactory.mediate({
+      functionName: SparqlOperator.ADDITION,
+      context,
+      requireTermExpression: true,
+    });
+    return this.createOutput(() => new SumAggregator(evaluator, expr.distinct, dataFactory, additionFunction));
   }
 }

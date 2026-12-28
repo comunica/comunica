@@ -2,7 +2,6 @@ import type { MediatorFunctionFactory } from '@comunica/bus-function-factory';
 import type { MediatorQueryOperation } from '@comunica/bus-query-operation';
 import { KeysInitQuery } from '@comunica/context-entries';
 import type { Expression, IActionContext, IExpressionEvaluator, TermExpression } from '@comunica/types';
-import { ExpressionType } from '@comunica/types';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
 import type * as RDF from '@rdfjs/types';
 import { InternalEvaluator } from './InternalEvaluator';
@@ -10,6 +9,7 @@ import { InternalEvaluator } from './InternalEvaluator';
 export class ExpressionEvaluator implements IExpressionEvaluator {
   private readonly internalEvaluator: InternalEvaluator;
   public readonly evaluateSynchronously?: (mapping: RDF.Bindings) => RDF.Term;
+  public readonly evaluateAsEBVSynchronously?: (mapping: RDF.Bindings) => boolean;
 
   public constructor(
     public readonly context: IActionContext,
@@ -20,11 +20,16 @@ export class ExpressionEvaluator implements IExpressionEvaluator {
   ) {
     this.internalEvaluator =
       new InternalEvaluator(context, mediatorFunctionFactory, mediatorQueryOperation, bindingsFactory);
-    // Subclasses that override `evaluate` must still receive all bindings through it
-    if (this.evaluate === ExpressionEvaluator.prototype.evaluate &&
-      (expr.expressionType === ExpressionType.Term || expr.expressionType === ExpressionType.Variable)) {
-      this.evaluateSynchronously = mapping => this.internalEvaluator.evaluateDirectly(this.expr, mapping)!
-        .toRDF(this.context.getSafe(KeysInitQuery.dataFactory));
+    if (InternalEvaluator.isSynchronous(expr)) {
+      // Subclasses that override `evaluate` or `evaluateAsEBV` must still receive all bindings through them
+      if (this.evaluate === ExpressionEvaluator.prototype.evaluate) {
+        this.evaluateSynchronously = mapping => this.internalEvaluator
+          .evaluateExpressionSynchronously(this.expr, mapping).toRDF(this.context.getSafe(KeysInitQuery.dataFactory));
+      }
+      if (this.evaluateAsEBV === ExpressionEvaluator.prototype.evaluateAsEBV) {
+        this.evaluateAsEBVSynchronously = mapping => this.internalEvaluator
+          .evaluateExpressionSynchronously(this.expr, mapping).coerceEBV();
+      }
     }
   }
 

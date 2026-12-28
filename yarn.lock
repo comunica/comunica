@@ -1033,6 +1033,18 @@
     "@types/yargs" "^17.0.0"
     fs-extra "^10.0.0"
 
+"@jbr-experiment/fedshop@^6.10.0":
+  version "6.10.0"
+  resolved "https://registry.yarnpkg.com/@jbr-experiment/fedshop/-/fedshop-6.10.0.tgz#4252760a42d2c17c8bd99dbbc1a2b352f87c3800"
+  integrity sha512-VjX0XEBK1/z7Gxo0iN6+OvNx/ChZEjaP0/v4du9EFTXl0Lp1HfdMwS82BrPrzknzqaBGqnZ/nsUjbduIHfahpQ==
+  dependencies:
+    "@rdfjs/types" "*"
+    "@types/fs-extra" "^11.0.0"
+    "@types/n3" "^1.26.1"
+    fs-extra "^11.0.0"
+    n3 "^1.26.0"
+    sparql-benchmark-runner "^5.6.0"
+
 "@jbr-experiment/largerdfbench@^6.7.1":
   version "6.7.1"
   resolved "https://registry.yarnpkg.com/@jbr-experiment/largerdfbench/-/largerdfbench-6.7.1.tgz#17f657e27bb501158a68f78685b09c657cba697d"
@@ -8378,6 +8390,34 @@ jbr@^6.0.0:
     winston "^3.3.3"
     yargs "^17.0.0"
 
+jbr@^6.10.0:
+  version "6.10.0"
+  resolved "https://registry.yarnpkg.com/jbr/-/jbr-6.10.0.tgz#2d2c0c5ff5ef31c29a0cd908745b358046f976c3"
+  integrity sha512-JjxGnbEEb780yZn37vbeyI3V65TUaHU08zS5SP3pjMpVV8zBQgXJBMwD1HCC/TA6/d/wvQ1om9IRjGLal+u22A==
+  dependencies:
+    "@types/cli-progress" "^3.9.1"
+    "@types/cross-spawn" "^6.0.2"
+    "@types/dockerode" "^4.0.0"
+    "@types/fs-extra" "^11.0.0"
+    "@types/pidusage" "^2.0.5"
+    "@types/semver" "^7.5.1"
+    "@types/yargs" "^17.0.0"
+    "@types/yauzl" "^3.4.0"
+    cli-progress "^3.9.0"
+    componentsjs "^6.3.0"
+    cross-fetch "^4.0.0"
+    cross-spawn "^7.0.3"
+    dockerode "^5.0.0"
+    fs-extra "^11.0.0"
+    ora "^5.4.0"
+    pidtree "^0.6.0"
+    pidusage "^4.0.0"
+    semver "^7.5.4"
+    tar "^7.0.0"
+    winston "^3.3.3"
+    yargs "^17.0.0"
+    yauzl "^3.4.0"
+
 jbr@^6.2.0:
   version "6.2.0"
   resolved "https://registry.yarnpkg.com/jbr/-/jbr-6.2.0.tgz#dd7745c43451e931b9acded5ef7ec8c6ad9a1732"
@@ -12662,7 +12702,7 @@ sparql-benchmark-runner@^5.3.0:
     rdf-string "^1.0.0"
     yargs "^17.0.0"
 
-sparql-benchmark-runner@^5.5.0:
+sparql-benchmark-runner@^5.5.0, sparql-benchmark-runner@^5.6.0:
   version "5.7.0"
   resolved "https://registry.yarnpkg.com/sparql-benchmark-runner/-/sparql-benchmark-runner-5.7.0.tgz#4246c824706c8dd3d8154fa1ccdb5dc909e48d87"
   integrity sha512-CMCLWG/Q/uUEL6GDHWeobPdDKpgfsHuX3H8LuNu+I71ELUV76GVTgywScSqJO5TppSGH+Oy02Rhhe8Tx2vbIyw==

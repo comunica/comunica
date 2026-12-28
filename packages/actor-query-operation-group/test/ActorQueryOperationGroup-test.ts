@@ -313,6 +313,44 @@ describe('ActorQueryOperationGroup', () => {
         .rejects.toThrow('collectResult');
     });
 
+    describe('for multiple groups', () => {
+      const inputBindings = [ '1', '2', '1', '3' ].map(value => BF.bindings([[ DF.variable('x'), DF.literal(value) ]]));
+      const operation = <Algebra.Group> constructCase({ groupVariables: [ 'x' ], aggregates: [ countY, sumZ ]})
+        .op.operation;
+
+      const createAggregator = (): any => {
+        let count = 0;
+        return {
+          putBindingsSynchronously() {
+            count++;
+            return true;
+          },
+          result: async() => termInt(String(count)),
+        };
+      };
+      const createOutput = (): any => ({ ...createAggregator(), createAggregator });
+
+      it.each([
+        [ 'once if they can be created', [ createOutput, createOutput ], 2 ],
+        [ 'for every group if one can not be created', [ createOutput, createAggregator ], 6 ],
+      ])('should set up aggregators %s', async(_, create, mediations) => {
+        const mediator = {
+          mediate: jest.fn(async({ expr }: any) => create[expr === operation.aggregates[0] ? 0 : 1]()),
+        };
+        const groups = new GroupsState(operation, <any> mediator, context, BF);
+        for (const bindings of inputBindings) {
+          await groups.consumeBindings(bindings);
+        }
+        await expect(groups.collectResults()).resolves.toEqualBindingsArray([[ '1', '2' ], [ '2', '1' ], [ '3', '1' ]]
+          .map(([ x, count ]) => BF.bindings([
+            [ DF.variable('x'), DF.literal(x) ],
+            [ operation.aggregates[0].variable, termInt(count) ],
+            [ operation.aggregates[1].variable, termInt(count) ],
+          ])));
+        expect(mediator.mediate).toHaveBeenCalledTimes(mediations);
+      });
+    });
+
     describe('for aggregators that are not synchronous', () => {
       let puts: ((error?: Error) => void)[];
       let groups: GroupsState;

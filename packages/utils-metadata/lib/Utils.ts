@@ -1,4 +1,11 @@
-import type { BindingsStream, IMetadata, MetadataBindings, MetadataQuads, TermsOrder } from '@comunica/types';
+import type {
+  BindingsStream,
+  IIdOrder,
+  IMetadata,
+  MetadataBindings,
+  MetadataQuads,
+  TermsOrder,
+} from '@comunica/types';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 
@@ -121,8 +128,15 @@ export function setCardinalityType<M extends { cardinality: RDF.QueryResultCardi
  */
 export function dropOrder<M extends IMetadata<any>>(
   metadata: M,
-): M & Record<'order' | 'availableOrders' | 'termOrder' | 'canSeek', undefined> {
-  return { ...metadata, order: undefined, availableOrders: undefined, termOrder: undefined, canSeek: undefined };
+): M & Record<'order' | 'availableOrders' | 'termOrder' | 'idOrder' | 'canSeek', undefined> {
+  return {
+    ...metadata,
+    order: undefined,
+    availableOrders: undefined,
+    termOrder: undefined,
+    idOrder: undefined,
+    canSeek: undefined,
+  };
 }
 
 /**
@@ -140,4 +154,19 @@ export function projectTermOrder(
     return undefined;
   }
   return end === -1 ? termOrder : termOrder?.slice(0, end);
+}
+
+/**
+ * Determine the part of an id order that still holds when only the order on the given terms is kept.
+ * @param idOrder The id order.
+ * @param terms The terms to keep.
+ * @return The id order on the longest prefix of its order that only contains the given terms,
+ *   or undefined if it is empty.
+ */
+export function projectIdOrder(
+  idOrder: IIdOrder<RDF.Variable> | undefined,
+  terms: RDF.Term[],
+): IIdOrder<RDF.Variable> | undefined {
+  const order = projectTermOrder(idOrder?.order, terms);
+  return order === idOrder?.order ? idOrder : order && { ...idOrder!, order };
 }

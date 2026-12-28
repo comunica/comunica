@@ -119,6 +119,20 @@ describe('Estimators', () => {
       expect(estimatePatternCardinality(datasetEmpty, pattern)).toEqual({ type: 'exact', value: 0 });
     });
 
+    it('should return a non-zero estimate for a class partition without void:entities', () => {
+      const pattern = AF.createPattern(subjectVariable, rdfType, objectNamedNode);
+      dataset.vocabularies = undefined;
+      dataset.classPartitions![objectNamedNode.value] = { entities: undefined, propertyPartitions: undefined };
+      expect(estimatePatternCardinality(dataset, pattern)).toEqual({ type: 'estimate', value: datasetTripleCount });
+    });
+
+    it('should return 0 for a class without class partition', () => {
+      const pattern = AF.createPattern(subjectVariable, rdfType, objectNamedNode);
+      dataset.vocabularies = undefined;
+      dataset.classPartitions = { 'ex:other': { entities: 10, propertyPartitions: undefined }};
+      expect(estimatePatternCardinality(dataset, pattern)).toEqual({ type: 'exact', value: 0 });
+    });
+
     it('should return 0 when resource URIs are not found in the dataset', () => {
       const pattern = AF.createPattern(DF.namedNode('ex2:s'), DF.variable('p'), DF.namedNode('ex2:o'));
       expect(estimatePatternCardinality(dataset, pattern)).toEqual({ type: 'exact', value: 0 });
@@ -344,6 +358,28 @@ describe('Estimators', () => {
       const datasetEntities = 200;
       const datasetClasses = 50;
       const dataset = { entities: datasetEntities, classes: datasetClasses };
+      expect(getClassPartitionEntities(<any>dataset, classTerm)).toBe(datasetEntities / datasetClasses);
+    });
+
+    it('should return 0 entities from class partition when it has none', () => {
+      const dataset = { triples: datasetTripleCount, classPartitions: { [classUri]: { entities: 0 }}};
+      expect(getClassPartitionEntities(<any>dataset, classTerm)).toBe(0);
+    });
+
+    it('should return dataset triple count for a class partition without void:entities', () => {
+      const dataset = { triples: datasetTripleCount, classPartitions: { [classUri]: {}}};
+      expect(getClassPartitionEntities(<any>dataset, classTerm)).toBe(datasetTripleCount);
+    });
+
+    it('should fall back to void:entities and void:classes for a class partition without void:entities', () => {
+      const datasetEntities = 200;
+      const datasetClasses = 50;
+      const dataset = {
+        triples: datasetTripleCount,
+        entities: datasetEntities,
+        classes: datasetClasses,
+        classPartitions: { [classUri]: {}},
+      };
       expect(getClassPartitionEntities(<any>dataset, classTerm)).toBe(datasetEntities / datasetClasses);
     });
   });

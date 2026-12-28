@@ -27,9 +27,7 @@ export class ActorBindingsAggregatorFactorySample extends ActorBindingsAggregato
 
   public async run({ context, expr }: IActionBindingsAggregatorFactory):
   Promise<IActorBindingsAggregatorFactoryOutput> {
-    return new SampleAggregator(
-      await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context }),
-      expr.distinct,
-    );
+    const evaluator = await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context });
+    return this.createOutput(() => new SampleAggregator(evaluator, expr.distinct));
   }
 }

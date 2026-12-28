@@ -1,3 +1,4 @@
+export * from './bufferAll';
 export * from './ChunkedIterator';
 export * from './ClosableIterator';
 export * from './ClosableTransformIterator';

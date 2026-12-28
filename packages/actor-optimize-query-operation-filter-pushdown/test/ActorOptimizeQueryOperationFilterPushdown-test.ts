@@ -1020,6 +1020,19 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
             ]) ]);
         });
 
+        it('is kept over the join if the overlapping entries would form a cartesian product', async() => {
+          const expression = AF.createOperatorExpression('<', [
+            AF.createTermExpression(DF.variable('a')),
+            AF.createTermExpression(DF.variable('b')),
+          ]);
+          const join = AF.createJoin([
+            AF.createPattern(DF.variable('s'), DF.namedNode('p1'), DF.variable('a')),
+            AF.createPattern(DF.variable('t'), DF.namedNode('p2'), DF.variable('b')),
+            AF.createPattern(DF.variable('s'), DF.namedNode('p3'), DF.variable('t')),
+          ]);
+          expect(filterPushdown(expression, join)).toEqual([ false, AF.createFilter(join, expression) ]);
+        });
+
         it('is not pushed down for for empty joins', async() => {
           expect(filterPushdown(
             AF.createTermExpression(DF.variable('s')),
@@ -1800,6 +1813,30 @@ describe('ActorOptimizeQueryOperationFilterPushdown', () => {
             AF.createTermExpression(DF.variable('s')),
           ) ]);
         });
+      });
+    });
+
+    describe('areConnected', () => {
+      it('returns true for a single operation', () => {
+        expect(ActorOptimizeQueryOperationFilterPushdown.areConnected([
+          AF.createPattern(DF.variable('s'), DF.namedNode('p'), DF.variable('o')),
+        ])).toBe(true);
+      });
+
+      it('returns true for operations that are connected through other operations', () => {
+        expect(ActorOptimizeQueryOperationFilterPushdown.areConnected([
+          AF.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')),
+          AF.createPattern(DF.variable('c'), DF.namedNode('p'), DF.variable('d')),
+          AF.createPattern(DF.variable('b'), DF.namedNode('p'), DF.variable('c')),
+        ])).toBe(true);
+      });
+
+      it('returns false for operations without shared variables', () => {
+        expect(ActorOptimizeQueryOperationFilterPushdown.areConnected([
+          AF.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')),
+          AF.createPattern(DF.variable('b'), DF.namedNode('p'), DF.variable('c')),
+          AF.createPattern(DF.variable('d'), DF.namedNode('p'), DF.variable('e')),
+        ])).toBe(false);
       });
     });
 

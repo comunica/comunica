@@ -503,8 +503,16 @@ export function getVariableNames(value: object): Set<string> {
     if (child.termType === 'Variable') {
       names.add(child.value);
     }
-  });
+  }, skipTerms);
   return names;
+}
+
+/**
+ * Stops a traversal at RDF terms, except at quoted triples, which can contain variables.
+ * @param value A value in the traversal.
+ */
+function skipTerms(value: any): TransformContext {
+  return typeof value.termType === 'string' && value.termType !== 'Quad' ? { continue: false, copy: false } : {};
 }
 
 /**
@@ -529,13 +537,13 @@ export function renameVariables<T extends Algebra.Operation | Algebra.Expression
         .map(([ name, term ]) => [ names.get(name), term ])));
     }
     return copy;
-  });
+  }, skipTerms);
 }
 
 /**
  * Determine the names of the variables that are bound in every solution of the given operation.
  * Unlike {@link inScopeVariables}, this leaves out variables that may be unbound, such as those of OPTIONALs.
- * This only looks into patterns, paths, BGPs, joins, filters, BINDs, and the left side of OPTIONALs,
+ * This only looks into patterns, paths, BGPs, joins, unions, filters, BINDs, and the left side of OPTIONALs,
  * so it can leave out variables of other operations that are always bound.
  * @param operation An operation.
  * @return The names of the variables.
@@ -549,6 +557,10 @@ export function getBoundVariableNames(operation: Algebra.Operation): Set<string>
   }
   if (isKnownOperation(operation, Algebra.Types.JOIN)) {
     return new Set(operation.input.flatMap(input => [ ...getBoundVariableNames(input) ]));
+  }
+  if (isKnownOperation(operation, Algebra.Types.UNION)) {
+    const [ first = new Set<string>(), ...others ] = operation.input.map(input => getBoundVariableNames(input));
+    return new Set([ ...first ].filter(name => others.every(other => other.has(name))));
   }
   if (isKnownOperation(operation, Algebra.Types.FILTER) || isKnownOperation(operation, Algebra.Types.EXTEND)) {
     return getBoundVariableNames(operation.input);

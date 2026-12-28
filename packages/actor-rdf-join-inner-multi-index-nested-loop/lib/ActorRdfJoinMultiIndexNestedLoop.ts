@@ -6,22 +6,27 @@ import type {
   IActorRdfJoinTestSideData,
 } from '@comunica/bus-rdf-join';
 import { ActorRdfJoin } from '@comunica/bus-rdf-join';
-import { KeysInitQuery } from '@comunica/context-entries';
+import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
 import type { TestResult } from '@comunica/core';
 import { failTest, passTestWithSideData } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
 import type {
+  Bindings,
   ComunicaDataFactory,
   IActionContext,
   IJoinEntry,
   IJoinEntryWithMetadata,
+  IJoinFilter,
+  IQuerySource,
   IQuerySourceWrapper,
+  MetadataBindings,
 } from '@comunica/types';
-import { AlgebraFactory } from '@comunica/utils-algebra';
+import { Algebra, AlgebraFactory, isKnownOperation } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { doesShapeAcceptOperation, getOperationSource, getSourceSelectorShape } from '@comunica/utils-query-operation';
 import type { IIndexNestedLoopLookup } from './IndexNestedLoopIterator';
 import { IndexNestedLoopIterator } from './IndexNestedLoopIterator';
+import { createParallelIndexNestedLoop } from './ParallelIndexNestedLoop';
 
 /**
  * A comunica Inner Multi Index Nested Loop RDF Join Actor.
@@ -31,7 +36,13 @@ import { IndexNestedLoopIterator } from './IndexNestedLoopIterator';
  * internally.
  */
 export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoinMultiIndexNestedLoopTestSideData> {
+  /**
+   * The share of bindings that is assumed to pass a filter.
+   */
+  public static readonly FILTER_SELECTIVITY = 0.9;
   public readonly lookupCost: number;
+  public readonly lookupConcurrency: number;
+  public readonly lookupBlockSize: number;
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
 
   public constructor(args: IActorRdfJoinMultiIndexNestedLoopArgs) {
@@ -40,6 +51,8 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
       physicalName: 'index-nested-loop',
     });
     this.lookupCost = args.lookupCost;
+    this.lookupConcurrency = args.lookupConcurrency;
+    this.lookupBlockSize = args.lookupBlockSize;
     this.mediatorMergeBindingsContext = args.mediatorMergeBindingsContext;
   }
 
@@ -73,15 +86,62 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
       await BindingsFactory.create(this.mediatorMergeBindingsContext, action.context, dataFactory) :
       undefined;
 
+    const filters = ActorRdfJoinMultiIndexNestedLoop.getLookupFilters(action, sideData.metadatas, [ first, ...order ]);
+
+    const shapes = await Promise.all(order.map(index => getSourceSelectorShape(
+      <IQuerySourceWrapper> getOperationSource(action.entries[index].operation),
+      action.context,
+    )));
+    const synchronous = lookups
+      .every((lookup, i) => doesShapeAcceptOperation(shapes[i], lookup.operation, { synchronous: true }));
+
+    // For lookups in blocks, request encoded terms from the sources that support them, and decode them afterwards
+    let input = action.entries[first].output.bindingsStream;
+    let decoders: IQuerySource[] | undefined;
+    if (!synchronous) {
+      const sources = new Set(lookups
+        .filter((lookup, i) => doesShapeAcceptOperation(shapes[i], lookup.operation, { encodedTerms: true }))
+        .map(lookup => lookup.source));
+      const firstOperation = action.entries[first].operation;
+      const firstSource = isKnownOperation(firstOperation, Algebra.Types.PATTERN) ?
+        getOperationSource(firstOperation) :
+        undefined;
+      if (firstSource && doesShapeAcceptOperation(
+        await getSourceSelectorShape(firstSource, action.context),
+        firstOperation,
+        { encodedTerms: true },
+      )) {
+        sources.add(firstSource.source);
+        input.destroy();
+        input = firstSource.source.queryBindings(
+          firstOperation,
+          firstSource.context ? action.context.merge(firstSource.context) : action.context,
+          { encodedTerms: true },
+        );
+      }
+      decoders = sources.size > 0 ? [ ...sources ] : undefined;
+    }
     return {
       result: {
         type: 'bindings',
-        bindingsStream: new IndexNestedLoopIterator(
-          action.entries[first].output.bindingsStream,
-          lookups,
-          algebraFactory,
-          bindingsFactory,
-        ),
+        bindingsStream: synchronous ?
+          new IndexNestedLoopIterator(
+            input,
+            lookups,
+            algebraFactory,
+            bindingsFactory,
+            filters,
+          ) :
+          createParallelIndexNestedLoop(
+            input,
+            lookups,
+            algebraFactory,
+            bindingsFactory,
+            filters,
+            this.lookupConcurrency,
+            this.lookupBlockSize,
+            decoders,
+          ),
         metadata: async() => {
           const metadata = await this.constructResultMetadata(action.entries, sideData.metadatas, action.context, {
             termOrder: sideData.metadatas[first].termOrder,
@@ -100,7 +160,34 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
   }
 
   /**
-   * Check if the given entry can be looked up synchronously in its source.
+   * Determine the filters in the context that apply to the results of this join, and the depth of lookups at which
+   * they can already be applied, which is the first at which all of their variables are certainly bound.
+   * Filters that need all entries are left to the filter afterwards.
+   * @param action The join action.
+   * @param metadatas The metadata of the join entries.
+   * @param steps The indexes of the first entry and of the entries that are looked up, in order.
+   * @return Per depth, the filters to apply to bindings before the lookup at that depth.
+   */
+  public static getLookupFilters(
+    action: IActionRdfJoin,
+    metadatas: MetadataBindings[],
+    steps: number[],
+  ): ((bindings: Bindings) => boolean)[][] {
+    let pending = ActorRdfJoinMultiIndexNestedLoop.getJoinFilters(action);
+    const depths: ((bindings: Bindings) => boolean)[][] = [];
+    const certain = new Set<string>();
+    for (const [ depth, index ] of steps.slice(0, -1).entries()) {
+      const remaining = ActorRdfJoinMultiIndexNestedLoop.bindCertainly(certain, metadatas[index], pending);
+      if (remaining.length < pending.length) {
+        depths[depth] = pending.filter(filter => !remaining.includes(filter)).map(filter => filter.test);
+        pending = remaining;
+      }
+    }
+    return depths;
+  }
+
+  /**
+   * Check if the given entry can be looked up in its source, synchronously or in batches.
    * @param entry A join entry.
    * @param context The action context.
    */
@@ -110,7 +197,8 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
       return false;
     }
     const shape = await getSourceSelectorShape(sourceWrapper, context);
-    return doesShapeAcceptOperation(shape, entry.operation, { synchronous: true });
+    return doesShapeAcceptOperation(shape, entry.operation, { synchronous: true }) ||
+      doesShapeAcceptOperation(shape, entry.operation, { batch: true });
   }
 
   /**
@@ -141,17 +229,25 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
     entries: IJoinEntryWithMetadata[],
     first: number,
     lookupCost: number,
+    filters: IJoinFilter[] = [],
   ): { order: number[]; iterations: number; cardinality: number } {
     const bound = new Set(entries[first].metadata.variables.map(variable => variable.variable.value));
+    const certain = new Set<string>();
+    let pending = ActorRdfJoinMultiIndexNestedLoop.bindCertainly(certain, entries[first].metadata, filters);
     const todo = entries.map((_, i) => i).filter(i => i !== first);
     const order: number[] = [];
-    let rows = entries[first].metadata.cardinality.value;
+    let rows = entries[first].metadata.cardinality.value *
+      (ActorRdfJoinMultiIndexNestedLoop.FILTER_SELECTIVITY ** (filters.length - pending.length));
     let iterations = rows;
     while (todo.length > 0) {
       let best = 0;
       let bestFanout = Number.POSITIVE_INFINITY;
       for (const [ i, index ] of todo.entries()) {
-        const fanout = ActorRdfJoinMultiIndexNestedLoop.estimateFanout(entries[index], bound);
+        // Filters that become applicable after a lookup reduce its results
+        const applicable = pending.filter(filter => filter.variables.every(variable => certain.has(variable.value) ||
+          entries[index].metadata.variables.some(v => !v.canBeUndef && v.variable.equals(variable)))).length;
+        const fanout = ActorRdfJoinMultiIndexNestedLoop.estimateFanout(entries[index], bound) *
+          (ActorRdfJoinMultiIndexNestedLoop.FILTER_SELECTIVITY ** applicable);
         if (fanout < bestFanout) {
           best = i;
           bestFanout = fanout;
@@ -164,8 +260,35 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
       for (const variable of entries[index].metadata.variables) {
         bound.add(variable.variable.value);
       }
+      pending = ActorRdfJoinMultiIndexNestedLoop.bindCertainly(certain, entries[index].metadata, pending);
     }
     return { order, iterations, cardinality: rows };
+  }
+
+  /**
+   * Register the variables that an entry certainly binds, and determine the filters that still need others.
+   * @param certain The variables that are certainly bound so far.
+   * @param metadata The metadata of the entry.
+   * @param filters The filters that still need other variables.
+   */
+  public static bindCertainly(certain: Set<string>, metadata: MetadataBindings, filters: IJoinFilter[]): IJoinFilter[] {
+    for (const variable of metadata.variables) {
+      if (!variable.canBeUndef) {
+        certain.add(variable.variable.value);
+      }
+    }
+    return filters.filter(filter => !filter.variables.every(variable => certain.has(variable.value)));
+  }
+
+  /**
+   * Determine the filters in the context that apply to the results of the given join.
+   * @param action The join action.
+   */
+  public static getJoinFilters(action: IActionRdfJoin): IJoinFilter[] {
+    return (action.context.get(KeysQueryOperation.joinFilters) ?? [])
+      .filter(({ join }) => isKnownOperation(join, Algebra.Types.JOIN) &&
+        join.input.length === action.entries.length &&
+        action.entries.every(entry => join.input.includes(entry.operation)));
   }
 
   protected async getJoinCoefficients(
@@ -182,19 +305,20 @@ export class ActorRdfJoinMultiIndexNestedLoop extends ActorRdfJoin<IActorRdfJoin
       .filter(i => !ActorRdfJoin.isOperationRequired(entries[i], metadatas[i]) &&
         lookupable.every((canLookup, j) => canLookup || j === i));
     if (firstCandidates.length === 0) {
-      return failTest(`Actor ${this.name} requires all entries but one to be operations over sources that support synchronous lookups`);
+      return failTest(`Actor ${this.name} requires all entries but one to be operations over sources that support synchronous or batched lookups`);
     }
 
-    // Pick the first entry that leads to the cheapest order.
+    // Pick the first entry that leads to the cheapest order, preferring lookups after which filters apply.
+    const filters = ActorRdfJoinMultiIndexNestedLoop.getJoinFilters(action);
     let best: { first: number; order: number[]; iterations: number; cardinality: number } | undefined;
     for (const first of firstCandidates) {
-      const lookupOrder = ActorRdfJoinMultiIndexNestedLoop.getLookupOrder(entries, first, this.lookupCost);
+      const lookupOrder = ActorRdfJoinMultiIndexNestedLoop.getLookupOrder(entries, first, this.lookupCost, filters);
       if (!best || lookupOrder.iterations < best.iterations) {
         best = { first, ...lookupOrder };
       }
     }
 
-    // Only the first entry is requested, as lookups are synchronous.
+    // Only the first entry is counted, as the request times of lookups are not known.
     const requestTime = ActorRdfJoin.getRequestInitialTimes(metadatas)[best!.first] +
       ActorRdfJoin.getRequestItemsTime(
         metadatas[best!.first].cardinality.value,
@@ -217,6 +341,20 @@ export interface IActorRdfJoinMultiIndexNestedLoopArgs
    * @default {1}
    */
   lookupCost: number;
+  /**
+   * The number of blocks of bindings that are looked up at the same time at each step,
+   * if not all lookups are synchronous.
+   * @range {integer}
+   * @default {4}
+   */
+  lookupConcurrency: number;
+  /**
+   * The number of bindings per block that sources look up together,
+   * if not all lookups are synchronous.
+   * @range {integer}
+   * @default {256}
+   */
+  lookupBlockSize: number;
   /**
    * A mediator for creating binding context merge handlers
    */

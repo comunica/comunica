@@ -35,10 +35,8 @@ export class ActorBindingsAggregatorFactoryMax extends ActorBindingsAggregatorFa
 
   public async run({ expr, context }: IActionBindingsAggregatorFactory):
   Promise<IActorBindingsAggregatorFactoryOutput> {
-    return new MaxAggregator(
-      await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context }),
-      expr.distinct,
-      await this.mediatorTermComparatorFactory.mediate({ context }),
-    );
+    const evaluator = await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context });
+    const orderByEvaluator = await this.mediatorTermComparatorFactory.mediate({ context });
+    return this.createOutput(() => new MaxAggregator(evaluator, expr.distinct, orderByEvaluator));
   }
 }

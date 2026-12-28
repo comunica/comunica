@@ -258,6 +258,14 @@ describe('getVariableNames', () => {
     expect(getVariableNames(AF.createPattern(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o'))))
       .toEqual(new Set());
   });
+
+  it('does not look into the fields of terms', () => {
+    const decoder: any = { variable: DF.variable('d') };
+    decoder.self = decoder;
+    const term = { termType: 'NamedNode', value: 'ex:s', decoder };
+    expect(getVariableNames(AF.createPattern(<any> term, DF.namedNode('ex:p'), DF.variable('o'))))
+      .toEqual(new Set([ 'o' ]));
+  });
 });
 
 describe('renameVariables', () => {
@@ -272,6 +280,15 @@ describe('renameVariables', () => {
       AF.createPattern(v('s'), iriP, DF.quad(v('a'), iriP, iriO), v('g')),
       rename,
     )).toEqual(AF.createPattern(v('s_x'), iriP, DF.quad(v('a_x'), iriP, iriO), v('g_x')));
+  });
+
+  it('should keep terms as they are, without looking into their fields', () => {
+    const decoder: any = { variable: v('d') };
+    decoder.self = decoder;
+    const term = { termType: 'NamedNode', value: 'ex:s', decoder };
+    const renamed = renameVariables(AF.createPattern(<any> term, iriP, v('o')), rename);
+    expect(renamed.subject).toBe(term);
+    expect(renamed.object).toEqual(v('o_x'));
   });
 
   it('should rename variables in paths', () => {
@@ -417,8 +434,14 @@ describe('getBoundVariableNames', () => {
       .toEqual(new Set([ 'a', 'b' ]));
   });
 
-  it('should be empty for other operations', () => {
+  it('should handle a union with the variables of all its inputs', () => {
     expect(getBoundVariableNames(AF.createUnion([ patternA, patternB ])))
+      .toEqual(new Set([ 'b' ]));
+    expect(getBoundVariableNames(AF.createUnion([]))).toEqual(new Set());
+  });
+
+  it('should be empty for other operations', () => {
+    expect(getBoundVariableNames(AF.createValues([ DF.variable('a') ], [])))
       .toEqual(new Set());
   });
 });

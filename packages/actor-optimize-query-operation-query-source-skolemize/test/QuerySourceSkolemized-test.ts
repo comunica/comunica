@@ -198,7 +198,7 @@ describe('QuerySourceSkolemized', () => {
         DF.namedNode('s'),
         DF.namedNode('p'),
         DF.blankNode('a1'),
-      ), context);
+      ), context, undefined);
     });
 
     it('should return no bindings for a pattern that is not in scope', () => {
@@ -218,7 +218,64 @@ describe('QuerySourceSkolemized', () => {
         DF.namedNode('s'),
         DF.namedNode('p'),
         DF.blankNode('a1'),
-      ) ]), context);
+      ) ]), context, undefined);
+    });
+  });
+
+  describe('queryBindingsBatch', () => {
+    const context = new ActionContext({ [KeysInitQuery.dataFactory.name]: DF });
+    const inScope = AF.createPattern(
+      DF.namedNode('s'),
+      DF.namedNode('p'),
+      new BlankNodeScoped('bc_0_a1', DF.namedNode('urn:comunica_skolem:source_0:a1')),
+    );
+    const outOfScope = AF.createPattern(
+      DF.namedNode('s'),
+      DF.namedNode('p'),
+      new BlankNodeScoped('bc_0_a1', DF.namedNode('urn:comunica_skolem:source_1:a1')),
+    );
+    const results = (): any[][] => [[ BF.fromRecord({ a: DF.blankNode('a1') }) ]];
+    const skolemized = [
+      BF.fromRecord({ a: new BlankNodeScoped('bc_0_a1', DF.namedNode('urn:comunica_skolem:source_0:a1')) }),
+    ];
+
+    it('should not handle inner sources without batches', () => {
+      expect(source.queryBindingsBatch([ inScope ], context)).toBeUndefined();
+    });
+
+    it('should not handle operations that the inner source can not look up together', () => {
+      Object.assign(sourceInner, { queryBindingsBatch: jest.fn(() => undefined) });
+      expect(source.queryBindingsBatch([ inScope ], context)).toBeUndefined();
+    });
+
+    it('should deskolemize the operations and skolemize the bindings, without operations out of scope', () => {
+      Object.assign(sourceInner, { queryBindingsBatch: jest.fn(results) });
+      const batches = source.queryBindingsBatch([ outOfScope, inScope ], context)!;
+      expect((<any[]> batches)[0]).toEqual([]);
+      expect((<any[]> batches)[1]).toEqualBindingsArray(skolemized);
+      expect(sourceInner.queryBindingsBatch).toHaveBeenCalledWith([
+        AF.createPattern(DF.namedNode('s'), DF.namedNode('p'), DF.blankNode('a1')),
+      ], context, undefined);
+    });
+
+    it('should not look up operations that are all out of scope', () => {
+      Object.assign(sourceInner, { queryBindingsBatch: jest.fn(results) });
+      expect(source.queryBindingsBatch([ outOfScope, outOfScope ], context)).toEqual([[], []]);
+      expect(sourceInner.queryBindingsBatch).not.toHaveBeenCalled();
+    });
+
+    it('should skolemize bindings once the inner source has loaded them', async() => {
+      Object.assign(sourceInner, { queryBindingsBatch: jest.fn(async() => results()) });
+      const batches = await source.queryBindingsBatch([ AF.createJoin([ inScope ]) ], context)!;
+      expect(batches[0]).toEqualBindingsArray(skolemized);
+    });
+
+    it('should pass through operations if the inner source has no blank nodes', () => {
+      const plain = AF.createPattern(DF.namedNode('s'), DF.variable('p'), DF.namedNode('o'));
+      const batches = results();
+      Object.assign(sourceInner, { canContainBlankNodes: () => false, queryBindingsBatch: jest.fn(() => batches) });
+      expect(source.queryBindingsBatch([ plain ], context)).toBe(batches);
+      expect((<any> sourceInner.queryBindingsBatch).mock.calls[0][0][0]).toBe(plain);
     });
   });
 
@@ -370,6 +427,84 @@ describe('QuerySourceSkolemized', () => {
       cardinality: { type: 'exact', value: 0 },
     });
     expect(sourceInner.queryBindings).not.toHaveBeenCalled();
+  });
+
+  describe('with encoded terms of the inner source', () => {
+    const context = new ActionContext({ [KeysInitQuery.dataFactory.name]: DF });
+    const encoded = DF.blankNode('encoded');
+    const options = { encodedTerms: true };
+
+    beforeEach(() => {
+      Object.assign(sourceInner, {
+        isEncodedTerm: (term: any) => term === encoded,
+        queryBindingsSynchronous: jest.fn(() => []),
+        queryBindingsBatch: jest.fn((operations: any[]) => operations.map(() => [])),
+        decodeTerms: jest.fn(async() => {}),
+      });
+    });
+
+    it('should tell which terms are encoded terms of the inner source', () => {
+      expect(source.isEncodedTerm(encoded)).toBe(true);
+      expect(source.isEncodedTerm(DF.blankNode('encoded'))).toBe(false);
+      delete (<any> sourceInner).isEncodedTerm;
+      expect(source.isEncodedTerm(encoded)).toBe(false);
+    });
+
+    it('should delegate decodeTerms', async() => {
+      await expect(source.decodeTerms([ encoded ])).resolves.toBeUndefined();
+      expect(sourceInner.decodeTerms).toHaveBeenCalledWith([ encoded ]);
+      delete (<any> sourceInner).decodeTerms;
+      expect(source.decodeTerms([ encoded ])).toBeUndefined();
+    });
+
+    it('should keep encoded terms in patterns, and pass the options', () => {
+      const pattern = AF.createPattern(DF.namedNode('s'), DF.namedNode('p'), encoded);
+      expect(source.queryBindingsSynchronous(pattern, context, options)).toEqual([]);
+      expect(sourceInner.queryBindingsSynchronous).toHaveBeenCalledWith(pattern, context, options);
+      expect(source.queryBindingsBatch([ pattern ], context, options)).toEqual([[]]);
+      expect(sourceInner.queryBindingsBatch).toHaveBeenCalledWith([ pattern ], context, options);
+      source.queryBindings(pattern, context, options);
+      expect((<any> sourceInner.queryBindings).mock.calls[0][0]).toEqual(pattern);
+    });
+
+    it('should keep the id order of streams for the encoded blank nodes it skolemizes', async() => {
+      const other = DF.blankNode('other');
+      const ids = new Map([[ encoded, 2 ], [ other, 1 ]]);
+      const idOrder = {
+        scope: 'dictionary',
+        order: [{ term: DF.variable('a'), direction: 'asc' }],
+        compare: (left: any, right: any) => ids.get(left)! - ids.get(right)!,
+      };
+      Object.assign(sourceInner, {
+        isEncodedTerm: (term: any) => ids.has(term),
+        queryBindings: jest.fn(() => {
+          const it = new ArrayIterator([ BF.fromRecord({ a: encoded }) ], { autoStart: false });
+          it.setProperty('metadata', { state: new MetadataValidationState(), idOrder });
+          return it;
+        }),
+        queryBindingsSynchronous: jest.fn(() => [ BF.fromRecord({ a: other }) ]),
+        queryBindingsBatch: jest.fn(() => [[ BF.fromRecord({ a: other }) ]]),
+      });
+      source = new QuerySourceSkolemized(sourceInner, '0');
+      const pattern = AF.createPattern(DF.variable('a'), DF.namedNode('p'), DF.namedNode('o'));
+      const stream = source.queryBindings(pattern, context, options);
+      const metadata: any = await new Promise(resolve => stream.getProperty('metadata', resolve));
+      const [ bindings ] = await stream.toArray();
+      const [ synchronous ] = source.queryBindingsSynchronous(pattern, context, options)!;
+      const [[ batched ]] = <any[][]> source.queryBindingsBatch([ pattern ], context, options);
+      expect(metadata.idOrder.scope).not.toBe('dictionary');
+      expect(metadata.idOrder.compare(bindings.get('a'), synchronous.get('a'))).toBe(1);
+      expect(metadata.idOrder.compare(batched.get('a'), bindings.get('a'))).toBe(-1);
+    });
+
+    it('should pass through patterns with encoded terms if the inner source has no blank nodes', async() => {
+      Object.assign(sourceInner, { canContainBlankNodes: () => false });
+      const pattern = AF.createPattern(DF.namedNode('s'), DF.namedNode('p'), encoded);
+      source.queryBindingsSynchronous(pattern, context, options);
+      expect((<any> sourceInner.queryBindingsSynchronous).mock.calls[0][0]).toBe(pattern);
+      await source.queryBindingsBatch([ pattern ], context, options);
+      expect((<any> sourceInner.queryBindingsBatch).mock.calls[0][0][0]).toBe(pattern);
+    });
   });
 
   it('should delegate queryVoid', async() => {

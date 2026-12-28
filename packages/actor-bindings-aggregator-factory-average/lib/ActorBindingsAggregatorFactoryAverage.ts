@@ -36,20 +36,19 @@ export class ActorBindingsAggregatorFactoryAverage extends ActorBindingsAggregat
 
   public async run({ context, expr }: IActionBindingsAggregatorFactory):
   Promise<IActorBindingsAggregatorFactoryOutput> {
-    return new AverageAggregator(
-      await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context }),
-      expr.distinct,
-      context.getSafe(KeysInitQuery.dataFactory),
-      await this.mediatorFunctionFactory.mediate({
-        functionName: SparqlOperator.ADDITION,
-        context,
-        requireTermExpression: true,
-      }),
-      await this.mediatorFunctionFactory.mediate({
-        functionName: SparqlOperator.DIVISION,
-        context,
-        requireTermExpression: true,
-      }),
-    );
+    const evaluator = await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context });
+    const dataFactory = context.getSafe(KeysInitQuery.dataFactory);
+    const additionFunction = await this.mediatorFunctionFactory.mediate({
+      functionName: SparqlOperator.ADDITION,
+      context,
+      requireTermExpression: true,
+    });
+    const divisionFunction = await this.mediatorFunctionFactory.mediate({
+      functionName: SparqlOperator.DIVISION,
+      context,
+      requireTermExpression: true,
+    });
+    return this.createOutput(() =>
+      new AverageAggregator(evaluator, expr.distinct, dataFactory, additionFunction, divisionFunction));
   }
 }

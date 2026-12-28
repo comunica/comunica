@@ -1,4 +1,8 @@
-import type { IBindingsAggregator, MediatorBindingsAggregatorFactory } from '@comunica/bus-bindings-aggregator-factory';
+import type {
+  IActorBindingsAggregatorFactoryOutput,
+  IBindingsAggregator,
+  MediatorBindingsAggregatorFactory,
+} from '@comunica/bus-bindings-aggregator-factory';
 import { KeysInitQuery } from '@comunica/context-entries';
 import type { Bindings, ComunicaDataFactory, IActionContext } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
@@ -30,6 +34,7 @@ export class GroupsState {
   public static readonly MAX_PENDING_PUTS = 256;
 
   private readonly groups: Map<BindingsHash, IGroup> = new Map();
+  private aggregatorCreators: Record<string, () => IBindingsAggregator> | undefined;
   private pendingPuts: Promise<void>[] = [];
   private resultHasBeenCalled = false;
 
@@ -55,28 +60,58 @@ export class GroupsState {
 
     const groupHash = bindingsToCompactString(bindings, this.pattern.variables);
     const group = this.groups.get(groupHash);
-    return group ? this.putBindings(group, bindings) : this.createGroup(groupHash, bindings);
+    if (group) {
+      return this.putBindings(group, bindings);
+    }
+    const aggregators = this.createAggregators();
+    return aggregators ?
+      this.createGroup(groupHash, bindings, aggregators) :
+      this.mediateAggregators().then(newAggregators => this.createGroup(groupHash, bindings, newAggregators));
   }
 
   /**
    * Create a group with a first member.
    */
-  private async createGroup(groupHash: BindingsHash, bindings: Bindings): Promise<void> {
+  private createGroup(
+    groupHash: BindingsHash,
+    bindings: Bindings,
+    aggregators: Record<string, IBindingsAggregator>,
+  ): Promise<void> | undefined {
     const group: IGroup = {
-      aggregators: await this.createAggregators(),
+      aggregators,
       bindings: bindings.filter((_, variable) => this.pattern.variables.some(other => other.equals(variable))),
     };
     this.groups.set(groupHash, group);
-    await this.putBindings(group, bindings);
+    return this.putBindings(group, bindings);
   }
 
-  private async createAggregators(): Promise<Record<string, IBindingsAggregator>> {
-    return Object.fromEntries(await Promise.all(this.pattern.aggregates.map(
-      async(aggregate): Promise<[string, IBindingsAggregator]> => [
+  /**
+   * Create aggregators for a new group with the functions that were obtained for an earlier group.
+   */
+  private createAggregators(): Record<string, IBindingsAggregator> | undefined {
+    if (!this.aggregatorCreators) {
+      return;
+    }
+    const aggregators: Record<string, IBindingsAggregator> = {};
+    for (const variable in this.aggregatorCreators) {
+      aggregators[variable] = this.aggregatorCreators[variable]();
+    }
+    return aggregators;
+  }
+
+  private async mediateAggregators(): Promise<Record<string, IBindingsAggregator>> {
+    const outputs = Object.fromEntries(await Promise.all(this.pattern.aggregates.map(
+      async(aggregate): Promise<[string, IActorBindingsAggregatorFactoryOutput]> => [
         aggregate.variable.value,
         await this.mediatorBindingsAggregatorFactory.mediate({ expr: aggregate, context: this.context }),
       ],
     )));
+    // TODO: in next major, remove this check, as aggregators can then always be created
+    if (Object.values(outputs).every(output => output.createAggregator)) {
+      this.aggregatorCreators = Object.fromEntries(Object.entries(outputs)
+        .map(([ variable, output ]) => [ variable, output.createAggregator! ]));
+    }
+    return outputs;
   }
 
   private putBindings(group: IGroup, bindings: Bindings): Promise<void> | undefined {
@@ -122,7 +157,7 @@ export class GroupsState {
     // Some aggregators still define an output on the empty input
     // Result is a single Bindings
     if (this.groups.size === 0 && this.pattern.variables.length === 0) {
-      this.groups.set('', { aggregators: await this.createAggregators(), bindings: this.bindingsFactory.bindings() });
+      this.groups.set('', { aggregators: await this.mediateAggregators(), bindings: this.bindingsFactory.bindings() });
     }
 
     const dataFactory: ComunicaDataFactory = this.context.getSafe(KeysInitQuery.dataFactory);

@@ -14,7 +14,7 @@ import type {
 } from '@comunica/types';
 import type { Algebra } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
-import { removeShapeFlag } from '@comunica/utils-query-operation';
+import { removeShapeFlags } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { TransformIterator } from 'asynciterator';
@@ -67,7 +67,9 @@ export class QuerySourceHypermedia implements IQuerySource {
   public async getSelectorShape(context: IActionContext): Promise<FragmentSelectorShape> {
     const source = await this.getSourceCached(this.firstLink, {}, context);
     const shape = await source.source.getSelectorShape(context);
-    return await this.hasDirectSourceState(source, context) ? shape : removeShapeFlag(shape, 'synchronous');
+    return removeShapeFlags(shape, await this.hasDirectSourceState(source, context) ?
+        [ 'encodedTerms' ] :
+        [ 'encodedTerms', 'synchronous', 'batch' ]);
   }
 
   /**
@@ -132,6 +134,17 @@ export class QuerySourceHypermedia implements IQuerySource {
       return undefined;
     }
     return this.directSourceState.source.queryBindingsSynchronous?.(operation, this.getDirectContext(context));
+  }
+
+  public queryBindingsBatch(
+    operations: Algebra.Operation[],
+    context: IActionContext,
+  ): Bindings[][] | Promise<Bindings[][]> | undefined {
+    if (!this.directSourceState) {
+      this.probeDirectSource(context);
+      return undefined;
+    }
+    return this.directSourceState.source.queryBindingsBatch?.(operations, this.getDirectContext(context));
   }
 
   /**

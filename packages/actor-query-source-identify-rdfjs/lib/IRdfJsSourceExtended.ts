@@ -22,6 +22,11 @@ export interface IRdfJsBindingsOptions {
    * Only passed if the source declares the `offsetLimit` feature.
    */
   limit?: number;
+  /**
+   * If terms may be produced as encoded terms.
+   * This should only be used if the source declares the `encodedTerms` feature.
+   */
+  encodedTerms?: boolean;
 }
 
 export interface IRdfJsSourceExtended extends RDF.Source {
@@ -63,6 +68,14 @@ export interface IRdfJsSourceExtended extends RDF.Source {
      */
     unusedVariables?: boolean;
     /**
+     * If this is true, `matchBindings`, `getBindings` and `getBindingsBatch` accept the `encodedTerms` option.
+     */
+    encodedTerms?: boolean;
+    /**
+     * If this is true, encoded terms are lazy: they decode themselves once their values are read.
+     */
+    lazyTerms?: boolean;
+    /**
      * If this is true, `matchBgp` and `countBgp` must be available,
      * and joins of patterns are passed to them instead of their patterns separately.
      */
@@ -70,9 +83,21 @@ export interface IRdfJsSourceExtended extends RDF.Source {
   };
 
   /**
-   * Return an estimated count of the number of quads matching the given pattern.
+   * Decodes the given encoded terms of this source.
+   * @return A promise if data had to be loaded, or undefined.
+   */
+  decodeTerms?: (terms: RDF.Term[]) => Promise<void> | undefined;
+
+  /**
+   * If the given term is an encoded term of this source.
+   */
+  isEncodedTerm?: (term: RDF.Term) => boolean;
+
+  /**
+   * Return the number of quads matching the given pattern.
    *
-   * The better the estimate, the better the query engine will be able to optimize the query.
+   * This count is taken to be exact, and may be used as the result of COUNT queries.
+   * Sources of which counts may be estimates must implement `countQuadsCardinality` instead.
    *
    * @param subject   An optional subject.
    * @param predicate An optional predicate.
@@ -85,6 +110,25 @@ export interface IRdfJsSourceExtended extends RDF.Source {
     object?: RDF.Term,
     graph?: RDF.Term,
   ) => Promise<number> | number;
+
+  /**
+   * Return the number of quads matching the given pattern, and whether that number is exact or an estimate.
+   * If available, this is used instead of `countQuads`.
+   *
+   * Exact counts may be used as the result of COUNT queries.
+   * For estimates, the better the estimate, the better the query engine will be able to optimize the query.
+   *
+   * @param subject   An optional subject.
+   * @param predicate An optional predicate.
+   * @param object    An optional object.
+   * @param graph     An optional graph.
+   */
+  countQuadsCardinality?: (
+    subject?: RDF.Term,
+    predicate?: RDF.Term,
+    object?: RDF.Term,
+    graph?: RDF.Term,
+  ) => Promise<RDF.QueryResultCardinality> | RDF.QueryResultCardinality;
 
   /**
    * Returns a stream that produces all bindings matching the pattern.
@@ -127,6 +171,19 @@ export interface IRdfJsSourceExtended extends RDF.Source {
     graph: RDF.Term,
     options?: IRdfJsBindingsOptions,
   ) => RDF.Bindings[];
+
+  /**
+   * Returns the batch of bindings matching the given quad patterns.
+   * @param bindingsFactory The factory that will be used to create bindings.
+   * @param patterns The subject, predicate, object and graph of each pattern.
+   * @param options Options for all patterns, which are only passed if the source declares the corresponding feature.
+   * @return The bindings of each pattern.
+   */
+  getBindingsBatch?: (
+    bindingsFactory: RDF.BindingsFactory,
+    patterns: RDF.Term[][],
+    options?: IRdfJsBindingsOptions,
+  ) => RDF.Bindings[][] | Promise<RDF.Bindings[][]>;
 
   matchNodes?: (graph: RDF.Term) => EventEmitter;
   /**

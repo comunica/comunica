@@ -26,11 +26,9 @@ export class ActorBindingsAggregatorFactoryGroupConcat extends ActorBindingsAggr
 
   public async run({ context, expr }: IActionBindingsAggregatorFactory):
   Promise<IActorBindingsAggregatorFactoryOutput> {
-    return new GroupConcatAggregator(
-      await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context }),
-      expr.distinct,
-      context.getSafe(KeysInitQuery.dataFactory),
-      expr.separator,
-    );
+    const evaluator = await this.mediatorExpressionEvaluatorFactory.mediate({ algExpr: expr.expression, context });
+    const dataFactory = context.getSafe(KeysInitQuery.dataFactory);
+    return this.createOutput(() =>
+      new GroupConcatAggregator(evaluator, expr.distinct, dataFactory, expr.separator));
   }
 }
