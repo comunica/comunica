@@ -509,7 +509,6 @@ export function getVariableNames(value: object): Set<string> {
 
 /**
  * Stops a traversal at RDF terms, except at quoted triples, which can contain variables.
- * Other terms contain no variables, and can refer to large objects, such as the decoder of an encoded term.
  * @param value A value in the traversal.
  */
 function skipTerms(value: any): TransformContext {
