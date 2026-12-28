@@ -109,12 +109,6 @@ bindingsStream.on('error', (error) => {
 });
 ```
 
-Remote HDT files are requested through Comunica's HTTP actors,
-so options such as `httpProxyHandler`, `httpAuth` and `fetch` apply to them as well.
-
-Opened HDT files are kept for later queries with the same source,
-until the engine's caches are invalidated, for example via `myEngine.invalidateHttpCache()`.
-
 _[**Read more** about querying an application](https://comunica.dev/docs/query/getting_started/query_app/)._
 
 ### Usage as a SPARQL endpoint
