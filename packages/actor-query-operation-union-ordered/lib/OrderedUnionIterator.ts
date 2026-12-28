@@ -8,7 +8,7 @@ const PLAIN = 1;
 const ORDERED = 2;
 
 /**
- * A union that emits the bindings of its inputs in the term order they share.
+ * A union that emits the bindings of its inputs in the term order or id order they share.
  *
  * The term order is determined either by a call to {@link OrderedUnionIterator#useOrder},
  * or the first read.
@@ -19,6 +19,7 @@ export class OrderedUnionIterator extends AsyncIterator<Bindings> implements ISe
   private readonly heads: (Bindings | null | undefined)[];
   private mode = UNDECIDED;
   private order: TermsOrder<RDF.Variable> | undefined;
+  private compareTerm: (left: RDF.Term, right: RDF.Term) => number = compareTerms;
   private nextSource = 0;
 
   /**
@@ -42,13 +43,18 @@ export class OrderedUnionIterator extends AsyncIterator<Bindings> implements ISe
 
   /**
    * Emit the bindings in the given order, unless reading has already started without one.
-   * @param order The term order that all inputs are sorted on, or undefined if they share none.
+   * @param order The order that all inputs are sorted on, or undefined if they share none.
+   * @param compareTerm How terms are compared in the order, if not in the term order, such as in an id order.
    * @return The order that the bindings are emitted in, if any.
    */
-  public useOrder(order: TermsOrder<RDF.Variable> | undefined): TermsOrder<RDF.Variable> | undefined {
+  public useOrder(
+    order: TermsOrder<RDF.Variable> | undefined,
+    compareTerm?: (left: RDF.Term, right: RDF.Term) => number,
+  ): TermsOrder<RDF.Variable> | undefined {
     if (this.mode === UNDECIDED) {
       this.mode = order ? ORDERED : PLAIN;
       this.order = order;
+      this.compareTerm = compareTerm ?? compareTerms;
     }
     return this.order;
   }
@@ -64,7 +70,7 @@ export class OrderedUnionIterator extends AsyncIterator<Bindings> implements ISe
       if (!rightTerm) {
         return 0;
       }
-      const comparison = compareTerms(left.get(term)!, rightTerm);
+      const comparison = this.compareTerm(left.get(term)!, rightTerm);
       if (comparison !== 0) {
         return direction === 'asc' ? comparison : -comparison;
       }

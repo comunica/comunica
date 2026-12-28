@@ -119,6 +119,18 @@ describe('OrderedUnionIterator', () => {
       expect(values(await union.toArray())).toEqual([ '11', '12', '13' ]);
     });
 
+    it('merges the inputs in an order of the given comparator', async() => {
+      const reversed = (left: RDF.Term, right: RDF.Term): number => right.value.localeCompare(left.value);
+      const union = new OrderedUnionIterator([
+        array([ bindings('5'), bindings('2') ]),
+        array([ bindings('4'), bindings('1') ]),
+      ]);
+      expect(union.useOrder(orderA, reversed)).toBe(orderA);
+      expect(union.read()).toEqual(bindings('5'));
+      union.seek(bindings('3'));
+      expect(values(await union.toArray())).toEqual([ '20', '10' ]);
+    });
+
     it('keeps bindings with the same key', async() => {
       const union = new OrderedUnionIterator([ array([ bindings('1') ]), array([ bindings('1') ]) ]);
       union.useOrder(orderA);

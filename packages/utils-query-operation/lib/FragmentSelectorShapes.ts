@@ -12,6 +12,7 @@ import { getDataDestinationValue, getServiceExecutorLookup } from './Utils';
  * @param options.filterBindings If additional bindings will be pushed down to the source for filtering.
  * @param options.synchronous If the operation will be passed to the source's `queryBindingsSynchronous`.
  * @param options.batch If the operation will be passed to the source's `queryBindingsBatch`.
+ * @param options.encodedTerms If the operation will be passed with the `encodedTerms` option.
  */
 export function doesShapeAcceptOperation(
   shape: FragmentSelectorShape,
@@ -48,7 +49,7 @@ export function doesShapeAcceptOperationInContext(
 /**
  * A flag of selector shapes that can be removed.
  */
-export type FragmentSelectorShapeFlag = 'joinBindings' | 'filterBindings' | 'synchronous' | 'batch';
+export type FragmentSelectorShapeFlag = 'joinBindings' | 'filterBindings' | 'synchronous' | 'batch' | 'encodedTerms';
 
 /**
  * Remove a flag from the given shape and all of its nested shapes.
@@ -141,6 +142,9 @@ function doesShapeAcceptOperationRecurseShape(
     return false;
   }
   if (options?.batch && !shapeActive.batch) {
+    return false;
+  }
+  if (options?.encodedTerms && !shapeActive.encodedTerms) {
     return false;
   }
 
@@ -307,6 +311,7 @@ export type FragmentSelectorShapeTestFlags = {
   filterBindings?: boolean;
   synchronous?: boolean;
   batch?: boolean;
+  encodedTerms?: boolean;
   wildcardAcceptAllExtensionFunctions?: boolean;
 };
 

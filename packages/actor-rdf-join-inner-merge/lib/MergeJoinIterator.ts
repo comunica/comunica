@@ -11,11 +11,12 @@ import { AsyncIterator } from 'asynciterator';
  */
 export function createKeyComparator(
   mergeKey: TermsOrder<RDF.Variable>,
+  compare: (left: RDF.Term, right: RDF.Term) => number = compareTerms,
 ): (left: Bindings, right: Bindings) => number {
   return (left: Bindings, right: Bindings): number => {
     for (const { term, direction } of mergeKey) {
       // The merge join does not handle undefined values, so every key is bound.
-      const comparison = compareTerms(left.get(term)!, right.get(term)!);
+      const comparison = compare(left.get(term)!, right.get(term)!);
       if (comparison !== 0) {
         return direction === 'asc' ? comparison : -comparison;
       }
