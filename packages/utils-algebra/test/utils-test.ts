@@ -259,6 +259,13 @@ describe('getVariableNames', () => {
       .toEqual(new Set());
   });
 
+  it('returns the variables in quoted triples', () => {
+    const inner = DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.variable('b'));
+    const quoted = DF.quad(DF.variable('a'), DF.namedNode('ex:p'), inner);
+    expect([ ...getVariableNames(AF.createPattern(quoted, DF.namedNode('ex:p'), DF.variable('c'))) ].sort())
+      .toEqual([ 'a', 'b', 'c' ]);
+  });
+
   it('does not look into the fields of terms', () => {
     const decoder: any = { variable: DF.variable('d') };
     decoder.self = decoder;

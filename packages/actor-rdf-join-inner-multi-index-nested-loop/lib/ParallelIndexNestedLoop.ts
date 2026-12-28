@@ -107,8 +107,8 @@ export function createParallelIndexNestedLoop(
   decoders?: IQuerySource[],
 ): BindingsStream {
   const encodedOptions: IQueryBindingsOptions = { encodedTerms: true };
-  // Encoded terms are identified by object, as sources produce the same object for the same term,
-  // and as reading their values would decode them
+  // Since sources produce the same encoded term objects for the same term,
+  // we can safely use them as key in a map.
   const termIds = new WeakMap<RDF.Term, string>();
   let nextTermId = 0;
   const termKey = (term: RDF.Term): string => {
@@ -225,7 +225,7 @@ export function createParallelIndexNestedLoop(
       },
     });
   }
-  // Encoded terms of these sources can not decode themselves synchronously, so whole blocks are decoded at once
+  // Results are decoded per block, as encoded terms of remote sources can not decode themselves synchronously
   const output: BindingsStream = <BindingsStream> blocks.transform<Bindings>({
     transform(block, done, push) {
       const emit = (): void => {

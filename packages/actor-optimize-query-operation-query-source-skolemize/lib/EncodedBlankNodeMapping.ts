@@ -17,7 +17,7 @@ class BlankNodeSkolemizedEncoded extends BlankNodeScoped {
 }
 
 /**
- * Maps skolemized blank nodes to the encoded terms of a source, so that its id orders and seeks apply to them.
+ * Maps skolemized blank nodes to the encoded terms of a source.
  */
 export class EncodedBlankNodeMapping {
   private readonly isEncodedTerm: (term: RDF.Term) => boolean;
