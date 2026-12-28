@@ -1,7 +1,8 @@
-# Benchmark WatDiv HDT
+# Benchmark WatDiv HDT 100
 
 This internal package benchmarks Comunica HDT using the [WatDiv](https://dsg.uwaterloo.ca/watdiv/) benchmark,
 at scale 100 (10 930 937 triples), over an HDT file.
+This is ten times the data of the WatDiv File benchmark, which uses scale 10, so their query times are not comparable.
 
 It has two combinations:
 
