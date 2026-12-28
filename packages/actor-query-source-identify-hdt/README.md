@@ -48,5 +48,3 @@ After installing, this package can be added to your engine's configuration as fo
 
 * `mediatorHttp`: An optional mediator over the [HTTP bus](https://github.com/comunica/comunica/tree/master/packages/bus-http). Without it, remote HDT files are requested with the global `fetch` function.
 * `mediatorMergeBindingsContext`: A mediator over the [Merge Bindings Context bus](https://github.com/comunica/comunica/tree/master/packages/bus-merge-bindings-context).
-
-The `httpInvalidator`, `maxBufferSize` and `pageSize` parameters of earlier versions are still accepted, but ignored.
