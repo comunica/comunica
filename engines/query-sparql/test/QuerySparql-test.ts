@@ -1347,7 +1347,7 @@ SELECT ?person ?label WHERE {
     });
 
     describe('left join with an optional', () => {
-      it('should bind the other variables into a nested optional over SPARQL endpoints', async() => {
+      it('should bind blocks of the other variables into a nested optional over SPARQL endpoints', async() => {
         const endpoint1 = 'http://example.org/nested-optional1/sparql';
         const endpoint2 = 'http://example.org/nested-optional2/sparql';
         const store1 = RdfStore.createDefault();
@@ -1362,7 +1362,7 @@ SELECT ?person ?label WHERE {
           store2.addQuad(DF.quad(DF.namedNode(`ex:x${i}`), DF.namedNode('ex:author'), DF.namedNode(`ex:p${i}`)));
         }
         const endpointsFetch = createSparqlEndpointsFetch({ [endpoint1]: store1, [endpoint2]: store2 });
-        const queries: string[] = [];
+        const queries: [string, string][] = [];
         // ?person can not be bound into the nested optional, but ?doi can
         const bindings = await (await engine.queryBindings(`SELECT ?doi ?article ?linked WHERE {
           VALUES ?doi { "d1" "d2" "d3" }
@@ -1372,7 +1372,10 @@ SELECT ?person ?label WHERE {
           sources: [{ type: 'sparql', value: endpoint1 }, { type: 'sparql', value: endpoint2 }],
           fetch: async(input: RequestInfo | URL, init?: RequestInit) => {
             const url = new URL(input instanceof Request ? input.url : input);
-            queries.push(url.searchParams.get('query') ?? new URLSearchParams(String(init?.body)).get('query') ?? '');
+            queries.push([
+              `${url.origin}${url.pathname}`,
+              url.searchParams.get('query') ?? new URLSearchParams(String(init?.body)).get('query') ?? '',
+            ]);
             return endpointsFetch(input, init);
           },
         })).toArray();
@@ -1385,9 +1388,11 @@ SELECT ?person ?label WHERE {
           BF.fromRecord({ doi: DF.literal('d2') }),
           BF.fromRecord({ doi: DF.literal('d3') }),
         ], true);
-        // Neither pattern of the optional is read without bindings
-        expect(queries.filter(query => /<ex:doi> \?doi|\?article <ex:author> \?person/u.test(query) &&
-          !query.includes('VALUES'))).toEqual([]);
+        // The large endpoint receives the patterns of the optional only with blocks of bindings
+        const optionalQueries = queries.filter(([ url, query ]) => url === endpoint2 &&
+          /<ex:(doi|author)>/u.test(query) && !query.includes('COUNT'));
+        expect(optionalQueries).not.toHaveLength(0);
+        expect(optionalQueries.every(([ , query ]) => query.includes('VALUES'))).toBe(true);
       });
 
       it('should handle filters inside the optional block', async() => {

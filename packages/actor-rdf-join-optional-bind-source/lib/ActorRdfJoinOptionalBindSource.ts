@@ -13,7 +13,14 @@ import type { TestResult } from '@comunica/core';
 import { failTest, passTestWithSideData } from '@comunica/core';
 import type { IMediatorTypeJoinCoefficients } from '@comunica/mediatortype-join-coefficients';
 import type { Bindings, ComunicaDataFactory, IActionContext } from '@comunica/types';
-import { Algebra, AlgebraFactory, algebraUtils, getVariableNames } from '@comunica/utils-algebra';
+import {
+  Algebra,
+  AlgebraFactory,
+  algebraUtils,
+  getBoundVariableNames,
+  getVariableNames,
+  isKnownOperation,
+} from '@comunica/utils-algebra';
 import { BindingsFactory, bindingsToCompactString } from '@comunica/utils-bindings-factory';
 import { KeyedChunkedIterator } from '@comunica/utils-iterator';
 import {
@@ -241,13 +248,8 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     };
     const evaluations: Promise<void>[] = [];
     if (rows.length > 0) {
-      // The block is joined with each branch of a union, so that each branch with a single source receives it together
       const values = algebraFactory.createValues([ ...keyVariables, rowVariable ], rows);
-      const right = action.entries[1].operation;
-      let operation: Algebra.Operation = right.type === Algebra.Types.UNION && !getOperationSource(right) ?
-        algebraFactory.createUnion((<Algebra.Union> right).input
-          .map(branch => ActorRdfJoinOptionalBindSource.joinValues(algebraFactory, values, branch)), false) :
-        ActorRdfJoinOptionalBindSource.joinValues(algebraFactory, values, right);
+      let operation = ActorRdfJoinOptionalBindSource.joinValues(algebraFactory, values, action.entries[1].operation);
       if (action.expression) {
         operation = algebraFactory.createFilter(operation, action.expression);
       }
@@ -295,8 +297,14 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
 
   /**
    * Join values with an operation.
-   * The inputs of a join without source annotation become inputs of the new join, so they are planned together,
-   * but a join with a source annotation is kept as a whole, so that it is still sent to its source.
+   *
+   * Values are passed on into operations where that does not change the results,
+   * so that they reach the operations that are sent to sources:
+   * into each branch of a union, and into the input of a BIND, FILTER, OPTIONAL or MINUS
+   * if each of their variables that the rest of that operation uses is bound in every solution of that input.
+   * The inputs of a join without source annotation become inputs of the new join, so they are planned together.
+   * An operation with a source annotation is kept as a whole, so that it is still sent to its source.
+   *
    * @param algebraFactory The algebra factory.
    * @param values The values.
    * @param operation The operation.
@@ -306,9 +314,48 @@ export class ActorRdfJoinOptionalBindSource extends ActorRdfJoin {
     values: Algebra.Values,
     operation: Algebra.Operation,
   ): Algebra.Operation {
-    const inputs = operation.type === Algebra.Types.JOIN && !getOperationSource(operation) ?
-        (<Algebra.Join> operation).input :
-        [ operation ];
+    if (getOperationSource(operation)) {
+      return algebraFactory.createJoin([ values, operation ], false);
+    }
+    const variables = values.variables.map(variable => variable.value);
+    const canJoinInto = (input: Algebra.Operation, others: (object | undefined)[]): boolean => {
+      const used = getVariableNames(others);
+      const bound = getBoundVariableNames(input);
+      return variables.every(variable => !used.has(variable) || bound.has(variable));
+    };
+    if (isKnownOperation(operation, Algebra.Types.UNION)) {
+      return algebraFactory.createUnion(operation.input
+        .map(input => ActorRdfJoinOptionalBindSource.joinValues(algebraFactory, values, input)), false);
+    }
+    if (isKnownOperation(operation, Algebra.Types.EXTEND) && !variables.includes(operation.variable.value) &&
+      canJoinInto(operation.input, [ operation.expression ])) {
+      return algebraFactory.createExtend(
+        ActorRdfJoinOptionalBindSource.joinValues(algebraFactory, values, operation.input),
+        operation.variable,
+        operation.expression,
+      );
+    }
+    if (isKnownOperation(operation, Algebra.Types.FILTER) && canJoinInto(operation.input, [ operation.expression ])) {
+      return algebraFactory.createFilter(
+        ActorRdfJoinOptionalBindSource.joinValues(algebraFactory, values, operation.input),
+        operation.expression,
+      );
+    }
+    if (isKnownOperation(operation, Algebra.Types.LEFT_JOIN) &&
+      canJoinInto(operation.input[0], [ operation.input[1], operation.expression ])) {
+      return algebraFactory.createLeftJoin(
+        ActorRdfJoinOptionalBindSource.joinValues(algebraFactory, values, operation.input[0]),
+        operation.input[1],
+        operation.expression,
+      );
+    }
+    if (isKnownOperation(operation, Algebra.Types.MINUS) && canJoinInto(operation.input[0], [ operation.input[1] ])) {
+      return algebraFactory.createMinus(
+        ActorRdfJoinOptionalBindSource.joinValues(algebraFactory, values, operation.input[0]),
+        operation.input[1],
+      );
+    }
+    const inputs = isKnownOperation(operation, Algebra.Types.JOIN) ? operation.input : [ operation ];
     return algebraFactory.createJoin([ values, ...inputs ], false);
   }
 

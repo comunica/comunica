@@ -26,6 +26,15 @@ function meta(cardinality: number, variables: string[], canBeUndef = false): any
   };
 }
 
+function findValues(operation: Algebra.Operation): Algebra.Values | undefined {
+  if (operation.type === Algebra.Types.VALUES) {
+    return <Algebra.Values> operation;
+  }
+  return [ (<any> operation).input ].flat().filter(Boolean)
+    .map((input: Algebra.Operation) => findValues(input))
+    .find(Boolean);
+}
+
 function sourceWithShape(joinBindings: boolean): any {
   return {
     source: {
@@ -70,8 +79,7 @@ describe('ActorRdfJoinOptionalBindSource', () => {
               ]) ];
           return { type: 'bindings', bindingsStream: new ArrayIterator(results, { autoStart: false }) };
         }
-        const join = operation.type === Algebra.Types.FILTER ? (<Algebra.Filter> operation).input : operation;
-        const values = <Algebra.Values> (<Algebra.Join> join).input[0];
+        const values = findValues(operation)!;
         const results = values.bindings.flatMap(row => (data[row.a?.value ?? ''] ?? [])
           .map(value => BF.bindings([
             ...Object.entries(row).map(([ key, term ]) => <[RDF.Variable, RDF.Term]> [ DF.variable(key), term ]),
@@ -116,6 +124,83 @@ describe('ActorRdfJoinOptionalBindSource', () => {
       context,
     };
   }
+
+  describe('joinValues', () => {
+    const values = AF.createValues([ DF.variable('a'), rowVariable ], []);
+    const pattern = AF.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.variable('b'));
+    const other = AF.createPattern(DF.variable('b'), DF.namedNode('ex:r'), DF.variable('c'));
+    const usingA = AF.createTermExpression(DF.variable('a'));
+    const usingC = AF.createTermExpression(DF.variable('c'));
+    const patternUsingA = AF.createPattern(DF.variable('a'), DF.namedNode('ex:q'), DF.variable('d'));
+    // ?a is bound in only one branch
+    const maybeA = AF.createUnion([ pattern, other ]);
+    const joinValues = (operation: Algebra.Operation): Algebra.Operation =>
+      ActorRdfJoinOptionalBindSource.joinValues(AF, values, operation);
+    const joined = AF.createJoin([ values, pattern ], false);
+
+    it('should join values with an operation', () => {
+      expect(joinValues(pattern)).toEqual(joined);
+    });
+
+    it('should join values with the inputs of a join', () => {
+      expect(joinValues(AF.createJoin([ pattern, other ]))).toEqual(AF.createJoin([ values, pattern, other ], false));
+    });
+
+    it('should keep an operation with a source as a whole', () => {
+      const operation = assignOperationSource(AF.createLeftJoin(pattern, other), sourceWithShape(true));
+      expect(joinValues(operation)).toEqual(AF.createJoin([ values, operation ], false));
+    });
+
+    it('should join values with each branch of a union', () => {
+      expect(joinValues(AF.createUnion([ pattern, other ])))
+        .toEqual(AF.createUnion([ joined, AF.createJoin([ values, other ], false) ], false));
+    });
+
+    it('should join values with the input of a BIND that only uses them where its input binds them', () => {
+      expect(joinValues(AF.createExtend(pattern, DF.variable('x'), usingA)))
+        .toEqual(AF.createExtend(joined, DF.variable('x'), usingA));
+    });
+
+    it('should not join values with the input of a BIND that binds them or that its input may leave unbound', () => {
+      for (const operation of [
+        AF.createExtend(pattern, DF.variable('a'), usingC),
+        AF.createExtend(other, DF.variable('x'), usingA),
+        AF.createExtend(maybeA, DF.variable('x'), usingA),
+      ]) {
+        expect(joinValues(operation)).toEqual(AF.createJoin([ values, operation ], false));
+      }
+    });
+
+    it('should join values with the input of a FILTER that only uses them where its input binds them', () => {
+      expect(joinValues(AF.createFilter(pattern, usingA))).toEqual(AF.createFilter(joined, usingA));
+      for (const filter of [ AF.createFilter(other, usingA), AF.createFilter(maybeA, usingA) ]) {
+        expect(joinValues(filter)).toEqual(AF.createJoin([ values, filter ], false));
+      }
+    });
+
+    it('should join values with the left input of an OPTIONAL that binds the ones its right input uses', () => {
+      expect(joinValues(AF.createLeftJoin(pattern, other, usingC)))
+        .toEqual(AF.createLeftJoin(joined, other, usingC));
+      expect(joinValues(AF.createLeftJoin(pattern, patternUsingA, usingA)))
+        .toEqual(AF.createLeftJoin(joined, patternUsingA, usingA));
+      for (const operation of [
+        AF.createLeftJoin(other, pattern),
+        AF.createLeftJoin(other, patternUsingA),
+        AF.createLeftJoin(other, other, usingA),
+        AF.createLeftJoin(maybeA, patternUsingA),
+      ]) {
+        expect(joinValues(operation)).toEqual(AF.createJoin([ values, operation ], false));
+      }
+    });
+
+    it('should join values with the left input of a MINUS that binds the ones its right input uses', () => {
+      expect(joinValues(AF.createMinus(pattern, other))).toEqual(AF.createMinus(joined, other));
+      expect(joinValues(AF.createMinus(pattern, patternUsingA))).toEqual(AF.createMinus(joined, patternUsingA));
+      for (const minus of [ AF.createMinus(other, pattern), AF.createMinus(maybeA, patternUsingA) ]) {
+        expect(joinValues(minus)).toEqual(AF.createJoin([ values, minus ], false));
+      }
+    });
+  });
 
   describe('getSourceOperations', () => {
     const sourceA = <IQuerySourceWrapper> <any> { source: 'a' };
@@ -352,10 +437,8 @@ describe('ActorRdfJoinOptionalBindSource', () => {
       const withExpression = createAction([ a1 ], AF.createTermExpression(DF.variable('c')));
       withExpression.entries[1].operation = nestedOptional;
       await (await (<any> actor).getOutput(withExpression)).result.bindingsStream.toArray();
-      expect((<Algebra.Values> (<Algebra.Join> operations[0]).input[0]).variables)
-        .toEqual([ DF.variable('a'), rowVariable ]);
-      expect((<Algebra.Values> (<Algebra.Join> (<Algebra.Filter> operations[1]).input).input[0]).variables)
-        .toEqual([ DF.variable('a'), DF.variable('c'), rowVariable ]);
+      expect(findValues(operations[0])!.variables).toEqual([ DF.variable('a'), rowVariable ]);
+      expect(findValues(operations[1])!.variables).toEqual([ DF.variable('a'), DF.variable('c'), rowVariable ]);
     });
 
     it('should join blocks with each branch of a union', async() => {
