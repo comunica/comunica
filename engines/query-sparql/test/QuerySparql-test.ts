@@ -1347,6 +1347,49 @@ SELECT ?person ?label WHERE {
     });
 
     describe('left join with an optional', () => {
+      it('should bind the other variables into a nested optional over SPARQL endpoints', async() => {
+        const endpoint1 = 'http://example.org/nested-optional1/sparql';
+        const endpoint2 = 'http://example.org/nested-optional2/sparql';
+        const store1 = RdfStore.createDefault();
+        store1.addQuad(DF.quad(DF.namedNode('ex:alice'), DF.namedNode('ex:orcid'), DF.literal('0001')));
+        store1.addQuad(DF.quad(DF.namedNode('ex:a1'), DF.namedNode('ex:doi'), DF.literal('d1')));
+        store1.addQuad(DF.quad(DF.namedNode('ex:a1'), DF.namedNode('ex:author'), DF.namedNode('ex:alice')));
+        const store2 = RdfStore.createDefault();
+        store2.addQuad(DF.quad(DF.namedNode('ex:a2'), DF.namedNode('ex:doi'), DF.literal('d2')));
+        store2.addQuad(DF.quad(DF.namedNode('ex:a2'), DF.namedNode('ex:author'), DF.namedNode('ex:bob')));
+        for (let i = 0; i < 2_000; i++) {
+          store2.addQuad(DF.quad(DF.namedNode(`ex:x${i}`), DF.namedNode('ex:doi'), DF.literal(`x${i}`)));
+          store2.addQuad(DF.quad(DF.namedNode(`ex:x${i}`), DF.namedNode('ex:author'), DF.namedNode(`ex:p${i}`)));
+        }
+        const endpointsFetch = createSparqlEndpointsFetch({ [endpoint1]: store1, [endpoint2]: store2 });
+        const queries: string[] = [];
+        // ?person can not be bound into the nested optional, but ?doi can
+        const bindings = await (await engine.queryBindings(`SELECT ?doi ?article ?linked WHERE {
+          VALUES ?doi { "d1" "d2" "d3" }
+          ?person <ex:orcid> "0001" .
+          OPTIONAL { ?article <ex:doi> ?doi . OPTIONAL { ?article <ex:author> ?person . BIND(true AS ?linked) } }
+        }`, {
+          sources: [{ type: 'sparql', value: endpoint1 }, { type: 'sparql', value: endpoint2 }],
+          fetch: async(input: RequestInfo | URL, init?: RequestInit) => {
+            const url = new URL(input instanceof Request ? input.url : input);
+            queries.push(url.searchParams.get('query') ?? new URLSearchParams(String(init?.body)).get('query') ?? '');
+            return endpointsFetch(input, init);
+          },
+        })).toArray();
+        expect(bindings).toEqualBindingsArray([
+          BF.fromRecord({
+            doi: DF.literal('d1'),
+            article: DF.namedNode('ex:a1'),
+            linked: DF.literal('true', DF.namedNode('http://www.w3.org/2001/XMLSchema#boolean')),
+          }),
+          BF.fromRecord({ doi: DF.literal('d2') }),
+          BF.fromRecord({ doi: DF.literal('d3') }),
+        ], true);
+        // Neither pattern of the optional is read without bindings
+        expect(queries.filter(query => /<ex:doi> \?doi|\?article <ex:author> \?person/u.test(query) &&
+          !query.includes('VALUES'))).toEqual([]);
+      });
+
       it('should handle filters inside the optional block', async() => {
         const store = new Store();
 
