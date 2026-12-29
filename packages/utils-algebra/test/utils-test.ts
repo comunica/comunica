@@ -213,13 +213,15 @@ describe('getSubOperations', () => {
     expect(getSubOperations(path)).toEqual([]);
   });
 
-  it('returns the path that a union replaces', () => {
-    const variable = DF.variable('s');
-    const pattern = AF.createPattern(variable, DF.namedNode('ex:p'), variable);
-    const replacedPath = AF.createPath(variable, AF.createLink(DF.namedNode('ex:p')), variable);
-    const union: Algebra.Union = { ...AF.createUnion([ pattern ]), replacedPath };
+  it('returns the nodes that a path starts from', () => {
+    const nodes = AF.createNop();
+    const path = AF.createPath(
+      DF.variable('s'),
+      AF.createZeroOrMorePath(AF.createLink(DF.namedNode('ex:p'))),
+      DF.variable('o'),
+    );
 
-    expect(getSubOperations(union)).toEqual([ replacedPath, pattern ]);
+    expect(getSubOperations(Object.assign(path, { nodes }))).toEqual([ nodes ]);
   });
 
   it('does not return the template of a construct', () => {
@@ -274,6 +276,17 @@ describe('getVariableNames', () => {
     const term = { termType: 'NamedNode', value: 'ex:s', decoder };
     expect(getVariableNames(AF.createPattern(<any> term, DF.namedNode('ex:p'), DF.variable('o'))))
       .toEqual(new Set([ 'o' ]));
+  });
+
+  it('should ignore the nodes that are assigned to a path', () => {
+    const path = AF.createPath(
+      DF.variable('s'),
+      AF.createZeroOrMorePath(AF.createLink(DF.namedNode('ex:p'))),
+      DF.variable('o'),
+    );
+    const nodes = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('x'));
+
+    expect(getVariableNames(Object.assign(path, { nodes }))).toEqual(new Set([ 's', 'o' ]));
   });
 });
 

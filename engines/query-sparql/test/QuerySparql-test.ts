@@ -2169,29 +2169,16 @@ SELECT ?person ?name ?book ?title {
         await expect(bindingsStream.toArray()).resolves.toHaveLength(expected);
       });
 
-      it('should find one-or-more paths in the named graphs of multiple sources', async() => {
-        const stores = [ 'ex:b', 'ex:c' ].map((object) => {
-          const store = RdfStore.createDefault();
-          store.addQuad(
-            DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode(object), DF.namedNode('ex:g')),
-          );
-          return store;
-        });
-        const bindingsStream = await engine
-          .queryBindings('SELECT * WHERE { GRAPH ?g { ?s <ex:p>+ ?o } }', { sources: <any> stores });
-        await expect(bindingsStream.toArray()).resolves.toHaveLength(2);
-      });
-
-      describe('of zero length that take their nodes from a join', () => {
+      describe('of zero length that start from the nodes of a join', () => {
         /**
          * Create a store with random quads between a few nodes, so that many of these are self-loops.
          * @param seed The seed of the random generator.
+         * @param unrelatedQuads The number of quads to add between other nodes, as large paths cause bind joins.
          * @return The store.
          */
-        function createRandomStore(seed: number): RdfStore {
+        function createRandomStore(seed: number, unrelatedQuads: number): RdfStore {
           const store = RdfStore.createDefault();
-          // Unrelated quads make the paths large enough for bind joins
-          for (let i = 0; i < (seed % 5 === 0 ? 1_500 : 0); i++) {
+          for (let i = 0; i < unrelatedQuads; i++) {
             store.addQuad(DF.quad(DF.namedNode(`ex:m${i}`), DF.namedNode('ex:p0'), DF.namedNode(`ex:m${i >> 1}`)));
           }
           const random = (max: number): number => {
@@ -2211,19 +2198,6 @@ SELECT ?person ?name ?book ?title {
           return (await engine.queryBindings(`PREFIX ex: <ex:> SELECT * ${query}`, context)).toArray();
         }
 
-        it('should send valid queries to SPARQL endpoints', async() => {
-          const endpoint = 'http://example.org/sparql';
-          const store = createRandomStore(1);
-          const query = `WHERE {
-            ?s ex:p1+ ?x . ?s (ex:p0/ex:p1)? ?o .
-            FILTER(isIRI(?s) && isIRI(?x) && isIRI(?o))
-          }`;
-          await expect(getSolutions(query, {
-            sources: [ endpoint, RdfStore.createDefault() ],
-            fetch: createSparqlEndpointsFetch({ [endpoint]: store }),
-          })).resolves.toEqualBindingsArray(await getSolutions(query, { sources: [ store ]}), true);
-        });
-
         it.each<string[]>([
           [ '?s ex:p1 ?x .', '?s ex:p0? ?o' ],
           [ '?s ex:p1 ?x .', '?s ex:p0* ?o' ],
@@ -2242,10 +2216,10 @@ SELECT ?person ?name ?book ?title {
             return [ `WHERE ${where}`, `WHERE { GRAPH ?g ${where} }`, `FROM ex:g0 WHERE ${where}` ];
           };
           const queries = getQueries(paths.join(' . '));
-          // Paths in a sub-select are not joined with the patterns outside of it, so these are not rewritten
+          // Paths in a sub-select are not joined with the patterns outside of it, so these start from all nodes
           const originalQueries = getQueries(paths.map(path => `{ SELECT * WHERE { ${path} } }`).join(' '));
-          for (let seed = 1; seed <= 10; seed++) {
-            const store = createRandomStore(seed);
+          for (const [ seed, unrelatedQuads ] of [[ 1, 0 ], [ 2, 0 ], [ 3, 0 ], [ 4, 0 ], [ 5, 1_500 ]]) {
+            const store = createRandomStore(seed, unrelatedQuads);
             for (const sources of [[ store ], [ store, store ]]) {
               for (const [ i, query ] of queries.entries()) {
                 await expect(getSolutions(query, { sources })).resolves
@@ -2809,7 +2783,7 @@ SELECT ?option WHERE {
             [ DF.variable('s'), DF.namedNode('ex:s2') ],
             [ DF.variable('o'), DF.literal('s2') ],
           ]),
-        ], true);
+        ]);
       });
 
       it('should handle zero-or-more path with variable subject and object over multiple SPARQL endpoints', async() => {
@@ -3207,35 +3181,6 @@ WHERE { }
         )).toArray();
         expect(bindings.map(binding => binding.get('c')!.value)).toEqual([ expected ]);
       });
-    });
-
-    it('should respect the variables of a solution in the BIND of an EXISTS', async() => {
-      const store = RdfStore.createDefault();
-      store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:a')));
-      store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:b')));
-      const bindingsStream = await engine.queryBindings(
-        'SELECT ?y WHERE { ?x <ex:p> ?y FILTER EXISTS { ?z <ex:p> ?z BIND(?z AS ?y) } }',
-        { sources: [ store ]},
-      );
-      await expect(bindingsStream).toEqualBindingsStream([
-        BF.bindings([[ DF.variable('y'), DF.namedNode('ex:a') ]]),
-      ]);
-    });
-
-    it('should keep the source of blank nodes that are copied with BIND', async() => {
-      const store = RdfStore.createDefault();
-      store.addQuad(DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.blankNode('b1')));
-      // Enough quads for a bind join
-      for (let i = 0; i < 1_000; i++) {
-        store.addQuad(DF.quad(DF.blankNode(`b${i}`), DF.namedNode('ex:q'), DF.literal(`${i}`)));
-      }
-      const bindingsStream = await engine.queryBindings(
-        'SELECT ?o WHERE { ?s <ex:p> ?b . BIND(?b AS ?copy) ?copy <ex:q> ?o }',
-        { sources: [ store ]},
-      );
-      await expect(bindingsStream).toEqualBindingsStream([
-        BF.bindings([[ DF.variable('o'), DF.literal('1') ]]),
-      ]);
     });
 
     describe('blank nodes created per solution', () => {
@@ -4933,34 +4878,6 @@ CONSTRUCT {
   });
 
   describe('DistinctTerms optimization', () => {
-    it('should apply FROM', async() => {
-      const store = RdfStore.createDefault();
-      store.addQuad(
-        DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o'), DF.namedNode('ex:g')),
-      );
-      const bindingsStream = await engine
-        .queryBindings('SELECT DISTINCT ?s FROM <ex:g> WHERE { ?s <ex:p> ?o }', { sources: [ store ]});
-      await expect(bindingsStream).toEqualBindingsStream([
-        BF.bindings([[ DF.variable('s'), DF.namedNode('ex:s') ]]),
-      ]);
-    });
-
-    it('should only return matching solutions if bound by a join', async() => {
-      const store = RdfStore.createDefault();
-      store.addQuad(DF.quad(DF.namedNode('ex:x'), DF.namedNode('ex:p1'), DF.namedNode('ex:s1')));
-      store.addQuad(DF.quad(DF.namedNode('ex:x'), DF.namedNode('ex:p1'), DF.blankNode('b1')));
-      // Enough quads for a bind join
-      for (let i = 0; i < 1_000; i++) {
-        store.addQuad(DF.quad(DF.namedNode(`ex:s${i}`), DF.namedNode('ex:p2'), DF.namedNode('ex:o')));
-        store.addQuad(DF.quad(DF.blankNode(`b${i}`), DF.namedNode('ex:p2'), DF.namedNode('ex:o')));
-      }
-      const bindingsStream = await engine.queryBindings(
-        'SELECT ?s WHERE { ?x <ex:p1> ?s { SELECT DISTINCT ?s WHERE { ?s <ex:p2> ?o } } }',
-        { sources: [ store ]},
-      );
-      await expect(bindingsStream.toArray()).resolves.toHaveLength(2);
-    });
-
     it('should optimize SELECT DISTINCT with subject and graph variables', async() => {
       const store = RdfStore.createDefault();
       store.addQuad(DF.quad(

@@ -133,7 +133,19 @@ export type Nps = Opened<Algebra.Nps>;
  */
 export type OneOrMorePath = Opened<Algebra.OneOrMorePath>;
 export type OrderBy = Opened<Algebra.OrderBy>;
-export type Path = Opened<Algebra.Path>;
+/**
+ * A path, which can hold the nodes that it matches with zero length if both of its ends are variables.
+ */
+export interface PathUnopened extends Algebra.Path {
+  /**
+   * Binds the subject, and the graph if that is a variable, to the nodes that a zero-or-one path matches with zero
+   * length, or that a zero-or-more path is walked from. The single step of a zero-or-one path is not limited to these.
+   * This only leaves out solutions that are not in the join around the path, so it can be dropped to use all nodes,
+   * and it must be dropped once a variable of the path is bound.
+   */
+  nodes?: Operation;
+}
+export type Path = Opened<PathUnopened>;
 /**
  * Simple BGP entry (triple)
  */
@@ -147,15 +159,7 @@ export type Reduced = Opened<Algebra.Reduced>;
 export type Seq = Opened<Algebra.Seq>;
 export type Service = Opened<Algebra.Service>;
 export type Slice = Opened<Algebra.Slice>;
-/**
- * If a union replaces a path between two variables, it holds that path,
- * which is evaluated instead of the union once any of its variables are bound.
- * This is not in the metadata, as the path must be transformed with the union, such as to assign its sources and graph.
- */
-export interface UnionUnopened extends Algebra.Union {
-  replacedPath?: Operation;
-}
-export type Union = Opened<UnionUnopened>;
+export type Union = Opened<Algebra.Union>;
 /**
  * Algebra operation representing the [VALUES pattern](https://www.w3.org/TR/sparql11-query/#inline-data)
  * Has a list of variables that will be assigned.

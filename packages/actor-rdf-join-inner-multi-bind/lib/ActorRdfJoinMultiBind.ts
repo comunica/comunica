@@ -209,7 +209,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
         bindingsFactory,
         { bindFilter: true },
       ));
-      const bindingsMerger = (subBindings: Bindings): Bindings | null => subBindings.merge(bindings) ?? null;
+      const bindingsMerger = (subBindings: Bindings): Bindings | undefined => subBindings.merge(bindings);
       return new TransformIterator(async() => (await getBoundStream(subOperations, bindings))
         .transform({ map: bindingsMerger }), { maxBufferSize: 128, autoStart: autoStartSubBindings });
     };
@@ -317,10 +317,6 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     };
 
     algebraUtils.visitOperation(operation, {
-      [Algebra.Types.UNION]: {
-        // Binding turns the union into the path that it replaces.
-        preVisitor: (op: Algebra.Union) => ({ continue: !op.replacedPath }),
-      },
       [Algebra.Types.EXTEND]: {
         preVisitor: (op: Algebra.Extend) => {
           // A BIND's variable must not be bound already.

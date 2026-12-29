@@ -8,7 +8,7 @@ import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
 import { Algebra, AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
-import { ZeroLengthPathRewriter } from './ZeroLengthPathRewriter';
+import { PathNodesAssigner } from './PathNodesAssigner';
 
 /**
  * A comunica Path to Patterns Optimize Query Operation Actor.
@@ -16,7 +16,7 @@ import { ZeroLengthPathRewriter } from './ZeroLengthPathRewriter';
  * Rewrites possible parts of property paths into regular operations.
  * Links become quad patterns, inverse paths swap their subject and object,
  * sequences become joins, and alternatives become unions.
- * Zero-or-one and zero-or-more paths take their nodes from the patterns they are joined with.
+ * Zero-or-one and zero-or-more paths start from the nodes of the patterns that they are joined with.
  * Other arbitrary-length paths and negated paths are not handled.
  */
 export class ActorOptimizeQueryOperationPathToPatterns extends ActorOptimizeQueryOperation {
@@ -31,12 +31,10 @@ export class ActorOptimizeQueryOperationPathToPatterns extends ActorOptimizeQuer
     const dataFactory = action.context.getSafe(KeysInitQuery.dataFactory);
     const algebraFactory = new AlgebraFactory(dataFactory);
     let variableCounter = 0;
-    const generateVariable = (): RDF.Variable => dataFactory.variable(`__comunica_path_${variableCounter++}`);
+    const generateVariable = (): RDF.Variable => dataFactory.variable(`__comunica:path${variableCounter++}`);
 
-    const zeroLengthPathRewriter = new ZeroLengthPathRewriter(algebraFactory, action.context);
-    const operation = algebraUtils.mapOperation(zeroLengthPathRewriter.rewrite(action.operation), {
+    const operation = algebraUtils.mapOperation(new PathNodesAssigner(algebraFactory).assignNodes(action.operation), {
       [Algebra.Types.PATH]: {
-        preVisitor: () => ({ continue: false }),
         transform: pathOp => ActorOptimizeQueryOperationPathToPatterns.rewritePath(
           algebraFactory,
           generateVariable,

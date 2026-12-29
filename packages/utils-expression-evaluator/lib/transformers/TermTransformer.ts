@@ -52,7 +52,7 @@ export class TermTransformer implements ITermTransformer {
       case 'NamedNode':
         return new E.NamedNode(term.term.value);
       case 'BlankNode':
-        return new E.BlankNode(term.term);
+        return new E.BlankNode(term.term.value);
       case 'Quad':
         return new E.Quad(
           this.transformRDFTermUnsafe(term.term.subject),

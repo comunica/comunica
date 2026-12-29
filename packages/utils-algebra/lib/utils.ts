@@ -78,8 +78,15 @@ export const defaultObjectContext: TransformContext = {
  */
 export const defaultNodePreVisitor: DefaultNodePreVisitor<Algebra.KnownOperation> = {
   ...<DefaultNodePreVisitor<Algebra.KnownOperation>> algebraUtils.knownKeysAllowlist,
-  ...visitOnlyKnownKeys<Algebra.Union | Algebra.Nodes | Algebra.DistinctTerms>({
-    [Algebra.Types.UNION]: { input: true, replacedPath: true, metadata: false },
+  ...visitOnlyKnownKeys<Algebra.Path | Algebra.Nodes | Algebra.DistinctTerms>({
+    [Algebra.Types.PATH]: {
+      subject: false,
+      predicate: true,
+      object: false,
+      graph: false,
+      nodes: true,
+      metadata: false,
+    },
     [TypesComunica.NODES]: { graph: false, variable: false, metadata: false },
     [TypesComunica.DISTINCT_TERMS]: { variables: false, terms: false, filters: false, metadata: false },
   }),
@@ -437,7 +444,14 @@ export function visitOperationMembers(
 const subOperationsTransformer = transformer.clone(
   {},
   visitOnlyKnownKeys<Algebra.Path | Algebra.Construct | Algebra.DeleteInsert>({
-    [Algebra.Types.PATH]: { subject: false, predicate: false, object: false, graph: false, metadata: false },
+    [Algebra.Types.PATH]: {
+      subject: false,
+      predicate: false,
+      object: false,
+      graph: false,
+      nodes: true,
+      metadata: false,
+    },
     [Algebra.Types.CONSTRUCT]: { input: true, template: false, metadata: false },
     [Algebra.Types.DELETE_INSERT]: { where: true, delete: false, insert: false, metadata: false },
   }),
@@ -495,6 +509,7 @@ export const inScopeVariables: typeof algebraUtils.inScopeVariables =
  * including the variables of expressions and of the operations of EXISTS expressions.
  * Unlike {@link inScopeVariables}, this includes variables that are not in scope,
  * such as variables that only occur in the expression of a filter.
+ * The nodes that are assigned to a path are ignored, as these come from an operation that the path is joined with.
  * @param value A value, such as an operation, an expression, or an array of these.
  * @return The names of the variables.
  */
@@ -504,7 +519,9 @@ export function getVariableNames(value: object): Set<string> {
     if (child.termType === 'Variable') {
       names.add(child.value);
     }
-  }, skipTerms);
+  }, (nested: any) => nested.type === Algebra.Types.PATH ?
+      { ignoreKeys: new Set([ 'metadata', 'nodes' ]) } :
+    skipTerms(nested));
   return names;
 }
 

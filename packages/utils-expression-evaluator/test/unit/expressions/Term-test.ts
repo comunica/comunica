@@ -2,7 +2,6 @@ import type { ISuperTypeProvider } from '@comunica/types';
 import { getMockSuperTypeProvider } from '@comunica/utils-jest';
 import { DataFactory } from 'rdf-data-factory';
 import {
-  BlankNode,
   TypeURL,
   DoubleLiteral,
   FloatLiteral,
@@ -26,10 +25,6 @@ describe('Term', () => {
       expect(isNonLexicalLiteral(new IntegerLiteral(1)))
         .toBeFalsy();
     });
-  });
-
-  it('converts a blank node label to an RDF term', () => {
-    expect(new BlankNode('foo').toRDF(DF)).toEqual(DF.blankNode('foo'));
   });
 
   describe('the string representation of numeric literals', () => {

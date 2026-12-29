@@ -19,8 +19,8 @@ describe('ActorOptimizeQueryOperationPathToPatterns', () => {
   const o = DF.variable('o');
   const p = DF.namedNode('ex:p');
   const q = DF.namedNode('ex:q');
-  const v0 = DF.variable('__comunica_path_0');
-  const v1 = DF.variable('__comunica_path_1');
+  const v0 = DF.variable('__comunica:path0');
+  const v1 = DF.variable('__comunica:path1');
   const g = DF.defaultGraph();
 
   beforeEach(() => {
@@ -119,18 +119,15 @@ describe('ActorOptimizeQueryOperationPathToPatterns', () => {
       ]), [ s, o ]));
   });
 
-  it('should rewrite both branches of zero-length paths that take their nodes from a join', async() => {
-    const pattern = AF.createPattern(s, q, p);
-    const path = AF.createPath(s, AF.createZeroOrOnePath(AF.createAlt([ AF.createLink(p), AF.createLink(q) ])), o);
-    const { input: [ , union ] } = <Algebra.Join> await rewrite(AF.createJoin([ pattern, path ]));
-    const [ nonZeroLength, zeroLength ] = (<Algebra.Union> union).input;
-    expect((<Algebra.Filter> (<Algebra.Distinct> nonZeroLength).input).input).toEqual(AF.createUnion([
-      Object.assign(AF.createPattern(s, p, o, g), { metadata: undefined }),
-      Object.assign(AF.createPattern(s, q, o, g), { metadata: undefined }),
+  it('should rewrite the nodes that paths start from', async() => {
+    const repeatedPath = AF.createPath(s, AF.createOneOrMorePath(AF.createLink(p)), v0);
+    const zeroLengthPath = AF.createPath(s, AF.createZeroOrMorePath(AF.createLink(q)), o);
+    const step = Object.assign(AF.createPattern(s, p, v0, g), { metadata: undefined });
+    const operation = await rewrite(AF.createJoin([ repeatedPath, zeroLengthPath ]));
+    expect(operation).toEqual(AF.createJoin([
+      repeatedPath,
+      Object.assign(zeroLengthPath, { nodes: AF.createDistinct(AF.createProject(step, [ s ])) }),
     ]));
-    expect(zeroLength).toEqual(
-      AF.createExtend(AF.createDistinct(AF.createProject(pattern, [ s ])), o, AF.createTermExpression(s)),
-    );
   });
 
   it('should rewrite paths within other operations', async() => {

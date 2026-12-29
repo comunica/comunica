@@ -18,12 +18,6 @@ import { BufferedIterator, MultiTransformIterator, TransformIterator } from 'asy
  * A comunica Path OneOrMore Query Operation Actor.
  */
 export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
-  /**
-   * The number of steps that a path is assumed to have, as the actual number is only known after walking it.
-   * PostgreSQL assumes the same number of iterations for recursive queries.
-   */
-  public static readonly ASSUMED_PATH_LENGTH = 10;
-
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
 
   public constructor(args: IActorQueryOperationPathOneOrMoreArgs) {
@@ -145,18 +139,13 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
       return {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => {
-          const metadata = await results.metadata();
-          // The results are only the first step of each path, and are walked further one by one,
-          // which only adds new values for the object
-          return this.getPathMetadata(operation, {
-            ...metadata,
-            cardinality: {
-              ...metadata.cardinality,
-              value: metadata.cardinality.value * ActorQueryOperationPathOneOrMore.ASSUMED_PATH_LENGTH,
-            },
-          }, [ subjectVar, operation.graph ]);
-        },
+        // Results are expanded one by one, and only into new values for the object
+        metadata: async() => this.getPathMetadata(
+          operation,
+          await results.metadata(),
+          [ subjectVar, operation.graph ],
+          ActorAbstractPath.ASSUMED_PATH_LENGTH,
+        ),
       };
     }
     if (operation.subject.termType === 'Variable' && operation.object.termType !== 'Variable') {

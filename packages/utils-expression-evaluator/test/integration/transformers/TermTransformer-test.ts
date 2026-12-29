@@ -73,8 +73,7 @@ describe('TermTransformer', () => {
     });
 
     it('blank node', () => {
-      const blankNode = DF.blankNode('foo');
-      expect(termTransformer.transformRDFTermUnsafe(blankNode).toRDF(DF)).toBe(blankNode);
+      expect(termTransformer.transformRDFTermUnsafe(DF.blankNode('foo'))).toEqual(new E.BlankNode('foo'));
     });
 
     it('literal', () => {

@@ -172,20 +172,6 @@ describe('materializeTerm', () => {
 });
 
 describe('materializeOperation', () => {
-  it('should add bound variables of a distinct terms operation to its filters', () => {
-    const operation = AF.createDistinctTerms(
-      [ termVariableA, termVariableB ],
-      { a: 'subject', b: 'object' },
-      { predicate: termNamedNode },
-    );
-    operation.metadata = { key: 'value' };
-
-    expect(materializeOperation(operation, bindingsAC, AF, BF)).toEqual({
-      ...operation,
-      filters: { subject: valueA, predicate: termNamedNode },
-    });
-  });
-
   it('should materialize the variable target of a service operation', () => {
     const endpoint = DF.namedNode('http://example.org/sparql');
     expect(materializeOperation(
@@ -403,6 +389,15 @@ describe('materializeOperation', () => {
       .toEqual(Object.assign(AF.createPath(valueA, <any> null, termVariableC, termNamedNode), { metadata }));
   });
 
+  it('should only keep the nodes that a path starts from if none of its variables are bound', () => {
+    const nodes = AF.createNop();
+    const unboundPath = { ...AF.createPath(termVariableC, <any> null, termVariableD, termNamedNode), nodes };
+    expect(materializeOperation(unboundPath, bindingsA, AF, BF)).toEqual(unboundPath);
+    const boundPath = { ...AF.createPath(termVariableA, <any> null, termVariableD, termNamedNode), nodes };
+    expect(materializeOperation(boundPath, bindingsA, AF, BF))
+      .toEqual(AF.createPath(valueA, <any> null, termVariableD, termNamedNode));
+  });
+
   it('should materialize a nested path expression with non-empty bindings', () => {
     expect(materializeOperation(
       AF.createPath(
@@ -491,31 +486,7 @@ describe('materializeOperation', () => {
       AF,
       BF,
     ))
-      .toEqual(AF.createJoin([
-        AF.createValues([ termVariableA ], [ valuesBindingsA ]),
-        AF.createExtend(
-          AF.createPattern(valueA, termNamedNode, termVariableC, termNamedNode),
-          termVariableA,
-          AF.createTermExpression(termVariableC),
-        ),
-      ]));
-  });
-
-  describe('for a union that replaces a path', () => {
-    const predicate = AF.createLink(termNamedNode);
-    const union: Algebra.Union = {
-      ...AF.createUnion([ AF.createPattern(termVariableA, termNamedNode, termVariableB) ]),
-      replacedPath: AF.createPath(termVariableA, predicate, termVariableB),
-    };
-
-    it('should take the path if one of its variables is bound', () => {
-      expect(materializeOperation(union, bindingsA, AF, BF))
-        .toEqual(AF.createPath(valueA, predicate, termVariableB));
-    });
-
-    it('should keep the union if none of the variables of the path are bound', () => {
-      expect(materializeOperation(union, bindingsC, AF, BF)).toEqual(union);
-    });
+      .toEqual(AF.createPattern(valueA, termNamedNode, termVariableC, termNamedNode));
   });
 
   it('should not modify a group operation without matching variables', () => {

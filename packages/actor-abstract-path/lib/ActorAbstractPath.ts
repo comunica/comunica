@@ -41,6 +41,12 @@ import { PathVariableObjectIterator } from './PathVariableObjectIterator';
  * Provides multiple helper functions used by the Path operation actors.
  */
 export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated<Algebra.Path> {
+  /**
+   * The number of steps that a repeated path is assumed to take, as the actual number is only known after walking it.
+   * PostgreSQL assumes the same number of iterations for recursive queries.
+   */
+  public static readonly ASSUMED_PATH_LENGTH = 10;
+
   protected readonly predicateType: string;
 
   protected constructor(args: IActorQueryOperationTypedMediatedArgs, predicateType: string) {
@@ -77,15 +83,19 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
    * @param path The path, of which all variables are always bound.
    * @param metadata The metadata of the operation.
    * @param orderedTerms The terms on which the path keeps the order of the operation.
+   * @param assumedLength The number of steps that the path is assumed to take from every solution of the operation.
    * @return The metadata of the path.
    */
   public getPathMetadata(
     path: Algebra.Path,
     metadata: MetadataBindings,
     orderedTerms: RDF.Term[] = [],
+    assumedLength = 1,
   ): MetadataBindings {
+    const { cardinality } = metadata;
     return setCardinalityType({
       ...dropOrder(metadata),
+      cardinality: { ...cardinality, value: cardinality.value * assumedLength },
       termOrder: projectTermOrder(metadata.termOrder, orderedTerms),
       variables: algebraUtils.inScopeVariables(path).map(variable => ({ variable, canBeUndef: false })),
     }, 'estimate');
@@ -175,6 +185,15 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     return { context, operation: undefined };
   }
 
+  /**
+   * Get the nodes that a path between two variables matches with zero length, as bindings of both its variables.
+   * These are the nodes that are assigned to the path, or all nodes of the graph if it has none.
+   * @param operation A path between two variables.
+   * @param context The context to pass to sub-operations.
+   * @param algebraFactory The algebra factory.
+   * @param sources The sources to get all nodes from.
+   * @return The bindings of the nodes.
+   */
   public async getNodes(
     operation: Algebra.Path,
     context: IActionContext,
@@ -184,7 +203,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
     const result = getSafeBindings(
       await this.mediatorQueryOperation.mediate({
         context,
-        operation: this.assignPatternSources(
+        operation: operation.nodes ?? this.assignPatternSources(
           algebraFactory,
           algebraFactory.createNodes(operation.graph, <RDF.Variable> operation.subject),
           sources,

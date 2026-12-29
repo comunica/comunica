@@ -80,12 +80,13 @@ export class ActorQueryOperationPathZeroOrOne extends ActorAbstractPath {
 
     // Determine the bindings stream based on the variable-ness of subject and object
     let bindingsStream: BindingsStream;
+    // A path from or to a term has at most one solution of zero length
+    let getZeroLengthCardinality = async(): Promise<number> => 1;
     if (operation.subject.termType === 'Variable' && operation.object.termType === 'Variable') {
       // Both subject and object are variables
-      bindingsStream = new UnionIterator([
-        (await this.getNodes(operation, context, algebraFactory, sources)).bindingsStream,
-        bindingsOne.bindingsStream,
-      ], { autoStart: false });
+      const nodes = await this.getNodes(operation, context, algebraFactory, sources);
+      bindingsStream = new UnionIterator([ nodes.bindingsStream, bindingsOne.bindingsStream ], { autoStart: false });
+      getZeroLengthCardinality = async() => (await nodes.metadata()).cardinality.value;
     } else {
       // If subject or object is not a variable, then determining the "Zero" part is simple.
       if (operation.subject.termType === 'Variable') {
@@ -104,8 +105,7 @@ export class ActorQueryOperationPathZeroOrOne extends ActorAbstractPath {
         ...innerMetadata,
         cardinality: {
           ...innerMetadata.cardinality,
-          // Add one to cardinality because we allow *ZERO* or more.
-          value: innerMetadata.cardinality.value + 1,
+          value: innerMetadata.cardinality.value + await getZeroLengthCardinality(),
         },
       });
     };

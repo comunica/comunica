@@ -7,25 +7,16 @@ that rewrites possible parts of property paths into quad patterns, joins and uni
 
 Links become quad patterns, inverse paths swap their subject and object,
 sequences become joins, and alternatives become unions.
-
 Zero-or-one and zero-or-more paths between two variables match every node of the graph with itself.
 If a pattern or path that is joined with such a path binds one of its ends to nodes of the same graph,
-these are rewritten to only consider those nodes:
+the path is assigned those `nodes`, and only matches these with zero length:
 
 ```sparql
-# Before
-?s :p2 ?o2 . ?s :p1? ?o
-
-# After
 ?s :p2 ?o2 .
-{ ?s :p1 ?o FILTER(!sameTerm(?s, ?o)) }
-UNION
-{ SELECT DISTINCT ?s (?s AS ?o) { ?s :p2 ?o2 } }
+?s :p1* ?o      # with nodes: SELECT DISTINCT ?s { ?s :p2 ?o2 }
 ```
 
-For `:p1*`, the first branch is `?s :p1+ ?o`.
-
-Other arbitrary-length paths, zero-or-one paths and negated paths are not handled.
+Other arbitrary-length paths and negated paths are not handled.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
 and should only be used by [developers that want to build their own query engine](https://comunica.dev/docs/modify/).
