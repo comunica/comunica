@@ -28,8 +28,15 @@ export class ActorOptimizeQueryOperationPathToPatterns extends ActorOptimizeQuer
     }
     const dataFactory = action.context.getSafe(KeysInitQuery.dataFactory);
     const algebraFactory = new AlgebraFactory(dataFactory);
+    const variableNames = algebraUtils.getVariableNames(action.operation);
     let variableCounter = 0;
-    const generateVariable = (): RDF.Variable => dataFactory.variable(`__comunica:path${variableCounter++}`);
+    const generateVariable = (): RDF.Variable => {
+      let name: string;
+      do {
+        name = `__comunica_path_${variableCounter++}`;
+      } while (variableNames.has(name));
+      return dataFactory.variable(name);
+    };
 
     const operation = algebraUtils.mapOperation(action.operation, {
       [Algebra.Types.PATH]: {

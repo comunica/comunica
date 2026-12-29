@@ -19,8 +19,8 @@ describe('ActorOptimizeQueryOperationPathToPatterns', () => {
   const o = DF.variable('o');
   const p = DF.namedNode('ex:p');
   const q = DF.namedNode('ex:q');
-  const v0 = DF.variable('__comunica:path0');
-  const v1 = DF.variable('__comunica:path1');
+  const v0 = DF.variable('__comunica_path_0');
+  const v1 = DF.variable('__comunica_path_1');
   const g = DF.defaultGraph();
 
   beforeEach(() => {
@@ -117,6 +117,14 @@ describe('ActorOptimizeQueryOperationPathToPatterns', () => {
         AF.createPath(s, AF.createZeroOrMorePath(AF.createLink(p)), v0, g),
         Object.assign(AF.createPattern(v0, q, o, g), { metadata: undefined }),
       ]), [ s, o ]));
+  });
+
+  it('should not reuse variables of the query', async() => {
+    await expect(rewrite(AF.createPath(v0, AF.createSeq([ AF.createLink(p), AF.createLink(q) ]), o)))
+      .resolves.toEqual(AF.createProject(AF.createJoin([
+        Object.assign(AF.createPattern(v0, p, v1, g), { metadata: undefined }),
+        Object.assign(AF.createPattern(v1, q, o, g), { metadata: undefined }),
+      ]), [ v0, o ]));
   });
 
   it('should rewrite paths within other operations', async() => {

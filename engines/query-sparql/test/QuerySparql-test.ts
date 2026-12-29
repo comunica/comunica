@@ -2009,6 +2009,26 @@ SELECT ?person ?name ?book ?title {
         await expect(bindingsStream.toArray()).resolves.toHaveLength(expected);
       });
 
+      it('should send sequences within alternatives as valid queries to SPARQL endpoints', async() => {
+        const endpoint = 'http://example.org/sparql';
+        const store = RdfStore.createDefault();
+        store.addQuad(DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:a'), DF.namedNode('ex:m')));
+        store.addQuad(DF.quad(DF.namedNode('ex:m'), DF.namedNode('ex:b'), DF.namedNode('ex:o')));
+        const bindingsStream = await engine.queryBindings(
+          'SELECT * WHERE { ?s (<ex:a>/<ex:b>|<ex:c>) ?o }',
+          {
+            sources: [ endpoint, RdfStore.createDefault() ],
+            fetch: createSparqlEndpointsFetch({ [endpoint]: store }),
+          },
+        );
+        await expect(bindingsStream).toEqualBindingsStream([
+          BF.bindings([
+            [ DF.variable('s'), DF.namedNode('ex:s') ],
+            [ DF.variable('o'), DF.namedNode('ex:o') ],
+          ]),
+        ]);
+      });
+
       it('should handle zero-or-more paths with lists', async() => {
         const context: QueryStringContext = {
           sources: [
