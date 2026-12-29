@@ -2009,6 +2009,19 @@ SELECT ?person ?name ?book ?title {
         await expect(bindingsStream.toArray()).resolves.toHaveLength(expected);
       });
 
+      it('should find one-or-more paths in the named graphs of multiple sources', async() => {
+        const stores = [ 'ex:b', 'ex:c' ].map((object) => {
+          const store = RdfStore.createDefault();
+          store.addQuad(
+            DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode(object), DF.namedNode('ex:g')),
+          );
+          return store;
+        });
+        const bindingsStream = await engine
+          .queryBindings('SELECT * WHERE { GRAPH ?g { ?s <ex:p>+ ?o } }', { sources: <any> stores });
+        await expect(bindingsStream.toArray()).resolves.toHaveLength(2);
+      });
+
       it('should handle zero-or-more paths with lists', async() => {
         const context: QueryStringContext = {
           sources: [

@@ -16,6 +16,7 @@ import type {
 } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, isKnownSubType } from '@comunica/utils-algebra';
 import { AskBatch, doesShapeAcceptOperationInContext, getOperationSource } from '@comunica/utils-query-operation';
+import type * as RDF from '@rdfjs/types';
 
 /**
  * A comunica Prune Empty Source Operations Optimize Query Operation Actor.
@@ -48,7 +49,17 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
     // Collect all operations with source types
     // Only consider unions of patterns or alts of links, since these are created during exhaustive source assignment.
     const collectedOperations: (Algebra.Pattern | Algebra.Link)[] = [];
+    const linkGraphs = new Map<Algebra.Operation, RDF.Term>();
     algebraUtils.visitOperation(operation, {
+      // The links of a path are matched in the graph of that path, so that is where they can be empty.
+      [Algebra.Types.PATH]: { preVisitor: (subOperation) => {
+        // The name of a graph variable must differ from those of the subject and object of the check
+        const graph = subOperation.graph.termType === 'Variable' ? dataFactory.variable('g') : subOperation.graph;
+        algebraUtils.visitOperation(subOperation.predicate, {
+          [Algebra.Types.LINK]: { visitor: link => linkGraphs.set(link, graph) },
+        });
+        return {};
+      } },
       [Algebra.Types.UNION]: { preVisitor: (subOperation) => {
         this.collectMultiOperationInputs(subOperation.input, collectedOperations, Algebra.Types.PATTERN);
         return {};
@@ -84,7 +95,12 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
     const emptyOperations: Set<Algebra.Operation> = new Set();
     await Promise.all(collectedOperations.map(async(collectedOperation, index) => {
       const checkOperation = collectedOperation.type === Algebra.Types.LINK ?
-        algebraFactory.createPattern(dataFactory.variable('s'), collectedOperation.iri, dataFactory.variable('o')) :
+        algebraFactory.createPattern(
+          dataFactory.variable('s'),
+          collectedOperation.iri,
+          dataFactory.variable('o'),
+          linkGraphs.get(collectedOperation),
+        ) :
         collectedOperation;
       try {
         if (!await this.hasSourceResults(
