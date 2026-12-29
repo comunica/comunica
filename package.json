@@ -91,6 +91,6 @@
     "vite-tsconfig-paths": "^6.0.0",
     "webpack": "^5.0.0",
     "webpack-bundle-analyzer": "^5.0.0",
-    "webpack-cli": "^7.0.0"
+    "webpack-cli": "^8.0.0"
   }
 }
