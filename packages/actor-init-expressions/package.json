@@ -1,6 +1,6 @@
 {
   "name": "@comunica/actor-init-expressions",
-  "version": "5.6.1",
+  "version": "5.6.2",
   "description": "An init actor that exposes SPARQL expression evaluation",
   "lsd:module": true,
   "license": "MIT",
@@ -41,14 +41,14 @@
     "build:components": "componentsjs-generator"
   },
   "dependencies": {
-    "@comunica/bus-bindings-aggregator-factory": "^5.6.1",
-    "@comunica/bus-expression-evaluator-factory": "^5.6.1",
-    "@comunica/bus-init": "^5.6.1",
-    "@comunica/bus-term-comparator-factory": "^5.6.1",
-    "@comunica/context-entries": "^5.6.1",
-    "@comunica/core": "^5.6.1",
-    "@comunica/types": "^5.6.1",
-    "@comunica/utils-algebra": "^5.6.1",
+    "@comunica/bus-bindings-aggregator-factory": "^5.6.2",
+    "@comunica/bus-expression-evaluator-factory": "^5.6.2",
+    "@comunica/bus-init": "^5.6.2",
+    "@comunica/bus-term-comparator-factory": "^5.6.2",
+    "@comunica/context-entries": "^5.6.2",
+    "@comunica/core": "^5.6.2",
+    "@comunica/types": "^5.6.2",
+    "@comunica/utils-algebra": "^5.6.2",
     "rdf-data-factory": "^2.1.0"
   }
 }
