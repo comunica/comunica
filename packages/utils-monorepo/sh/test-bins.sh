@@ -14,10 +14,20 @@ npx npm-cli-login -r http://localhost:4873 -u lerna -p lerna -e lerna@example.or
 echo "Deploy all packages to temporary npm registry..."
 npx lerna exec --concurrency 50 -- npm publish --silent --registry http://localhost:4873 > /dev/null
 
-# Restart the temporary npm registry, but now add an uplink to npm
+# Restart the temporary npm registry, but now add an uplink to npm.
+# Packages of this repo get no uplink, so their newer releases on npm can't replace the versions published above.
 echo "Restart npm registry..."
 kill -9 $REGISTRY_PID
-node node_modules/.bin/verdaccio --config $tool_dir/config/verdaccio-config-uplink.yaml &
+uplink_config=/tmp/verdaccio/config-uplink.yaml
+{
+  sed '/^packages:/q' $tool_dir/config/verdaccio-config-uplink.yaml
+  npx lerna list --json | node -e '
+    for (const { name } of JSON.parse(require("fs").readFileSync(0, "utf8"))) {
+      console.log(`  "${name}":\n    access: $all\n    publish: $authenticated`);
+    }'
+  sed '1,/^packages:/d' $tool_dir/config/verdaccio-config-uplink.yaml
+} > $uplink_config
+node node_modules/.bin/verdaccio --config $uplink_config &
 sleep 1
 REGISTRY_PID=$!
 echo $REGISTRY_PID
@@ -25,7 +35,7 @@ function finish {
     # Stop and clean npm registry
     echo "Stopping npm registry..."
     kill -9 $REGISTRY_PID
-    rm -r /tmp/verdaccio/storage
+    rm -r /tmp/verdaccio/storage $uplink_config
 }
 trap finish EXIT INT TERM
 

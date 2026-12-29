@@ -1,6 +1,6 @@
 {
   "name": "@comunica/actor-http-fetch",
-  "version": "5.6.1",
+  "version": "5.6.2",
   "description": "A fetch http actor",
   "lsd:module": true,
   "license": "MIT",
@@ -39,12 +39,12 @@
     "build:components": "componentsjs-generator"
   },
   "dependencies": {
-    "@comunica/bus-http": "^5.6.1",
-    "@comunica/bus-http-invalidate": "^5.6.1",
-    "@comunica/context-entries": "^5.6.1",
-    "@comunica/core": "^5.6.1",
-    "@comunica/mediatortype-time": "^5.6.1",
-    "@comunica/types": "^5.6.1",
+    "@comunica/bus-http": "^5.6.2",
+    "@comunica/bus-http-invalidate": "^5.6.2",
+    "@comunica/context-entries": "^5.6.2",
+    "@comunica/core": "^5.6.2",
+    "@comunica/mediatortype-time": "^5.6.2",
+    "@comunica/types": "^5.6.2",
     "@types/http-cache-semantics": "^4.0.4",
     "http-cache-semantics": "^4.2.0",
     "undici": "^8.0.0"

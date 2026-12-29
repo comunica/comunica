@@ -1,6 +1,6 @@
 {
   "name": "@comunica/actor-rdf-join-inner-multi-merge",
-  "version": "5.6.1",
+  "version": "5.6.2",
   "description": "A multi-way merge rdf-join actor that skips ahead over streams sorted on a shared variable",
   "lsd:module": true,
   "license": "MIT",
@@ -41,13 +41,13 @@
     "build:components": "componentsjs-generator"
   },
   "dependencies": {
-    "@comunica/bus-rdf-join": "^5.6.1",
-    "@comunica/context-entries": "^5.6.1",
-    "@comunica/core": "^5.6.1",
-    "@comunica/mediatortype-join-coefficients": "^5.6.1",
-    "@comunica/types": "^5.6.1",
-    "@comunica/utils-algebra": "^5.6.1",
-    "@comunica/utils-iterator": "^5.6.1",
+    "@comunica/bus-rdf-join": "^5.6.2",
+    "@comunica/context-entries": "^5.6.2",
+    "@comunica/core": "^5.6.2",
+    "@comunica/mediatortype-join-coefficients": "^5.6.2",
+    "@comunica/types": "^5.6.2",
+    "@comunica/utils-algebra": "^5.6.2",
+    "@comunica/utils-iterator": "^5.6.2",
     "@rdfjs/types": "*",
     "asynciterator": "^3.12.3"
   }
