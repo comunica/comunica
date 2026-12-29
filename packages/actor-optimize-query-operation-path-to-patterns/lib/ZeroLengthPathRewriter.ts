@@ -3,6 +3,7 @@ import type { IActionContext } from '@comunica/types';
 import type { AlgebraFactory } from '@comunica/utils-algebra';
 import { Algebra, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
+import { termsToUniqueKey } from 'rdf-string';
 import { getVariables, uniqTerms } from 'rdf-terms';
 
 /**
@@ -50,7 +51,12 @@ export class ZeroLengthPathRewriter {
    */
   private rewriteJoinedPaths(join: Algebra.Join): void {
     const joinedOperations = this.getJoinedPatternsAndPaths(join);
-    const zeroLengthPaths = joinedOperations.filter(operation => this.isZeroLengthPathBetweenVariables(operation));
+    const pathsByEnd: Record<string, IZeroLengthPathBetweenVariables[]> = {};
+    for (const path of joinedOperations.filter(operation => this.isZeroLengthPathBetweenVariables(operation))) {
+      for (const end of [ path.subject, path.object ]) {
+        (pathsByEnd[termsToUniqueKey([ end, path.graph ])] ??= []).push(path);
+      }
+    }
     // Fewer variables usually means fewer nodes.
     const nodeProviders = joinedOperations
       .filter(operation => isKnownOperation(operation, Algebra.Types.PATTERN) ||
@@ -58,17 +64,15 @@ export class ZeroLengthPathRewriter {
       .sort((left, right) => algebraUtils.getVariableNames(left).size - algebraUtils.getVariableNames(right).size);
 
     for (const nodeProvider of nodeProviders) {
-      for (const path of zeroLengthPaths) {
-        const joinedEnd = [ path.subject, path.object ]
-          .find(end => end.equals(nodeProvider.subject) || end.equals(nodeProvider.object));
-        if (joinedEnd && path.graph.equals(nodeProvider.graph) && !this.rewrittenPaths.has(path)) {
-          this.rewrittenPaths.set(path, this.rewritePath(
-            path,
-            joinedEnd,
-            this.getNodesOperation(nodeProvider, joinedEnd),
-          ));
-          // Rewritten paths no longer need all nodes, so they can provide nodes to the remaining paths.
-          nodeProviders.push(path);
+      for (const end of [ nodeProvider.subject, nodeProvider.object ]) {
+        for (const path of pathsByEnd[termsToUniqueKey([ end, nodeProvider.graph ])] ?? []) {
+          if (!this.rewrittenPaths.has(path)) {
+            const joinedEnd = <RDF.Variable> end;
+            this.rewrittenPaths
+              .set(path, this.rewritePath(path, joinedEnd, this.getNodesOperation(nodeProvider, joinedEnd)));
+            // Rewritten paths no longer need all nodes, so they can provide nodes to the remaining paths.
+            nodeProviders.push(path);
+          }
         }
       }
     }

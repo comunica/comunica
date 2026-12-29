@@ -213,15 +213,13 @@ describe('getSubOperations', () => {
     expect(getSubOperations(path)).toEqual([]);
   });
 
-  it('does not return the path that a union replaces, although it is transformed', () => {
+  it('returns the path that a union replaces', () => {
     const variable = DF.variable('s');
     const pattern = AF.createPattern(variable, DF.namedNode('ex:p'), variable);
     const replacedPath = AF.createPath(variable, AF.createLink(DF.namedNode('ex:p')), variable);
     const union: Algebra.Union = { ...AF.createUnion([ pattern ]), replacedPath };
 
-    expect(getSubOperations(union)).toEqual([ pattern ]);
-    expect(renameVariables(union, () => DF.variable('t')).replacedPath)
-      .toMatchObject({ subject: DF.variable('t'), object: DF.variable('t') });
+    expect(getSubOperations(union)).toEqual([ replacedPath, pattern ]);
   });
 
   it('does not return the template of a construct', () => {

@@ -436,9 +436,8 @@ export function visitOperationMembers(
  */
 const subOperationsTransformer = transformer.clone(
   {},
-  visitOnlyKnownKeys<Algebra.Path | Algebra.Union | Algebra.Construct | Algebra.DeleteInsert>({
+  visitOnlyKnownKeys<Algebra.Path | Algebra.Construct | Algebra.DeleteInsert>({
     [Algebra.Types.PATH]: { subject: false, predicate: false, object: false, graph: false, metadata: false },
-    [Algebra.Types.UNION]: { input: true, replacedPath: false, metadata: false },
     [Algebra.Types.CONSTRUCT]: { input: true, template: false, metadata: false },
     [Algebra.Types.DELETE_INSERT]: { where: true, delete: false, insert: false, metadata: false },
   }),

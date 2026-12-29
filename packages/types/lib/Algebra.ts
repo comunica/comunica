@@ -150,6 +150,7 @@ export type Slice = Opened<Algebra.Slice>;
 /**
  * If a union replaces a path between two variables, it holds that path,
  * which is evaluated instead of the union once any of its variables are bound.
+ * This is not in the metadata, as the path must be transformed with the union, such as to assign its sources and graph.
  */
 export interface UnionUnopened extends Algebra.Union {
   replacedPath?: Operation;

@@ -51,8 +51,9 @@ export class ActorOptimizeQueryOperationPruneEmptySourceOperations extends Actor
     const collectedOperations: (Algebra.Pattern | Algebra.Link)[] = [];
     const linkGraphs = new Map<Algebra.Operation, RDF.Term>();
     algebraUtils.visitOperation(operation, {
+      // The links of a path are matched in the graph of that path, so that is where they can be empty.
       [Algebra.Types.PATH]: { preVisitor: (subOperation) => {
-        // The name of a graph variable must differ from those of the subject and object
+        // The name of a graph variable must differ from those of the subject and object of the check
         const graph = subOperation.graph.termType === 'Variable' ? dataFactory.variable('g') : subOperation.graph;
         algebraUtils.visitOperation(subOperation.predicate, {
           [Algebra.Types.LINK]: { visitor: link => linkGraphs.set(link, graph) },
