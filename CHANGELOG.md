@@ -1,6 +1,24 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+<a name="v5.6.2"></a>
+## [v5.6.2](https://github.com/comunica/comunica/compare/v5.6.1...v5.6.2) - 2026-12-29
+
+### Changed
+* [Also split nested conjunctive filters for filter pushdown (#2176)](https://github.com/comunica/comunica/commit/0e3aa0e4d016d10f84851c0cfc42787e3616c0a4)
+* [Update asynciterator to 3.12.3 and asyncjoin to 2.1.1 (#2156)](https://github.com/comunica/comunica/commit/ab3cb8c928b7301824441025222375f68d2f966d)
+* [Use the unique term keys of rdf-string (#2166)](https://github.com/comunica/comunica/commit/569b2f0f8546b8cc4b75861ddbbae1c6dcc83882)
+* [Depend on chevrotain-free traqula packages and move algebra types to @comunica/types (#2139)](https://github.com/comunica/comunica/commit/8269bcccaa7858831356fa499119f52af4c65d74)
+
+### Fixed
+* [Fix equality of directional language-tagged strings (#2174)](https://github.com/comunica/comunica/commit/5276fbddbd46b9d89bfd8e045466564d2418bf86)
+* [Fix filter pushdown creating cartesian products in joins (#2173)](https://github.com/comunica/comunica/commit/adcca8cb4f574416df3525b407fe18d8efad085d)
+* [Fix crash when CLI output is piped (#2169)](https://github.com/comunica/comunica/commit/e4d82c1a73f34aa46195dd01786dcd0ac8f3789b)
+* [Fix SELECT DISTINCT over a triple pattern ignoring parts of some patterns (#2157)](https://github.com/comunica/co/munica/commit/6ec6833e9d719304b525b90e838f9629545e9fdf)
+* [Fix COUNT DISTINCT terms not passing their filters into sources (#2135)](https://github.com/comunica/comunica/commit/553151af3f6362e43e4ed75d56c60a53195636f1)
+* [Fix joins with property paths losing solutions over ordered sources (#2152)](https://github.com/comunica/comunica/commit/a8aea4adc73879b2104aecd1b724af6572017c50)
+* [Fix unions never ending when reading merge joins or ordered unions (#2153)](https://github.com/comunica/comunica/commit/cb4db975485e909014de1efad98b0ed56e9ec28e)
+
 <a name="v5.6.1"></a>
 ## [v5.6.1](https://github.com/comunica/comunica/compare/v5.6.0...v5.6.1) - 2026-12-19
 
