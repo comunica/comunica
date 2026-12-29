@@ -2926,6 +2926,35 @@ WHERE { }
       });
     });
 
+    it.each([
+      [ 'a BIND', '?z <ex:p> ?z BIND(?z AS ?y)', [ 'ex:a' ]],
+      [ 'a GROUP BY', 'SELECT ?y (COUNT(*) AS ?count) WHERE { ?z <ex:p> ?z } GROUP BY (?z AS ?y)', [ 'ex:a' ]],
+      [ 'a sub-select', 'SELECT ?z WHERE { ?z <ex:p> ?z BIND(1 AS ?y) }', [ 'ex:a', 'ex:b' ]],
+    ])('should respect the scope of variables in an EXISTS with %s', async(_name, where, expected) => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:a')));
+      store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:b')));
+      const bindingsStream = await engine
+        .queryBindings(`SELECT ?y WHERE { ?x <ex:p> ?y FILTER EXISTS { ${where} } }`, { sources: [ store ]});
+      await expect(bindingsStream)
+        .toEqualBindingsStream(expected.map(value => BF.bindings([[ DF.variable('y'), DF.namedNode(value) ]])));
+    });
+
+    it('should not bind variables that a sub-select does not project', async() => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:s0'), DF.namedNode('ex:p1'), DF.namedNode('ex:y')));
+      // Enough quads for a bind join
+      for (let i = 0; i < 1_000; i++) {
+        store.addQuad(DF.quad(DF.namedNode(`ex:s${i}`), DF.namedNode('ex:p2'), DF.namedNode(`ex:o${i}`)));
+        store.addQuad(DF.quad(DF.namedNode(`ex:o${i}`), DF.namedNode('ex:p3'), DF.namedNode('ex:z')));
+      }
+      const bindingsStream = await engine.queryBindings(
+        'SELECT * WHERE { ?x <ex:p1> ?y { SELECT ?x ?o WHERE { ?x <ex:p2> ?o . ?o <ex:p3> ?y } } }',
+        { sources: [ store ]},
+      );
+      await expect(bindingsStream.toArray()).resolves.toHaveLength(1);
+    });
+
     describe('blank nodes created per solution', () => {
       it('should not merge CONSTRUCT template blank nodes whose labels end in digits', async() => {
         const quads = await arrayifyStream(await engine.queryQuads(`

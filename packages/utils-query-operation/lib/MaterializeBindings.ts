@@ -120,12 +120,12 @@ export function materializeOperation(
     [Algebra.Types.EXTEND]: { transform: (extendOp) => {
       // Materialize an extend operation.
       // If strictTargetVariables is true, we throw if the extension target variable is attempted to be bound.
-      // Otherwise, we remove the extend operation.
+      // Otherwise, we join it with a values clause, so that only solutions with the bound value remain.
       if (bindings.has(extendOp.variable)) {
         if (options.strictTargetVariables) {
           throw new Error(`Tried to bind variable ${termToString(extendOp.variable)} in a BIND operator.`);
         } else {
-          return extendOp.input;
+          return joinWithBindings(algebraFactory, extendOp, bindings, [ extendOp.variable ]);
         }
       }
       return extendOp;
@@ -133,7 +133,7 @@ export function materializeOperation(
     [Algebra.Types.GROUP]: { transform: (groupOp) => {
       // Materialize a group operation.
       // If strictTargetVariables is true, we throw if the group target variable is attempted to be bound.
-      // Otherwise, we just filter out the bound variables.
+      // Otherwise, we join its input with a values clause, so that only groups with the bound value remain.
       if (options.strictTargetVariables) {
         for (const variable of groupOp.variables) {
           if (bindings.has(variable)) {
@@ -142,12 +142,11 @@ export function materializeOperation(
         }
         return groupOp;
       }
-      const variables = groupOp.variables.filter(variable => !bindings.has(variable));
-      return algebraFactory.createGroup(
-        groupOp.input,
-        variables,
+      return algebraUtils.copyMetadata(algebraFactory.createGroup(
+        joinWithBindings(algebraFactory, groupOp.input, bindings, groupOp.variables),
+        groupOp.variables,
         groupOp.aggregates,
-      );
+      ), groupOp);
     } },
     [Algebra.Types.FILTER]: {
       preVisitor: filterOp => ({ continue: materializesFilter(filterOp) }),
@@ -170,18 +169,10 @@ export function materializeOperation(
         // the variables in scope of its input, and the variables its expression refers to.
         // Both are read from the operation as it was before materialization, since materializing replaces the
         // bound variables with their terms, which would leave nothing to re-inject.
-        const values: Algebra.Operation[] = createValuesFromBindings(
-          algebraFactory,
-          <Bindings> options.originalBindings,
-          [
-            ...algebraUtils.inScopeVariables(origFilterOp.input),
-            ...getExpressionVariables(origFilterOp.expression),
-          ],
-        );
-
-        const subOperation = values.length > 0 ?
-          algebraFactory.createJoin([ ...values, filterOp.input ]) :
-          filterOp.input;
+        const subOperation = joinWithBindings(algebraFactory, filterOp.input, <Bindings> options.originalBindings, [
+          ...algebraUtils.inScopeVariables(origFilterOp.input),
+          ...getExpressionVariables(origFilterOp.expression),
+        ]);
 
         // Keep metadata such as source annotations, as these would otherwise be lost for the input.
         return algebraUtils.copyMetadata(
@@ -191,19 +182,26 @@ export function materializeOperation(
       },
     },
     [Algebra.Types.PROJECT]: {
+      preVisitor: () => ({ continue: false }),
       transform: (projectOp) => {
-      // Materialize a project operation.
+        // Variables that are not projected are local to this operation, so these are not materialized within it.
+        // If strictTargetVariables is true, the bindings apply to all variables of the query, including local ones.
+        const projectBindings = options.strictTargetVariables ?
+          bindings :
+          bindings.filter((_term, variable) => projectOp.variables.some(projected => projected.equals(variable)));
+        const input = materializeOperation(
+          projectOp.input,
+          projectBindings,
+          algebraFactory,
+          bindingsFactory,
+          { ...options, originalBindings: projectBindings },
+        );
 
-        // Find projected variables which are present in the originalBindings.
-        // This will result in projected variables being handled via a values clause.
-        const values: Algebra.Operation[] =
-          createValuesFromBindings(algebraFactory, <Bindings> options.originalBindings, projectOp.variables);
-
-        const subOperation = values.length > 0 ?
-          algebraFactory.createJoin([ ...values, projectOp.input ]) :
-          projectOp.input;
-
-        return algebraFactory.createProject(subOperation, projectOp.variables);
+        // Projected variables that are bound are handled via a values clause.
+        return algebraUtils.copyMetadata(algebraFactory.createProject(
+          joinWithBindings(algebraFactory, input, projectBindings, projectOp.variables),
+          projectOp.variables,
+        ), projectOp);
       },
     },
     [Algebra.Types.VALUES]: {
@@ -297,28 +295,23 @@ export function materializeOperation(
 }
 
 /**
- * Make a values operation containing the values that are present in `bindings` for variables present in `variables`.
- * If no `variables` argument is given, this method returns a values operation
- * containing every binding from `bindings`.
- * @param {AlgebraFactory} factory The Factory used to create the values operation.
- * @param {Bindings} bindings A bindings object.
- * @param {Variable[]} variables A list of variables.
- * @returns Algebra.Values A new values operation the given bindings.
+ * Join an operation with the values of all given variables that are bound.
+ * @param algebraFactory The algebra factory.
+ * @param operation An operation.
+ * @param bindings The bindings that hold the values.
+ * @param variables The variables to add values for.
+ * @return The join, or the operation itself if none of the variables are bound.
  */
-function createValuesFromBindings(
-  factory: AlgebraFactory,
+function joinWithBindings(
+  algebraFactory: AlgebraFactory,
+  operation: Algebra.Operation,
   bindings: Bindings,
-  variables?: Variable[],
-): Algebra.Values[] {
-  const values: Algebra.Values[] = [];
-
-  for (const [ variable, binding ] of bindings) {
-    if (!variables || variables.some(v => v.equals(variable))) {
-      const newBinding = { [variable.value]: <RDF.NamedNode | RDF.Literal> binding };
-
-      values.push(factory.createValues([ variable ], [ newBinding ]));
-    }
-  }
-
-  return values;
+  variables: Variable[],
+): Algebra.Operation {
+  const values = [ ...bindings ]
+    .filter(([ boundVariable ]) => variables.some(variable => variable.equals(boundVariable)))
+    .map(([ variable, term ]) => algebraFactory
+      .createValues([ variable ], [{ [variable.value]: <RDF.NamedNode | RDF.Literal> term }]));
+  // A join with metadata must not be flattened, as its entries would lose its source annotation.
+  return values.length > 0 ? algebraFactory.createJoin([ ...values, operation ], !operation.metadata) : operation;
 }
