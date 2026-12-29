@@ -98,6 +98,18 @@ describe('createParallelIndexNestedLoop', () => {
     expect(syncSource.queryBindingsSynchronous).toHaveBeenCalledTimes(1);
   });
 
+  it('does not end before it is read', async() => {
+    const it = createParallelIndexNestedLoop(input('ex:c'), [
+      lookup('?x', 'ex:q', '?y', syncSource),
+    ], AF, BF, [], 4, 2);
+    const ended = jest.fn();
+    await settle();
+    it.on('end', ended);
+    it.on('data', () => {});
+    await settle();
+    expect(ended).toHaveBeenCalledTimes(1);
+  });
+
   it('does not look up blocks that the filters of their level reject', async() => {
     const queryBindingsBatch = jest.fn();
     const it = createParallelIndexNestedLoop(input('ex:a', 'ex:b'), [
