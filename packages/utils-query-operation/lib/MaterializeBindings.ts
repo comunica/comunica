@@ -67,12 +67,8 @@ export function materializeOperation(
     originalBindings: options.originalBindings ?? bindings,
   };
 
-  // A filter is only materialized when there are bindings to re-inject and its expression is one this
-  // function knows how to handle. When it is not, its descendants are left untouched as well, so this
-  // decides both whether to traverse into a filter and what to do with it afterwards.
-  const materializesFilter = (filterOp: Algebra.Filter): boolean =>
-    (<Bindings> options.originalBindings).size > 0 &&
-    (filterOp.expression.subType === 'existence' || filterOp.expression.subType === 'operator');
+  // Filters and their descendants are left untouched when there are no bindings to re-inject.
+  const materializesFilters = (<Bindings> options.originalBindings).size > 0;
 
   return algebraUtils.mapOperation(operation, {
     [Algebra.Types.SERVICE]: {
@@ -150,22 +146,13 @@ export function materializeOperation(
       );
     } },
     [Algebra.Types.FILTER]: {
-      preVisitor: filterOp => ({ continue: materializesFilter(filterOp) }),
+      preVisitor: () => ({ continue: materializesFilters }),
       transform: (filterOp, origFilterOp) => {
-        if (!materializesFilter(origFilterOp)) {
-          return origFilterOp;
+        // (NOT) EXISTS evaluation handles bindings directly, so these filters need no VALUES clauses.
+        if (!materializesFilters || origFilterOp.expression.subType === 'existence') {
+          return filterOp;
         }
 
-        if (origFilterOp.expression.subType === 'existence') {
-          // For existence expressions (EXISTS/NOT EXISTS), the filter input and expression are materialized
-          // without adding VALUES clauses, since existence evaluation handles bindings directly.
-          return algebraUtils.copyMetadata(
-            algebraFactory.createFilter(filterOp.input, filterOp.expression),
-            filterOp,
-          );
-        }
-
-        // The expression is an operator one, the only other kind materializesFilter accepts.
         // Make a values clause for the variables from originalBindings that are used by this filter operation:
         // the variables in scope of its input, and the variables its expression refers to.
         // Both are read from the operation as it was before materialization, since materializing replaces the

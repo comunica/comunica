@@ -1435,6 +1435,29 @@ SELECT ?person ?label WHERE {
         await expect(resultWithExtraFilter.execute()).resolves.toEqualBindingsStream(expectedResult);
       });
 
+      it.each([ '?id', 'xsd:boolean(?id)' ])('should bind into an OPTIONAL with FILTER(%s)', async(expression) => {
+        // The unrelated ids make a bind join the cheapest plan
+        const value = `
+          PREFIX ex: <http://ex.org/>
+          ex:a a ex:T ; ex:id true .
+          ex:b a ex:T .
+          ${Array.from({ length: 200 }, (_, index) => `ex:other${index} ex:id ${index} .`).join('\n')}`;
+
+        await expect(engine.queryBindings(`
+          PREFIX ex: <http://ex.org/>
+          PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+          SELECT * WHERE { ?s a ex:T OPTIONAL { ?s ex:id ?id FILTER(${expression}) } }
+        `, { sources: [{ type: 'serialized', value, mediaType: 'text/turtle' }]})).resolves.toEqualBindingsStream([
+          BF.bindings([
+            [ DF.variable('s'), DF.namedNode('http://ex.org/a') ],
+            [ DF.variable('id'), DF.literal('true', DF.namedNode('http://www.w3.org/2001/XMLSchema#boolean')) ],
+          ]),
+          BF.bindings([
+            [ DF.variable('s'), DF.namedNode('http://ex.org/b') ],
+          ]),
+        ]);
+      });
+
       it('should handle a leftJoin expression on an optional subquery that can not be bound', async() => {
         const store = new Store();
         const xsdInteger = DF.namedNode('http://www.w3.org/2001/XMLSchema#integer');
@@ -3430,6 +3453,22 @@ WHERE { }
             [ DF.variable('this'), DF.namedNode('http://example.org/test#InvalidResource') ],
           ]),
         ]);
+      });
+
+      it('should consider unprojected initialBindings in a FILTER over a variable', async() => {
+        await expect(engine.queryBindings(`
+          PREFIX ex: <http://example.org/test#>
+          SELECT ?flag WHERE { $this ex:flag ?flag FILTER(?flag) }
+        `, {
+          sources: [{
+            type: 'serialized',
+            value: 'PREFIX ex: <http://example.org/test#> ex:flagged ex:flag true .',
+            mediaType: 'text/turtle',
+          }],
+          initialBindings: BF.bindings([
+            [ DF.variable('this'), DF.namedNode('http://example.org/test#unflagged') ],
+          ]),
+        })).resolves.toEqualBindingsStream([]);
       });
 
       // Mirrors the unsupported-sparql-005 case.
