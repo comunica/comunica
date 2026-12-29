@@ -47,6 +47,7 @@
     "@comunica/types": "^5.6.2",
     "@comunica/utils-algebra": "^5.6.2",
     "@comunica/utils-query-operation": "^5.6.2",
-    "@rdfjs/types": "*"
+    "@rdfjs/types": "*",
+    "rdf-terms": "^2.0.0"
   }
 }

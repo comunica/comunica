@@ -962,6 +962,10 @@ export class QuerySourceSparql implements IQuerySource {
         check([ path.subject, path.object, path.graph ]);
         return { continue: false };
       } },
+      [Algebra.Types.VALUES]: { preVisitor: (values) => {
+        check(values.bindings.flatMap(binding => Object.values(binding)));
+        return { continue: false };
+      } },
       [Algebra.Types.EXPRESSION]: { preVisitor: (expression) => {
         if (expression.subType === Algebra.ExpressionTypes.TERM) {
           check([ expression.term ]);
