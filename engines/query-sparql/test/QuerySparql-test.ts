@@ -2926,6 +2926,18 @@ WHERE { }
       });
     });
 
+    it('should keep the source of blank nodes that are copied with BIND', async() => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.blankNode('b')));
+      const bindingsStream = await engine.queryBindings(
+        'SELECT ?s WHERE { ?s <ex:p> ?b BIND(?b AS ?copy) FILTER EXISTS { ?s <ex:p> ?copy } }',
+        { sources: [ store ]},
+      );
+      await expect(bindingsStream).toEqualBindingsStream([
+        BF.bindings([[ DF.variable('s'), DF.namedNode('ex:s') ]]),
+      ]);
+    });
+
     describe('blank nodes created per solution', () => {
       it('should not merge CONSTRUCT template blank nodes whose labels end in digits', async() => {
         const quads = await arrayifyStream(await engine.queryQuads(`

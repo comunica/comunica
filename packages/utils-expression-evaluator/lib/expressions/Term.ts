@@ -53,6 +53,7 @@ export class BlankNode extends Term {
   public value: RDF.BlankNode | string;
   public termType: TermType = 'blankNode';
 
+  // TODO: only accept blank nodes in next major, as labels are unused
   public constructor(value: RDF.BlankNode | string) {
     super();
     this.value = value;
