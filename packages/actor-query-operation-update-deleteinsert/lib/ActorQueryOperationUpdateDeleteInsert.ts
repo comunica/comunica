@@ -47,21 +47,21 @@ export class ActorQueryOperationUpdateDeleteInsert extends ActorQueryOperationTy
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
     const bindingsFactory = await BindingsFactory.create(this.mediatorMergeBindingsContext, context, dataFactory);
     // Evaluate the WHERE clause before the destination changes, as SPARQL 1.1 Update prescribes
-    const whereBindings: BindingsStream = operation.where ?
+    const createWhereBindings: () => BindingsStream = operation.where ?
       bufferAll(getSafeBindings(await this.mediatorQueryOperation
         .mediate({ operation: operation.where, context })).bindingsStream) :
-      new ArrayIterator<RDF.Bindings>([ bindingsFactory.bindings() ], { autoStart: false });
+        () => new ArrayIterator<RDF.Bindings>([ bindingsFactory.bindings() ], { autoStart: false });
 
     // Construct triples using the result based on the pattern.
     let quadStreamInsert: AsyncIterator<RDF.Quad> | undefined;
     let quadStreamDelete: AsyncIterator<RDF.Quad> | undefined;
     if (operation.insert) {
       quadStreamInsert = new QuadTemplateInstantiator(dataFactory, operation.insert)
-        .instantiateStream(whereBindings.clone());
+        .instantiateStream(createWhereBindings());
     }
     if (operation.delete) {
       quadStreamDelete = new QuadTemplateInstantiator(dataFactory, operation.delete)
-        .instantiateStream(whereBindings.clone());
+        .instantiateStream(createWhereBindings());
     }
 
     // Evaluate the required modifications

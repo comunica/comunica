@@ -4242,6 +4242,38 @@ CONSTRUCT {
         expect(store.size).toBe(400);
       });
 
+      describe.each([
+        [ 'insert where', 'INSERT { ?s <ex:q> ?o } WHERE { ?s <ex:p> ?o }' ],
+        [ 'delete where', 'DELETE { ?s <ex:p> ?o } WHERE { ?s <ex:p> ?o }' ],
+        [ 'delete insert where', 'DELETE { ?s <ex:p> ?o } INSERT { ?s <ex:q> ?o } WHERE { ?s <ex:p> ?o }' ],
+      ])('with %s on a single source that can not be read', (_, update) => {
+        it.each([
+          [ 'at once', 0 ],
+          [ 'after the source failed', 20 ],
+        ])('rejects when executed %s', async(__, delay) => {
+          const store = Object.assign(new Store([
+            DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o')),
+          ]), {
+            match: () => new Readable({
+              objectMode: true,
+              read() {
+                this.destroy(new Error('Unreadable source'));
+              },
+            }),
+          });
+
+          const result = <RDF.QueryVoid> await engine.query(update, { sources: [ store ]});
+          if (delay > 0) {
+            await new Promise(resolve => setTimeout(resolve, delay));
+          }
+          await expect(result.execute()).rejects.toThrow('Unreadable source');
+
+          // Nothing is written if the WHERE clause fails
+          expect(store.size).toBe(1);
+          expect(store.countQuads(null, DF.namedNode('ex:p'), null, null)).toBe(1);
+        });
+      });
+
       it('with insert where on two sources', async() => {
         // Prepare store
         const store = new Store([
