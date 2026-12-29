@@ -439,7 +439,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { type: 'estimate', value: 1 },
+        cardinality: { type: 'estimate', value: 10 },
         variables: [
           { variable: DF.variable('x'), canBeUndef: false },
           { variable: DF.variable('y'), canBeUndef: false },
@@ -496,7 +496,7 @@ describe('ActorQueryOperationPathOneOrMore', () => {
       }) };
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
-        cardinality: { type: 'estimate', value: 1 },
+        cardinality: { type: 'estimate', value: 10 },
         variables: [
           { variable: DF.variable('x'), canBeUndef: false },
           { variable: DF.variable('y'), canBeUndef: false },

@@ -65,6 +65,7 @@
       "@id": "urn:comunica:default:optimize-query-operation/actors#query-source-skolemize",
       "@type": "ActorOptimizeQueryOperationQuerySourceSkolemize",
       "beforeActors": [
+        { "@id": "urn:comunica:default:optimize-query-operation/actors#path-to-patterns" },
         { "@id": "urn:comunica:default:optimize-query-operation/actors#assign-sources-exhaustive" }
       ]
     },

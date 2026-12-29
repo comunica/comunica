@@ -388,6 +388,26 @@ describe('ActorOptimizeQueryOperationPruneEmptySourceOperations', () => {
           );
         });
 
+        it.each([
+          [ 'a named graph', DF.namedNode('graph'), DF.namedNode('graph') ],
+          [ 'a graph variable', DF.variable('s'), DF.variable('g') ],
+        ])('should check links in the graph of their path for %s', async(_name, graph, checkedGraph) => {
+          const link = assignOperationSource(AF.createLink(DF.namedNode('p1')), source1);
+          await actor.run({
+            operation: AF.createPath(
+              DF.variable('a'),
+              AF.createOneOrMorePath(AF.createAlt([ link, link ])),
+              DF.variable('b'),
+              graph,
+            ),
+            context: ctx,
+          });
+          expect(source1.source.queryBindings).toHaveBeenCalledWith(
+            AF.createPattern(DF.variable('s'), DF.namedNode('p1'), DF.variable('o'), checkedGraph),
+            contextWithAskBatchEntry(ctx),
+          );
+        });
+
         it('should not prune for no empty children', async() => {
           const opIn = AF.createAlt([
             assignOperationSource(AF.createLink(DF.namedNode('p1')), source1),

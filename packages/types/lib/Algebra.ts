@@ -147,7 +147,14 @@ export type Reduced = Opened<Algebra.Reduced>;
 export type Seq = Opened<Algebra.Seq>;
 export type Service = Opened<Algebra.Service>;
 export type Slice = Opened<Algebra.Slice>;
-export type Union = Opened<Algebra.Union>;
+/**
+ * If a union replaces a path between two variables, it holds that path,
+ * which is evaluated instead of the union once any of its variables are bound.
+ */
+export interface UnionUnopened extends Algebra.Union {
+  replacedPath?: Operation;
+}
+export type Union = Opened<UnionUnopened>;
 /**
  * Algebra operation representing the [VALUES pattern](https://www.w3.org/TR/sparql11-query/#inline-data)
  * Has a list of variables that will be assigned.

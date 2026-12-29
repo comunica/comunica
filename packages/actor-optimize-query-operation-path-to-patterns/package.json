@@ -44,7 +44,9 @@
     "@comunica/bus-optimize-query-operation": "^5.6.1",
     "@comunica/context-entries": "^5.6.1",
     "@comunica/core": "^5.6.1",
+    "@comunica/types": "^5.6.1",
     "@comunica/utils-algebra": "^5.6.1",
-    "@rdfjs/types": "*"
+    "@rdfjs/types": "*",
+    "rdf-terms": "^2.0.0"
   }
 }

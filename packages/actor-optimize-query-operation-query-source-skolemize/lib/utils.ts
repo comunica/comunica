@@ -6,7 +6,7 @@ import type {
   MetadataQuads,
   QuerySourceReference,
 } from '@comunica/types';
-import { Algebra, AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
+import { Algebra, AlgebraFactory, algebraUtils, TypesComunica } from '@comunica/utils-algebra';
 import { BlankNodeScoped } from '@comunica/utils-data-factory';
 import { SeekableMappingIterator, seekBindingsStream } from '@comunica/utils-iterator';
 import { onFirstMetadataRequest } from '@comunica/utils-metadata';
@@ -328,6 +328,14 @@ export function deskolemizeOperation<O extends Algebra.Operation>(
         op.predicate,
         deskolemize(op.object),
         deskolemize(op.graph),
+      ), op),
+    },
+    [TypesComunica.DISTINCT_TERMS]: {
+      transform: op => algebraUtils.copyMetadata(AF.createDistinctTerms(
+        op.variables,
+        op.terms,
+        op.filters && Object.fromEntries(Object.entries(op.filters)
+          .map(([ position, term ]) => [ position, deskolemize(term) ])),
       ), op),
     },
   });

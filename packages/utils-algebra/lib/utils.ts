@@ -78,7 +78,8 @@ export const defaultObjectContext: TransformContext = {
  */
 export const defaultNodePreVisitor: DefaultNodePreVisitor<Algebra.KnownOperation> = {
   ...<DefaultNodePreVisitor<Algebra.KnownOperation>> algebraUtils.knownKeysAllowlist,
-  ...visitOnlyKnownKeys<Algebra.Nodes | Algebra.DistinctTerms>({
+  ...visitOnlyKnownKeys<Algebra.Union | Algebra.Nodes | Algebra.DistinctTerms>({
+    [Algebra.Types.UNION]: { input: true, replacedPath: true, metadata: false },
     [TypesComunica.NODES]: { graph: false, variable: false, metadata: false },
     [TypesComunica.DISTINCT_TERMS]: { variables: false, terms: false, filters: false, metadata: false },
   }),
@@ -435,8 +436,9 @@ export function visitOperationMembers(
  */
 const subOperationsTransformer = transformer.clone(
   {},
-  visitOnlyKnownKeys<Algebra.Path | Algebra.Construct | Algebra.DeleteInsert>({
+  visitOnlyKnownKeys<Algebra.Path | Algebra.Union | Algebra.Construct | Algebra.DeleteInsert>({
     [Algebra.Types.PATH]: { subject: false, predicate: false, object: false, graph: false, metadata: false },
+    [Algebra.Types.UNION]: { input: true, replacedPath: false, metadata: false },
     [Algebra.Types.CONSTRUCT]: { input: true, template: false, metadata: false },
     [Algebra.Types.DELETE_INSERT]: { where: true, delete: false, insert: false, metadata: false },
   }),

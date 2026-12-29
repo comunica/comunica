@@ -80,6 +80,8 @@ export class ActorOptimizeQueryOperationDistinctTermsPushdown extends ActorOptim
     };
 
     const operation = await algebraTransformer().transformNodeAsync(action.operation, {
+      // FROM (NAMED) only sets the graphs of patterns and paths when it is executed
+      [Algebra.Types.FROM]: { preVisitor: () => ({ continue: false }) },
       [Algebra.Types.DISTINCT]: {
         preVisitor: () => ({ continue: false }),
         transform: async(operation: Algebra.Distinct) => isKnownOperation(operation.input, Algebra.Types.PROJECT) ?

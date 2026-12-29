@@ -42,7 +42,7 @@ describe('AlgebraTransformer', () => {
 
     await expect(algebraTransformer.transformAlgebra(
       AF.createTermExpression(DF.blankNode('foo')),
-    )).resolves.toEqual(new Eval.BlankNode('foo'));
+    )).resolves.toEqual(new Eval.BlankNode(DF.blankNode('foo')));
 
     await expect(algebraTransformer.transformAlgebra(
       AF.createTermExpression(DF.literal('foo')),

@@ -167,10 +167,10 @@ sources:
     });
 
     it('explains a property path', async() => {
-      await expect(explainPhysical(`${PREFIXES}SELECT * WHERE { ?s foaf:knows+ ?o }`)).resolves.toBe(`project (o,s) cardEst:~5 cardReal:10 timeSelf:Xms timeLife:Xms
-  path cardEst:~5 cardReal:10 timeSelf:Xms timeLife:Xms
-    distinct cardEst:~5 cardReal:10 timeSelf:Xms timeLife:Xms
-      path cardEst:~5 cardReal:13 timeSelf:Xms timeLife:Xms
+      await expect(explainPhysical(`${PREFIXES}SELECT * WHERE { ?s foaf:knows+ ?o }`)).resolves.toBe(`project (o,s) cardEst:~50 cardReal:10 timeSelf:Xms timeLife:Xms
+  path cardEst:~50 cardReal:10 timeSelf:Xms timeLife:Xms
+    distinct cardEst:~50 cardReal:10 timeSelf:Xms timeLife:Xms
+      path cardEst:~50 cardReal:13 timeSelf:Xms timeLife:Xms
         distinct cardEst:~5 cardReal:5 timeSelf:Xms timeLife:Xms
           path cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms
             pattern (?s http://xmlns.com/foaf/0.1/knows ?o) src:0 cardEst:5 cardReal:5 timeSelf:Xms timeLife:Xms

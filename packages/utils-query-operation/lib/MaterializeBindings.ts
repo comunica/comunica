@@ -1,6 +1,6 @@
 import type { Bindings } from '@comunica/types';
 import type { AlgebraFactory } from '@comunica/utils-algebra';
-import { Algebra, algebraUtils } from '@comunica/utils-algebra';
+import { Algebra, algebraUtils, TypesComunica } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
 import type * as RDF from '@rdfjs/types';
 import type { Variable } from 'rdf-data-factory';
@@ -107,6 +107,22 @@ export function materializeOperation(
           materializeTerm(patternOp.graph, bindings),
         ), patternOp),
     },
+    [TypesComunica.DISTINCT_TERMS]: {
+      transform: (distinctTermsOp) => {
+        // Materialize bound variables as filters on their quad terms, so they remain projected.
+        const filters = { ...distinctTermsOp.filters };
+        for (const [ name, position ] of Object.entries(distinctTermsOp.terms)) {
+          const term = bindings.get(name);
+          if (term) {
+            filters[position] = term;
+          }
+        }
+        return algebraUtils.copyMetadata(
+          algebraFactory.createDistinctTerms(distinctTermsOp.variables, distinctTermsOp.terms, filters),
+          distinctTermsOp,
+        );
+      },
+    },
     [Algebra.Types.JOIN]: {
       transform: (op, origOp) =>
       // Materialize join operation, and ensure metadata is taken into account.
@@ -117,15 +133,24 @@ export function materializeOperation(
           op,
         ),
     },
+    [Algebra.Types.UNION]: {
+      transform: (unionOp, { replacedPath }) => replacedPath &&
+        algebraUtils.inScopeVariables(replacedPath).some(variable => bindings.has(variable)) ?
+        unionOp.replacedPath! :
+        unionOp,
+    },
     [Algebra.Types.EXTEND]: { transform: (extendOp) => {
       // Materialize an extend operation.
       // If strictTargetVariables is true, we throw if the extension target variable is attempted to be bound.
-      // Otherwise, we remove the extend operation.
+      // Otherwise, we join it with a values clause.
       if (bindings.has(extendOp.variable)) {
         if (options.strictTargetVariables) {
           throw new Error(`Tried to bind variable ${termToString(extendOp.variable)} in a BIND operator.`);
         } else {
-          return extendOp.input;
+          return algebraFactory.createJoin([
+            ...createValuesFromBindings(algebraFactory, bindings, [ extendOp.variable ]),
+            extendOp,
+          ]);
         }
       }
       return extendOp;

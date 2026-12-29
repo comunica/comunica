@@ -251,6 +251,18 @@ IQueryOperationResultBindings
             expect(ActorRdfJoinMultiBind.canBindWithOperation(extend, [ DF.variable('d') ])).toBe(false);
           });
 
+          it('should allow binding on a conflicting union that replaces a path', () => {
+            const union = FACTORY.createUnion([ extend ]);
+            const replacedPath = FACTORY.createPath(
+              DF.variable('a'),
+              FACTORY.createLink(DF.namedNode('p')),
+              DF.variable('c'),
+            );
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(union, [ DF.variable('c') ])).toBe(false);
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(<any> { ...union, replacedPath }, [ DF.variable('c') ]))
+              .toBe(true);
+          });
+
           it('should allow binding on a right stream with safe LEFT_JOIN', () => {
             const leftPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.namedNode('o'));
             const rightPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p2'), DF.variable('b'));
@@ -1389,6 +1401,23 @@ IQueryOperationResultBindings
           expect(operationBinder).toHaveBeenCalledTimes(2);
         },
       );
+
+      it('skips results that conflict with the bindings', async() => {
+        const bindings = BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]);
+        const stream = ActorRdfJoinMultiBind.createBindStream(
+          'depth-first',
+          new ArrayIterator<Bindings>([ bindings ], { autoStart: false }),
+          [ FACTORY.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.namedNode('ex:o')) ],
+          async() => <any> new ArrayIterator([
+            BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ]]),
+            bindings,
+          ], { autoStart: false }),
+          false,
+          FACTORY,
+          BF,
+        );
+        await expect(stream).toEqualBindingsStream([ bindings ]);
+      });
 
       it('throws when an unknown bind order is passed', () => {
         expect(() => ActorRdfJoinMultiBind.createBindStream(
