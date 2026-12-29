@@ -2566,27 +2566,17 @@ SELECT ?option WHERE {
       });
 
       it.each([
-        [ '(COUNT(*) AS ?count) { ex:n9 ex:a? ex:n1 }', [ '0' ]],
-        [ '(COUNT(*) AS ?count) { ex:n9 (ex:a+)? ex:n1 }', [ '0' ]],
-        [ '?node { ex:n0 ex:a? ?node }', [ 'ex:n0', 'ex:n1' ]],
-      ])('should end for zero-or-one paths over an rdf-stores store for %s', async(selection, expected) => {
+        [ 'SELECT (COUNT(*) AS ?result) { ex:n9 ex:a? ex:n1 }', [ '0' ]],
+        [ 'SELECT (COUNT(*) AS ?result) { ex:n9 (ex:a+)? ex:n1 }', [ '0' ]],
+        [ 'SELECT ?result { ex:n0 ex:a? ?result }', [ 'ex:n0', 'ex:n1' ]],
+      ])('should end for zero-or-one paths over an rdf-stores store for %s', async(query, expected) => {
         const store = RdfStore.createDefault();
-        for (const [ subject, predicate, object ] of [
-          [ 'n0', 'a', 'n1' ],
-          [ 'n1', 'a', 'n2' ],
-          [ 'n2', 'a', 'n0' ],
-          [ 'n9', 'b', 'n0' ],
-        ]) {
-          store.addQuad(DF.quad(
-            DF.namedNode(`ex:${subject}`),
-            DF.namedNode(`ex:${predicate}`),
-            DF.namedNode(`ex:${object}`),
-          ));
-        }
-        const bindingsStream = await engine
-          .queryBindings(`PREFIX ex: <ex:> SELECT ${selection}`, { sources: [ store ]});
-        await expect(bindingsStream.map(bindings => [ ...bindings.values() ][0].value).toArray())
-          .resolves.toEqual(expected);
+        await once(store.import(stringToStream(`
+@prefix ex: <ex:> .
+ex:n0 ex:a ex:n1 . ex:n1 ex:a ex:n2 . ex:n2 ex:a ex:n0 . ex:n9 ex:b ex:n0 .
+`).pipe(new StreamParser())), 'end');
+        const bindings = await (await engine.queryBindings(`PREFIX ex: <ex:> ${query}`, { sources: [ store ]})).toArray();
+        expect(bindings.map(binding => binding.get('result')!.value)).toEqual(expected);
       });
 
       it('should handle zero-or-more path with variable subject and object over multiple SPARQL endpoints', async() => {
