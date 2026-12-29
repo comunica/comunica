@@ -1,6 +1,6 @@
 import type { Bindings } from '@comunica/types';
 import type { AlgebraFactory } from '@comunica/utils-algebra';
-import { Algebra, algebraUtils } from '@comunica/utils-algebra';
+import { Algebra, algebraUtils, TypesComunica } from '@comunica/utils-algebra';
 import type { BindingsFactory } from '@comunica/utils-bindings-factory';
 import type * as RDF from '@rdfjs/types';
 import type { Variable } from 'rdf-data-factory';
@@ -106,6 +106,19 @@ export function materializeOperation(
           materializeTerm(patternOp.object, bindings),
           materializeTerm(patternOp.graph, bindings),
         ), patternOp),
+    },
+    [TypesComunica.DISTINCT_TERMS]: {
+      transform: (distinctTermsOp) => {
+        // Materialize bound variables as filters on their quad terms, so they remain projected.
+        const filters = { ...distinctTermsOp.filters };
+        for (const [ name, position ] of Object.entries(distinctTermsOp.terms)) {
+          const term = bindings.get(name);
+          if (term) {
+            filters[position] = term;
+          }
+        }
+        return { ...distinctTermsOp, filters };
+      },
     },
     [Algebra.Types.JOIN]: {
       transform: (op, origOp) =>

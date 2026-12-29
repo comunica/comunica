@@ -209,7 +209,8 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
         bindingsFactory,
         { bindFilter: true },
       ));
-      const bindingsMerger = (subBindings: Bindings): Bindings | undefined => subBindings.merge(bindings);
+      const bindingsMerger = (subBindings: Bindings): Bindings | null =>
+        ActorRdfJoin.joinBindings(subBindings, bindings);
       return new TransformIterator(async() => (await getBoundStream(subOperations, bindings))
         .transform({ map: bindingsMerger }), { maxBufferSize: 128, autoStart: autoStartSubBindings });
     };

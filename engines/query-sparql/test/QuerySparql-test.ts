@@ -4633,6 +4633,21 @@ CONSTRUCT {
   });
 
   describe('DistinctTerms optimization', () => {
+    it('should only return the solutions that match an EXISTS', async() => {
+      const store = RdfStore.createDefault();
+      for (const object of [ DF.namedNode('ex:s1'), DF.namedNode('ex:s2'), DF.blankNode('b1') ]) {
+        store.addQuad(DF.quad(DF.namedNode('ex:x'), DF.namedNode('ex:p1'), object));
+      }
+      for (const subject of [ DF.namedNode('ex:s1'), DF.blankNode('b1') ]) {
+        store.addQuad(DF.quad(subject, DF.namedNode('ex:p2'), DF.namedNode('ex:o')));
+      }
+      const bindingsStream = await engine.queryBindings(
+        'SELECT ?s WHERE { ?x <ex:p1> ?s FILTER EXISTS { SELECT DISTINCT ?s WHERE { ?s <ex:p2> ?o } } }',
+        { sources: [ store ]},
+      );
+      await expect(bindingsStream.toArray()).resolves.toHaveLength(2);
+    });
+
     it('should optimize SELECT DISTINCT with subject and graph variables', async() => {
       const store = RdfStore.createDefault();
       store.addQuad(DF.quad(

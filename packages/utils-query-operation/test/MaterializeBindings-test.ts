@@ -172,6 +172,20 @@ describe('materializeTerm', () => {
 });
 
 describe('materializeOperation', () => {
+  it('should add bound variables of a distinct terms operation to its filters', () => {
+    const operation = AF.createDistinctTerms(
+      [ termVariableA, termVariableB ],
+      { a: 'subject', b: 'object' },
+      { predicate: termNamedNode },
+    );
+    operation.metadata = { key: 'value' };
+
+    expect(materializeOperation(operation, bindingsAC, AF, BF)).toEqual({
+      ...operation,
+      filters: { subject: valueA, predicate: termNamedNode },
+    });
+  });
+
   it('should materialize the variable target of a service operation', () => {
     const endpoint = DF.namedNode('http://example.org/sparql');
     expect(materializeOperation(

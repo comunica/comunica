@@ -1353,6 +1353,23 @@ IQueryOperationResultBindings
         },
       );
 
+      it('skips results that conflict with the bindings', async() => {
+        const bindings = BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]);
+        const stream = ActorRdfJoinMultiBind.createBindStream(
+          'depth-first',
+          new ArrayIterator<Bindings>([ bindings ], { autoStart: false }),
+          [ FACTORY.createPattern(DF.variable('a'), DF.namedNode('ex:p'), DF.namedNode('ex:o')) ],
+          async() => <any> new ArrayIterator([
+            BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ]]),
+            bindings,
+          ], { autoStart: false }),
+          false,
+          FACTORY,
+          BF,
+        );
+        await expect(stream).toEqualBindingsStream([ bindings ]);
+      });
+
       it('throws when an unknown bind order is passed', () => {
         expect(() => ActorRdfJoinMultiBind.createBindStream(
           <any> 'unknown',
