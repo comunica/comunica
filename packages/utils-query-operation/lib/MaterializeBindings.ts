@@ -157,18 +157,15 @@ export function materializeOperation(
         // the variables in scope of its input, and the variables its expression refers to.
         // Both are read from the operation as it was before materialization, since materializing replaces the
         // bound variables with their terms, which would leave nothing to re-inject.
-        const values: Algebra.Operation[] = createValuesFromBindings(
+        const subOperation = joinWithValuesFromBindings(
           algebraFactory,
+          filterOp.input,
           <Bindings> options.originalBindings,
           [
             ...algebraUtils.inScopeVariables(origFilterOp.input),
             ...getExpressionVariables(origFilterOp.expression),
           ],
         );
-
-        const subOperation = values.length > 0 ?
-          algebraFactory.createJoin([ ...values, filterOp.input ]) :
-          filterOp.input;
 
         // Keep metadata such as source annotations, as these would otherwise be lost for the input.
         return algebraUtils.copyMetadata(
@@ -183,12 +180,12 @@ export function materializeOperation(
 
         // Find projected variables which are present in the originalBindings.
         // This will result in projected variables being handled via a values clause.
-        const values: Algebra.Operation[] =
-          createValuesFromBindings(algebraFactory, <Bindings> options.originalBindings, projectOp.variables);
-
-        const subOperation = values.length > 0 ?
-          algebraFactory.createJoin([ ...values, projectOp.input ]) :
-          projectOp.input;
+        const subOperation = joinWithValuesFromBindings(
+          algebraFactory,
+          projectOp.input,
+          <Bindings> options.originalBindings,
+          projectOp.variables,
+        );
 
         return algebraFactory.createProject(subOperation, projectOp.variables);
       },
@@ -281,6 +278,25 @@ export function materializeOperation(
       },
     },
   });
+}
+
+/**
+ * Join the given operation with a values operation for each of the given variables that is bound.
+ * @param factory The algebra factory.
+ * @param operation The operation to join with.
+ * @param bindings A bindings object.
+ * @param variables A list of variables.
+ * @return The join, or the given operation if none of the variables are bound.
+ */
+function joinWithValuesFromBindings(
+  factory: AlgebraFactory,
+  operation: Algebra.Operation,
+  bindings: Bindings,
+  variables: RDF.Variable[],
+): Algebra.Operation {
+  const values = createValuesFromBindings(factory, bindings, variables);
+  // Joins with metadata should not be flattened, as this would lose their source annotation.
+  return values.length > 0 ? factory.createJoin([ ...values, operation ], !operation.metadata) : operation;
 }
 
 /**

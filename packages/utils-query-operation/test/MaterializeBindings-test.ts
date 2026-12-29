@@ -1314,6 +1314,22 @@ describe('materializeOperation', () => {
       ));
   });
 
+  it.each<[string, (input: Algebra.Operation) => Algebra.Operation]>([
+    [ 'filter', input => AF.createFilter(input, AF.createTermExpression(termVariableB)) ],
+    [ 'project', input => AF.createProject(input, [ termVariableA ]) ],
+  ])('should materialize a %s over a join and keep the metadata of the join', (_, createOperation) => {
+    const createJoinWithSubject = (subject: RDF.Term): Algebra.Operation => Object.assign(AF.createJoin([
+      AF.createPattern(subject, termNamedNode, termVariableB, termNamedNode),
+      AF.createPattern(subject, termNamedNode, termVariableD, termNamedNode),
+    ]), { metadata: { scopedSource: 'source' }});
+
+    expect(materializeOperation(createOperation(createJoinWithSubject(termVariableA)), bindingsA, AF, BF))
+      .toEqual(createOperation(AF.createJoin([
+        AF.createValues([ termVariableA ], [ valuesBindingsA ]),
+        createJoinWithSubject(valueA),
+      ], false)));
+  });
+
   it('should materialize a filter with an operator expression and keep metadata', () => {
     const metadata = { scopedSource: 'source' };
     const operation = materializeOperation(
