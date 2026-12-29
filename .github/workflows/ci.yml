@@ -327,7 +327,7 @@ jobs:
         run: yarn install --frozen-lockfile
       - name: Install Bun canary, which can compile ahead of time
         run: npm install --prefix "$RUNNER_TEMP/bun-canary" bun@1.4.5-canary.20261209.1
-      # With the require condition, imports load the asynciterator build that CommonJS dependencies require, so instanceof checks hold
+      # The require condition avoids loading two asynciterator builds
       - name: Compile executables
         run: |
           for engine in query-sparql query-sparql-file query-sparql-hdt; do
