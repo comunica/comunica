@@ -327,17 +327,18 @@ jobs:
         run: yarn install --frozen-lockfile
       - name: Install Bun canary, which can compile ahead of time
         run: npm install --prefix "$RUNNER_TEMP/bun-canary" bun@1.4.5-canary.20261209.1
+      # With the require condition, imports load the asynciterator build that CommonJS dependencies require, so instanceof checks hold
       - name: Compile executables
         run: |
-          for engine in query-sparql query-sparql-file; do
-            "$RUNNER_TEMP/bun-canary/node_modules/.bin/bun" compile --trim-locales=en --no-compile-function-source --production \
+          for engine in query-sparql query-sparql-file query-sparql-hdt; do
+            "$RUNNER_TEMP/bun-canary/node_modules/.bin/bun" compile --trim-locales=en --no-compile-function-source --production --conditions=require \
               engines/$engine/bin/query.ts --outfile dist/comunica-${engine#query-}${{ runner.os == 'Windows' && '.exe' || '' }}
           done
           ls -l dist
       - name: Test executables
         working-directory: dist
         run: |
-          for engine in query-sparql query-sparql-file; do
+          for engine in query-sparql query-sparql-file query-sparql-hdt; do
             for attempt in 1 2 3; do
               bash ../engines/$engine/test/test-bin.sh && break
               [ $attempt -lt 3 ] || exit 1
