@@ -1,6 +1,6 @@
 {
   "name": "@comunica/context-entries",
-  "version": "5.6.1",
+  "version": "5.6.2",
   "description": "A collection of reusable Comunica context key definitions.",
   "license": "MIT",
   "funding": {
@@ -38,9 +38,9 @@
     "build": "node \"../../node_modules/typescript/bin/tsc\""
   },
   "dependencies": {
-    "@comunica/core": "^5.6.1",
-    "@comunica/types": "^5.6.1",
-    "@comunica/utils-algebra": "^5.6.1",
+    "@comunica/core": "^5.6.2",
+    "@comunica/types": "^5.6.2",
+    "@comunica/utils-algebra": "^5.6.2",
     "@rdfjs/types": "*",
     "jsonld-context-parser": "^3.1.0"
   }

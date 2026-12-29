@@ -1,6 +1,6 @@
 {
   "name": "@comunica/bus-rdf-join",
-  "version": "5.6.1",
+  "version": "5.6.2",
   "description": "A comunica bus for rdf-join events.",
   "lsd:module": true,
   "license": "MIT",
@@ -40,15 +40,15 @@
     "build:components": "componentsjs-generator"
   },
   "dependencies": {
-    "@comunica/bus-rdf-join-entries-sort": "^5.6.1",
-    "@comunica/bus-rdf-join-selectivity": "^5.6.1",
-    "@comunica/context-entries": "^5.6.1",
-    "@comunica/core": "^5.6.1",
-    "@comunica/mediatortype-join-coefficients": "^5.6.1",
-    "@comunica/types": "^5.6.1",
-    "@comunica/utils-algebra": "^5.6.1",
-    "@comunica/utils-metadata": "^5.6.1",
-    "@comunica/utils-query-operation": "^5.6.1",
+    "@comunica/bus-rdf-join-entries-sort": "^5.6.2",
+    "@comunica/bus-rdf-join-selectivity": "^5.6.2",
+    "@comunica/context-entries": "^5.6.2",
+    "@comunica/core": "^5.6.2",
+    "@comunica/mediatortype-join-coefficients": "^5.6.2",
+    "@comunica/types": "^5.6.2",
+    "@comunica/utils-algebra": "^5.6.2",
+    "@comunica/utils-metadata": "^5.6.2",
+    "@comunica/utils-query-operation": "^5.6.2",
     "@rdfjs/types": "*"
   }
 }
