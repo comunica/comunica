@@ -16,6 +16,7 @@ import { MetadataValidationState } from '@comunica/utils-metadata';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import {
+  ArrayIterator,
   SingletonIterator,
   UnionIterator,
 } from 'asynciterator';
@@ -48,8 +49,6 @@ export class ActorQueryOperationPathZeroOrOne extends ActorAbstractPath {
     const predicate = <Algebra.ZeroOrOnePath> operation.predicate;
     const sources = this.getPathSources(predicate);
 
-    const extra: Bindings[] = [];
-
     // Both subject and object non-variables
     if (operation.subject.termType !== 'Variable' &&
       operation.object.termType !== 'Variable' &&
@@ -78,25 +77,25 @@ export class ActorQueryOperationPathZeroOrOne extends ActorAbstractPath {
       operation: algebraFactory.createPath(operation.subject, predicate.path, operation.object, operation.graph),
     }));
 
-    // Determine the bindings stream based on the variable-ness of subject and object
-    let bindingsStream: BindingsStream;
+    // Determine the "Zero" part based on the variable-ness of subject and object
+    let bindingsStreamZero: BindingsStream;
     if (operation.subject.termType === 'Variable' && operation.object.termType === 'Variable') {
       // Both subject and object are variables
-      bindingsStream = new UnionIterator([
-        (await this.getNodes(operation, context, algebraFactory, sources)).bindingsStream,
-        bindingsOne.bindingsStream,
-      ], { autoStart: false });
+      bindingsStreamZero = (await this.getNodes(operation, context, algebraFactory, sources)).bindingsStream;
     } else {
       // If subject or object is not a variable, then determining the "Zero" part is simple.
+      const bindingsZero: Bindings[] = [];
       if (operation.subject.termType === 'Variable') {
-        extra.push(bindingsFactory.bindings([[ operation.subject, operation.object ]]));
+        bindingsZero.push(bindingsFactory.bindings([[ operation.subject, operation.object ]]));
       }
       if (operation.object.termType === 'Variable') {
-        extra.push(bindingsFactory.bindings([[ operation.object, operation.subject ]]));
+        bindingsZero.push(bindingsFactory.bindings([[ operation.object, operation.subject ]]));
       }
-
-      bindingsStream = bindingsOne.bindingsStream.prepend(extra);
+      bindingsStreamZero = new ArrayIterator(bindingsZero, { autoStart: false });
     }
+
+    // Without autoStart: false, an empty stream could end before its consumer listens to it
+    const bindingsStream = new UnionIterator([ bindingsStreamZero, bindingsOne.bindingsStream ], { autoStart: false });
 
     const metadata = async(): Promise<MetadataBindings> => {
       const innerMetadata = await bindingsOne.metadata();

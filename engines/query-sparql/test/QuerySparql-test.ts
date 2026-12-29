@@ -2565,6 +2565,30 @@ SELECT ?option WHERE {
         ]);
       });
 
+      it.each([
+        [ '(COUNT(*) AS ?count) { ex:n9 ex:a? ex:n1 }', [ '0' ]],
+        [ '(COUNT(*) AS ?count) { ex:n9 (ex:a+)? ex:n1 }', [ '0' ]],
+        [ '?node { ex:n0 ex:a? ?node }', [ 'ex:n0', 'ex:n1' ]],
+      ])('should end for zero-or-one paths over an rdf-stores store for %s', async(selection, expected) => {
+        const store = RdfStore.createDefault();
+        for (const [ subject, predicate, object ] of [
+          [ 'n0', 'a', 'n1' ],
+          [ 'n1', 'a', 'n2' ],
+          [ 'n2', 'a', 'n0' ],
+          [ 'n9', 'b', 'n0' ],
+        ]) {
+          store.addQuad(DF.quad(
+            DF.namedNode(`ex:${subject}`),
+            DF.namedNode(`ex:${predicate}`),
+            DF.namedNode(`ex:${object}`),
+          ));
+        }
+        const bindingsStream = await engine
+          .queryBindings(`PREFIX ex: <ex:> SELECT ${selection}`, { sources: [ store ]});
+        await expect(bindingsStream.map(bindings => [ ...bindings.values() ][0].value).toArray())
+          .resolves.toEqual(expected);
+      });
+
       it('should handle zero-or-more path with variable subject and object over multiple SPARQL endpoints', async() => {
         const endpoint1 = 'http://example.org/nodes1/sparql';
         const endpoint2 = 'http://example.org/nodes2/sparql';
