@@ -23,6 +23,8 @@ UNION
 { SELECT DISTINCT ?s (?s AS ?o) { ?s :p2 ?o2 } }
 ```
 
+For `:p1*`, the first branch is `?s :p1+ ?o`.
+
 Other arbitrary-length paths, zero-or-one paths and negated paths are not handled.
 
 This module is part of the [Comunica framework](https://github.com/comunica/comunica),
