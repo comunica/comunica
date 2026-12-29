@@ -3455,6 +3455,10 @@ WHERE { }
         return (await (await engine.queryBindings(query, { sources: [ store ]})).toArray()).length;
       }
 
+      it('should query distinct terms of the graphs in FROM', async() => {
+        await expect(queryCount(`SELECT DISTINCT ?s FROM <${G1}> { ?s ?p ?o }`)).resolves.toBe(1);
+      });
+
       it('should query the default graph over the graphs in FROM', async() => {
         await expect(queryCount(`SELECT * FROM <${G1}> { ?s ?p ?o }`)).resolves.toBe(1);
         await expect(queryCount(`SELECT * FROM <${G1}> FROM <${G2}> { ?s ?p ?o }`)).resolves.toBe(2);
