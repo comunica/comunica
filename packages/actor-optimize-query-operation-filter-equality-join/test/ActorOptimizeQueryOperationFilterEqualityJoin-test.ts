@@ -126,6 +126,13 @@ describe('ActorOptimizeQueryOperationFilterEqualityJoin', () => {
       );
     });
 
+    it('projects variables of the filter that are bound outside of it', async() => {
+      const expression = AF.createOperatorExpression('&&', [ strEquals('x', 'y'), strEquals('x', 'outer') ]);
+      const filter = AF.createFilter(AF.createJoin([ pattern('a', 'x'), pattern('b', 'y') ]), expression);
+      await expect(optimize(filter)).resolves
+        .toHaveProperty('variables', [ 'a', 'x', 'b', 'y', 'outer' ].map(name => DF.variable(name)));
+    });
+
     it('joins three entries on two equalities', async() => {
       const entries = [ pattern('a', 'x'), pattern('b', 'y'), pattern('c', 'z') ];
       const expression = AF.createOperatorExpression('&&', [ strEquals('x', 'y'), strEquals('z', 'y') ]);

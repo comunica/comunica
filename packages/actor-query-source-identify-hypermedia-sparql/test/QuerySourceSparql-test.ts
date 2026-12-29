@@ -3879,6 +3879,12 @@ describe('QuerySourceSparql', () => {
       )).toBe(true);
     });
 
+    it('should be true for values with blank nodes', () => {
+      expect(QuerySourceSparql.hasBlankNodeTerms(
+        AF.createValues([ DF.variable('s') ], [{ s: <any> DF.blankNode('b0') }]),
+      )).toBe(true);
+    });
+
     it('should be true for expressions with blank nodes', () => {
       expect(QuerySourceSparql.hasBlankNodeTerms(AF.createFilter(
         AF.createPattern(DF.variable('s'), iriP, DF.variable('o')),

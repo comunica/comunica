@@ -2930,6 +2930,7 @@ WHERE { }
       [ 'a BIND', '?z <ex:p> ?z BIND(?z AS ?y)', [ 'ex:a' ]],
       [ 'a GROUP BY', 'SELECT ?y (COUNT(*) AS ?count) WHERE { ?z <ex:p> ?z } GROUP BY (?z AS ?y)', [ 'ex:a' ]],
       [ 'a sub-select', 'SELECT ?z WHERE { ?z <ex:p> ?z BIND(1 AS ?y) }', [ 'ex:a', 'ex:b' ]],
+      [ 'an equality join', '?z <ex:p> ?z . ?a <ex:p> ?b FILTER(sameTerm(?z, ?b) && ?b = ?y)', [ 'ex:a' ]],
     ])('should respect the scope of variables in an EXISTS with %s', async(_name, where, expected) => {
       const store = RdfStore.createDefault();
       store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:a')));
