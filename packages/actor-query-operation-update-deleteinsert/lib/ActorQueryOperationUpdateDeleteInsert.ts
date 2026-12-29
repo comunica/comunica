@@ -7,7 +7,7 @@ import {
 import type { MediatorRdfUpdateQuads } from '@comunica/bus-rdf-update-quads';
 import { KeysInitQuery } from '@comunica/context-entries';
 import type { IActorTest, TestResult } from '@comunica/core';
-import type { IQueryOperationResult, BindingsStream, IActionContext, ComunicaDataFactory } from '@comunica/types';
+import type { IQueryOperationResult, IActionContext, ComunicaDataFactory } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
 import { bufferAll } from '@comunica/utils-iterator';
@@ -47,10 +47,10 @@ export class ActorQueryOperationUpdateDeleteInsert extends ActorQueryOperationTy
     const dataFactory: ComunicaDataFactory = context.getSafe(KeysInitQuery.dataFactory);
     const bindingsFactory = await BindingsFactory.create(this.mediatorMergeBindingsContext, context, dataFactory);
     // Evaluate the WHERE clause before the destination changes, as SPARQL 1.1 Update prescribes
-    const createWhereBindings: () => BindingsStream = operation.where ?
-      bufferAll(getSafeBindings(await this.mediatorQueryOperation
-        .mediate({ operation: operation.where, context })).bindingsStream) :
-        () => new ArrayIterator<RDF.Bindings>([ bindingsFactory.bindings() ], { autoStart: false });
+    const createWhereBindings = bufferAll<RDF.Bindings>(operation.where ?
+      getSafeBindings(await this.mediatorQueryOperation.mediate({ operation: operation.where, context }))
+        .bindingsStream :
+      new ArrayIterator<RDF.Bindings>([ bindingsFactory.bindings() ], { autoStart: false }));
 
     // Construct triples using the result based on the pattern.
     let quadStreamInsert: AsyncIterator<RDF.Quad> | undefined;
