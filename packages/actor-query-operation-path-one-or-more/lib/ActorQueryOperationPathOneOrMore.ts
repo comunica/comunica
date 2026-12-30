@@ -140,7 +140,12 @@ export class ActorQueryOperationPathOneOrMore extends ActorAbstractPath {
         type: 'bindings',
         bindingsStream,
         // Results are expanded one by one, and only into new values for the object
-        metadata: async() => this.getPathMetadata(operation, await results.metadata(), [ subjectVar, operation.graph ]),
+        metadata: async() => this.getPathMetadata(
+          operation,
+          await results.metadata(),
+          [ subjectVar, operation.graph ],
+          ActorAbstractPath.ASSUMED_PATH_LENGTH,
+        ),
       };
     }
     if (operation.subject.termType === 'Variable' && operation.object.termType !== 'Variable') {

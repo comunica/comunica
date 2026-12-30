@@ -213,6 +213,14 @@ describe('getSubOperations', () => {
     expect(getSubOperations(path)).toEqual([]);
   });
 
+  it('returns the nodes that a path starts from', () => {
+    const nodes = AF.createNop();
+    const predicate = AF.createZeroOrMorePath(AF.createLink(DF.namedNode('ex:p')));
+
+    expect(getSubOperations(AF.createPath(DF.variable('s'), predicate, DF.variable('o'), undefined, nodes)))
+      .toEqual([ nodes ]);
+  });
+
   it('does not return the template of a construct', () => {
     const pattern = AF.createPattern(DF.variable('s'), DF.variable('p'), DF.variable('o'));
     const template = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('o'));
@@ -265,6 +273,14 @@ describe('getVariableNames', () => {
     const term = { termType: 'NamedNode', value: 'ex:s', decoder };
     expect(getVariableNames(AF.createPattern(<any> term, DF.namedNode('ex:p'), DF.variable('o'))))
       .toEqual(new Set([ 'o' ]));
+  });
+
+  it('should ignore the nodes that are assigned to a path', () => {
+    const predicate = AF.createZeroOrMorePath(AF.createLink(DF.namedNode('ex:p')));
+    const nodes = AF.createPattern(DF.variable('s'), DF.namedNode('ex:p'), DF.variable('x'));
+
+    expect(getVariableNames(AF.createPath(DF.variable('s'), predicate, DF.variable('o'), undefined, nodes)))
+      .toEqual(new Set([ 's', 'o' ]));
   });
 });
 

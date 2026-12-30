@@ -133,7 +133,13 @@ export type Nps = Opened<Algebra.Nps>;
  */
 export type OneOrMorePath = Opened<Algebra.OneOrMorePath>;
 export type OrderBy = Opened<Algebra.OrderBy>;
-export type Path = Opened<Algebra.Path>;
+export interface PathUnopened extends Algebra.Path {
+  /**
+   * Binds the subject (and a variable graph) to the nodes that the path starts from, instead of all nodes of the graph.
+   */
+  nodes?: Operation;
+}
+export type Path = Opened<PathUnopened>;
 /**
  * Simple BGP entry (triple)
  */

@@ -2169,6 +2169,60 @@ SELECT ?person ?name ?book ?title {
         await expect(bindingsStream.toArray()).resolves.toHaveLength(expected);
       });
 
+      describe('of zero length that start from the nodes of a join', () => {
+        /**
+         * Create a store with random quads between a few nodes, so that many of these are self-loops.
+         * @param seed The seed of the random generator.
+         * @param unrelatedQuads The number of quads to add between other nodes, as large paths cause bind joins.
+         * @return The store.
+         */
+        function createRandomStore(seed: number, unrelatedQuads: number): RdfStore {
+          const store = RdfStore.createDefault();
+          for (let i = 0; i < unrelatedQuads; i++) {
+            store.addQuad(DF.quad(DF.namedNode(`ex:m${i}`), DF.namedNode('ex:p0'), DF.namedNode(`ex:m${i >> 1}`)));
+          }
+          const random = (max: number): number => {
+            seed = (seed * 48_271) % 2_147_483_647;
+            return seed % max;
+          };
+          const node = (): RDF.NamedNode | RDF.BlankNode =>
+            random(4) === 0 ? DF.blankNode(`b${random(2)}`) : DF.namedNode(`ex:n${random(3)}`);
+          for (let i = 0; i < 12; i++) {
+            store.addQuad(DF.quad(node(), DF.namedNode(`ex:p${random(2)}`), node()));
+          }
+          return store;
+        }
+
+        async function getSolutions(where: string, sources: any): Promise<RDF.Bindings[]> {
+          return (await engine.queryBindings(`PREFIX ex: <ex:> SELECT * WHERE { ${where} }`, { sources })).toArray();
+        }
+
+        it.each<string[]>([
+          [ '?s ex:p1 ?x .', '?s ex:p0? ?o' ],
+          [ '?s ex:p1 ?x .', '?s ex:p0* ?o' ],
+          [ '?x ex:p1 ?o .', '?s ex:p0* ?o' ],
+          [ '?s ex:p1 ?o .', '?s ex:p0* ?o' ],
+          [ '?s ex:p1 ex:n0 .', '?s (ex:p0/ex:p1)? ?o' ],
+          [ '?s ex:p1 ?x .', '?s (ex:p0|^ex:p1)* ?o' ],
+          [ '?s ex:p1+ ?x .', '?s ex:p0? ?o' ],
+          [ '?x ex:p1 ?s . { SELECT ?s WHERE { ?s ex:p0 ?y } }', '?s ex:p0* ?o' ],
+          [ '?s ex:p1 ?x . OPTIONAL { ?x ex:p0 ?y } FILTER(?x != ex:n1)', '?s ex:p0? ?o' ],
+          [ '?x ex:p1 ?s . ?o ex:p1 ex:n0 .', '?s ex:p0* ?o' ],
+          [ '?s ex:p1 ?x .', '?x ex:p0* ?y', '?y ex:p1? ?z' ],
+        ])('should keep all solutions for %s %s', async(patterns, ...paths) => {
+          const query = `${patterns} ${paths.join(' . ')}`;
+          // Paths in a sub-select are not joined with the patterns outside of it, so these start from all nodes
+          const originalQuery = `${patterns} ${paths.map(path => `{ SELECT * WHERE { ${path} } }`).join(' ')}`;
+          for (const [ seed, unrelatedQuads ] of [[ 1, 0 ], [ 2, 0 ], [ 3, 0 ], [ 4, 0 ], [ 5, 1_500 ]]) {
+            const store = createRandomStore(seed, unrelatedQuads);
+            for (const sources of [[ store ], [ store, store ]]) {
+              await expect(getSolutions(query, sources)).resolves
+                .toEqualBindingsArray(await getSolutions(originalQuery, sources), true);
+            }
+          }
+        });
+      });
+
       it('should handle zero-or-more paths with lists', async() => {
         const context: QueryStringContext = {
           sources: [

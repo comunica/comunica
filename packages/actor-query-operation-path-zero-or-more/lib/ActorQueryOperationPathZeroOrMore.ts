@@ -105,7 +105,8 @@ export class ActorQueryOperationPathZeroOrMore extends ActorAbstractPath {
       return {
         type: 'bindings',
         bindingsStream,
-        metadata: async() => this.getPathMetadata(operation, await results.metadata()),
+        metadata: async() => this
+          .getPathMetadata(operation, await results.metadata(), [], ActorAbstractPath.ASSUMED_PATH_LENGTH),
       };
     }
     if (!sVar && !oVar) {

@@ -86,15 +86,17 @@ export function materializeOperation(
     },
     [Algebra.Types.PATH]: {
       preVisitor: () => ({ continue: false }),
-      transform: pathOp =>
+      transform: (pathOp) => {
         // Materialize variables in a path expression.
         // The predicate expression will be recursed.
-        algebraUtils.copyMetadata(algebraFactory.createPath(
-          materializeTerm(pathOp.subject, bindings),
-          pathOp.predicate,
-          materializeTerm(pathOp.object, bindings),
-          materializeTerm(pathOp.graph, bindings),
-        ), pathOp),
+        const subject = materializeTerm(pathOp.subject, bindings);
+        const object = materializeTerm(pathOp.object, bindings);
+        const graph = materializeTerm(pathOp.graph, bindings);
+        // The nodes that are assigned to a path only apply as long as none of its variables are bound.
+        return subject === pathOp.subject && object === pathOp.object && graph === pathOp.graph ?
+          pathOp :
+          algebraUtils.copyMetadata(algebraFactory.createPath(subject, pathOp.predicate, object, graph), pathOp);
+      },
     },
     [Algebra.Types.PATTERN]: {
       preVisitor: () => ({ continue: false }),

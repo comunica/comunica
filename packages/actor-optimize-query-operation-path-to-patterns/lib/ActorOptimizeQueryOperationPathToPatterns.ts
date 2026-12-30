@@ -8,6 +8,7 @@ import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
 import { Algebra, AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
+import { PathNodesAssigner } from './PathNodesAssigner';
 
 /**
  * A comunica Path to Patterns Optimize Query Operation Actor.
@@ -15,7 +16,8 @@ import type * as RDF from '@rdfjs/types';
  * Rewrites possible parts of property paths into regular operations.
  * Links become quad patterns, inverse paths swap their subject and object,
  * sequences become joins, and alternatives become unions.
- * Arbitrary-length paths, zero-or-one paths and negated paths are not handled.
+ * Zero-or-one and zero-or-more paths start from the nodes of the patterns that they are joined with.
+ * Other arbitrary-length paths and negated paths are not handled.
  */
 export class ActorOptimizeQueryOperationPathToPatterns extends ActorOptimizeQueryOperation {
   public async test(_action: IActionOptimizeQueryOperation): Promise<TestResult<IActorTest>> {
@@ -31,9 +33,8 @@ export class ActorOptimizeQueryOperationPathToPatterns extends ActorOptimizeQuer
     let variableCounter = 0;
     const generateVariable = (): RDF.Variable => dataFactory.variable(`__comunica:path${variableCounter++}`);
 
-    const operation = algebraUtils.mapOperation(action.operation, {
+    const operation = algebraUtils.mapOperation(new PathNodesAssigner(algebraFactory).assignNodes(action.operation), {
       [Algebra.Types.PATH]: {
-        preVisitor: () => ({ continue: false }),
         transform: pathOp => ActorOptimizeQueryOperationPathToPatterns.rewritePath(
           algebraFactory,
           generateVariable,

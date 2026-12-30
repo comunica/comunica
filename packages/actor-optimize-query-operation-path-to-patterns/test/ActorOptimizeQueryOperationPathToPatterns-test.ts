@@ -119,6 +119,17 @@ describe('ActorOptimizeQueryOperationPathToPatterns', () => {
       ]), [ s, o ]));
   });
 
+  it('should rewrite the nodes that paths start from', async() => {
+    const repeatedPath = AF.createPath(s, AF.createOneOrMorePath(AF.createLink(p)), v0);
+    const zeroLengthPath = AF.createPath(s, AF.createZeroOrMorePath(AF.createLink(q)), o);
+    const step = Object.assign(AF.createPattern(s, p, v0, g), { metadata: undefined });
+    const operation = await rewrite(AF.createJoin([ repeatedPath, zeroLengthPath ]));
+    expect(operation).toEqual(AF.createJoin([
+      repeatedPath,
+      AF.createPath(s, zeroLengthPath.predicate, o, g, AF.createDistinct(AF.createProject(step, [ s ]))),
+    ]));
+  });
+
   it('should rewrite paths within other operations', async() => {
     const operation = AF.createProject(AF.createJoin([
       AF.createPattern(s, p, o),

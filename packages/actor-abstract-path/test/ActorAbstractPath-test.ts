@@ -191,7 +191,7 @@ describe('ActorAbstractPath', () => {
         });
       });
 
-      it('keeps the order on the given terms', () => {
+      it('keeps the order on the given terms, and multiplies the cardinality with the assumed length', () => {
         const [ x, y, g ] = [ 'x', 'y', 'g' ].map(name => DF.variable(name));
         const order = [ g, x, y ].map(term => ({ term, direction: 'asc' }));
         const path = AF.createPath(x, AF.createOneOrMorePath(AF.createLink(DF.namedNode('p'))), y, g);
@@ -200,8 +200,8 @@ describe('ActorAbstractPath', () => {
           order,
           termOrder: order,
           canSeek: true,
-        }, [ x, g ])).toEqual({
-          cardinality: { type: 'estimate', value: 3 },
+        }, [ x, g ], 10)).toEqual({
+          cardinality: { type: 'estimate', value: 30 },
           variables: [ x, y, g ].map(variable => ({ variable, canBeUndef: false })),
           termOrder: order.slice(0, 2),
         });
