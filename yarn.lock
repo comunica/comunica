@@ -11684,10 +11684,10 @@ rdf-store-stream@^3.0.0:
   dependencies:
     rdf-stores "^2.0.0"
 
-rdf-stores@^2.0.0, rdf-stores@^2.10.0, rdf-stores@^2.11.0:
-  version "2.11.0"
-  resolved "https://registry.yarnpkg.com/rdf-stores/-/rdf-stores-2.11.0.tgz#0ec905d512cf4e5a7ef8a7df88ef620c44307cda"
-  integrity sha512-a1g1VaQ5r62JR32P8RnUavp6Usibkclh4r9iL4g5BFSvHuu5ouJJUkHBliZJGUNnIAmjWt9PXth7OabTZuKRzQ==
+rdf-stores@^2.0.0, rdf-stores@^2.10.0, rdf-stores@^2.11.1:
+  version "2.11.1"
+  resolved "https://registry.yarnpkg.com/rdf-stores/-/rdf-stores-2.11.1.tgz#88658a107f4aae1b3cc7fde599ea0df12539f63f"
+  integrity sha512-cBJ539QRbRD5aATnvqjMEjJBK2D+yP1koXjj06uNNoCGxctrfst36EA4+8UB1V89lEAXNtyNZmlk6VW6YqxYEg==
   dependencies:
     asynciterator "^3.12.0"
     big-collections "^1.1.0"
