@@ -45,4 +45,19 @@ describe('aggregate evaluator', () => {
     await Promise.all([ evaluator.putBindings(BF.bindings()), evaluator.putBindings(BF.bindings()) ]);
     await expect(evaluator.result()).resolves.toBeUndefined();
   });
+
+  it('only puts different terms if distinct', async() => {
+    const expressionEvaluator = await getMockEEFactory().run({
+      algExpr: makeAggregate('count', true).expression,
+      context: getMockEEActionContext(),
+    }, undefined);
+    const evaluator = new EmptyEvaluator(expressionEvaluator, true);
+    const putTerm = jest.spyOn(evaluator, 'putTerm');
+    // These terms have the same termToString representation
+    const terms = [ DF.blankNode('b'), DF.namedNode('_:b') ];
+    for (const term of [ ...terms, ...terms ]) {
+      await evaluator.putBindings(BF.bindings([[ DF.variable('x'), term ]]));
+    }
+    expect(putTerm.mock.calls).toEqual(terms.map(term => [ term ]));
+  });
 });
