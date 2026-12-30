@@ -3,7 +3,7 @@ import type { IExpressionEvaluator, ISuperTypeProvider } from '@comunica/types';
 import * as Eval from '@comunica/utils-expression-evaluator';
 import type * as RDF from '@rdfjs/types';
 import { BigSet } from 'big-collections';
-import * as RdfString from 'rdf-string';
+import { termToUniqueKey } from 'rdf-string';
 
 /**
  * This is the base class for all aggregators.
@@ -71,12 +71,14 @@ export abstract class AggregateEvaluator {
       }
 
       // Handle DISTINCT before putting the term
-      if (!this.distinct || !this.variableValues.has(RdfString.termToString(term))) {
-        this.putTerm(term);
-        if (this.distinct) {
-          this.variableValues.add(RdfString.termToString(term));
+      if (this.distinct) {
+        const termKey = termToUniqueKey(term);
+        if (this.variableValues.has(termKey)) {
+          return;
         }
+        this.variableValues.add(termKey);
       }
+      this.putTerm(term);
     } catch (error: unknown) {
       if (!this.isSkippableEvaluationError(error)) {
         this.safeThrow(error);
