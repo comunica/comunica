@@ -1,6 +1,6 @@
 {
   "name": "@comunica/utils-bindings-factory",
-  "version": "5.6.1",
+  "version": "5.6.2",
   "description": "Bindings factory module for Comunica",
   "license": "MIT",
   "funding": {
@@ -35,9 +35,9 @@
     "build": "node \"../../node_modules/typescript/bin/tsc\""
   },
   "dependencies": {
-    "@comunica/bus-merge-bindings-context": "^5.6.1",
-    "@comunica/core": "^5.6.1",
-    "@comunica/types": "^5.6.1",
+    "@comunica/bus-merge-bindings-context": "^5.6.2",
+    "@comunica/core": "^5.6.2",
+    "@comunica/types": "^5.6.2",
     "@rdfjs/types": "*",
     "rdf-string": "^2.1.0"
   }

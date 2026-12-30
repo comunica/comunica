@@ -945,57 +945,26 @@ describe('materializeOperation', () => {
       .toEqual(filterOp);
   });
 
-  it('should not modify a filter expression without operator as expression', () => {
+  it.each<[string, (term: RDF.Term) => Algebra.Expression]>([
+    [ 'term', term => AF.createTermExpression(term) ],
+    [ 'named', term => AF.createNamedExpression(termNamedNode, [ AF.createTermExpression(term) ]) ],
+  ])('should modify a filter with a %s expression', (_, createExpression) => {
     expect(materializeOperation(
       AF.createFilter(
-        AF.createJoin([
-          AF.createValues([ termVariableA ], [ valuesBindingsA ]),
-          AF.createBgp([
-            AF.createPattern(termVariableB, termNamedNode, termVariableC, termNamedNode),
-            AF.createPattern(termNamedNode, termVariableB, termVariableC, termNamedNode),
-          ]),
-        ]),
-        AF.createTermExpression(termNamedNode),
+        AF.createPattern(termVariableA, termNamedNode, termVariableD, termNamedNode),
+        createExpression(termVariableB),
       ),
-      bindingsA,
+      bindingsAB,
       AF,
       BF,
     ))
       .toEqual(AF.createFilter(
         AF.createJoin([
           AF.createValues([ termVariableA ], [ valuesBindingsA ]),
-          AF.createBgp([
-            AF.createPattern(termVariableB, termNamedNode, termVariableC, termNamedNode),
-            AF.createPattern(termNamedNode, termVariableB, termVariableC, termNamedNode),
-          ]),
+          AF.createValues([ termVariableB ], [ valuesBindingsB ]),
+          AF.createPattern(valueA, termNamedNode, termVariableD, termNamedNode),
         ]),
-        AF.createTermExpression(termNamedNode),
-      ));
-  });
-
-  it('should modify a filter expression wrapping a filter expression without operator as expression', () => {
-    // The inner filter is left untouched, so the outer one has to be materialized on its own merits.
-    expect(materializeOperation(
-      AF.createFilter(
-        AF.createFilter(
-          AF.createPattern(termVariableA, termNamedNode, termVariableB, termNamedNode),
-          AF.createTermExpression(termVariableB),
-        ),
-        AF.createOperatorExpression('!', [ AF.createTermExpression(termVariableA) ]),
-      ),
-      bindingsA,
-      AF,
-      BF,
-    ))
-      .toEqual(AF.createFilter(
-        AF.createJoin([
-          AF.createValues([ termVariableA ], [ valuesBindingsA ]),
-          AF.createFilter(
-            AF.createPattern(termVariableA, termNamedNode, termVariableB, termNamedNode),
-            AF.createTermExpression(termVariableB),
-          ),
-        ]),
-        AF.createOperatorExpression('!', [ AF.createTermExpression(valueA) ]),
+        createExpression(valueB),
       ));
   });
 
@@ -1343,6 +1312,22 @@ describe('materializeOperation', () => {
           AF.createTermExpression(termVariableB),
         ]),
       ));
+  });
+
+  it.each<[string, (input: Algebra.Operation) => Algebra.Operation]>([
+    [ 'filter', input => AF.createFilter(input, AF.createTermExpression(termVariableB)) ],
+    [ 'project', input => AF.createProject(input, [ termVariableA ]) ],
+  ])('should materialize a %s over a join and keep the metadata of the join', (_, createOperation) => {
+    const createJoinWithSubject = (subject: RDF.Term): Algebra.Operation => Object.assign(AF.createJoin([
+      AF.createPattern(subject, termNamedNode, termVariableB, termNamedNode),
+      AF.createPattern(subject, termNamedNode, termVariableD, termNamedNode),
+    ]), { metadata: { scopedSource: 'source' }});
+
+    expect(materializeOperation(createOperation(createJoinWithSubject(termVariableA)), bindingsA, AF, BF))
+      .toEqual(createOperation(AF.createJoin([
+        AF.createValues([ termVariableA ], [ valuesBindingsA ]),
+        createJoinWithSubject(valueA),
+      ], false)));
   });
 
   it('should materialize a filter with an operator expression and keep metadata', () => {

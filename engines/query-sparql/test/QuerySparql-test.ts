@@ -67,6 +67,20 @@ describe('System test: QuerySparql', () => {
     };
   }
 
+  /**
+   * Create a stream that fails once it is read.
+   * @param message The message of the error that the stream emits.
+   * @return The failing stream.
+   */
+  function createFailingStream(message: string): Readable {
+    return new Readable({
+      objectMode: true,
+      read() {
+        this.destroy(new Error(message));
+      },
+    });
+  }
+
   describe('getResultMediaTypes', () => {
     it('prefers the standard SPARQL results formats over the generic JSON format', async() => {
       const mediaTypes = await engine.getResultMediaTypes();
@@ -1433,6 +1447,29 @@ SELECT ?person ?label WHERE {
           }
         }`, { sources: [ store ]});
         await expect(resultWithExtraFilter.execute()).resolves.toEqualBindingsStream(expectedResult);
+      });
+
+      it.each([ '?id', 'xsd:boolean(?id)' ])('should bind into an OPTIONAL with FILTER(%s)', async(expression) => {
+        // The unrelated ids make a bind join the cheapest plan
+        const value = `
+          PREFIX ex: <http://ex.org/>
+          ex:a a ex:T ; ex:id true .
+          ex:b a ex:T .
+          ${Array.from({ length: 200 }, (_, index) => `ex:other${index} ex:id ${index} .`).join('\n')}`;
+
+        await expect(engine.queryBindings(`
+          PREFIX ex: <http://ex.org/>
+          PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+          SELECT * WHERE { ?s a ex:T OPTIONAL { ?s ex:id ?id FILTER(${expression}) } }
+        `, { sources: [{ type: 'serialized', value, mediaType: 'text/turtle' }]})).resolves.toEqualBindingsStream([
+          BF.bindings([
+            [ DF.variable('s'), DF.namedNode('http://ex.org/a') ],
+            [ DF.variable('id'), DF.literal('true', DF.namedNode('http://www.w3.org/2001/XMLSchema#boolean')) ],
+          ]),
+          BF.bindings([
+            [ DF.variable('s'), DF.namedNode('http://ex.org/b') ],
+          ]),
+        ]);
       });
 
       it('should handle a leftJoin expression on an optional subquery that can not be bound', async() => {
@@ -3432,6 +3469,22 @@ WHERE { }
         ]);
       });
 
+      it('should consider unprojected initialBindings in a FILTER over a variable', async() => {
+        await expect(engine.queryBindings(`
+          PREFIX ex: <http://example.org/test#>
+          SELECT ?flag WHERE { $this ex:flag ?flag FILTER(?flag) }
+        `, {
+          sources: [{
+            type: 'serialized',
+            value: 'PREFIX ex: <http://example.org/test#> ex:flagged ex:flag true .',
+            mediaType: 'text/turtle',
+          }],
+          initialBindings: BF.bindings([
+            [ DF.variable('this'), DF.namedNode('http://example.org/test#unflagged') ],
+          ]),
+        })).resolves.toEqualBindingsStream([]);
+      });
+
       // Mirrors the unsupported-sparql-005 case.
       it('should not overwrite initialBindings', async() => {
         const context: QueryStringContext = {
@@ -4242,6 +4295,25 @@ CONSTRUCT {
         expect(store.size).toBe(400);
       });
 
+      it.each([
+        [ 'insert where', 'INSERT { ?s <ex:q> ?o } WHERE { ?s <ex:p> ?o }' ],
+        [ 'delete where', 'DELETE { ?s <ex:p> ?o } WHERE { ?s <ex:p> ?o }' ],
+        [ 'delete insert where', 'DELETE { ?s <ex:p> ?o } INSERT { ?s <ex:q> ?o } WHERE { ?s <ex:p> ?o }' ],
+      ])('rejects with %s on a single source that can not be read', async(_, update) => {
+        const quad = DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o'));
+        const store = Object.assign(new Store([ quad ]), { match: () => createFailingStream('Unreadable source') });
+
+        const resultExecutedAtOnce = <RDF.QueryVoid> await engine.query(update, { sources: [ store ]});
+        await expect(resultExecutedAtOnce.execute()).rejects.toThrow('Unreadable source');
+
+        const resultExecutedAfterFailure = <RDF.QueryVoid> await engine.query(update, { sources: [ store ]});
+        await new Promise(setImmediate);
+        await expect(resultExecutedAfterFailure.execute()).rejects.toThrow('Unreadable source');
+
+        // Nothing is written if the WHERE clause fails
+        expect(store.getQuads(null, null, null, null)).toEqualRdfQuadArray([ quad ]);
+      });
+
       it('with insert where on two sources', async() => {
         // Prepare store
         const store = new Store([
@@ -4705,14 +4777,9 @@ CONSTRUCT {
       });
 
       it('rejects if the stream of quads to insert emits an error', async() => {
-        const insert = new Readable({
-          objectMode: true,
-          read() {
-            this.destroy(new Error('Invalid quad'));
-          },
-        });
+        const quadStreamInsert = wrap<RDF.Quad>(createFailingStream('Invalid quad'));
 
-        await expect(engine.updateQuads({ quadStreamInsert: wrap<RDF.Quad>(insert) }, { destination: new Store() }))
+        await expect(engine.updateQuads({ quadStreamInsert }, { destination: new Store() }))
           .rejects.toThrow('Invalid quad');
       });
     });

@@ -1,6 +1,6 @@
 {
   "name": "@comunica/bus-query-source-identify",
-  "version": "5.6.1",
+  "version": "5.6.2",
   "description": "A comunica bus for query-source-identify events.",
   "lsd:module": true,
   "license": "MIT",
@@ -40,12 +40,12 @@
     "build:components": "componentsjs-generator"
   },
   "dependencies": {
-    "@comunica/core": "^5.6.1",
-    "@comunica/types": "^5.6.1",
-    "@comunica/utils-algebra": "^5.6.1",
-    "@comunica/utils-bindings-factory": "^5.6.1",
-    "@comunica/utils-iterator": "^5.6.1",
-    "@comunica/utils-metadata": "^5.6.1",
+    "@comunica/core": "^5.6.2",
+    "@comunica/types": "^5.6.2",
+    "@comunica/utils-algebra": "^5.6.2",
+    "@comunica/utils-bindings-factory": "^5.6.2",
+    "@comunica/utils-iterator": "^5.6.2",
+    "@comunica/utils-metadata": "^5.6.2",
     "@rdfjs/types": "*",
     "asynciterator": "^3.12.3",
     "rdf-string": "^2.1.0",

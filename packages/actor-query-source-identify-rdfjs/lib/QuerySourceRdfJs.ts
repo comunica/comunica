@@ -680,7 +680,7 @@ export class QuerySourceRdfJs implements IQuerySource {
       return cardinality;
     }
 
-    // Only objects are counted, and only by sources that index them per predicate,
+    // Only objects are counted, and only by sources that can count them cheaply,
     // as counting them otherwise iterates over all quads of the predicate
     if (position !== 'object' || !('features' in this.source) || !this.source.features?.indexDistinctObjectCounts ||
       !this.source.countDistinctTerms) {
