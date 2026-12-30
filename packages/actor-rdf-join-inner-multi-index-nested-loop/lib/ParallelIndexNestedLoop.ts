@@ -227,6 +227,7 @@ export function createParallelIndexNestedLoop(
   }
   // Encoded terms of these sources can not decode themselves synchronously, so whole blocks are decoded at once
   const output: BindingsStream = <BindingsStream> blocks.transform<Bindings>({
+    autoStart: false,
     transform(block, done, push) {
       const emit = (): void => {
         for (const bindings of block) {
