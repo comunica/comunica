@@ -1,10 +1,10 @@
 import { ActionContext, Bus } from '@comunica/core';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import { termInt } from '@comunica/utils-jest';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 import { ArrayIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
 import { ActorQueryOperationReducedHash } from '..';
-import '@comunica/utils-jest';
 
 const DF = new DataFactory();
 const BF = new BindingsFactory(DF);
@@ -12,7 +12,6 @@ const BF = new BindingsFactory(DF);
 describe('ActorQueryOperationReducedHash', () => {
   let bus: any;
   let mediatorQueryOperation: any;
-  let mediatorHashBindings: any;
   let cacheSize: any;
 
   beforeEach(() => {
@@ -34,7 +33,6 @@ describe('ActorQueryOperationReducedHash', () => {
         type: 'bindings',
       }),
     };
-    mediatorHashBindings = {};
     cacheSize = 20;
   });
 
@@ -43,7 +41,7 @@ describe('ActorQueryOperationReducedHash', () => {
 
     beforeEach(() => {
       actor = new ActorQueryOperationReducedHash(
-        { name: 'actor', bus, mediatorQueryOperation, cacheSize, mediatorHashBindings },
+        { name: 'actor', bus, mediatorQueryOperation, mediatorHashBindings: <any> {}, cacheSize },
       );
     });
     it('should create a filter', async() => {
@@ -73,7 +71,7 @@ describe('ActorQueryOperationReducedHash', () => {
       const terms = [
         DF.literal('1'),
         DF.literal('1', 'en'),
-        DF.literal('1', DF.namedNode('http://www.w3.org/2001/XMLSchema#integer')),
+        termInt('1'),
         DF.namedNode('1'),
         DF.blankNode('1'),
       ];
@@ -101,7 +99,7 @@ describe('ActorQueryOperationReducedHash', () => {
 
     beforeEach(() => {
       actor = new ActorQueryOperationReducedHash(
-        { name: 'actor', bus, mediatorQueryOperation, mediatorHashBindings, cacheSize },
+        { name: 'actor', bus, mediatorQueryOperation, mediatorHashBindings: <any> {}, cacheSize },
       );
     });
 
@@ -136,7 +134,6 @@ describe('Smaller cache than number of queries', () => {
   let actor: ActorQueryOperationReducedHash;
   let bus: any;
   let mediatorQueryOperation: any;
-  let mediatorHashBindings: any;
   let cacheSize: any;
 
   beforeEach(() => {
@@ -161,9 +158,8 @@ describe('Smaller cache than number of queries', () => {
         type: 'bindings',
       }),
     };
-    mediatorHashBindings = {};
     actor = new ActorQueryOperationReducedHash(
-      { name: 'actor', bus, mediatorQueryOperation, mediatorHashBindings, cacheSize },
+      { name: 'actor', bus, mediatorQueryOperation, mediatorHashBindings: <any> {}, cacheSize },
     );
   });
   it('should run', async() => {

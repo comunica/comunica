@@ -21,7 +21,7 @@ import { LRUCache } from 'lru-cache';
  * A comunica Reduced Hash Query Operation Actor.
  */
 export class ActorQueryOperationReducedHash extends ActorQueryOperationTypedMediated<Algebra.Reduced> {
-  // TODO (next major): remove, as it's unused
+  // Unused. TODO (next major): remove.
   public readonly mediatorHashBindings: MediatorHashBindings;
   public readonly cacheSize: number;
 
@@ -50,12 +50,11 @@ export class ActorQueryOperationReducedHash extends ActorQueryOperationTypedMedi
 
   /**
    * Create a new filter function that only returns false for bindings that equal recently filtered bindings.
-   * @param _context The action context, which is unused.
+   * @param _context Unused. TODO (next major): remove.
    * @param variables The variables to compare bindings by.
    * @return {(bindings: Bindings) => boolean} A reduced filter for bindings.
    */
   public async newHashFilter(
-    // TODO (next major): remove, as it's unused
     _context: IActionContext,
     variables: RDF.Variable[],
   ): Promise<(bindings: Bindings) => boolean> {
@@ -73,8 +72,7 @@ export class ActorQueryOperationReducedHash extends ActorQueryOperationTypedMedi
 
 export interface IActorQueryOperationReducedHashArgs extends IActorQueryOperationTypedMediatedArgs {
   /**
-   * This is unused.
-   * TODO (next major): remove.
+   * Unused. TODO (next major): remove.
    */
   mediatorHashBindings: MediatorHashBindings;
   /**
