@@ -67,6 +67,20 @@ describe('System test: QuerySparql', () => {
     };
   }
 
+  /**
+   * Create a stream that fails once it is read.
+   * @param message The message of the error that the stream emits.
+   * @return The failing stream.
+   */
+  function createFailingStream(message: string): Readable {
+    return new Readable({
+      objectMode: true,
+      read() {
+        this.destroy(new Error(message));
+      },
+    });
+  }
+
   describe('getResultMediaTypes', () => {
     it('prefers the standard SPARQL results formats over the generic JSON format', async() => {
       const mediaTypes = await engine.getResultMediaTypes();
@@ -4242,6 +4256,25 @@ CONSTRUCT {
         expect(store.size).toBe(400);
       });
 
+      it.each([
+        [ 'insert where', 'INSERT { ?s <ex:q> ?o } WHERE { ?s <ex:p> ?o }' ],
+        [ 'delete where', 'DELETE { ?s <ex:p> ?o } WHERE { ?s <ex:p> ?o }' ],
+        [ 'delete insert where', 'DELETE { ?s <ex:p> ?o } INSERT { ?s <ex:q> ?o } WHERE { ?s <ex:p> ?o }' ],
+      ])('rejects with %s on a single source that can not be read', async(_, update) => {
+        const quad = DF.quad(DF.namedNode('ex:s'), DF.namedNode('ex:p'), DF.namedNode('ex:o'));
+        const store = Object.assign(new Store([ quad ]), { match: () => createFailingStream('Unreadable source') });
+
+        const resultExecutedAtOnce = <RDF.QueryVoid> await engine.query(update, { sources: [ store ]});
+        await expect(resultExecutedAtOnce.execute()).rejects.toThrow('Unreadable source');
+
+        const resultExecutedAfterFailure = <RDF.QueryVoid> await engine.query(update, { sources: [ store ]});
+        await new Promise(setImmediate);
+        await expect(resultExecutedAfterFailure.execute()).rejects.toThrow('Unreadable source');
+
+        // Nothing is written if the WHERE clause fails
+        expect(store.getQuads(null, null, null, null)).toEqualRdfQuadArray([ quad ]);
+      });
+
       it('with insert where on two sources', async() => {
         // Prepare store
         const store = new Store([
@@ -4705,14 +4738,9 @@ CONSTRUCT {
       });
 
       it('rejects if the stream of quads to insert emits an error', async() => {
-        const insert = new Readable({
-          objectMode: true,
-          read() {
-            this.destroy(new Error('Invalid quad'));
-          },
-        });
+        const quadStreamInsert = wrap<RDF.Quad>(createFailingStream('Invalid quad'));
 
-        await expect(engine.updateQuads({ quadStreamInsert: wrap<RDF.Quad>(insert) }, { destination: new Store() }))
+        await expect(engine.updateQuads({ quadStreamInsert }, { destination: new Store() }))
           .rejects.toThrow('Invalid quad');
       });
     });
