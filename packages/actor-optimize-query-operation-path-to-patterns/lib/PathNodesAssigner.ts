@@ -23,12 +23,10 @@ export class PathNodesAssigner {
    */
   public assignNodes(operation: Algebra.Operation): Algebra.Operation {
     return algebraUtils.mapOperation(operation, {
-      [Algebra.Types.JOIN]: {
-        preVisitor: (join) => {
-          this.assignNodesToJoinedPaths(join);
-          return {};
-        },
-      },
+      [Algebra.Types.JOIN]: { preVisitor: (join) => {
+        this.assignNodesToJoinedPaths(join);
+        return {};
+      } },
       [Algebra.Types.PATH]: {
         preVisitor: () => ({ continue: false }),
         transform: (path, originalPath) => this.pathsWithNodes.get(originalPath) ?? path,
