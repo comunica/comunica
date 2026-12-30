@@ -25,8 +25,9 @@ describe('PathNodesAssigner', () => {
     return new PathNodesAssigner(AF).assignNodes(operation);
   }
 
-  function withNodes(operation: Algebra.Path, nodes: Algebra.Operation, variables: RDF.Variable[]): Algebra.Path {
-    return { ...operation, nodes: AF.createDistinct(AF.createProject(nodes, variables)) };
+  function withNodes(path: Algebra.Path, nodes: Algebra.Operation, variables: RDF.Variable[]): Algebra.Path {
+    const { subject, predicate, object, graph } = path;
+    return AF.createPath(subject, predicate, object, graph, AF.createDistinct(AF.createProject(nodes, variables)));
   }
 
   describe('should assign', () => {

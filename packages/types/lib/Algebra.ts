@@ -133,15 +133,9 @@ export type Nps = Opened<Algebra.Nps>;
  */
 export type OneOrMorePath = Opened<Algebra.OneOrMorePath>;
 export type OrderBy = Opened<Algebra.OrderBy>;
-/**
- * A path, which can hold the nodes that it matches with zero length if both of its ends are variables.
- */
 export interface PathUnopened extends Algebra.Path {
   /**
-   * Binds the subject, and the graph if that is a variable, to the nodes that a zero-or-one path matches with zero
-   * length, or that a zero-or-more path is walked from. The single step of a zero-or-one path is not limited to these.
-   * This only leaves out solutions that are not in the join around the path, so it can be dropped to use all nodes,
-   * and it must be dropped once a variable of the path is bound.
+   * Binds the subject (and a variable graph) to the nodes that the path starts from, instead of all nodes of the graph.
    */
   nodes?: Operation;
 }

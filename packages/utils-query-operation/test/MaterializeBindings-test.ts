@@ -391,9 +391,9 @@ describe('materializeOperation', () => {
 
   it('should only keep the nodes that a path starts from if none of its variables are bound', () => {
     const nodes = AF.createNop();
-    const unboundPath = { ...AF.createPath(termVariableC, <any> null, termVariableD, termNamedNode), nodes };
+    const unboundPath = AF.createPath(termVariableC, <any> null, termVariableD, termNamedNode, nodes);
     expect(materializeOperation(unboundPath, bindingsA, AF, BF)).toEqual(unboundPath);
-    const boundPath = { ...AF.createPath(termVariableA, <any> null, termVariableD, termNamedNode), nodes };
+    const boundPath = AF.createPath(termVariableA, <any> null, termVariableD, termNamedNode, nodes);
     expect(materializeOperation(boundPath, bindingsA, AF, BF))
       .toEqual(AF.createPath(valueA, <any> null, termVariableD, termNamedNode));
   });

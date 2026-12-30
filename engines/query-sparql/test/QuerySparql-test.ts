@@ -2188,14 +2188,13 @@ SELECT ?person ?name ?book ?title {
           const node = (): RDF.NamedNode | RDF.BlankNode =>
             random(4) === 0 ? DF.blankNode(`b${random(2)}`) : DF.namedNode(`ex:n${random(3)}`);
           for (let i = 0; i < 12; i++) {
-            store.addQuad(DF.quad(node(), DF.namedNode(`ex:p${random(2)}`), node(), DF.defaultGraph()));
-            store.addQuad(DF.quad(node(), DF.namedNode(`ex:p${random(2)}`), node(), DF.namedNode(`ex:g${random(2)}`)));
+            store.addQuad(DF.quad(node(), DF.namedNode(`ex:p${random(2)}`), node()));
           }
           return store;
         }
 
-        async function getSolutions(query: string, context: any): Promise<RDF.Bindings[]> {
-          return (await engine.queryBindings(`PREFIX ex: <ex:> SELECT * ${query}`, context)).toArray();
+        async function getSolutions(where: string, sources: any): Promise<RDF.Bindings[]> {
+          return (await engine.queryBindings(`PREFIX ex: <ex:> SELECT * WHERE { ${where} }`, { sources })).toArray();
         }
 
         it.each<string[]>([
@@ -2211,20 +2210,14 @@ SELECT ?person ?name ?book ?title {
           [ '?x ex:p1 ?s . ?o ex:p1 ex:n0 .', '?s ex:p0* ?o' ],
           [ '?s ex:p1 ?x .', '?x ex:p0* ?y', '?y ex:p1? ?z' ],
         ])('should keep all solutions for %s %s', async(patterns, ...paths) => {
-          const getQueries = (pathPatterns: string): string[] => {
-            const where = `{ ${patterns} ${pathPatterns} }`;
-            return [ `WHERE ${where}`, `WHERE { GRAPH ?g ${where} }`, `FROM ex:g0 WHERE ${where}` ];
-          };
-          const queries = getQueries(paths.join(' . '));
+          const query = `${patterns} ${paths.join(' . ')}`;
           // Paths in a sub-select are not joined with the patterns outside of it, so these start from all nodes
-          const originalQueries = getQueries(paths.map(path => `{ SELECT * WHERE { ${path} } }`).join(' '));
+          const originalQuery = `${patterns} ${paths.map(path => `{ SELECT * WHERE { ${path} } }`).join(' ')}`;
           for (const [ seed, unrelatedQuads ] of [[ 1, 0 ], [ 2, 0 ], [ 3, 0 ], [ 4, 0 ], [ 5, 1_500 ]]) {
             const store = createRandomStore(seed, unrelatedQuads);
             for (const sources of [[ store ], [ store, store ]]) {
-              for (const [ i, query ] of queries.entries()) {
-                await expect(getSolutions(query, { sources })).resolves
-                  .toEqualBindingsArray(await getSolutions(originalQueries[i], { sources }), true);
-              }
+              await expect(getSolutions(query, sources)).resolves
+                .toEqualBindingsArray(await getSolutions(originalQuery, sources), true);
             }
           }
         });

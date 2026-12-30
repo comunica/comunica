@@ -126,7 +126,7 @@ describe('ActorOptimizeQueryOperationPathToPatterns', () => {
     const operation = await rewrite(AF.createJoin([ repeatedPath, zeroLengthPath ]));
     expect(operation).toEqual(AF.createJoin([
       repeatedPath,
-      Object.assign(zeroLengthPath, { nodes: AF.createDistinct(AF.createProject(step, [ s ])) }),
+      AF.createPath(s, zeroLengthPath.predicate, o, g, AF.createDistinct(AF.createProject(step, [ s ]))),
     ]));
   });
 
