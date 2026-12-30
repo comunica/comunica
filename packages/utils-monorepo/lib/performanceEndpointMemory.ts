@@ -38,8 +38,9 @@ export async function loadStore(files: string[]): Promise<RdfStore<number>> {
 /**
  * Determine the paths of the local files that the given query sources refer to.
  * @param sources The query sources from the CLI arguments or context.
+ * @param kind The kind of endpoint, for error messages.
  */
-export function getFilePaths(sources: (string | { type?: string; value: unknown })[]): string[] {
+export function getFilePaths(sources: (string | { type?: string; value: unknown })[], kind = 'in-memory'): string[] {
   return sources.map((source) => {
     if (typeof source === 'string') {
       return source;
@@ -47,7 +48,7 @@ export function getFilePaths(sources: (string | { type?: string; value: unknown 
     if ((source.type === undefined || source.type === 'file') && typeof source.value === 'string') {
       return source.value;
     }
-    throw new Error(`The in-memory endpoint only supports local files as sources, but received ${JSON.stringify(source)}`);
+    throw new Error(`The ${kind} endpoint only supports local files as sources, but received ${JSON.stringify(source)}`);
   });
 }
 
@@ -60,6 +61,11 @@ export function getFilePaths(sources: (string | { type?: string; value: unknown 
  * So only a single worker is allowed, and the endpoint stops instead of restarting it.
  */
 export class CliArgsHandlerMemory {
+  /**
+   * The kind of endpoint, for error messages.
+   */
+  protected readonly kind: string = 'in-memory';
+
   public constructor(
     private readonly cluster: IClusterLike,
     private readonly stderr: { write: (message: string) => void },
@@ -70,11 +76,11 @@ export class CliArgsHandlerMemory {
     return argumentsBuilder.check((args) => {
       if (args.workers !== 1) {
         throw new Error(
-          'The in-memory endpoint only supports a single worker, as each worker has its own copy of the data',
+          `The ${this.kind} endpoint only supports a single worker, as each worker has its own copy of the data`,
         );
       }
       if (args.freshWorker) {
-        throw new Error('The in-memory endpoint does not support fresh workers, as each worker reloads the data');
+        throw new Error(`The ${this.kind} endpoint does not support fresh workers, as each worker reloads the data`);
       }
       return true;
     });
@@ -85,7 +91,15 @@ export class CliArgsHandlerMemory {
       this.stopOnWorkerRestart();
       return;
     }
-    context.sources = [ await loadStore(getFilePaths(context.sources)) ];
+    context.sources = await this.loadSources(getFilePaths(context.sources, this.kind));
+  }
+
+  /**
+   * Load the given files into the sources of the endpoint, which are also the destination of updates.
+   * @param files The paths of RDF files.
+   */
+  protected async loadSources(files: string[]): Promise<unknown[]> {
+    return [ await loadStore(files) ];
   }
 
   /**
@@ -97,7 +111,7 @@ export class CliArgsHandlerMemory {
       forks++;
       if (forks > 1) {
         this.stderr.write(
-          'The in-memory endpoint stops, as restarting its worker after a timeout or crash would revert all updates.\n',
+          `The ${this.kind} endpoint stops, as restarting its worker after a timeout or crash would revert all updates.\n`,
         );
         worker.process.kill();
         this.exit(1);
