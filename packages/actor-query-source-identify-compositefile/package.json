@@ -48,6 +48,6 @@
     "@comunica/core": "^5.6.2",
     "@comunica/utils-algebra": "^5.6.2",
     "@comunica/utils-bindings-factory": "^5.6.2",
-    "rdf-stores": "^2.11.0"
+    "rdf-stores": "^2.11.1"
   }
 }

@@ -200,6 +200,26 @@ describe('ActorQuerySourceIdentifyHypermediaNone', () => {
         expect(bindings.map(b => b.get(DF.variable('s'))!.value)).toEqual([ 's1', 's2' ]);
       });
 
+      it('counts the distinct objects of predicates', async() => {
+        const quads = streamifyArray([
+          quad('s1', 'p1', 'o1'),
+          quad('s2', 'p1', 'o1'),
+          quad('s3', 'p1', 'o2'),
+          quad('s1', 'p2', 'o3'),
+        ]);
+        const { source } = await actor.run({ metadata: <any> null, quads, url: '', context });
+        expect((<any> source).source.features.indexDistinctObjectCounts).toBe(true);
+        const stream = source.queryBindings(
+          AF.createPattern(DF.variable('s'), DF.namedNode('p1'), DF.variable('o')),
+          new ActionContext(),
+        );
+        const metadata: any = await new Promise(resolve => stream.getProperty('metadata', resolve));
+        expect(metadata.variables).toEqual([
+          { variable: DF.variable('s'), canBeUndef: false },
+          { variable: DF.variable('o'), canBeUndef: false, distinctValues: 2 },
+        ]);
+      });
+
       it('scans in the order of compareTerms', async() => {
         const quads = streamifyArray(OBJECTS.map(object => DF.quad(DF.namedNode('s'), DF.namedNode('p'), object)));
         const { source } = await actor.run({ metadata: <any> null, quads, url: '', context });
