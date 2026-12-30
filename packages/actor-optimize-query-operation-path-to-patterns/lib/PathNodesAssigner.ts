@@ -8,18 +8,6 @@ import { termsToUniqueKey } from 'rdf-string';
 import { getVariables, uniqTerms } from 'rdf-terms';
 
 /**
- * Only visits the operations that contribute to every solution of an operation.
- */
-const joinedOperationsTransformer = algebraUtils.algebraTransformer({ continue: false }, {
-  [Algebra.Types.JOIN]: { continue: true },
-  [Algebra.Types.BGP]: { continue: true },
-  [Algebra.Types.FILTER]: { continue: true },
-  [Algebra.Types.EXTEND]: { continue: true },
-  [Algebra.Types.LEFT_JOIN]: { continue: true, visitChildren: ({ input }, { visitKey }) => visitKey(input, 0) },
-  [Algebra.Types.MINUS]: { continue: true, visitChildren: ({ input }, { visitKey }) => visitKey(input, 0) },
-});
-
-/**
  * Assigns the nodes that `?` and `*` paths between two variables start from,
  * if a pattern or path that they are joined with provides these.
  */
@@ -131,12 +119,22 @@ export class PathNodesAssigner {
    * @return The patterns and paths, which are all joined with each other.
    */
   private getJoinedPatternsAndPaths(operation: Algebra.Operation): (Algebra.Pattern | Algebra.Path)[] {
-    const patternsAndPaths: (Algebra.Pattern | Algebra.Path)[] = [];
-    joinedOperationsTransformer.visitNode(operation, {
-      [Algebra.Types.PATTERN]: { visitor: pattern => patternsAndPaths.push(pattern) },
-      [Algebra.Types.PATH]: { visitor: path => patternsAndPaths.push(path) },
-    });
-    return patternsAndPaths;
+    if (isKnownOperation(operation, Algebra.Types.PATTERN) || isKnownOperation(operation, Algebra.Types.PATH)) {
+      return [ operation ];
+    }
+    const subOperations = algebraUtils.getSubOperations(operation);
+    switch (operation.type) {
+      case Algebra.Types.JOIN:
+      case Algebra.Types.BGP:
+      case Algebra.Types.FILTER:
+      case Algebra.Types.EXTEND:
+        return subOperations.flatMap(subOperation => this.getJoinedPatternsAndPaths(subOperation));
+      case Algebra.Types.LEFT_JOIN:
+      case Algebra.Types.MINUS:
+        return this.getJoinedPatternsAndPaths(subOperations[0]);
+      default:
+        return [];
+    }
   }
 
   /**
@@ -157,20 +155,16 @@ export class PathNodesAssigner {
    * @return If the predicate matches with zero length.
    */
   private matchesZeroLength(predicate: Algebra.Operation): boolean {
-    let matches = false;
-    const match = { preVisitor: () => {
-      matches = true;
-      return { shortcut: true };
-    } };
-    algebraUtils.visitOperation(predicate, {
-      [Algebra.Types.ZERO_OR_ONE_PATH]: match,
-      [Algebra.Types.ZERO_OR_MORE_PATH]: match,
-      [Algebra.Types.SEQ]: { preVisitor: (sequence) => {
-        matches = sequence.input.every(step => this.matchesZeroLength(step));
-        return { shortcut: matches, continue: false };
-      } },
-    });
-    return matches;
+    const subPredicates = algebraUtils.getSubOperations(predicate);
+    switch (predicate.type) {
+      case Algebra.Types.ZERO_OR_ONE_PATH:
+      case Algebra.Types.ZERO_OR_MORE_PATH:
+        return true;
+      case Algebra.Types.SEQ:
+        return subPredicates.every(subPredicate => this.matchesZeroLength(subPredicate));
+      default:
+        return subPredicates.some(subPredicate => this.matchesZeroLength(subPredicate));
+    }
   }
 }
 
