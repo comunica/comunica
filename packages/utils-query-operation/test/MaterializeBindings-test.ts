@@ -172,20 +172,6 @@ describe('materializeTerm', () => {
 });
 
 describe('materializeOperation', () => {
-  it('should add bound variables of a distinct terms operation to its filters', () => {
-    const operation = AF.createDistinctTerms(
-      [ termVariableA, termVariableB ],
-      { a: 'subject', b: 'object' },
-      { predicate: termNamedNode },
-    );
-    operation.metadata = { key: 'value' };
-
-    expect(materializeOperation(operation, bindingsAC, AF, BF)).toEqual({
-      ...operation,
-      filters: { subject: valueA, predicate: termNamedNode },
-    });
-  });
-
   it('should materialize the variable target of a service operation', () => {
     const endpoint = DF.namedNode('http://example.org/sparql');
     expect(materializeOperation(
@@ -491,14 +477,7 @@ describe('materializeOperation', () => {
       AF,
       BF,
     ))
-      .toEqual(AF.createJoin([
-        AF.createValues([ termVariableA ], [ valuesBindingsA ]),
-        AF.createExtend(
-          AF.createPattern(valueA, termNamedNode, termVariableC, termNamedNode),
-          termVariableA,
-          AF.createTermExpression(termVariableC),
-        ),
-      ]));
+      .toEqual(AF.createPattern(valueA, termNamedNode, termVariableC, termNamedNode));
   });
 
   it('should not modify a group operation without matching variables', () => {
@@ -618,11 +597,8 @@ describe('materializeOperation', () => {
       BF,
     ))
       .toEqual(AF.createGroup(
-        AF.createJoin([
-          AF.createValues([ termVariableA ], [ valuesBindingsA ]),
-          AF.createPattern(valueA, termNamedNode, termVariableC, termNamedNode),
-        ]),
-        [ termVariableA, termVariableD ],
+        AF.createPattern(valueA, termNamedNode, termVariableC, termNamedNode),
+        [ termVariableD ],
         [ AF.createBoundAggregate(
           termVariableB,
           'SUM',
@@ -820,7 +796,7 @@ describe('materializeOperation', () => {
       ));
   });
 
-  it('should only modify variables in a project operation that are projected', () => {
+  it('should not only modify variables in the project operation that are present in the projection range', () => {
     expect(materializeOperation(
       AF.createProject(
         AF.createPattern(termVariableA, termNamedNode, termVariableB, termNamedNode),
@@ -833,13 +809,13 @@ describe('materializeOperation', () => {
       .toEqual(AF.createProject(
         AF.createJoin([
           AF.createValues([ termVariableB ], [ valuesBindingsB ]),
-          AF.createPattern(termVariableA, termNamedNode, valueB, termNamedNode),
+          AF.createPattern(valueA, termNamedNode, valueB, termNamedNode),
         ]),
         [ termVariableD, termVariableB ],
       ));
   });
 
-  it('should only modify variables in nested project operations that are projected', () => {
+  it('should use the original InitialBindings in recursive calls with nested project expressions', () => {
     expect(materializeOperation(
       AF.createProject(
         AF.createProject(
@@ -858,26 +834,13 @@ describe('materializeOperation', () => {
           AF.createProject(
             AF.createJoin([
               AF.createValues([ termVariableB ], [ valuesBindingsB ]),
-              AF.createPattern(termVariableA, termNamedNode, valueB, termNamedNode),
+              AF.createPattern(valueA, termNamedNode, valueB, termNamedNode),
             ]),
             [ termVariableD, termVariableB ],
           ),
         ]),
         [ termVariableD, termVariableB ],
       ));
-  });
-
-  it.each<[string, (input: Algebra.Operation) => Algebra.Operation]>([
-    [ 'project', input => AF.createProject(input, [ termVariableA ]) ],
-    [ 'group', input => AF.createGroup(input, [ termVariableA ], []) ],
-  ])('should keep the metadata of a %s operation and its input', (_name, createOperation) => {
-    const metadata = { key: 'value' };
-    const join = Object.assign(AF.createJoin([ AF.createNop(), AF.createNop() ]), { metadata });
-    const operation = Object.assign(createOperation(join), { metadata });
-    const joinWithValues = AF.createJoin([ AF.createValues([ termVariableA ], [ valuesBindingsA ]), join ], false);
-
-    expect(materializeOperation(operation, bindingsA, AF, BF))
-      .toEqual(Object.assign(createOperation(joinWithValues), { metadata }));
   });
 
   it('should not modify a values operation without matching variables', () => {

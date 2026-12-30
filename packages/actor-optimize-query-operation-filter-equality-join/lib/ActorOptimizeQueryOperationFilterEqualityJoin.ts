@@ -11,7 +11,6 @@ import type { ComunicaDataFactory } from '@comunica/types';
 import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, isKnownSubType } from '@comunica/utils-algebra';
 import { getExpressionVariables, getOperationSource } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
-import { uniqTerms } from 'rdf-terms';
 
 /**
  * A comunica Filter Equality Join Optimize Query Operation Actor.
@@ -121,11 +120,7 @@ export class ActorOptimizeQueryOperationFilterEqualityJoin extends ActorOptimize
 
     const filterJoined = algebraUtils
       .copyMetadata(algebraFactory.createFilter(algebraFactory.createJoin(entries, false), filter.expression), filter);
-    // The expression can also use variables from outside of the filter, such as within an EXISTS
-    return algebraFactory.createProject(
-      filterJoined,
-      uniqTerms([ ...algebraUtils.inScopeVariables(filter), ...getExpressionVariables(filter.expression) ]),
-    );
+    return algebraFactory.createProject(filterJoined, algebraUtils.inScopeVariables(filter));
   }
 
   /**

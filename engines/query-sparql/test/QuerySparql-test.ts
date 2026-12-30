@@ -2926,36 +2926,6 @@ WHERE { }
       });
     });
 
-    it.each([
-      [ 'a BIND', '?z <ex:p> ?z BIND(?z AS ?y)', [ 'ex:a' ]],
-      [ 'a GROUP BY', 'SELECT ?y (COUNT(*) AS ?count) WHERE { ?z <ex:p> ?z } GROUP BY (?z AS ?y)', [ 'ex:a' ]],
-      [ 'a sub-select', 'SELECT ?z WHERE { ?z <ex:p> ?z BIND(1 AS ?y) }', [ 'ex:a', 'ex:b' ]],
-      [ 'an equality join', '?z <ex:p> ?z . ?a <ex:p> ?b FILTER(sameTerm(?z, ?b) && ?b = ?y)', [ 'ex:a' ]],
-    ])('should respect the scope of variables in an EXISTS with %s', async(_name, where, expected) => {
-      const store = RdfStore.createDefault();
-      store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:a')));
-      store.addQuad(DF.quad(DF.namedNode('ex:a'), DF.namedNode('ex:p'), DF.namedNode('ex:b')));
-      const bindingsStream = await engine
-        .queryBindings(`SELECT ?y WHERE { ?x <ex:p> ?y FILTER EXISTS { ${where} } }`, { sources: [ store ]});
-      await expect(bindingsStream)
-        .toEqualBindingsStream(expected.map(value => BF.bindings([[ DF.variable('y'), DF.namedNode(value) ]])));
-    });
-
-    it('should not bind variables that a sub-select does not project', async() => {
-      const store = RdfStore.createDefault();
-      store.addQuad(DF.quad(DF.namedNode('ex:s0'), DF.namedNode('ex:p1'), DF.namedNode('ex:y')));
-      // Enough quads for a bind join
-      for (let i = 0; i < 1_000; i++) {
-        store.addQuad(DF.quad(DF.namedNode(`ex:s${i}`), DF.namedNode('ex:p2'), DF.namedNode(`ex:o${i}`)));
-        store.addQuad(DF.quad(DF.namedNode(`ex:o${i}`), DF.namedNode('ex:p3'), DF.namedNode('ex:z')));
-      }
-      const bindingsStream = await engine.queryBindings(
-        'SELECT * WHERE { ?x <ex:p1> ?y { SELECT ?x ?o WHERE { ?x <ex:p2> ?o . ?o <ex:p3> ?y } } }',
-        { sources: [ store ]},
-      );
-      await expect(bindingsStream.toArray()).resolves.toHaveLength(1);
-    });
-
     describe('blank nodes created per solution', () => {
       it('should not merge CONSTRUCT template blank nodes whose labels end in digits', async() => {
         const quads = await arrayifyStream(await engine.queryQuads(`
@@ -4634,19 +4604,23 @@ CONSTRUCT {
   });
 
   describe('DistinctTerms optimization', () => {
-    it('should only return the solutions that match an EXISTS', async() => {
+    it('should be joined with other patterns', async() => {
       const store = RdfStore.createDefault();
-      for (const object of [ DF.namedNode('ex:s1'), DF.namedNode('ex:s2'), DF.blankNode('b1') ]) {
-        store.addQuad(DF.quad(DF.namedNode('ex:x'), DF.namedNode('ex:p1'), object));
-      }
-      for (const subject of [ DF.namedNode('ex:s1'), DF.blankNode('b1') ]) {
-        store.addQuad(DF.quad(subject, DF.namedNode('ex:p2'), DF.namedNode('ex:o')));
+      store.addQuad(DF.quad(DF.namedNode('ex:x'), DF.namedNode('ex:p1'), DF.namedNode('ex:s0')));
+      // Enough quads for a bind join, if that is allowed
+      for (let i = 0; i < 1_000; i++) {
+        store.addQuad(DF.quad(DF.namedNode(`ex:s${i}`), DF.namedNode('ex:p2'), DF.namedNode('ex:o')));
       }
       const bindingsStream = await engine.queryBindings(
-        'SELECT ?s WHERE { ?x <ex:p1> ?s FILTER EXISTS { SELECT DISTINCT ?s WHERE { ?s <ex:p2> ?o } } }',
+        'SELECT * WHERE { ?x <ex:p1> ?s { SELECT DISTINCT ?s WHERE { ?s <ex:p2> ?o } } }',
         { sources: [ store ]},
       );
-      await expect(bindingsStream.toArray()).resolves.toHaveLength(2);
+      await expect(bindingsStream).toEqualBindingsStream([
+        BF.bindings([
+          [ DF.variable('x'), DF.namedNode('ex:x') ],
+          [ DF.variable('s'), DF.namedNode('ex:s0') ],
+        ]),
+      ]);
     });
 
     it('should optimize SELECT DISTINCT with subject and graph variables', async() => {

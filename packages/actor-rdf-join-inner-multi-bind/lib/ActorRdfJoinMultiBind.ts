@@ -19,7 +19,7 @@ import type {
   IJoinEntryWithMetadata,
   IQueryOperationResultBindings,
 } from '@comunica/types';
-import { AlgebraFactory, Algebra, algebraUtils, inScopeVariables } from '@comunica/utils-algebra';
+import { AlgebraFactory, Algebra, algebraUtils, inScopeVariables, TypesComunica } from '@comunica/utils-algebra';
 import { BindingsFactory, bindingsToString } from '@comunica/utils-bindings-factory';
 import {
   getExpressionVariables,
@@ -209,8 +209,7 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
         bindingsFactory,
         { bindFilter: true },
       ));
-      const bindingsMerger = (subBindings: Bindings): Bindings | null =>
-        ActorRdfJoin.joinBindings(subBindings, bindings);
+      const bindingsMerger = (subBindings: Bindings): Bindings | undefined => subBindings.merge(bindings);
       return new TransformIterator(async() => (await getBoundStream(subOperations, bindings))
         .transform({ map: bindingsMerger }), { maxBufferSize: 128, autoStart: autoStartSubBindings });
     };
@@ -320,6 +319,8 @@ export class ActorRdfJoinMultiBind extends ActorRdfJoin<IActorRdfJoinMultiBindTe
     algebraUtils.visitOperation(operation, {
       [Algebra.Types.EXTEND]: skipHandler,
       [Algebra.Types.GROUP]: skipHandler,
+      // Bindings are not materialized in distinct terms, so all of these would be read again for every binding
+      [TypesComunica.DISTINCT_TERMS]: skipHandler,
       [Algebra.Types.LEFT_JOIN]: {
         preVisitor: (op: Algebra.LeftJoin) => {
           // Default: valid
