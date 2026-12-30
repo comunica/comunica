@@ -4,7 +4,7 @@ import { KeysInitQuery } from '@comunica/context-entries';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
 import type { ComunicaDataFactory, IActionContext, IQueryOperationResult } from '@comunica/types';
-import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
+import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation, TypesComunica } from '@comunica/utils-algebra';
 import type * as RDF from '@rdfjs/types';
 
 /**
@@ -125,6 +125,11 @@ export class ActorQueryOperationFromQuad extends ActorQueryOperationTypedMediate
           return ActorQueryOperationFromQuad.unionOperations(algebraFactory, paths);
         },
       },
+      [TypesComunica.DISTINCT_TERMS]: {
+        transform: distinctTerms => distinctTerms.filters?.graph?.termType === 'DefaultGraph' ?
+          ActorQueryOperationFromQuad.applyGraphsToDistinctTerms(algebraFactory, distinctTerms, defaultGraphs) :
+          distinctTerms,
+      },
       // A construct template holds the quads to produce, it is never matched against the dataset.
       [Algebra.Types.CONSTRUCT]: { preVisitor: () => ({ ignoreKeys: new Set([ 'template', 'metadata' ]) }) },
     });
@@ -163,8 +168,39 @@ export class ActorQueryOperationFromQuad extends ActorQueryOperationTypedMediate
         transform: pattern => ActorQueryOperationFromQuad
           .applyNamedGraphToPattern(algebraFactory, pattern, namedGraphs, defaultGraphs),
       },
+      [TypesComunica.DISTINCT_TERMS]: {
+        transform: (distinctTerms) => {
+          const graph = distinctTerms.filters?.graph;
+          return graph?.termType === 'DefaultGraph' && defaultGraphs.length > 0 ?
+            distinctTerms :
+            ActorQueryOperationFromQuad.applyGraphsToDistinctTerms(
+              algebraFactory,
+              distinctTerms,
+              namedGraphs.filter(namedGraph => !graph || namedGraph.equals(graph)),
+            );
+        },
+      },
       [Algebra.Types.CONSTRUCT]: { preVisitor: () => ({ ignoreKeys: new Set([ 'template', 'metadata' ]) }) },
     });
+  }
+
+  /**
+   * Transform a distinct terms operation to only consider the given graphs, without results if there are none.
+   * @param algebraFactory The algebra factory.
+   * @param operation A distinct terms operation.
+   * @param graphs Graph terms.
+   * @return The new operation.
+   */
+  private static applyGraphsToDistinctTerms(
+    algebraFactory: AlgebraFactory,
+    operation: Algebra.DistinctTerms,
+    graphs: RDF.Term[],
+  ): Algebra.Operation {
+    const operations = graphs.map(graph => ({ ...operation, filters: { ...operation.filters, graph }}));
+    // Different graphs can have the same terms
+    return operations.length === 1 ?
+      operations[0] :
+      algebraFactory.createDistinct(algebraFactory.createUnion(operations));
   }
 
   /**
