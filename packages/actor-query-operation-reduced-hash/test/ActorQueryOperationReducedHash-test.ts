@@ -28,15 +28,13 @@ describe('ActorQueryOperationReducedHash', () => {
         ], { autoStart: false }),
         metadata: () => Promise.resolve({
           cardinality: { type: 'estimate', value: 5 },
-          variables: [ DF.variable('a') ],
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
         }),
         operated: arg,
         type: 'bindings',
       }),
     };
-    mediatorHashBindings = {
-      mediate: () => Promise.resolve({ hashFunction: (bindings: any) => bindings.toString() }),
-    };
+    mediatorHashBindings = {};
     cacheSize = 20;
   });
 
@@ -68,6 +66,19 @@ describe('ActorQueryOperationReducedHash', () => {
       expect(filter(BF.bindings([[ DF.variable('a'), DF.literal('b') ]]))).toBe(false);
       expect(filter(BF.bindings([[ DF.variable('a'), DF.literal('b') ]]))).toBe(false);
       expect(filter(BF.bindings([[ DF.variable('a'), DF.literal('b') ]]))).toBe(false);
+    });
+
+    it('should create a filter that distinguishes different terms with the same value', async() => {
+      const filter = await actor.newHashFilter(new ActionContext(), [ DF.variable('a') ]);
+      const terms = [
+        DF.literal('1'),
+        DF.literal('1', 'en'),
+        DF.literal('1', DF.namedNode('http://www.w3.org/2001/XMLSchema#integer')),
+        DF.namedNode('1'),
+        DF.blankNode('1'),
+      ];
+      const solutions = terms.map(term => BF.bindings([[ DF.variable('a'), term ]]));
+      expect([ ...solutions, ...solutions ].filter(filter)).toEqual(solutions);
     });
 
     it('should create a filters that are independent', async() => {
@@ -109,7 +120,7 @@ describe('ActorQueryOperationReducedHash', () => {
       const output = getSafeBindings(await actor.run(op, undefined));
       await expect(output.metadata()).resolves.toEqual({
         cardinality: { type: 'estimate', value: 5 },
-        variables: [ DF.variable('a') ],
+        variables: [{ variable: DF.variable('a'), canBeUndef: false }],
       });
       expect(output.type).toBe('bindings');
       await expect(output.bindingsStream).toEqualBindingsStream([
@@ -144,15 +155,13 @@ describe('Smaller cache than number of queries', () => {
         ], { autoStart: false }),
         metadata: () => Promise.resolve({
           cardinality: { type: 'estimate', value: 7 },
-          variables: [ DF.variable('a') ],
+          variables: [{ variable: DF.variable('a'), canBeUndef: false }],
         }),
         operated: arg,
         type: 'bindings',
       }),
     };
-    mediatorHashBindings = {
-      mediate: () => Promise.resolve({ hashFunction: (bindings: any) => bindings.toString() }),
-    };
+    mediatorHashBindings = {};
     actor = new ActorQueryOperationReducedHash(
       { name: 'actor', bus, mediatorQueryOperation, mediatorHashBindings, cacheSize },
     );
@@ -162,7 +171,7 @@ describe('Smaller cache than number of queries', () => {
     const output = getSafeBindings(await actor.run(op, undefined));
     await expect(output.metadata()).resolves.toEqual({
       cardinality: { type: 'estimate', value: 7 },
-      variables: [ DF.variable('a') ],
+      variables: [{ variable: DF.variable('a'), canBeUndef: false }],
     });
     expect(output.type).toBe('bindings');
     await expect(output.bindingsStream).toEqualBindingsStream([

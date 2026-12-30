@@ -11,6 +11,7 @@ import type {
   IQueryOperationResultBindings,
 } from '@comunica/types';
 import { Algebra } from '@comunica/utils-algebra';
+import { bindingsToCompactString } from '@comunica/utils-bindings-factory';
 import { setCardinalityType } from '@comunica/utils-metadata';
 import { getSafeBindings } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
@@ -20,6 +21,7 @@ import { LRUCache } from 'lru-cache';
  * A comunica Reduced Hash Query Operation Actor.
  */
 export class ActorQueryOperationReducedHash extends ActorQueryOperationTypedMediated<Algebra.Reduced> {
+  // TODO (next major): remove, as it's unused
   public readonly mediatorHashBindings: MediatorHashBindings;
   public readonly cacheSize: number;
 
@@ -47,30 +49,33 @@ export class ActorQueryOperationReducedHash extends ActorQueryOperationTypedMedi
   }
 
   /**
-   * Create a new distinct filter function.
-   * This will maintain an internal hash datastructure so that every bindings object only returns true once.
-   * @param context The action context.
-   * @param variables The variables to take into account while hashing.
-   * @return {(bindings: Bindings) => boolean} A distinct filter for bindings.
+   * Create a new filter function that only returns false for bindings that equal recently filtered bindings.
+   * @param _context The action context, which is unused.
+   * @param variables The variables to compare bindings by.
+   * @return {(bindings: Bindings) => boolean} A reduced filter for bindings.
    */
   public async newHashFilter(
-    context: IActionContext,
+    // TODO (next major): remove, as it's unused
+    _context: IActionContext,
     variables: RDF.Variable[],
   ): Promise<(bindings: Bindings) => boolean> {
-    const { hashFunction } = await this.mediatorHashBindings.mediate({ context });
-    const hashes = new LRUCache<number, boolean>({ max: this.cacheSize });
+    const recentBindings = new LRUCache<string, boolean>({ max: this.cacheSize });
     return (bindings: Bindings) => {
-      const hash: number = hashFunction(bindings, variables);
-      if (hashes.has(hash)) {
+      const bindingsKey = bindingsToCompactString(bindings, variables);
+      if (recentBindings.has(bindingsKey)) {
         return false;
       }
-      hashes.set(hash, true);
+      recentBindings.set(bindingsKey, true);
       return true;
     };
   }
 }
 
 export interface IActorQueryOperationReducedHashArgs extends IActorQueryOperationTypedMediatedArgs {
+  /**
+   * This is unused.
+   * TODO (next major): remove.
+   */
   mediatorHashBindings: MediatorHashBindings;
   /**
    * @range {integer}
