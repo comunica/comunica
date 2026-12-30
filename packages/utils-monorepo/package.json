@@ -30,6 +30,7 @@
     "depcheckTask": "./bin/depcheckTask.js",
     "performance-comparison": "./bin/performance-comparison.js",
     "performance-endpoint-file-server": "./bin/performance-endpoint-file-server.js",
+    "performance-endpoint-hdt": "./bin/performance-endpoint-hdt.js",
     "performance-endpoint-memory": "./bin/performance-endpoint-memory.js",
     "performance-ingestion": "./bin/performance-ingestion.js",
     "performance-requests": "./bin/performance-requests.js",
@@ -52,8 +53,10 @@
   },
   "dependencies": {
     "@manypkg/get-packages": "^3.1.0",
+    "@rdfjs/types": "*",
     "depcheck": "^1.4.7",
     "fs-extra": "^11.3.5",
+    "hdt-js": "^0.1.0",
     "n3": "^2.0.0",
     "process": "^0.11.10",
     "rdf-stores": "^2.10.3",

@@ -1,0 +1,13 @@
+{
+  "@context": [
+    "https://linkedsoftwaredependencies.org/bundles/npm/jbr/^6.0.0/components/context.jsonld"
+  ],
+  "@id": "urn:jbr:benchmark-bsbm-hdt-update-combinations",
+  "@type": "FullFactorialCombinationProvider",
+  "commonGenerated": true,
+  "factors": {
+    "hookSparqlEndpoint": [
+      "{\"@id\": \"urn:jbr:benchmark-bsbm-hdt-update:combination_0:hookSparqlEndpoint\", \"@type\": \"HookCli\", \"entrypoint\": [\"node\", \"../../packages/utils-monorepo/bin/performance-endpoint-hdt.js\", \"../../engines/query-sparql-hdt\", \"generated/dataset-hdt\", \"file@generated/dataset.nt\", \"-p\", \"3001\", \"-u\", \"--warmup\", \"2000\"], \"statsFilePath\": \"output/stats.csv\"}"
+    ]
+  }
+}
