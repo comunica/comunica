@@ -6,18 +6,18 @@ import { measureBundleSizes, renderBundleSizeComment } from '../lib/bundleSizes'
 
 const USAGE = `Usage:
   bundle-sizes measure <monorepo dir>
-  bundle-sizes compare <head JSON> <base JSON> <head sha> <base sha> <CI run URL> <history URL>
+  bundle-sizes compare <head JSON> <base JSON> <head sha> <base sha>
 `;
 
 const [ command, ...args ] = process.argv.slice(2);
 if (command === 'measure' && args.length === 1) {
   process.stdout.write(`${JSON.stringify(measureBundleSizes(args[0]), null, 2)}\n`);
-} else if (command === 'compare' && args.length === 6) {
-  const [ headFile, baseFile, headSha, baseSha, runUrl, historyUrl ] = args;
+} else if (command === 'compare' && args.length === 4) {
+  const [ headFile, baseFile, headSha, baseSha ] = args;
   process.stdout.write(renderBundleSizeComment(
     JSON.parse(readFileSync(headFile, 'utf8')),
     JSON.parse(readFileSync(baseFile, 'utf8')),
-    { headSha, baseSha, runUrl, historyUrl },
+    { headSha, baseSha },
   ));
 } else {
   process.stderr.write(USAGE);

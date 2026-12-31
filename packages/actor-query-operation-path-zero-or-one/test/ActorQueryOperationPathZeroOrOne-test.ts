@@ -261,6 +261,27 @@ describe('ActorQueryOperationPathZeroOrOne', () => {
       ]);
     });
 
+    it('should not end before it is read for ZeroOrOne paths (:s :p? :o) without results', async() => {
+      jest.spyOn(mediatorQueryOperation, 'mediate').mockResolvedValue({
+        type: 'bindings',
+        bindingsStream: new ArrayIterator([], { autoStart: false }),
+      });
+      const op: any = { operation: factory.createPath(
+        DF.namedNode('s'),
+        factory.createZeroOrOnePath(
+          assignOperationSource(factory.createLink(DF.namedNode('p')), source1),
+        ),
+        DF.namedNode('o'),
+      ), context: new ActionContext({
+        [KeysInitQuery.dataFactory.name]: DF,
+        [KeysQueryOperation.isPathArbitraryLengthDistinctKey.name]: true,
+      }) };
+      const { bindingsStream } = getSafeBindings(await actor.run(op, undefined));
+      await new Promise(setImmediate);
+      expect(bindingsStream.ended).toBe(false);
+      await expect(bindingsStream).toEqualBindingsStream([]);
+    });
+
     it('should support ZeroOrOne paths (:s :p? :s)', async() => {
       const op: any = { operation: factory.createPath(
         DF.namedNode('s'),
