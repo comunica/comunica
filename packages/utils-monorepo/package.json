@@ -26,6 +26,7 @@
   },
   "bin": {
     "approve-staged": "./bin/approve-staged.js",
+    "architecture-impact": "./bin/architecture-impact.js",
     "bundle-sizes": "./bin/bundle-sizes.js",
     "depcheckTask": "./bin/depcheckTask.js",
     "performance-comparison": "./bin/performance-comparison.js",
