@@ -13,7 +13,7 @@
     "@jbr-experiment/bsbm": "^6.0.0",
     "@jbr-hook/cli": "^6.0.0",
     "cross-env": "^7.0.3",
-    "hdt-js": "^0.1.0",
+    "hdt-js": "^0.2.0",
     "jbr": "^6.0.0"
   }
 }
