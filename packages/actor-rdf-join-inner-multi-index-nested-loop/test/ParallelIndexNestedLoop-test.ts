@@ -179,6 +179,21 @@ describe('createParallelIndexNestedLoop', () => {
     expect(queryBindingsSynchronous).toHaveBeenCalledTimes(2);
   });
 
+  it('looks up patterns with several variables separately for different terms with the same string', async() => {
+    const queryBindingsSynchronous = jest.fn((operation: any) =>
+      [ BF.bindings([[ DF.variable('z'), DF.literal(operation.subject.termType) ]]) ]);
+    const source = <IQuerySource> <any> { queryBindingsSynchronous };
+    // These subjects have the same termToString representation
+    const parents = [ DF.blankNode('b'), DF.namedNode('_:b') ]
+      .map(x => BF.bindings([[ DF.variable('x'), x ], [ DF.variable('y'), DF.namedNode('ex:p') ]]));
+    const it = createParallelIndexNestedLoop(new ArrayIterator<Bindings>(parents, { autoStart: false }), [
+      lookup('?x', '?y', '?z', source),
+    ], AF, BF, [], 4, 2);
+    await expect(it).toEqualBindingsStream(parents.map(parent =>
+      parent.set(DF.variable('z'), DF.literal(parent.get(DF.variable('x'))!.termType))));
+    expect(queryBindingsSynchronous).toHaveBeenCalledTimes(2);
+  });
+
   it('looks up patterns with an unbound variable once', async() => {
     const queryBindingsSynchronous = jest.fn(() => []);
     const source = <IQuerySource> <any> { queryBindingsSynchronous };
