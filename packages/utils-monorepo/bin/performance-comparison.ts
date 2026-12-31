@@ -4,14 +4,13 @@
 import { readFileSync } from 'node:fs';
 import { renderComparisonComment } from '../lib/performanceComparison';
 
-// Usage: performance-comparison <head ghbench JSON> <base ghbench JSON> <head sha> <base sha> <CI run URL>
+// Usage: performance-comparison <head ghbench JSON> <base ghbench JSON> <head sha> <base sha>
 //   [<head ingestion JSON> <base ingestion JSON> [<head requests JSON> <base requests JSON>]]
 const [
   headFile,
   baseFile,
   headSha,
   baseSha,
-  runUrl,
   headIngestionFile,
   baseIngestionFile,
   headRequestsFile,
@@ -20,7 +19,7 @@ const [
 process.stdout.write(renderComparisonComment(
   JSON.parse(readFileSync(headFile, 'utf8')),
   JSON.parse(readFileSync(baseFile, 'utf8')),
-  { headSha, baseSha, runUrl },
+  { headSha, baseSha },
   headIngestionFile && baseIngestionFile ?
       {
         head: JSON.parse(readFileSync(headIngestionFile, 'utf8')),

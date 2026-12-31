@@ -617,14 +617,11 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
           PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -eu
           node head/packages/utils-monorepo/bin/bundle-sizes.js compare \
-            bundle-sizes.json bundle-sizes-base.json "$HEAD_SHA" "$BASE_SHA" \
-            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            "https://comunica.github.io/comunica-performance-results/comunica/$BASE_REF/bundle-sizes/" > comparison-comment.md
+            bundle-sizes.json bundle-sizes-base.json "$HEAD_SHA" "$BASE_SHA" > comparison-comment.md
           echo "$PULL_REQUEST_NUMBER" > comparison-pull-request.txt
           cat comparison-comment.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
@@ -1139,7 +1136,6 @@ jobs:
           set -eu
           npx ts-node --transpile-only -O '{"rootDir":"."}' packages/utils-monorepo/bin/performance-comparison.ts \
             ghbench-detail.json ghbench-base-detail.json "$HEAD_SHA" "$BASE_SHA" \
-            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             ghbench-ingestion.json ghbench-base-ingestion.json \
             ghbench-requests.json ghbench-base-requests.json > comparison-comment.md
           echo "$PULL_REQUEST_NUMBER" > comparison-pull-request.txt

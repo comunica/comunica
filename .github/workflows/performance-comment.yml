@@ -16,75 +16,89 @@ concurrency:
 jobs:
 
   performance-comment:
-    name: Comment ${{ matrix.artifact }}
+    name: Comment comparisons
     if: github.event.workflow_run.event == 'pull_request'
-    strategy:
-      fail-fast: false
-      matrix:
-        # Each artifact is posted as its own comment, which is identified by the artifact name.
-        artifact:
-          - performance-comparison
-          - bundle-size-comparison
     runs-on: ubuntu-latest
     permissions:
       actions: read
       pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      # The comparisons are posted in this order, as sections of one comment,
+      # which are identified by an <!-- artifact name --> line.
+      ARTIFACTS: performance-comparison bundle-size-comparison
     steps:
-      - name: Check for a ${{ matrix.artifact }}
-        id: check
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          ARTIFACT: ${{ matrix.artifact }}
+      - name: Download the comparisons
         run: |
           set -eu
-          count=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/artifacts?name=${ARTIFACT}" \
-            --jq "[ .artifacts[] | select(.name == \"${ARTIFACT}\") ] | length")
-          if [ "$count" -gt 0 ]; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "found=false" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Download the ${{ matrix.artifact }}
-        if: steps.check.outputs.found == 'true'
-        uses: actions/download-artifact@v8
-        with:
-          name: ${{ matrix.artifact }}
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          for artifact in $ARTIFACTS; do
+            count=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/artifacts?name=${artifact}" \
+              --jq "[ .artifacts[] | select(.name == \"${artifact}\") ] | length")
+            if [ "$count" -gt 0 ]; then
+              gh run download "$RUN_ID" --name "$artifact" --dir "artifacts/$artifact"
+            fi
+          done
       # Forks control the artifact contents, so only accept a pull request at the measured commit.
-      - name: Determine the pull request to comment on
-        id: pull-request
-        if: steps.check.outputs.found == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      - name: Assemble the comment
+        id: comment
         run: |
           set -eu
-          if [ ! -f comparison-pull-request.txt ]; then
-            echo "The artifact carries no pull request number, skipping the comment."
+          pull_request() {
+            if [ -f "artifacts/$1/comparison-pull-request.txt" ]; then
+              tr -cd '0-9' < "artifacts/$1/comparison-pull-request.txt"
+            fi
+          }
+          number=''
+          for artifact in $ARTIFACTS; do
+            candidate=$(pull_request "$artifact")
+            if [ -n "$candidate" ]; then
+              head=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${candidate}" --jq '.head.sha' 2> /dev/null || true)
+              if [ "$head" = "$HEAD_SHA" ]; then
+                number=$candidate
+                break
+              fi
+            fi
+          done
+          if [ -z "$number" ]; then
+            echo "No comparison names a pull request at the measured commit ${HEAD_SHA}, skipping the comment."
             exit 0
           fi
-          number=$(tr -cd '0-9' < comparison-pull-request.txt)
-          head=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${number:-0}" --jq '.head.sha' 2> /dev/null || true)
-          if [ "$head" = "$HEAD_SHA" ]; then
-            echo "number=$number" >> "$GITHUB_OUTPUT"
+          {
+            for artifact in $ARTIFACTS; do
+              if [ "$(pull_request "$artifact")" = "$number" ] && [ -f "artifacts/$artifact/comparison-comment.md" ]; then
+                cat "artifacts/$artifact/comparison-comment.md"
+              else
+                printf "<!-- %s -->\n\n:warning: The CI run produced no \`%s\`, for instance because a job failed.\n" "$artifact" "$artifact"
+              fi
+              echo
+            done
+            echo "Measured by [this CI run](${RUN_URL})."
+          } > comparison-comment.md
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+      # Pull requests from before the comparisons were combined have a comment for each, so all but the oldest are deleted.
+      - name: Comment the comparisons on the pull request
+        if: steps.comment.outputs.number != ''
+        env:
+          NUMBER: ${{ steps.comment.outputs.number }}
+        run: |
+          set -euo pipefail
+          comments=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${NUMBER}/comments?per_page=100" \
+            | jq -rs --arg artifacts "$ARTIFACTS" '
+              ($artifacts | split(" ") | map("<!-- \(.) -->")) as $markers
+              | add | .[]
+              | select(.user.login == "github-actions[bot]")
+              | select(.body as $body | $markers | any(. as $marker | $body | contains($marker)))
+              | .id')
+          oldest=$(echo "$comments" | head -n 1)
+          if [ -z "$oldest" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/issues/${NUMBER}/comments" -F body=@comparison-comment.md --silent
           else
-            echo "No pull request found at the measured commit ${HEAD_SHA}, skipping the comment."
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${oldest}" -F body=@comparison-comment.md --silent
+            for id in $(echo "$comments" | tail -n +2); do
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/comments/${id}" --silent
+            done
           fi
-      - name: Find the previous ${{ matrix.artifact }} comment
-        id: previous-comment
-        if: steps.pull-request.outputs.number != ''
-        uses: peter-evans/find-comment@v4
-        with:
-          issue-number: ${{ steps.pull-request.outputs.number }}
-          comment-author: github-actions[bot]
-          body-includes: <!-- ${{ matrix.artifact }} -->
-      - name: Comment the ${{ matrix.artifact }} on the pull request
-        if: steps.pull-request.outputs.number != ''
-        uses: peter-evans/create-or-update-comment@v5
-        with:
-          issue-number: ${{ steps.pull-request.outputs.number }}
-          comment-id: ${{ steps.previous-comment.outputs.comment-id }}
-          body-path: comparison-comment.md
-          edit-mode: replace
