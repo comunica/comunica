@@ -3469,6 +3469,13 @@ WHERE { }
         return (await (await engine.queryBindings(query, { sources: [ store ]})).toArray()).length;
       }
 
+      it('should query distinct terms of the graphs in FROM and FROM NAMED', async() => {
+        await expect(queryCount(`SELECT DISTINCT ?s FROM <${G1}> { ?s ?p ?o }`)).resolves.toBe(1);
+        await expect(queryCount(`SELECT DISTINCT ?p FROM <${G1}> FROM <${G2}> { ?s ?p ?o }`)).resolves.toBe(1);
+        await expect(queryCount(`SELECT DISTINCT ?g FROM NAMED <${G1}> { GRAPH ?g { ?s ?p ?o } }`)).resolves.toBe(1);
+        await expect(queryCount(`SELECT DISTINCT ?s FROM NAMED <${G1}> { ?s ?p ?o }`)).resolves.toBe(0);
+      });
+
       it('should query the default graph over the graphs in FROM', async() => {
         await expect(queryCount(`SELECT * FROM <${G1}> { ?s ?p ?o }`)).resolves.toBe(1);
         await expect(queryCount(`SELECT * FROM <${G1}> FROM <${G2}> { ?s ?p ?o }`)).resolves.toBe(2);

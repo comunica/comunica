@@ -4,6 +4,7 @@ import { ActionContext, Bus } from '@comunica/core';
 import type { IQueryOperationResultBindings } from '@comunica/types';
 import { Algebra, AlgebraFactory } from '@comunica/utils-algebra';
 import { BindingsFactory } from '@comunica/utils-bindings-factory';
+import type * as RDF from '@rdfjs/types';
 import arrayifyStream from 'arrayify-stream';
 import { ArrayIterator } from 'asynciterator';
 import { DataFactory } from 'rdf-data-factory';
@@ -280,6 +281,20 @@ describe('ActorQueryOperationFromQuad', () => {
         );
       expect(result.type).toBe('pattern');
       expect(quad('s', 'p', 'o', 'gother').equals(result)).toBeTruthy();
+    });
+
+    it('should transform distinct terms of the default graph', () => {
+      const distinctTermsOf = (graph: RDF.Term): Algebra.DistinctTerms => Object.assign(
+        AF.createDistinctTerms([ DF.variable('s') ], { s: 'subject' }, { graph }),
+        { metadata: { a: 'b' }},
+      );
+      const [ g1, g2 ] = [ DF.namedNode('g1'), DF.namedNode('g2') ];
+      const apply = (graph: RDF.Term, graphs: RDF.Term[]): Algebra.Operation =>
+        ActorQueryOperationFromQuad.applyOperationDefaultGraph(AF, distinctTermsOf(graph), graphs);
+      expect(apply(DF.defaultGraph(), [ g1 ])).toEqual(distinctTermsOf(g1));
+      expect(apply(DF.defaultGraph(), [ g1, g2 ]))
+        .toEqual(AF.createDistinct(AF.createUnion([ distinctTermsOf(g1), distinctTermsOf(g2) ])));
+      expect(apply(g2, [ g1 ])).toEqual(distinctTermsOf(g2));
     });
 
     it('should transform other types of operations', () => {
@@ -771,6 +786,20 @@ describe('ActorQueryOperationFromQuad', () => {
           [],
         );
       expect(result).toEqual({ type: Algebra.Types.VALUES, bindings: [], variables: []});
+    });
+
+    it('should transform distinct terms', () => {
+      const distinctTermsOf = (graph?: RDF.Term): Algebra.DistinctTerms =>
+        AF.createDistinctTerms([ DF.variable('g') ], { g: 'graph' }, graph && { graph });
+      const [ g1, g2, g3 ] = [ DF.namedNode('g1'), DF.namedNode('g2'), DF.namedNode('g3') ];
+      const apply = (graph?: RDF.Term, defaultGraphs: RDF.Term[] = []): Algebra.Operation => ActorQueryOperationFromQuad
+        .applyOperationNamedGraph(AF, distinctTermsOf(graph), [ g1, g2 ], defaultGraphs);
+      const empty = AF.createDistinct(AF.createUnion([]));
+      expect(apply()).toEqual(AF.createDistinct(AF.createUnion([ distinctTermsOf(g1), distinctTermsOf(g2) ])));
+      expect(apply(g1)).toEqual(distinctTermsOf(g1));
+      expect(apply(g3)).toEqual(empty);
+      expect(apply(DF.defaultGraph())).toEqual(empty);
+      expect(apply(DF.defaultGraph(), [ g3 ])).toEqual(distinctTermsOf(DF.defaultGraph()));
     });
 
     it('should transform other types of operations', () => {
