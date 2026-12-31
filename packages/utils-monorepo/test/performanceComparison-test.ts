@@ -17,7 +17,7 @@ import { toRequestsEntries } from '../lib/performanceRequests';
 
 const [ TIME, MEMORY, STORE ] = INGESTION_METRICS;
 
-const OPTIONS = { headSha: 'head', baseSha: 'base', runUrl: 'https://ci/1' };
+const OPTIONS = { headSha: 'head', baseSha: 'base' };
 
 function time(name: string, value: number, errors: boolean[] = [ false, false ]): IGhbenchEntry {
   return { name, unit: 'ms', value, extra: `Results: [1,1]; Error: [${errors.join(',')}]; HTTP Requests: [0,0]` };
@@ -248,8 +248,6 @@ describe('renderComparisonComment', () => {
 | \`B - q1\` | \`5\` ms | \`5\` ms | \`1.00\` |
 
 </details>
-
-Measured by [this CI run](https://ci/1).
 `);
   });
 
@@ -311,8 +309,6 @@ Measured by [this CI run](https://ci/1).
 | \`B - both\` | failed | failed | n/a |
 
 </details>
-
-Measured by [this CI run](https://ci/1).
 `);
   });
 
@@ -378,8 +374,6 @@ Measured by [this CI run](https://ci/1).
 | \`B - broken\` | failed | \`10\` ms | n/a |
 
 </details>
-
-Measured by [this CI run](https://ci/1).
 `);
   });
 
@@ -418,8 +412,6 @@ Measured by [this CI run](https://ci/1).
 | \`C - q1\` |  | \`40\` ms | n/a |
 
 </details>
-
-Measured by [this CI run](https://ci/1).
 `);
   });
   it('renders ingestion results in a table per metric', () => {
@@ -462,8 +454,6 @@ Measured by [this CI run](https://ci/1).
 | Benchmark suite | Triples | Current: head | Base: base | Ratio |
 |-|-|-|-|-|
 | \`A\` | 1,048,576 | \`400\` MiB (400 bytes/triple) | \`500\` MiB (500 bytes/triple) | \`0.80\` |
-
-Measured by [this CI run](https://ci/1).
 `);
   });
 

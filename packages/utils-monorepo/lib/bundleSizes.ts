@@ -6,6 +6,7 @@ import * as Path from 'node:path';
 
 // eslint-disable-next-line import/no-nodejs-modules
 import { constants, gzipSync } from 'node:zlib';
+import { formatRatio } from './performanceComparison';
 
 /**
  * A bundle size, in the format of the customSmallerIsBetter tool of github-action-benchmark.
@@ -35,8 +36,6 @@ export interface IBundleSizeRow {
 export interface IBundleSizeComparisonOptions {
   headSha: string;
   baseSha: string;
-  runUrl: string;
-  historyUrl: string;
 }
 
 /**
@@ -46,8 +45,6 @@ export const BUNDLE_FILES: [string, string][] = [
   [ 'webpack', 'comunica-browser.js' ],
   [ 'vite', 'comunica-browser-vite.js' ],
 ];
-
-const METRICS: BundleSizeMetric[] = [ 'minified', 'gzipped' ];
 
 const ENTRY_NAME_REGEX = /^(.*) - (minified|gzipped)$/u;
 
@@ -81,33 +78,21 @@ export function measureBundleSizes(monorepoPath: string): IBundleSizeEntry[] {
   return entries;
 }
 
+function splitBytes(bytes: number, signed: boolean): [ string, string ] {
+  const sign = signed && bytes > 0 ? '+' : '';
+  if (Math.abs(bytes) < 1000) {
+    return [ `${sign}${bytes}`, 'B' ];
+  }
+  return [ `${sign}${(bytes / 1000).toFixed(2)}`, 'kB' ];
+}
+
 /**
  * Format a size in bytes, or in kB with two decimals from 1000 bytes onwards.
  * @param bytes The size in bytes.
  * @param signed If positive sizes must be prefixed with a plus sign.
  */
 export function formatBytes(bytes: number, signed = false): string {
-  const sign = signed && bytes > 0 ? '+' : '';
-  if (Math.abs(bytes) < 1000) {
-    return `${sign}${bytes} B`;
-  }
-  return `${sign}${(bytes / 1000).toFixed(2)} kB`;
-}
-
-/**
- * Format the change between two sizes, with its percentage relative to the previous size.
- * @param current The current size.
- * @param previous The previous size.
- */
-export function formatChange(current: number, previous: number): string {
-  const difference = current - previous;
-  if (difference === 0) {
-    return '`0 B`';
-  }
-  const percentage = previous === 0 ?
-    '' :
-    ` (${difference > 0 ? '+' : ''}${(difference * 100 / previous).toFixed(2)}%)`;
-  return `\`${formatBytes(difference, true)}\`${percentage}`;
+  return splitBytes(bytes, signed).join(' ');
 }
 
 function groupByBundle(entries: IBundleSizeEntry[]): Map<string, IBundleSizes> {
@@ -135,49 +120,49 @@ export function getRows(headEntries: IBundleSizeEntry[], baseEntries: IBundleSiz
     .map(bundle => ({ bundle, head: headBundles.get(bundle), base: baseBundles.get(bundle) }));
 }
 
-function formatCells(row: IBundleSizeRow, metric: BundleSizeMetric): string[] {
-  const head = row.head?.[metric];
-  const base = row.base?.[metric];
-  if (head === undefined) {
-    return [ 'removed', '' ];
+function formatCell(sizes: IBundleSizes | undefined): string {
+  if (sizes?.minified === undefined) {
+    return 'missing';
   }
-  return [ `\`${formatBytes(head)}\``, base === undefined ? 'new' : formatChange(head, base) ];
+  const [ value, unit ] = splitBytes(sizes.minified, false);
+  const gzipped = sizes.gzipped === undefined ? '' : ` (${formatBytes(sizes.gzipped)} gzipped)`;
+  return `\`${value}\` ${unit}${gzipped}`;
 }
 
-function isChanged(row: IBundleSizeRow): boolean {
-  return METRICS.some(metric => row.head?.[metric] !== row.base?.[metric]);
+function formatRatioCell(row: IBundleSizeRow): string {
+  const head = row.head?.minified;
+  const base = row.base?.minified;
+  if (head === undefined || base === undefined) {
+    return 'n/a';
+  }
+  const change = head === base ? '' : ` (${formatBytes(head - base, true)})`;
+  return `\`${formatRatio(head, base)}\`${change}`;
 }
 
 /**
- * Render the bundle size comparison comment of a pull request.
+ * Render the bundle size comparison of a pull request, in the layout of the performance comparison.
  * @param headEntries The bundle sizes of the pull request.
  * @param baseEntries The bundle sizes of the base commit.
- * @param options The commits and CI run that are compared, and where the history of the base branch is shown.
+ * @param options The commits that are compared.
  */
 export function renderBundleSizeComment(
   headEntries: IBundleSizeEntry[],
   baseEntries: IBundleSizeEntry[],
   options: IBundleSizeComparisonOptions,
 ): string {
-  const rows = getRows(headEntries, baseEntries);
-  const changed = rows.filter(isChanged).length;
-  const summary = changed === 0 ?
-    'No bundle sizes changed.' :
-    `${changed} of ${rows.length} bundles changed in size.`;
-  const table = [
-    '| Bundle | Minified | Change | Gzipped | Change |',
-    '|-|-|-|-|-|',
-    ...rows.map(row => `| ${[
-      `\`${row.bundle}\``,
-      ...METRICS.flatMap(metric => formatCells(row, metric)),
-    ].join(' | ')} |`),
-  ].join('\n');
   return [
-    '<!-- bundle-size-comparison -->\n\n# Bundle sizes\n\n',
-    `${summary}\n\n`,
-    table,
-    `\n\nSizes are of ${options.headSha}, and changes are relative to the base commit ${options.baseSha}.\n`,
-    'To inspect what a webpack bundle contains, run `yarn run browser-profile` in its engine package.\n\n',
-    `See the [history of the base branch](${options.historyUrl}). Measured by [this CI run](${options.runUrl}).\n`,
-  ].join('');
+    '<!-- bundle-size-comparison -->',
+    '',
+    '# Bundle sizes',
+    '',
+    `| Bundle | Current: ${options.headSha} | Base: ${options.baseSha} | Ratio |`,
+    '|-|-|-|-|',
+    ...getRows(headEntries, baseEntries).map(row => `| ${[
+      `\`${row.bundle}\``,
+      formatCell(row.head),
+      formatCell(row.base),
+      formatRatioCell(row),
+    ].join(' | ')} |`),
+    '',
+  ].join('\n');
 }

@@ -2762,6 +2762,20 @@ SELECT ?option WHERE {
         ]);
       });
 
+      it.each([
+        [ 'SELECT (COUNT(*) AS ?result) { ex:n9 ex:a? ex:n1 }', [ '0' ]],
+        [ 'SELECT (COUNT(*) AS ?result) { ex:n9 (ex:a+)? ex:n1 }', [ '0' ]],
+        [ 'SELECT ?result { ex:n0 ex:a? ?result }', [ 'ex:n0', 'ex:n1' ]],
+      ])('should end for zero-or-one paths over an rdf-stores store for %s', async(query, expected) => {
+        const store = RdfStore.createDefault();
+        await once(store.import(stringToStream(`
+@prefix ex: <ex:> .
+ex:n0 ex:a ex:n1 . ex:n1 ex:a ex:n2 . ex:n2 ex:a ex:n0 . ex:n9 ex:b ex:n0 .
+`).pipe(new StreamParser())), 'end');
+        const bindings = await (await engine.queryBindings(`PREFIX ex: <ex:> ${query}`, { sources: [ store ]})).toArray();
+        expect(bindings.map(binding => binding.get('result')!.value)).toEqual(expected);
+      });
+
       it('should handle zero-or-more path with variable subject and object over multiple SPARQL endpoints', async() => {
         const endpoint1 = 'http://example.org/nodes1/sparql';
         const endpoint2 = 'http://example.org/nodes2/sparql';
@@ -3703,6 +3717,13 @@ WHERE { }
       async function queryCount(query: string): Promise<number> {
         return (await (await engine.queryBindings(query, { sources: [ store ]})).toArray()).length;
       }
+
+      it('should query distinct terms of the graphs in FROM and FROM NAMED', async() => {
+        await expect(queryCount(`SELECT DISTINCT ?s FROM <${G1}> { ?s ?p ?o }`)).resolves.toBe(1);
+        await expect(queryCount(`SELECT DISTINCT ?p FROM <${G1}> FROM <${G2}> { ?s ?p ?o }`)).resolves.toBe(1);
+        await expect(queryCount(`SELECT DISTINCT ?g FROM NAMED <${G1}> { GRAPH ?g { ?s ?p ?o } }`)).resolves.toBe(1);
+        await expect(queryCount(`SELECT DISTINCT ?s FROM NAMED <${G1}> { ?s ?p ?o }`)).resolves.toBe(0);
+      });
 
       it('should query the default graph over the graphs in FROM', async() => {
         await expect(queryCount(`SELECT * FROM <${G1}> { ?s ?p ?o }`)).resolves.toBe(1);
