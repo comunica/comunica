@@ -82,14 +82,20 @@ export function quadsToBindings(
     });
   }
 
+  // Determine where to find the term of each variable in quads
+  const variablePaths = new Map<string, QuadTermName[]>();
+  for (const [ key, variable ] of Object.entries(elementVariables)) {
+    if (!variablePaths.has(variable)) {
+      variablePaths.set(variable, <QuadTermName[]> key.split('_'));
+    }
+  }
+  const paths = [ ...variablePaths.values() ];
+  const createBindings = bindingsFactory
+    .forVariables([ ...variablePaths.keys() ].map(variable => dataFactory.variable(variable)));
+
   // Wrap it in a ClosableIterator, so we can propagate destroy calls
-  const it = new ClosableIterator(filteredOutput.map<RDF.Bindings>(quad => bindingsFactory
-    .bindings(Object.keys(elementVariables).map((key) => {
-      const keys: QuadTermName[] = <any>key.split('_');
-      const variable = elementVariables[key];
-      const term = getValueNestedPath(quad, keys);
-      return [ dataFactory.variable(variable), term ];
-    }))), {
+  const it = new ClosableIterator(filteredOutput
+    .map<RDF.Bindings>(quad => createBindings(paths.map(path => getValueNestedPath(quad, path)))), {
     onClose: () => quads.destroy(),
   });
 

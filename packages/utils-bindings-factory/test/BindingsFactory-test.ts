@@ -39,6 +39,40 @@ describe('BindingsFactory', () => {
       expect(bindings.has(DF.variable('c'))).toBeTruthy();
       expect(bindings.has(DF.variable('d'))).toBeFalsy();
     });
+
+    it('should use the last term of duplicate variables', () => {
+      const bindings = factory.bindings([
+        [ DF.variable('a'), DF.namedNode('ex:a1') ],
+        [ DF.variable('b'), DF.namedNode('ex:b') ],
+        [ DF.variable('a'), DF.namedNode('ex:a2') ],
+      ]);
+      expect([ ...bindings ]).toEqual([
+        [ DF.variable('a'), DF.namedNode('ex:a2') ],
+        [ DF.variable('b'), DF.namedNode('ex:b') ],
+      ]);
+    });
+  });
+
+  describe('forVariables', () => {
+    it('should create Bindings objects', () => {
+      const createBindings = (<BindingsFactory> factory).forVariables([ DF.variable('a'), DF.variable('b') ]);
+      const bindings1 = createBindings([ DF.namedNode('ex:a1'), DF.namedNode('ex:b1') ]);
+      const bindings2 = createBindings([ DF.namedNode('ex:a2'), DF.namedNode('ex:b2') ]);
+
+      expect(bindings1).toBeInstanceOf(Bindings);
+      expect(bindings1).toEqual(factory.bindings([
+        [ DF.variable('a'), DF.namedNode('ex:a1') ],
+        [ DF.variable('b'), DF.namedNode('ex:b1') ],
+      ]));
+      expect(bindings2).toEqual(factory.bindings([
+        [ DF.variable('a'), DF.namedNode('ex:a2') ],
+        [ DF.variable('b'), DF.namedNode('ex:b2') ],
+      ]));
+    });
+
+    it('should create Bindings objects without variables', () => {
+      expect((<BindingsFactory> factory).forVariables([])([])).toEqual(factory.bindings());
+    });
   });
 
   describe('fromBindings', () => {
