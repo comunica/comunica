@@ -5,13 +5,12 @@ import { gzipSync } from 'node:zlib';
 import type { IBundleSizeEntry } from '../lib/bundleSizes';
 import {
   formatBytes,
-  formatChange,
   getRows,
   measureBundleSizes,
   renderBundleSizeComment,
 } from '../lib/bundleSizes';
 
-const OPTIONS = { headSha: 'head', baseSha: 'base', runUrl: 'https://ci/1', historyUrl: 'https://history/' };
+const OPTIONS = { headSha: 'head', baseSha: 'base' };
 
 function sizes(bundle: string, minified: number, gzipped: number): IBundleSizeEntry[] {
   return [
@@ -77,22 +76,6 @@ describe('formatBytes', () => {
   });
 });
 
-describe('formatChange', () => {
-  it('formats unchanged sizes', () => {
-    expect(formatChange(100, 100)).toBe('`0 B`');
-  });
-
-  it('formats changes with their percentage', () => {
-    expect(formatChange(1_100, 1_000)).toBe('`+100 B` (+10.00%)');
-    expect(formatChange(900, 1_000)).toBe('`-100 B` (-10.00%)');
-    expect(formatChange(2_391_000, 2_389_931)).toBe('`+1.07 kB` (+0.04%)');
-  });
-
-  it('omits the percentage for a zero previous size', () => {
-    expect(formatChange(5, 0)).toBe('`+5 B`');
-  });
-});
-
 describe('getRows', () => {
   it('combines bundles of both sides', () => {
     expect(getRows(
@@ -107,44 +90,40 @@ describe('getRows', () => {
 });
 
 describe('renderBundleSizeComment', () => {
-  it('renders changed, new, and removed bundles', () => {
+  it('renders changed, unchanged, new, and removed bundles', () => {
     expect(renderBundleSizeComment(
       [
         ...sizes('a (webpack)', 2_391_000, 600_100),
         ...sizes('a (vite)', 1_000, 500),
         ...sizes('b (webpack)', 1_200, 600),
+        ...sizes('d (webpack)', 900, 400),
       ],
       [
         ...sizes('a (webpack)', 2_389_931, 600_000),
         ...sizes('a (vite)', 1_000, 500),
         ...sizes('c (webpack)', 1_500, 700),
+        ...sizes('d (webpack)', 1_000, 450),
       ],
       OPTIONS,
     )).toBe(`<!-- bundle-size-comparison -->
 
 # Bundle sizes
 
-3 of 4 bundles changed in size.
-
-| Bundle | Minified | Change | Gzipped | Change |
-|-|-|-|-|-|
-| \`a (webpack)\` | \`2391.00 kB\` | \`+1.07 kB\` (+0.04%) | \`600.10 kB\` | \`+100 B\` (+0.02%) |
-| \`a (vite)\` | \`1.00 kB\` | \`0 B\` | \`500 B\` | \`0 B\` |
-| \`b (webpack)\` | \`1.20 kB\` | new | \`600 B\` | new |
-| \`c (webpack)\` | removed |  | removed |  |
-
-Sizes are of head, and changes are relative to the base commit base.
-To inspect what a webpack bundle contains, run \`yarn run browser-profile\` in its engine package.
-
-See the [history of the base branch](https://history/). Measured by [this CI run](https://ci/1).
+| Bundle | Current: head | Base: base | Ratio |
+|-|-|-|-|
+| \`a (webpack)\` | \`2391.00\` kB (600.10 kB gzipped) | \`2389.93\` kB (600.00 kB gzipped) | \`1.00\` (+1.07 kB) |
+| \`a (vite)\` | \`1.00\` kB (500 B gzipped) | \`1.00\` kB (500 B gzipped) | \`1.00\` |
+| \`b (webpack)\` | \`1.20\` kB (600 B gzipped) | missing | n/a |
+| \`d (webpack)\` | \`900\` B (400 B gzipped) | \`1.00\` kB (450 B gzipped) | \`0.90\` (-100 B) |
+| \`c (webpack)\` | missing | \`1.50\` kB (700 B gzipped) | n/a |
 `);
   });
 
-  it('renders unchanged bundles', () => {
+  it('renders bundles without a gzipped size', () => {
     expect(renderBundleSizeComment(
-      sizes('a (webpack)', 1_000, 500),
-      sizes('a (webpack)', 1_000, 500),
+      [{ name: 'a (webpack) - minified', unit: 'bytes', value: 1_000 }],
+      [{ name: 'a (webpack) - minified', unit: 'bytes', value: 1_000 }],
       OPTIONS,
-    )).toContain('No bundle sizes changed.\n\n| Bundle |');
+    )).toContain('| `a (webpack)` | `1.00` kB | `1.00` kB | `1.00` |');
   });
 });

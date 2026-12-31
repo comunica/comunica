@@ -47,7 +47,6 @@ export interface IQueryRow {
 export interface IComparisonOptions {
   headSha: string;
   baseSha: string;
-  runUrl: string;
 }
 
 /**
@@ -331,7 +330,7 @@ export function renderIngestionRows(
 /**
  * Render the tables that compare the ingestion of both sides, one per metric.
  * @param ingestion The ingestion entries of both sides.
- * @param options The commits and CI run that are compared.
+ * @param options The commits that are compared.
  */
 export function renderIngestionTables(ingestion: IIngestionComparison, options: IComparisonOptions): string {
   const header = [
@@ -391,7 +390,7 @@ function formatRequests(value: number): string {
  * Render the tables that compare the HTTP requests of both sides,
  * with the totals per benchmark suite, and the queries whose requests changed.
  * @param requests The request entries of both sides.
- * @param options The commits and CI run that are compared.
+ * @param options The commits that are compared.
  */
 export function renderRequestsTables(requests: IRequestsComparison, options: IComparisonOptions): string {
   const head = getRequestsSides(requests.head);
@@ -464,7 +463,7 @@ export function renderRequestsTables(requests: IRequestsComparison, options: ICo
  * Render the comparison comment of a pull request.
  * @param headEntries The ghbench entries of the pull request.
  * @param baseEntries The ghbench entries of the base commit.
- * @param options The commits and CI run that are compared.
+ * @param options The commits that are compared.
  * @param ingestion The ingestion entries of both sides, if measured.
  * @param requests The request entries of both sides, if determined.
  */
@@ -584,6 +583,6 @@ export function renderComparisonComment(
     '\n\n</details>',
     requests ? renderRequestsTables(requests, options) : '',
     ingestion ? renderIngestionTables(ingestion, options) : '',
-    `\n\nMeasured by [this CI run](${options.runUrl}).\n`,
+    '\n',
   ].join('');
 }
