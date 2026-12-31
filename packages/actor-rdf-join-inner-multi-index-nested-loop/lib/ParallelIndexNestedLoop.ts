@@ -6,7 +6,7 @@ import { materializeOperation, materializeTerm } from '@comunica/utils-query-ope
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
 import { ArrayIterator, MultiTransformIterator, TransformIterator } from 'asynciterator';
-import { termToString } from 'rdf-string';
+import { termToUniqueKey } from 'rdf-string';
 import type { IIndexNestedLoopLookup } from './IndexNestedLoopIterator';
 
 /**
@@ -113,11 +113,11 @@ export function createParallelIndexNestedLoop(
   let nextTermId = 0;
   const termKey = (term: RDF.Term): string => {
     if (!decoders?.some(source => source.isEncodedTerm?.(term))) {
-      return termToString(term);
+      return termToUniqueKey(term);
     }
     let id = termIds.get(term);
     if (id === undefined) {
-      // Starts with a character that terms as strings do not start with
+      // Starts with a character that unique keys of terms do not start with
       id = `\u0000${nextTermId++}`;
       termIds.set(term, id);
     }
