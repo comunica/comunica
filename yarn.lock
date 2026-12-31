@@ -7601,10 +7601,10 @@ hasown@^2.0.4:
   dependencies:
     function-bind "^1.1.2"
 
-hdt-js@^0.1.0:
-  version "0.1.0"
-  resolved "https://registry.yarnpkg.com/hdt-js/-/hdt-js-0.1.0.tgz#9dbac2de61976dc3e47be66310e7db82c19414bc"
-  integrity sha512-fQWySNWEWbmmsXxC1OE3kWtsLQ29o/QBCQLM6JiXa/fBxvJRV8naDphM7uDXPEs82QRCKOP59u3Fg4TZKr7aGg==
+hdt-js@^0.2.0:
+  version "0.2.0"
+  resolved "https://registry.yarnpkg.com/hdt-js/-/hdt-js-0.2.0.tgz#aefda40b78dc466051eae583354b4bcb93e22af0"
+  integrity sha512-+JeYaa1yxAvkbmvI2mfQBo9Jd11V4mkCdclEJ9avwkfBeJo9R8nrn48rVWvg43VHXyqGTiHjTOPUhwJFWobmfA==
   dependencies:
     "@rdfjs/types" "^2.0.0"
     asynciterator "^3.10.0"

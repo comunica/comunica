@@ -50,6 +50,6 @@
     "@comunica/core": "^5.6.1",
     "@comunica/types": "^5.6.1",
     "@comunica/utils-bindings-factory": "^5.6.1",
-    "hdt-js": "^0.1.0"
+    "hdt-js": "^0.2.0"
   }
 }
