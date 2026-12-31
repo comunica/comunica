@@ -1361,6 +1361,53 @@ SELECT ?person ?label WHERE {
     });
 
     describe('left join with an optional', () => {
+      it('should not bind outer variables into the expression of a nested optional', async() => {
+        const store = RdfStore.createDefault();
+        store.addQuad(DF.quad(DF.namedNode('ex:alice'), DF.namedNode('ex:name'), DF.literal('Alice')));
+        store.addQuad(DF.quad(DF.namedNode('ex:a1'), DF.namedNode('ex:doi'), DF.literal('d1')));
+        store.addQuad(DF.quad(DF.namedNode('ex:a1'), DF.namedNode('ex:author'), DF.namedNode('ex:alice')));
+        // Many other articles, so that the optional is joined by binding
+        for (let i = 0; i < 2_000; i++) {
+          store.addQuad(DF.quad(DF.namedNode(`ex:x${i}`), DF.namedNode('ex:doi'), DF.literal(`x${i}`)));
+          store.addQuad(DF.quad(DF.namedNode(`ex:x${i}`), DF.namedNode('ex:author'), DF.namedNode(`ex:p${i}`)));
+        }
+
+        // ?person is out of scope of the inner FILTER, so the inner OPTIONAL never matches
+        const result = <QueryBindings> await engine.query(`SELECT ?doi ?article ?author WHERE {
+          VALUES ?doi { "d1" "d2" }
+          ?person <ex:name> "Alice" .
+          OPTIONAL { ?article <ex:doi> ?doi OPTIONAL { ?article <ex:author> ?author FILTER(?author = ?person) } }
+        }`, { sources: [ store ]});
+
+        await expect(result.execute()).resolves.toEqualBindingsStream([
+          BF.fromRecord({ doi: DF.literal('d1'), article: DF.namedNode('ex:a1') }),
+          BF.fromRecord({ doi: DF.literal('d2') }),
+        ]);
+      });
+
+      it('should not bind a variable into a BIND whose input may leave it unbound', async() => {
+        const store = RdfStore.createDefault();
+        store.addQuad(DF.quad(DF.namedNode('ex:a1'), DF.namedNode('ex:doi'), DF.literal('d1')));
+        // Many other articles, so that the BIND is joined by binding
+        for (let i = 0; i < 2_000; i++) {
+          store.addQuad(DF.quad(DF.namedNode(`ex:x${i}`), DF.namedNode('ex:doi'), DF.literal(`x${i}`)));
+          store.addQuad(DF.quad(DF.namedNode(`ex:x${i}`), DF.namedNode('ex:code'), DF.literal(`c${i}`)));
+        }
+
+        // The group is evaluated on its own, where ?code is unbound in the first branch of the union
+        const result = <QueryBindings> await engine.query(`SELECT ?article ?label WHERE {
+          VALUES (?doi ?code) { ("d1" "c") }
+          {
+            { ?article <ex:doi> ?doi } UNION { ?article <ex:doi> ?doi . ?article <ex:code> ?code }
+            BIND(COALESCE(?code, "none") AS ?label)
+          }
+        }`, { sources: [ store ]});
+
+        await expect(result.execute()).resolves.toEqualBindingsStream([
+          BF.fromRecord({ article: DF.namedNode('ex:a1'), label: DF.literal('none') }),
+        ]);
+      });
+
       it('should handle filters inside the optional block', async() => {
         const store = new Store();
 

@@ -251,6 +251,18 @@ IQueryOperationResultBindings
             expect(ActorRdfJoinMultiBind.canBindWithOperation(extend, [ DF.variable('d') ])).toBe(false);
           });
 
+          it('should reject binding a variable of an EXTEND expression that its input may leave unbound', () => {
+            const union = FACTORY.createUnion([
+              FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')),
+              FACTORY.createPattern(DF.variable('a'), DF.namedNode('p2'), DF.namedNode('o')),
+            ]);
+            const extendUnion = FACTORY
+              .createExtend(union, DF.variable('c'), FACTORY.createTermExpression(DF.variable('b')));
+
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(extendUnion, [ DF.variable('a') ])).toBe(true);
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(extendUnion, [ DF.variable('b') ])).toBe(false);
+          });
+
           it('should allow binding on a right stream with safe LEFT_JOIN', () => {
             const leftPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.namedNode('o'));
             const rightPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p2'), DF.variable('b'));
@@ -269,6 +281,63 @@ IQueryOperationResultBindings
             const boundVariables = [ DF.variable('b') ];
 
             expect(ActorRdfJoinMultiBind.canBindWithOperation(leftJoinOp, boundVariables)).toBe(false);
+          });
+
+          it('should allow binding on a LEFT_JOIN whose expression only uses variables in its scope', () => {
+            const leftPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('c'));
+            const rightPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p2'), DF.variable('b'));
+            const expression = FACTORY.createOperatorExpression('=', [
+              FACTORY.createTermExpression(DF.variable('b')),
+              FACTORY.createTermExpression(DF.variable('c')),
+            ]);
+            const leftJoinOp = FACTORY.createLeftJoin(leftPattern, rightPattern, expression);
+
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(leftJoinOp, [ DF.variable('a') ])).toBe(true);
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(leftJoinOp, [ DF.variable('c') ])).toBe(true);
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(leftJoinOp, [ DF.variable('x') ])).toBe(true);
+          });
+
+          it('should reject binding a variable of a LEFT_JOIN expression that the LEFT_JOIN does not bind', () => {
+            const leftPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.namedNode('o'));
+            const rightPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p2'), DF.variable('b'));
+            const expression = FACTORY.createOperatorExpression('=', [
+              FACTORY.createTermExpression(DF.variable('b')),
+              FACTORY.createTermExpression(DF.variable('x')),
+            ]);
+            const leftJoinOp = FACTORY.createLeftJoin(leftPattern, rightPattern, expression);
+
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(leftJoinOp, [ DF.variable('x') ])).toBe(false);
+          });
+
+          it('should reject binding a variable of a LEFT_JOIN expression that its left input may leave unbound', () => {
+            const leftUnion = FACTORY.createUnion([
+              FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('c')),
+              FACTORY.createPattern(DF.variable('a'), DF.namedNode('p3'), DF.namedNode('o')),
+            ]);
+            const rightPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p2'), DF.variable('b'));
+            const expression = FACTORY.createOperatorExpression('=', [
+              FACTORY.createTermExpression(DF.variable('b')),
+              FACTORY.createTermExpression(DF.variable('c')),
+            ]);
+            const leftJoinOp = FACTORY.createLeftJoin(leftUnion, rightPattern, expression);
+
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(leftJoinOp, [ DF.variable('a') ])).toBe(true);
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(leftJoinOp, [ DF.variable('c') ])).toBe(false);
+          });
+
+          it('should reject binding a variable of a pushed-down LEFT_JOIN expression that it does not bind', () => {
+            const leftPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.namedNode('o'));
+            const rightPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p2'), DF.variable('b'));
+            const expression = FACTORY.createOperatorExpression('=', [
+              FACTORY.createTermExpression(DF.variable('b')),
+              FACTORY.createTermExpression(DF.variable('x')),
+            ]);
+            const filter = algebraUtils.withMetadata(FACTORY.createFilter(rightPattern, expression));
+            filter.metadata.isHoistedLeftJoinFilter = true;
+            const leftJoinOp = FACTORY.createLeftJoin(leftPattern, filter);
+
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(leftJoinOp, [ DF.variable('a') ])).toBe(true);
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(leftJoinOp, [ DF.variable('x') ])).toBe(false);
           });
 
           it('should allow binding on a right stream with safe MINUS', () => {
@@ -348,6 +417,19 @@ IQueryOperationResultBindings
             ), <any> {});
 
             expect(ActorRdfJoinMultiBind.canBindWithOperation(filter, [ DF.variable('c') ])).toBe(false);
+          });
+
+          it('should reject binding on a source FILTER that uses bound variables its input may leave unbound', () => {
+            const filter = assignOperationSource(FACTORY.createFilter(
+              FACTORY.createUnion([
+                FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.variable('b')),
+                FACTORY.createPattern(DF.variable('a'), DF.namedNode('p2'), DF.namedNode('o')),
+              ]),
+              FACTORY.createTermExpression(DF.variable('b')),
+            ), <any> {});
+
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(filter, [ DF.variable('a') ])).toBe(true);
+            expect(ActorRdfJoinMultiBind.canBindWithOperation(filter, [ DF.variable('b') ])).toBe(false);
           });
 
           it('should allow binding on a hoisted left join FILTER that uses bound variables out of scope', () => {
