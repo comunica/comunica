@@ -2,6 +2,7 @@ import type { MediatorQuerySourceDereferenceLink } from '@comunica/bus-query-sou
 import type { MediatorRdfMetadataAccumulate } from '@comunica/bus-rdf-metadata-accumulate';
 import type { MediatorRdfResolveHypermediaLinks } from '@comunica/bus-rdf-resolve-hypermedia-links';
 import type { MediatorRdfResolveHypermediaLinksQueue } from '@comunica/bus-rdf-resolve-hypermedia-links-queue';
+import { KeysInitQuery } from '@comunica/context-entries';
 import type {
   Bindings,
   BindingsStream,
@@ -34,17 +35,23 @@ export class QuerySourceHypermedia implements IQuerySource {
    */
   public sourcesState: LRUCache<string, Promise<ISourceState>>;
 
+  /**
+   * The source states that each query uses, indexed by query and URL.
+   * A query keeps using the same state of a URL, also when another query fetches it again.
+   */
+  private readonly querySourcesState: LRUCache<string, IQuerySourceState>;
+
   private readonly cacheSize: number;
   private readonly maxIterators: number;
 
   /**
-   * The state of the first source, once it is known that no links can be followed from it.
-   * Operations are then delegated to that source directly.
+   * The state of the first source that was last found to have no links that can be followed.
    */
   private directSourceState: ISourceState | undefined;
-  private directSourceProbe: Promise<ISourceState | undefined> | undefined;
-  private directContextIn: IActionContext | undefined;
-  private directContextOut: IActionContext | undefined;
+  /**
+   * The direct source of the context that was last looked up.
+   */
+  private directSource: IDirectSource | undefined;
 
   public constructor(
     cacheSize: number,
@@ -62,30 +69,25 @@ export class QuerySourceHypermedia implements IQuerySource {
     this.dataFactory = dataFactory;
     this.bindingsFactory = bindingsFactory;
     this.sourcesState = new LRUCache<string, Promise<ISourceState>>({ max: this.cacheSize });
+    this.querySourcesState = new LRUCache<string, IQuerySourceState>({ max: this.cacheSize });
   }
 
   public async getSelectorShape(context: IActionContext): Promise<FragmentSelectorShape> {
     const source = await this.getSourceCached(this.firstLink, {}, context);
     const shape = await source.source.getSelectorShape(context);
-    return removeShapeFlags(shape, await this.hasDirectSourceState(source, context) ?
+    return removeShapeFlags(shape, await this.hasDirectSourceState(context) ?
         [ 'encodedTerms' ] :
         [ 'encodedTerms', 'synchronous', 'batch' ]);
   }
 
   /**
-   * Check if operations can be delegated directly to the first source.
-   * @param sourceState The current state of the first source.
+   * Check if operations of the query of the given context can be delegated directly to the first source.
    * @param context The action context.
    */
-  protected async hasDirectSourceState(sourceState: ISourceState, context: IActionContext): Promise<boolean> {
-    // A first source that was fetched again, e.g. because its cache policy expired, is probed again.
-    if (this.directSourceProbe && await this.directSourceProbe !== sourceState) {
-      this.directSourceState = undefined;
-      this.directSourceProbe = undefined;
-    }
-    this.probeDirectSource(context);
-    await this.directSourceProbe;
-    return this.directSourceState !== undefined;
+  protected async hasDirectSourceState(context: IActionContext): Promise<boolean> {
+    const queryState = this.probeDirectSource(context);
+    await queryState.probe;
+    return queryState.direct !== undefined;
   }
 
   public async getFilterFactor(context: IActionContext): Promise<number> {
@@ -98,8 +100,9 @@ export class QuerySourceHypermedia implements IQuerySource {
     context: IActionContext,
     options?: IQueryBindingsOptions,
   ): BindingsStream {
-    if (this.directSourceState) {
-      return this.directSourceState.source.queryBindings(operation, this.getDirectContext(context), options);
+    const direct = this.getDirectSource(context);
+    if (direct) {
+      return direct.state.source.queryBindings(operation, direct.context, options);
     }
 
     // Initialize the sources state on first call
@@ -129,41 +132,45 @@ export class QuerySourceHypermedia implements IQuerySource {
   }
 
   public queryBindingsSynchronous(operation: Algebra.Operation, context: IActionContext): Bindings[] | undefined {
-    if (!this.directSourceState) {
+    const direct = this.getDirectSource(context);
+    if (!direct) {
       this.probeDirectSource(context);
       return undefined;
     }
-    return this.directSourceState.source.queryBindingsSynchronous?.(operation, this.getDirectContext(context));
+    return direct.state.source.queryBindingsSynchronous?.(operation, direct.context);
   }
 
   public queryBindingsBatch(
     operations: Algebra.Operation[],
     context: IActionContext,
   ): Bindings[][] | Promise<Bindings[][]> | undefined {
-    if (!this.directSourceState) {
+    const direct = this.getDirectSource(context);
+    if (!direct) {
       this.probeDirectSource(context);
       return undefined;
     }
-    return this.directSourceState.source.queryBindingsBatch?.(operations, this.getDirectContext(context));
+    return direct.state.source.queryBindingsBatch?.(operations, direct.context);
   }
 
   /**
-   * Check, once, if operations can be delegated directly to the first source.
-   * Its promise resolves to the probed state of the first source, if it could be fetched.
+   * Check, once per query, if its operations can be delegated directly to the first source.
    * @param context The action context.
+   * @return The state of the first source for the query of the given context.
    */
-  protected probeDirectSource(context: IActionContext): void {
-    this.directSourceProbe ??= (async() => {
+  protected probeDirectSource(context: IActionContext): IQuerySourceState {
+    const queryState = this.getQuerySourceState(this.firstLink, {}, context);
+    queryState.probe ??= (async() => {
       try {
-        const sourceState = await this.getSourceCached(this.firstLink, {}, context);
+        const sourceState = await queryState.state;
         if (await this.canDelegateTo(sourceState, context)) {
+          queryState.direct = sourceState;
           this.directSourceState = sourceState;
         }
-        return sourceState;
       } catch {
         // Sources that fail are handled by the regular path
       }
     })();
+    return queryState;
   }
 
   /**
@@ -193,19 +200,21 @@ export class QuerySourceHypermedia implements IQuerySource {
   }
 
   /**
-   * The context for querying the direct source, which includes the context of its link.
+   * The first source to delegate the operations of the query of the given context to, if it is known.
    * @param context The action context.
+   * @return The state of the first source, and the context to query it with, which includes the context of its link.
    */
-  protected getDirectContext(context: IActionContext): IActionContext {
-    const linkContext = this.directSourceState!.link.context;
-    if (!linkContext) {
-      return context;
+  protected getDirectSource(context: IActionContext): IDirectSource | undefined {
+    if (this.directSource?.contextIn === context) {
+      return this.directSource;
     }
-    if (this.directContextIn !== context) {
-      this.directContextIn = context;
-      this.directContextOut = context.merge(linkContext);
+    const state = this.querySourcesState.get(this.getQueryKey(this.firstLink, context))?.direct;
+    if (!state) {
+      return undefined;
     }
-    return this.directContextOut!;
+    const linkContext = state.link.context;
+    this.directSource = { contextIn: context, context: linkContext ? context.merge(linkContext) : context, state };
+    return this.directSource;
   }
 
   public queryQuads(operation: Algebra.Operation, context: IActionContext): AsyncIterator<RDF.Quad> {
@@ -248,11 +257,62 @@ export class QuerySourceHypermedia implements IQuerySource {
   /**
    * Resolve a source for the given URL.
    * This will first try to retrieve the source from cache.
+   * Within one query, the same URL always resolves to the same source.
    * @param link A source ILink.
    * @param handledDatasets A hash of dataset identifiers that have already been handled.
    * @param context The action context.
    */
   public getSourceCached(
+    link: ILink,
+    handledDatasets: Record<string, boolean>,
+    context: IActionContext,
+  ): Promise<ISourceState> {
+    return this.getQuerySourceState(link, handledDatasets, context).state;
+  }
+
+  /**
+   * The key of a URL within the query of the given context.
+   * @param link A source ILink.
+   * @param context The action context.
+   */
+  protected getQueryKey(link: ILink, context: IActionContext): string {
+    return `${context.get(KeysInitQuery.queryTimestampHighResolution)} ${link.url}`;
+  }
+
+  /**
+   * Resolve the state of a source for the query of the given context.
+   * @param link A source ILink.
+   * @param handledDatasets A hash of dataset identifiers that have already been handled.
+   * @param context The action context.
+   */
+  protected getQuerySourceState(
+    link: ILink,
+    handledDatasets: Record<string, boolean>,
+    context: IActionContext,
+  ): IQuerySourceState {
+    const key = this.getQueryKey(link, context);
+    let queryState = this.querySourcesState.get(key);
+    if (!queryState) {
+      const state = this.getSourceShared(link, handledDatasets, context);
+      const newQueryState: IQuerySourceState = { state };
+      state.catch(() => {
+        if (this.querySourcesState.get(key) === newQueryState) {
+          this.querySourcesState.delete(key);
+        }
+      });
+      this.querySourcesState.set(key, newQueryState);
+      queryState = newQueryState;
+    }
+    return queryState;
+  }
+
+  /**
+   * Resolve a source for the given URL from the cache that is shared across queries, if its cache policy allows it.
+   * @param link A source ILink.
+   * @param handledDatasets A hash of dataset identifiers that have already been handled.
+   * @param context The action context.
+   */
+  protected getSourceShared(
     link: ILink,
     handledDatasets: Record<string, boolean>,
     context: IActionContext,
@@ -269,7 +329,7 @@ export class QuerySourceHypermedia implements IQuerySource {
           // request and re-index the source. If an HTTP-level cache is active, the actual HTTP request will not be
           // sent, so only local re-indexing will happen, which is negligible in most cases.
           this.sourcesState.delete(link.url);
-          return this.getSourceCached(link, handledDatasets, context);
+          return this.getSourceShared(link, handledDatasets, context);
         }
         return sourceMaterialized;
       })();
@@ -290,6 +350,33 @@ export class QuerySourceHypermedia implements IQuerySource {
   public toString(): string {
     return `QuerySourceHypermedia(${this.firstLink.url})`;
   }
+}
+
+/**
+ * The state of a source within one query.
+ */
+export interface IQuerySourceState {
+  state: Promise<ISourceState>;
+  /**
+   * The check if operations can be delegated directly to this source.
+   */
+  probe?: Promise<void>;
+  /**
+   * The state, once it is known that operations can be delegated directly to it.
+   */
+  direct?: ISourceState;
+}
+
+/**
+ * A source that operations of a query are delegated to directly.
+ */
+export interface IDirectSource {
+  contextIn: IActionContext;
+  /**
+   * The context to query the source with.
+   */
+  context: IActionContext;
+  state: ISourceState;
 }
 
 export interface IMediatorArgs {
