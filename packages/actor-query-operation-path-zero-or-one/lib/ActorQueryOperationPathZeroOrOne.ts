@@ -94,7 +94,6 @@ export class ActorQueryOperationPathZeroOrOne extends ActorAbstractPath {
       bindingsStreamZero = new ArrayIterator(bindingsZero, { autoStart: false });
     }
 
-    // Without autoStart: false, an empty stream could end before its consumer listens to it
     const bindingsStream = new UnionIterator([ bindingsStreamZero, bindingsOne.bindingsStream ], { autoStart: false });
 
     const metadata = async(): Promise<MetadataBindings> => {
