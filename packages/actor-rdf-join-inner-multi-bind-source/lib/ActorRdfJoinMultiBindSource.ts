@@ -19,7 +19,7 @@ import type {
   ComunicaDataFactory,
   MetadataBindings,
 } from '@comunica/types';
-import { Algebra, AlgebraFactory, algebraUtils } from '@comunica/utils-algebra';
+import { Algebra, AlgebraFactory, algebraUtils, isKnownOperation } from '@comunica/utils-algebra';
 import { KeyedChunkedIterator } from '@comunica/utils-iterator';
 import {
   doesShapeAcceptOperationInContext,
@@ -28,7 +28,7 @@ import {
 } from '@comunica/utils-query-operation';
 import type * as RDF from '@rdfjs/types';
 import type { AsyncIterator } from 'asynciterator';
-import { ArrayIterator, TransformIterator, UnionIterator } from 'asynciterator';
+import { ArrayIterator, MultiTransformIterator, TransformIterator, UnionIterator } from 'asynciterator';
 import { termsToUniqueKey } from 'rdf-string';
 
 /**
@@ -91,15 +91,15 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
     context: IActionContext,
     dataFactory: ComunicaDataFactory,
   ): AsyncIterator<RDF.Bindings> {
+    const query = (target: IBindTarget, bindings: AsyncIterator<RDF.Bindings>): AsyncIterator<RDF.Bindings> =>
+      target.oneByOne ?
+        ActorRdfJoinMultiBindSource.queryTargetOneByOne(target, bindings, context, dataFactory) :
+        ActorRdfJoinMultiBindSource.queryTarget(target, bindings, metadata, context, dataFactory);
     if (targets.length === 1) {
-      return ActorRdfJoinMultiBindSource.queryTarget(targets[0], chunk, metadata, context, dataFactory);
+      return query(targets[0], chunk);
     }
     // Each target reads all bindings of the chunk
-    return new UnionIterator(
-      targets.map(target => ActorRdfJoinMultiBindSource
-        .queryTarget(target, chunk.clone(), metadata, context, dataFactory)),
-      { autoStart: false },
-    );
+    return new UnionIterator(targets.map(target => query(target, chunk.clone())), { autoStart: false });
   }
 
   /**
@@ -190,6 +190,48 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       return results.map(result => result
         .map(term => (term.termType === 'NamedNode' ? blankNodes.get(term.value) : undefined) ?? term));
     }, { autoStart: false });
+  }
+
+  /**
+   * Bind each binding into the pattern of a target whose source can not handle bindings, and query it.
+   * Blank nodes are bound as well, as they may come from this source.
+   * @param target A target with a pattern.
+   * @param bindings The bindings.
+   * @param context The action context.
+   * @param dataFactory The data factory.
+   */
+  public static queryTargetOneByOne(
+    target: IBindTarget,
+    bindings: AsyncIterator<RDF.Bindings>,
+    context: IActionContext,
+    dataFactory: ComunicaDataFactory,
+  ): AsyncIterator<RDF.Bindings> {
+    const algebraFactory = new AlgebraFactory(dataFactory);
+    const targetContext = target.sourceWrapper.context ? context.merge(target.sourceWrapper.context) : context;
+    const pattern = <Algebra.Pattern> target.operation;
+    return new MultiTransformIterator<RDF.Bindings, RDF.Bindings>(bindings, {
+      autoStart: false,
+      multiTransform(binding) {
+        const bind = (term: RDF.Term): RDF.Term => {
+          if (term.termType === 'Variable') {
+            return binding.get(term) ?? term;
+          }
+          if (term.termType === 'Quad') {
+            return dataFactory.quad(
+              <RDF.Quad_Subject> bind(term.subject),
+              <RDF.Quad_Predicate> bind(term.predicate),
+              <RDF.Quad_Object> bind(term.object),
+              <RDF.Quad_Graph> bind(term.graph),
+            );
+          }
+          return term;
+        };
+        const boundPattern = algebraFactory
+          .createPattern(bind(pattern.subject), bind(pattern.predicate), bind(pattern.object), bind(pattern.graph));
+        return target.sourceWrapper.source.queryBindings(boundPattern, targetContext)
+          .map(result => binding.merge(result) ?? null);
+      },
+    });
   }
 
   /**
@@ -427,13 +469,19 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       return failTest(`Actor ${this.name} can not bind on remaining operations with non-equal source annotation`);
     }
 
-    // Reject if a source can not handle bindings
-    for (const target of targets) {
-      const selectorShape = await getSourceSelectorShape(target.sourceWrapper, action.context);
-      if (!doesShapeAcceptOperationInContext(selectorShape, target.operation, action.context, { joinBindings: true })) {
-        return failTest(`Actor ${this.name} detected a source that can not handle passing down join bindings`);
-      }
+    // Bindings are bound one by one into the patterns of sources that can not handle bindings, if another source can.
+    const acceptsBindings = await Promise.all(targets.map(async target => doesShapeAcceptOperationInContext(
+      await getSourceSelectorShape(target.sourceWrapper, action.context),
+      target.operation,
+      action.context,
+      { joinBindings: true },
+    )));
+    if (!acceptsBindings.some(Boolean) || targets.some((target, i) => !acceptsBindings[i] &&
+      !isKnownOperation(target.operation, Algebra.Types.PATTERN))) {
+      return failTest(`Actor ${this.name} detected a source that can not handle passing down join bindings`);
     }
+    targets = targets.map((target, i) => acceptsBindings[i] ? target : { ...target, oneByOne: true });
+    const oneByOneShare = acceptsBindings.filter(accepts => !accepts).length / targets.length;
 
     // Determine selectivities of smallest entry with all other entries
     const selectivities = await Promise.all(remainingEntries
@@ -447,13 +495,16 @@ export class ActorRdfJoinMultiBindSource extends ActorRdfJoin<IActorRdfJoinMulti
       .map((entry, i) => entry.metadata.cardinality.value * selectivities[i])
       .reduce((sum, element) => sum + element, 0);
 
+    // Each binding is a lookup in each source that it is bound into one by one
+    const oneByOneLookups = metadatas[0].cardinality.value * oneByOneShare * targets.length;
     return passTestWithSideData({
-      iterations: 1,
+      iterations: 1 + oneByOneLookups,
       persistedItems: metadatas[0].cardinality.value,
       blockingItems: metadatas[0].cardinality.value,
       requestTime: requestInitialTimes[0] +
         ActorRdfJoin.getRequestItemsTime(metadatas[0].cardinality.value, requestItemTimes[0]) +
-        requestInitialTimes[1] + ActorRdfJoin.getRequestItemsTime(cardinalityRemaining, requestItemTimes[1]),
+        requestInitialTimes[1] + ActorRdfJoin.getRequestItemsTime(cardinalityRemaining, requestItemTimes[1]) +
+        ActorRdfJoin.getRequestItemsTime(metadatas[0].cardinality.value, requestInitialTimes[1] * oneByOneShare),
     }, { ...sideData, entriesUnsorted, entriesSorted, targets, bindIndex });
   }
 
@@ -522,6 +573,10 @@ export interface IActorRdfJoinInnerMultiBindSourceArgs
 export interface IBindTarget {
   sourceWrapper: IQuerySourceWrapper;
   operation: Algebra.Operation;
+  /**
+   * If bindings are bound into the pattern one by one, as the source can not handle bindings.
+   */
+  oneByOne?: boolean;
 }
 
 export interface IActorRdfJoinMultiBindSourceTestSideData extends IActorRdfJoinTestSideData {

@@ -1014,6 +1014,84 @@ describe('ActorRdfJoinMultiBindSource', () => {
       });
     });
 
+    describe('queryTargetOneByOne', () => {
+      const operation = AF.createPattern(
+        DF.variable('a'),
+        DF.namedNode('ex:p'),
+        DF.quad(DF.variable('b'), DF.namedNode('ex:q'), DF.variable('c')),
+      );
+      let patterns: Algebra.Pattern[];
+      let sourceOneByOne: IQuerySourceWrapper;
+
+      beforeEach(() => {
+        patterns = [];
+        sourceOneByOne = <IQuerySourceWrapper> <any> {
+          source: {
+            queryBindings: jest.fn((pattern: Algebra.Pattern) => {
+              patterns.push(pattern);
+              // A conflicting result for ex:a2
+              const conflicting: [RDF.Variable, RDF.Term][] = pattern.subject.equals(DF.namedNode('ex:a2')) ?
+                  [[ DF.variable('d'), DF.literal('other') ]] :
+                  [];
+              return new ArrayIterator([ BF.bindings([[ DF.variable('c'), DF.literal('c') ], ...conflicting ]) ], {
+                autoStart: false,
+              });
+            }),
+          },
+          context: new ActionContext({ key: 'value' }),
+        };
+      });
+
+      it('binds each binding into the pattern, also blank nodes and quoted triples, and merges results', async() => {
+        const bindings = [
+          BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ], [ DF.variable('b'), DF.blankNode('b') ]]),
+          BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a2') ], [ DF.variable('d'), DF.literal('d') ]]),
+        ];
+        await expect(ActorRdfJoinMultiBindSource.queryTargetOneByOne(
+          { sourceWrapper: sourceOneByOne, operation, oneByOne: true },
+          new ArrayIterator<RDF.Bindings>(bindings, { autoStart: false }),
+          context,
+          DF,
+        )).toEqualBindingsStream([ bindings[0].set(DF.variable('c'), DF.literal('c')) ]);
+        expect(patterns).toEqual([
+          AF.createPattern(
+            DF.namedNode('ex:a1'),
+            DF.namedNode('ex:p'),
+            DF.quad(DF.blankNode('b'), DF.namedNode('ex:q'), DF.variable('c')),
+          ),
+          AF.createPattern(
+            DF.namedNode('ex:a2'),
+            DF.namedNode('ex:p'),
+            DF.quad(DF.variable('b'), DF.namedNode('ex:q'), DF.variable('c')),
+          ),
+        ]);
+        expect(jest.mocked(sourceOneByOne.source.queryBindings).mock.calls[0][1].get(<any> { name: 'key' }))
+          .toBe('value');
+      });
+
+      it('is used by queryTargets for targets that bind one by one', async() => {
+        const binding = BF.bindings([[ DF.variable('a'), DF.namedNode('ex:a1') ]]);
+        const targetBlocks = { sourceWrapper: source1, operation };
+        const targetOneByOne = { sourceWrapper: sourceOneByOne, operation, oneByOne: true };
+        await expect(actor.queryTargets(
+          [ targetBlocks, targetOneByOne ],
+          new ArrayIterator<RDF.Bindings>([ binding ], { autoStart: false }),
+          <any> { variables: [{ variable: DF.variable('a'), canBeUndef: false }]},
+          context,
+          DF,
+        ).toArray()).resolves.toHaveLength(2);
+        expect(sourceOneByOne.source.queryBindings).toHaveBeenCalledTimes(1);
+        // Also for a source without context
+        await expect(actor.queryTargets(
+          [{ ...targetOneByOne, sourceWrapper: <IQuerySourceWrapper> { source: sourceOneByOne.source }}],
+          new ArrayIterator<RDF.Bindings>([ binding ], { autoStart: false }),
+          <any> { variables: []},
+          context,
+          DF,
+        ).toArray()).resolves.toHaveLength(1);
+      });
+    });
+
     describe('with a join mediator', () => {
       let mediatorJoin: any;
       let sourceOther: IQuerySourceWrapper;
@@ -1174,6 +1252,45 @@ describe('ActorRdfJoinMultiBindSource', () => {
             blockingItems: 10,
             requestTime: 0,
           });
+        });
+
+        it('binds one by one on the patterns of targets that can not handle passing down join bindings', async() => {
+          const sourceWithoutBindings = <IQuerySourceWrapper> <any> {
+            source: { getSelectorShape: () => ({ type: 'operation', operation: { operationType: 'wildcard' }}) },
+          };
+          const action = getAction();
+          action.entries[1].operation = AF.createUnion([
+            assignOperationSource(unionInput1, source1),
+            assignOperationSource(unionInput2, sourceWithoutBindings),
+          ]);
+          const result = await makeActor().getJoinCoefficients(action, {
+            metadatas: [ meta(2, [ 'a' ]), { ...meta(200, [ 'a', 'c' ]), requestTime: 10 }, meta(300, [ 'd' ]) ],
+          });
+          // One lookup for each of the two bindings, in one of the two targets
+          expect(result).toPassTest({
+            iterations: 3,
+            persistedItems: 2,
+            blockingItems: 2,
+            requestTime: 10 + (2 * 10 * 0.5),
+          });
+          expect(result.getSideData().targets.map(target => target.oneByOne)).toEqual([ undefined, true ]);
+
+          // Not on other operations, nor if no target can handle passing down join bindings
+          for (const union of [
+            AF.createUnion([
+              assignOperationSource(unionInput1, source1),
+              assignOperationSource(AF.createNop(), sourceWithoutBindings),
+            ]),
+            AF.createUnion([
+              assignOperationSource(unionInput1, sourceWithoutBindings),
+              assignOperationSource(unionInput2, sourceWithoutBindings),
+            ]),
+          ]) {
+            action.entries[1].operation = union;
+            await expect(makeActor().getJoinCoefficients(action, {
+              metadatas: [ meta(2, [ 'a' ]), meta(200, [ 'a', 'c' ]), meta(300, [ 'd' ]) ],
+            })).resolves.toFailTest('Actor actor detected a source that can not handle passing down join bindings');
+          }
         });
 
         it('rejects if a target can not handle passing down join bindings', async() => {
