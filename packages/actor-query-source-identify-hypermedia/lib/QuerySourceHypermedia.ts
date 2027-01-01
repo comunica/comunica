@@ -86,9 +86,26 @@ export class QuerySourceHypermedia implements IQuerySource {
     return view;
   }
 
+  /**
+   * The context to pass to sources and mediators, without the source states of this query.
+   * Source states are shared by queries, and may keep the contexts they were given beyond their query.
+   * @param view The view of the query execution.
+   * @param context The action context.
+   */
+  protected getSourceContext(view: IQueryView, context: IActionContext): IActionContext {
+    if (!view.sourcesState) {
+      return context;
+    }
+    if (view.sourceContextIn !== context) {
+      view.sourceContextIn = context;
+      view.sourceContextOut = context.delete(KeysQuerySourceIdentify.querySourceStates);
+    }
+    return view.sourceContextOut!;
+  }
+
   public async getSelectorShape(context: IActionContext): Promise<FragmentSelectorShape> {
     const source = await this.getSourceCached(this.firstLink, {}, context);
-    const shape = await source.source.getSelectorShape(context);
+    const shape = await source.source.getSelectorShape(this.getSourceContext(this.getQueryView(context), context));
     return await this.hasDirectSourceState(source, context) ? shape : removeShapeFlag(shape, 'synchronous');
   }
 
@@ -111,7 +128,7 @@ export class QuerySourceHypermedia implements IQuerySource {
 
   public async getFilterFactor(context: IActionContext): Promise<number> {
     const source = await this.getSourceCached(this.firstLink, {}, context);
-    return source.source.getFilterFactor(context);
+    return source.source.getFilterFactor(this.getSourceContext(this.getQueryView(context), context));
   }
 
   public queryBindings(
@@ -120,8 +137,10 @@ export class QuerySourceHypermedia implements IQuerySource {
     options?: IQueryBindingsOptions,
   ): BindingsStream {
     const view = this.getQueryView(context);
+    const sourceContext = this.getSourceContext(view, context);
     if (view.directSourceState) {
-      return view.directSourceState.source.queryBindings(operation, this.getDirectContext(view, context), options);
+      return view.directSourceState.source
+        .queryBindings(operation, this.getDirectContext(view, sourceContext), options);
     }
 
     // Initialize the sources state on first call
@@ -134,7 +153,7 @@ export class QuerySourceHypermedia implements IQuerySource {
     const it: MediatedLinkedRdfSourcesAsyncRdfIterator = new MediatedLinkedRdfSourcesAsyncRdfIterator(
       operation,
       options,
-      context,
+      sourceContext,
       this.firstLink,
       this.maxIterators,
       (link, handledDatasets) => this.getSourceCached(link, handledDatasets, context),
@@ -156,7 +175,8 @@ export class QuerySourceHypermedia implements IQuerySource {
       this.probeDirectSource(view, context);
       return undefined;
     }
-    return view.directSourceState.source.queryBindingsSynchronous?.(operation, this.getDirectContext(view, context));
+    return view.directSourceState.source
+      .queryBindingsSynchronous?.(operation, this.getDirectContext(view, this.getSourceContext(view, context)));
   }
 
   /**
@@ -169,7 +189,7 @@ export class QuerySourceHypermedia implements IQuerySource {
     view.directSourceProbe ??= (async() => {
       try {
         const sourceState = await this.getSourceCached(this.firstLink, {}, context);
-        if (await this.canDelegateTo(sourceState, context)) {
+        if (await this.canDelegateTo(sourceState, this.getSourceContext(view, context))) {
           view.directSourceState = sourceState;
         }
         this.lastDirectSourceState = view.directSourceState;
@@ -226,18 +246,18 @@ export class QuerySourceHypermedia implements IQuerySource {
   public queryQuads(operation: Algebra.Operation, context: IActionContext): AsyncIterator<RDF.Quad> {
     return new TransformIterator(async() => {
       const source = await this.getSourceCached(this.firstLink, {}, context);
-      return source.source.queryQuads(operation, context);
+      return source.source.queryQuads(operation, this.getSourceContext(this.getQueryView(context), context));
     }, { autoStart: false });
   }
 
   public async queryBoolean(operation: Algebra.Ask, context: IActionContext): Promise<boolean> {
     const source = await this.getSourceCached(this.firstLink, {}, context);
-    return await source.source.queryBoolean(operation, context);
+    return await source.source.queryBoolean(operation, this.getSourceContext(this.getQueryView(context), context));
   }
 
   public async queryVoid(operation: Algebra.Operation, context: IActionContext): Promise<void> {
     const source = await this.getSourceCached(this.firstLink, {}, context);
-    return await source.source.queryVoid(operation, context);
+    return await source.source.queryVoid(operation, this.getSourceContext(this.getQueryView(context), context));
   }
 
   /**
@@ -251,10 +271,11 @@ export class QuerySourceHypermedia implements IQuerySource {
     handledDatasets: Record<string, boolean>,
     context: IActionContext,
   ): Promise<ISourceState> {
+    // Source states are shared by queries, so they must not keep the source states of this query alive.
     const { source, metadata, cachePolicy } = await this.mediators.mediatorQuerySourceDereferenceLink.mediate({
       link,
       handledDatasets,
-      context,
+      context: context.delete(KeysQuerySourceIdentify.querySourceStates),
     });
 
     return { link, source, metadata, handledDatasets, cachePolicy };
@@ -358,6 +379,8 @@ export interface IQueryView {
   directSourceProbe?: Promise<ISourceState | undefined>;
   directContextIn?: IActionContext;
   directContextOut?: IActionContext;
+  sourceContextIn?: IActionContext;
+  sourceContextOut?: IActionContext;
 }
 
 export interface IMediatorArgs {

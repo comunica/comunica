@@ -560,8 +560,17 @@ describe('QuerySourceHypermedia', () => {
           directSource.queryBindings(operation, contextA);
           directSource.queryBindings(operation, contextB);
           expect(sources).toHaveLength(2);
-          expect(sources[0].queryBindings).toHaveBeenLastCalledWith(operation, contextA, undefined);
-          expect(sources[1].queryBindings).toHaveBeenLastCalledWith(operation, contextB, undefined);
+          expect(sources[0].queryBindings).toHaveBeenLastCalledWith(operation, context, undefined);
+          expect(sources[1].queryBindings).toHaveBeenLastCalledWith(operation, context, undefined);
+        });
+
+        it('should not pass the source states of the query to the sources it delegates to', async() => {
+          await probe(directSource, contextA);
+          directSource.queryBindings(operation, contextA);
+          directSource.queryBindingsSynchronous(<Algebra.Pattern> operation, contextA);
+          const delegatedContext = sources[0].queryBindings.mock.lastCall[1];
+          expect(delegatedContext.has(KeysQuerySourceIdentify.querySourceStates)).toBe(false);
+          expect(inner.queryBindingsSynchronous.mock.lastCall[1]).toBe(delegatedContext);
         });
 
         it('should delegate queries to the same source if its cache policy remains valid', async() => {
@@ -839,6 +848,20 @@ describe('QuerySourceHypermedia', () => {
           const srcA = await source.getSourceCached({ url: 'cachepolicytrue' }, {}, contextA);
           const srcB = await source.getSourceCached({ url: 'cachepolicytrue' }, {}, contextB);
           expect(srcA).toBe(srcB);
+        });
+
+        it('should not pass the source states of the query to the sources it fetches', async() => {
+          const spy = jest.spyOn(utilMediators.mediatorQuerySourceDereferenceLink, 'mediate');
+          spy.mockClear();
+          await source.getSourceCached({ url: 'startUrl' }, {}, contextA);
+          expect(spy.mock.lastCall![0].context.has(KeysQuerySourceIdentify.querySourceStates)).toBe(false);
+          spy.mockRestore();
+        });
+
+        it('should not pass the source states of the query to the links it follows', () => {
+          const it = source.queryBindings(operation, contextA);
+          expect((<any> it).context.has(KeysQuerySourceIdentify.querySourceStates)).toBe(false);
+          it.destroy();
         });
 
         it('should not keep sources that could not be resolved', async() => {
