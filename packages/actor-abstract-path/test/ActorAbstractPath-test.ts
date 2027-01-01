@@ -1,3 +1,4 @@
+import { KeysQuerySourceIdentify } from '@comunica/context-entries';
 import { ActionContext, Actor, Bus } from '@comunica/core';
 import type { IQuerySourceWrapper } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
@@ -401,6 +402,57 @@ describe('ActorAbstractPath', () => {
           ]),
         ]);
       });
+    });
+  });
+
+  describe('An ActorAbstractPath instance over sources whose operations stay open', () => {
+    const predicate = AF.createLink(DF.namedNode('p'));
+    let actor: ActorAbstractPath;
+
+    beforeEach(() => {
+      // Each step finds the next node of a chain, but never ends, like a source that is still being traversed
+      actor = new (<any> ActorAbstractPath)({
+        bus,
+        name: 'actor',
+        mediatorQueryOperation: {
+          async mediate({ operation }: any) {
+            const bindingsStream = new BufferedIterator<RDF.Bindings>({ autoStart: false });
+            const next = Number(operation.subject.value.slice(1)) + 1;
+            (<any> bindingsStream)._push(BF.fromRecord({ [operation.object.value]: DF.namedNode(`n${next}`) }));
+            return { type: 'bindings', bindingsStream, metadata: async() => ({ cardinality: { value: 1 }}) };
+          },
+        },
+      });
+    });
+
+    async function objectsReached(context: ActionContext): Promise<string[]> {
+      const { bindingsStream } = await actor.getObjectsPredicateStarEval(
+        DF.namedNode('n0'),
+        predicate,
+        DF.variable('o'),
+        DF.defaultGraph(),
+        context,
+        false,
+        AF,
+        BF,
+      );
+      const objects: string[] = [];
+      bindingsStream.on('data', bindings => objects.push(bindings.get('o').value));
+      for (let i = 0; i < 100; i++) {
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      bindingsStream.destroy();
+      return objects;
+    }
+
+    it('keeps at most 16 operations open', async() => {
+      await expect(objectsReached(new ActionContext())).resolves.toHaveLength(16);
+    });
+
+    it('does not hold back deeper objects while traversing', async() => {
+      const objects = await objectsReached(new ActionContext({ [KeysQuerySourceIdentify.traverse.name]: true }));
+      expect(objects.length).toBeGreaterThan(16);
+      expect(objects.slice(0, 20)).toEqual(Array.from({ length: 20 }, (_, i) => `n${i + 1}`));
     });
   });
 
