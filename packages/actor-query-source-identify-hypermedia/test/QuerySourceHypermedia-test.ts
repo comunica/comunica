@@ -1,5 +1,5 @@
 import type { IActionQuerySourceIdentifyHypermedia } from '@comunica/bus-query-source-identify-hypermedia';
-import { KeysInitQuery, KeysQueryOperation } from '@comunica/context-entries';
+import { KeysInitQuery, KeysQueryOperation, KeysQuerySourceIdentify } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
 import type { IActionContext } from '@comunica/types';
 import { AlgebraFactory } from '@comunica/utils-algebra';
@@ -392,9 +392,13 @@ describe('QuerySourceHypermedia', () => {
         );
       });
 
-      async function probe(source = directSource): Promise<void> {
-        source.queryBindings(operation, context).destroy();
-        await (<any> source).directSourceProbe;
+      function view(source = directSource, queryContext = context): any {
+        return (<any> source).getQueryView(queryContext);
+      }
+
+      async function probe(source = directSource, queryContext = context): Promise<void> {
+        source.queryBindings(operation, queryContext).destroy();
+        await view(source, queryContext).directSourceProbe;
       }
 
       it('should keep synchronous lookups in the selector shape', async() => {
@@ -466,19 +470,19 @@ describe('QuerySourceHypermedia', () => {
         let valid = true;
         cachePolicy = { satisfiesWithoutRevalidation: async() => valid };
         await directSource.getSelectorShape(context);
-        const firstState = (<any> directSource).directSourceState;
+        const firstState = view().directSourceState;
         expect(firstState).toBeDefined();
 
         valid = false;
         await expect(directSource.getSelectorShape(context)).resolves
           .toEqual({ type: 'operation', operation: { operationType: 'wildcard' }, synchronous: true });
-        expect((<any> directSource).directSourceState).toBeDefined();
-        expect((<any> directSource).directSourceState).not.toBe(firstState);
+        expect(view().directSourceState).toBeDefined();
+        expect(view().directSourceState).not.toBe(firstState);
       });
 
       it('should share the link check with the state of the first source', async() => {
         await probe();
-        const sourceState = (<any> directSource).directSourceState;
+        const sourceState = view().directSourceState;
         await expect(sourceState.hasSourceLinks).resolves.toBe(false);
       });
 
@@ -486,7 +490,7 @@ describe('QuerySourceHypermedia', () => {
         const sourceState = await directSource.getSourceCached({ url: 'firstUrl' }, {}, context);
         sourceState.hasSourceLinks = Promise.resolve(true);
         await probe();
-        expect((<any> directSource).directSourceState).toBeUndefined();
+        expect(view().directSourceState).toBeUndefined();
         expect((<any> directSource).mediators.mediatorRdfResolveHypermediaLinks.mediate).not.toHaveBeenCalled();
       });
 
@@ -525,14 +529,64 @@ describe('QuerySourceHypermedia', () => {
         );
         const it = failing.queryBindings(operation, context);
         const error = new Promise(resolve => it.on('error', resolve));
-        await (<any> failing).directSourceProbe;
+        await view(failing).directSourceProbe;
         await expect(error).resolves.toThrow('dereference failure');
-        expect((<any> failing).directSourceState).toBeUndefined();
+        expect(view(failing).directSourceState).toBeUndefined();
+      });
+
+      describe('for queries with their own source states', () => {
+        let contextA: IActionContext;
+        let contextB: IActionContext;
+        let sources: any[];
+
+        beforeEach(() => {
+          contextA = context.set(KeysQuerySourceIdentify.querySourceStates, new WeakMap());
+          contextB = context.set(KeysQuerySourceIdentify.querySourceStates, new WeakMap());
+          sources = [];
+          (<any> directSource).mediators.mediatorQuerySourceDereferenceLink = {
+            mediate: async({ link }: any) => {
+              const source = { ...inner, queryBindings: jest.fn(() => new ArrayIterator([], { autoStart: false })) };
+              sources.push(source);
+              return { link, source, metadata: sourceMetadata, cachePolicy };
+            },
+          };
+        });
+
+        it('should delegate each query to the first source it fetched', async() => {
+          cachePolicy = { satisfiesWithoutRevalidation: async() => false };
+          await probe(directSource, contextA);
+          await probe(directSource, contextB);
+          await directSource.getSelectorShape(contextA);
+          directSource.queryBindings(operation, contextA);
+          directSource.queryBindings(operation, contextB);
+          expect(sources).toHaveLength(2);
+          expect(sources[0].queryBindings).toHaveBeenLastCalledWith(operation, contextA, undefined);
+          expect(sources[1].queryBindings).toHaveBeenLastCalledWith(operation, contextB, undefined);
+        });
+
+        it('should delegate queries to the same source if its cache policy remains valid', async() => {
+          cachePolicy = { satisfiesWithoutRevalidation: async() => true };
+          await probe(directSource, contextA);
+          await probe(directSource, contextB);
+          directSource.queryBindings(operation, contextA);
+          directSource.queryBindings(operation, contextB);
+          expect(sources).toHaveLength(1);
+        });
+
+        it('should tell if the source of the latest probe may contain blank nodes', async() => {
+          cachePolicy = { satisfiesWithoutRevalidation: async() => false };
+          inner.canContainBlankNodes = () => false;
+          await probe(directSource, contextA);
+          expect(directSource.canContainBlankNodes()).toBe(false);
+          links = [{ url: 'next' }];
+          await probe(directSource, contextB);
+          expect(directSource.canContainBlankNodes()).toBe(true);
+        });
       });
 
       it('should look up synchronously in the first source', async() => {
         expect(directSource.queryBindingsSynchronous(<Algebra.Pattern> operation, context)).toBeUndefined();
-        await (<any> directSource).directSourceProbe;
+        await view().directSourceProbe;
         expect(directSource.queryBindingsSynchronous(<Algebra.Pattern> operation, context))
           .toEqualBindingsArray([ BF.fromRecord({ s: DF.namedNode('s') }) ]);
         expect(inner.queryBindingsSynchronous).toHaveBeenCalledWith(operation, context);
@@ -754,6 +808,53 @@ describe('QuerySourceHypermedia', () => {
         expect(spy).toHaveBeenCalledTimes(2);
 
         spy.mockRestore();
+      });
+
+      describe('for queries with their own source states', () => {
+        let contextA: IActionContext;
+        let contextB: IActionContext;
+
+        beforeEach(() => {
+          contextA = context.set(KeysQuerySourceIdentify.querySourceStates, new WeakMap());
+          contextB = context.set(KeysQuerySourceIdentify.querySourceStates, new WeakMap());
+        });
+
+        it('should keep returning the same source in a query if its cache policy does not remain valid', async() => {
+          const src1 = await source.getSourceCached({ url: 'cachepolicyfalse' }, {}, contextA);
+          const src2 = await source.getSourceCached({ url: 'cachepolicyfalse' }, {}, contextA);
+          expect(src1).toBe(src2);
+        });
+
+        it('should not let another query replace the source of a query', async() => {
+          const srcA1 = await source.getSourceCached({ url: 'cachepolicyfalse' }, {}, contextA);
+          const srcB1 = await source.getSourceCached({ url: 'cachepolicyfalse' }, {}, contextB);
+          const srcA2 = await source.getSourceCached({ url: 'cachepolicyfalse' }, {}, contextA);
+          const srcB2 = await source.getSourceCached({ url: 'cachepolicyfalse' }, {}, contextB);
+          expect(srcA1).not.toBe(srcB1);
+          expect(srcA2).toBe(srcA1);
+          expect(srcB2).toBe(srcB1);
+        });
+
+        it('should share sources between queries if their cache policy remains valid', async() => {
+          const srcA = await source.getSourceCached({ url: 'cachepolicytrue' }, {}, contextA);
+          const srcB = await source.getSourceCached({ url: 'cachepolicytrue' }, {}, contextB);
+          expect(srcA).toBe(srcB);
+        });
+
+        it('should not keep sources that could not be resolved', async() => {
+          const spy = jest.spyOn(utilMediators.mediatorQuerySourceDereferenceLink, 'mediate');
+          spy.mockClear();
+          spy.mockRejectedValueOnce(new Error('Source does not exist'));
+
+          await expect(source.getSourceCached({ url: 'startUrl' }, {}, contextA)).rejects
+            .toThrow('Source does not exist');
+          await expect(source.getSourceCached({ url: 'startUrl' }, {}, contextA)).resolves.toMatchObject({
+            link: { url: 'startUrl' },
+          });
+          expect(spy).toHaveBeenCalledTimes(2);
+
+          spy.mockRestore();
+        });
       });
 
       it('should not remove a newer cache entry when an older source could not be resolved', async() => {
