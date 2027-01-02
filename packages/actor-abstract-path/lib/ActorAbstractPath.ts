@@ -285,8 +285,6 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
         .predicateStarGraphVariable(subject, object, predicate, graph, context, algebraFactory, bindingsFactory);
     }
 
-    // When traversing, sub-operations only end once all links have been traversed,
-    // so capping how many are open would hold back all deeper results until then.
     const it = new PathVariableObjectIterator(
       algebraFactory,
       subject,
