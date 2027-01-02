@@ -2050,6 +2050,29 @@ SELECT ?obsId {
 `, context)))).resolves.toHaveLength(1);
       });
 
+      it('should find all list members in concurrent queries over one uncacheable document', async() => {
+        let fetches = 0;
+        const fetch = async(): Promise<Response> => {
+          fetches++;
+          return new Response(
+            '<http://example.org/doc> <http://example.org/items> ( <http://example.org/a1> <http://example.org/a2> ) .',
+            { headers: { 'content-type': 'text/turtle' }},
+          );
+        };
+        const query = `SELECT ?item WHERE {
+  <http://example.org/doc> <http://example.org/items>/rdf:rest*/rdf:first ?item
+}`;
+        const results = await Promise.all([ 1, 2, 3 ].map(async() => (await engine.queryBindings(query, {
+          sources: [ 'http://example.org/concurrent-list' ],
+          fetch,
+        })).toArray()));
+        for (const bindings of results) {
+          expect(bindings.map(binding => binding.get('item')!.value).sort())
+            .toEqual([ 'http://example.org/a1', 'http://example.org/a2' ]);
+        }
+        expect(fetches).toBeLessThanOrEqual(3);
+      });
+
       it('should handle zero-or-more paths with 2 variables for no data', async() => {
         const context: QueryStringContext = {
           sources: [

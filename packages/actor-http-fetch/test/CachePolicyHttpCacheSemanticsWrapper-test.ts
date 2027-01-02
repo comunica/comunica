@@ -1,3 +1,4 @@
+import { KeysInitQuery } from '@comunica/context-entries';
 import { ActionContext } from '@comunica/core';
 import CachePolicy = require('http-cache-semantics');
 import { CachePolicyHttpCacheSemanticsWrapper } from '../lib/CachePolicyHttpCacheSemanticsWrapper';
@@ -60,6 +61,24 @@ describe('CachePolicyHttpCacheSemanticsWrapper', () => {
   });
 
   describe('satisfiesWithoutRevalidation', () => {
+    it('is always satisfied within the query that fetched it', async() => {
+      jest.spyOn(cachePolicy, 'satisfiesWithoutRevalidation').mockReturnValue(false);
+      await expect(wrapper.satisfiesWithoutRevalidation({
+        input: 'http://localhost:8080/',
+        context: new ActionContext({ [KeysInitQuery.queryTimestampHighResolution.name]: 123 }),
+      })).resolves.toBe(true);
+      expect(cachePolicy.satisfiesWithoutRevalidation).not.toHaveBeenCalled();
+    });
+
+    it('is delegated to the cachePolicy within another query', async() => {
+      jest.spyOn(cachePolicy, 'satisfiesWithoutRevalidation').mockReturnValue(false);
+      await expect(wrapper.satisfiesWithoutRevalidation({
+        input: 'http://localhost:8080/',
+        context: new ActionContext({ [KeysInitQuery.queryTimestampHighResolution.name]: 456 }),
+      })).resolves.toBe(false);
+      expect(cachePolicy.satisfiesWithoutRevalidation).toHaveBeenCalledTimes(1);
+    });
+
     it('is delegated to the cachePolicy', async() => {
       jest.spyOn(cachePolicy, 'satisfiesWithoutRevalidation');
       await expect(wrapper.satisfiesWithoutRevalidation({

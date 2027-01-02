@@ -2,6 +2,7 @@ import type { MediatorQuerySourceDereferenceLink } from '@comunica/bus-query-sou
 import type { MediatorRdfMetadataAccumulate } from '@comunica/bus-rdf-metadata-accumulate';
 import type { MediatorRdfResolveHypermediaLinks } from '@comunica/bus-rdf-resolve-hypermedia-links';
 import type { MediatorRdfResolveHypermediaLinksQueue } from '@comunica/bus-rdf-resolve-hypermedia-links-queue';
+import { KeysQuerySourceIdentify } from '@comunica/context-entries';
 import type {
   Bindings,
   BindingsStream,
@@ -30,7 +31,7 @@ export class QuerySourceHypermedia implements IQuerySource {
   public readonly bindingsFactory: BindingsFactory;
 
   /**
-   * A cache for source URLs to source states.
+   * A cache for source URLs to source states, shared by all queries over this source.
    */
   public sourcesState: LRUCache<string, Promise<ISourceState>>;
 
@@ -38,13 +39,13 @@ export class QuerySourceHypermedia implements IQuerySource {
   private readonly maxIterators: number;
 
   /**
-   * The state of the first source, once it is known that no links can be followed from it.
-   * Operations are then delegated to that source directly.
+   * The view for contexts without per-query source states, shared by all of them.
    */
-  private directSourceState: ISourceState | undefined;
-  private directSourceProbe: Promise<ISourceState | undefined> | undefined;
-  private directContextIn: IActionContext | undefined;
-  private directContextOut: IActionContext | undefined;
+  private readonly sharedView: IQueryView = { sourcesState: undefined };
+  /**
+   * The state of the first source after its latest probe, if operations can be delegated to it.
+   */
+  private lastDirectSourceState: ISourceState | undefined;
 
   public constructor(
     cacheSize: number,
@@ -64,9 +65,43 @@ export class QuerySourceHypermedia implements IQuerySource {
     this.sourcesState = new LRUCache<string, Promise<ISourceState>>({ max: this.cacheSize });
   }
 
+  /**
+   * What the query execution of the given context has seen of this source.
+   * @param context The action context.
+   */
+  protected getQueryView(context: IActionContext): IQueryView {
+    const querySourceStates = context.get(KeysQuerySourceIdentify.querySourceStates);
+    if (!querySourceStates) {
+      return this.sharedView;
+    }
+    let view = <IQueryView | undefined> querySourceStates.get(this);
+    if (!view) {
+      view = { sourcesState: new LRUCache<string, Promise<ISourceState>>({ max: this.cacheSize }) };
+      querySourceStates.set(this, view);
+    }
+    return view;
+  }
+
+  /**
+   * The context to pass to sources and mediators, without the source states of this query.
+   * Source states are shared by queries, and may keep the contexts they were given beyond their query.
+   * @param view The view of the query execution.
+   * @param context The action context.
+   */
+  protected getSourceContext(view: IQueryView, context: IActionContext): IActionContext {
+    if (!view.sourcesState) {
+      return context;
+    }
+    if (view.sourceContextIn !== context) {
+      view.sourceContextIn = context;
+      view.sourceContextOut = context.delete(KeysQuerySourceIdentify.querySourceStates);
+    }
+    return view.sourceContextOut!;
+  }
+
   public async getSelectorShape(context: IActionContext): Promise<FragmentSelectorShape> {
     const source = await this.getSourceCached(this.firstLink, {}, context);
-    const shape = await source.source.getSelectorShape(context);
+    const shape = await source.source.getSelectorShape(this.getSourceContext(this.getQueryView(context), context));
     return await this.hasDirectSourceState(source, context) ? shape : removeShapeFlag(shape, 'synchronous');
   }
 
@@ -76,19 +111,20 @@ export class QuerySourceHypermedia implements IQuerySource {
    * @param context The action context.
    */
   protected async hasDirectSourceState(sourceState: ISourceState, context: IActionContext): Promise<boolean> {
+    const view = this.getQueryView(context);
     // A first source that was fetched again, e.g. because its cache policy expired, is probed again.
-    if (this.directSourceProbe && await this.directSourceProbe !== sourceState) {
-      this.directSourceState = undefined;
-      this.directSourceProbe = undefined;
+    if (view.directSourceProbe && await view.directSourceProbe !== sourceState) {
+      view.directSourceState = undefined;
+      view.directSourceProbe = undefined;
     }
-    this.probeDirectSource(context);
-    await this.directSourceProbe;
-    return this.directSourceState !== undefined;
+    this.probeDirectSource(view, context);
+    await view.directSourceProbe;
+    return view.directSourceState !== undefined;
   }
 
   public async getFilterFactor(context: IActionContext): Promise<number> {
     const source = await this.getSourceCached(this.firstLink, {}, context);
-    return source.source.getFilterFactor(context);
+    return source.source.getFilterFactor(this.getSourceContext(this.getQueryView(context), context));
   }
 
   public queryBindings(
@@ -96,8 +132,11 @@ export class QuerySourceHypermedia implements IQuerySource {
     context: IActionContext,
     options?: IQueryBindingsOptions,
   ): BindingsStream {
-    if (this.directSourceState) {
-      return this.directSourceState.source.queryBindings(operation, this.getDirectContext(context), options);
+    const view = this.getQueryView(context);
+    const sourceContext = this.getSourceContext(view, context);
+    if (view.directSourceState) {
+      return view.directSourceState.source
+        .queryBindings(operation, this.getDirectContext(view, sourceContext), options);
     }
 
     // Initialize the sources state on first call
@@ -105,12 +144,12 @@ export class QuerySourceHypermedia implements IQuerySource {
       this.getSourceCached(this.firstLink, {}, context)
         .catch(error => it.destroy(error));
     }
-    this.probeDirectSource(context);
+    this.probeDirectSource(view, context);
 
     const it: MediatedLinkedRdfSourcesAsyncRdfIterator = new MediatedLinkedRdfSourcesAsyncRdfIterator(
       operation,
       options,
-      context,
+      sourceContext,
       this.firstLink,
       this.maxIterators,
       (link, handledDatasets) => this.getSourceCached(link, handledDatasets, context),
@@ -123,29 +162,33 @@ export class QuerySourceHypermedia implements IQuerySource {
   }
 
   public canContainBlankNodes(): boolean {
-    return this.directSourceState?.source.canContainBlankNodes?.() !== false;
+    return this.lastDirectSourceState?.source.canContainBlankNodes?.() !== false;
   }
 
   public queryBindingsSynchronous(operation: Algebra.Operation, context: IActionContext): Bindings[] | undefined {
-    if (!this.directSourceState) {
-      this.probeDirectSource(context);
+    const view = this.getQueryView(context);
+    if (!view.directSourceState) {
+      this.probeDirectSource(view, context);
       return undefined;
     }
-    return this.directSourceState.source.queryBindingsSynchronous?.(operation, this.getDirectContext(context));
+    return view.directSourceState.source
+      .queryBindingsSynchronous?.(operation, this.getDirectContext(view, this.getSourceContext(view, context)));
   }
 
   /**
-   * Check, once, if operations can be delegated directly to the first source.
+   * Check, once per query view, if operations can be delegated directly to the first source.
    * Its promise resolves to the probed state of the first source, if it could be fetched.
+   * @param view The view of the query execution.
    * @param context The action context.
    */
-  protected probeDirectSource(context: IActionContext): void {
-    this.directSourceProbe ??= (async() => {
+  protected probeDirectSource(view: IQueryView, context: IActionContext): void {
+    view.directSourceProbe ??= (async() => {
       try {
         const sourceState = await this.getSourceCached(this.firstLink, {}, context);
-        if (await this.canDelegateTo(sourceState, context)) {
-          this.directSourceState = sourceState;
+        if (await this.canDelegateTo(sourceState, this.getSourceContext(view, context))) {
+          view.directSourceState = sourceState;
         }
+        this.lastDirectSourceState = view.directSourceState;
         return sourceState;
       } catch {
         // Sources that fail are handled by the regular path
@@ -181,35 +224,36 @@ export class QuerySourceHypermedia implements IQuerySource {
 
   /**
    * The context for querying the direct source, which includes the context of its link.
+   * @param view The view of the query execution.
    * @param context The action context.
    */
-  protected getDirectContext(context: IActionContext): IActionContext {
-    const linkContext = this.directSourceState!.link.context;
+  protected getDirectContext(view: IQueryView, context: IActionContext): IActionContext {
+    const linkContext = view.directSourceState!.link.context;
     if (!linkContext) {
       return context;
     }
-    if (this.directContextIn !== context) {
-      this.directContextIn = context;
-      this.directContextOut = context.merge(linkContext);
+    if (view.directContextIn !== context) {
+      view.directContextIn = context;
+      view.directContextOut = context.merge(linkContext);
     }
-    return this.directContextOut!;
+    return view.directContextOut!;
   }
 
   public queryQuads(operation: Algebra.Operation, context: IActionContext): AsyncIterator<RDF.Quad> {
     return new TransformIterator(async() => {
       const source = await this.getSourceCached(this.firstLink, {}, context);
-      return source.source.queryQuads(operation, context);
+      return source.source.queryQuads(operation, this.getSourceContext(this.getQueryView(context), context));
     }, { autoStart: false });
   }
 
   public async queryBoolean(operation: Algebra.Ask, context: IActionContext): Promise<boolean> {
     const source = await this.getSourceCached(this.firstLink, {}, context);
-    return await source.source.queryBoolean(operation, context);
+    return await source.source.queryBoolean(operation, this.getSourceContext(this.getQueryView(context), context));
   }
 
   public async queryVoid(operation: Algebra.Operation, context: IActionContext): Promise<void> {
     const source = await this.getSourceCached(this.firstLink, {}, context);
-    return await source.source.queryVoid(operation, context);
+    return await source.source.queryVoid(operation, this.getSourceContext(this.getQueryView(context), context));
   }
 
   /**
@@ -223,10 +267,11 @@ export class QuerySourceHypermedia implements IQuerySource {
     handledDatasets: Record<string, boolean>,
     context: IActionContext,
   ): Promise<ISourceState> {
+    // Source states are shared by queries, so they must not keep the source states of this query alive.
     const { source, metadata, cachePolicy } = await this.mediators.mediatorQuerySourceDereferenceLink.mediate({
       link,
       handledDatasets,
-      context,
+      context: context.delete(KeysQuerySourceIdentify.querySourceStates),
     });
 
     return { link, source, metadata, handledDatasets, cachePolicy };
@@ -234,12 +279,33 @@ export class QuerySourceHypermedia implements IQuerySource {
 
   /**
    * Resolve a source for the given URL.
-   * This will first try to retrieve the source from cache.
+   * Within one query execution, this always resolves to the same source state for the same URL.
+   * Otherwise, it will first try to retrieve the source from the cache shared by all queries.
    * @param link A source ILink.
    * @param handledDatasets A hash of dataset identifiers that have already been handled.
    * @param context The action context.
    */
   public getSourceCached(
+    link: ILink,
+    handledDatasets: Record<string, boolean>,
+    context: IActionContext,
+  ): Promise<ISourceState> {
+    const querySourcesState = this.getQueryView(context).sourcesState;
+    if (!querySourcesState) {
+      return this.getSourceCachedShared(link, handledDatasets, context);
+    }
+    return querySourcesState.get(link.url) ?? QuerySourceHypermedia
+      .cacheUnlessFailed(querySourcesState, link.url, this.getSourceCachedShared(link, handledDatasets, context));
+  }
+
+  /**
+   * Resolve a source for the given URL from the cache shared by all queries,
+   * or fetch it if it is not cached or if its cache policy does not allow it to be reused.
+   * @param link A source ILink.
+   * @param handledDatasets A hash of dataset identifiers that have already been handled.
+   * @param context The action context.
+   */
+  protected getSourceCachedShared(
     link: ILink,
     handledDatasets: Record<string, boolean>,
     context: IActionContext,
@@ -256,19 +322,32 @@ export class QuerySourceHypermedia implements IQuerySource {
           // request and re-index the source. If an HTTP-level cache is active, the actual HTTP request will not be
           // sent, so only local re-indexing will happen, which is negligible in most cases.
           this.sourcesState.delete(link.url);
-          return this.getSourceCached(link, handledDatasets, context);
+          return this.getSourceCachedShared(link, handledDatasets, context);
         }
         return sourceMaterialized;
       })();
     }
-    const sourcePromise = this.getSource(link, handledDatasets, context);
-    this.sourcesState.set(link.url, sourcePromise);
-    // Remove failed sources from the cache, so that later calls can retry them.
-    // Without this, a source that (for example) did not exist yet at the time of the first request
-    // would remain unavailable for the lifetime of this query source.
+    return QuerySourceHypermedia
+      .cacheUnlessFailed(this.sourcesState, link.url, this.getSource(link, handledDatasets, context));
+  }
+
+  /**
+   * Cache a source, and remove it from the cache again if it fails, so that later calls can retry it.
+   * Without this, a source that (for example) did not exist yet at the time of the first request
+   * would remain unavailable for the lifetime of the cache.
+   * @param cache A cache of source states by URL.
+   * @param url The URL of the source.
+   * @param sourcePromise The source state.
+   */
+  protected static cacheUnlessFailed(
+    cache: LRUCache<string, Promise<ISourceState>>,
+    url: string,
+    sourcePromise: Promise<ISourceState>,
+  ): Promise<ISourceState> {
+    cache.set(url, sourcePromise);
     sourcePromise.catch(() => {
-      if (this.sourcesState.get(link.url) === sourcePromise) {
-        this.sourcesState.delete(link.url);
+      if (cache.get(url) === sourcePromise) {
+        cache.delete(url);
       }
     });
     return sourcePromise;
@@ -277,6 +356,27 @@ export class QuerySourceHypermedia implements IQuerySource {
   public toString(): string {
     return `QuerySourceHypermedia(${this.firstLink.url})`;
   }
+}
+
+/**
+ * The view of one query execution of this hypermedia source.
+ */
+export interface IQueryView {
+  /**
+   * The source states the query already used, by URL.
+   * Undefined for contexts without per-query source states.
+   */
+  sourcesState: LRUCache<string, Promise<ISourceState>> | undefined;
+  /**
+   * The state of the first source, once it is known that no links can be followed from it.
+   * Operations are then delegated to that source directly.
+   */
+  directSourceState?: ISourceState;
+  directSourceProbe?: Promise<ISourceState | undefined>;
+  directContextIn?: IActionContext;
+  directContextOut?: IActionContext;
+  sourceContextIn?: IActionContext;
+  sourceContextOut?: IActionContext;
 }
 
 export interface IMediatorArgs {

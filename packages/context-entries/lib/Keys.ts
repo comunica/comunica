@@ -13,6 +13,7 @@ import type {
   IPhysicalQueryPlanLogger,
   IPhysicalQueryPlanNode,
   IProxyHandler,
+  IQuerySource,
   IQuerySourceWrapper,
   ISuperTypeProvider,
   ITimeZoneRepresentation,
@@ -521,6 +522,13 @@ export const KeysQuerySourceIdentify = {
    */
   sourceIds: new ActionContextKey<Map<QuerySourceReference, string>>(
     '@comunica/bus-query-source-identify:sourceIds',
+  ),
+  /**
+   * The state that query sources keep for the current query execution, by source.
+   * This is a new map for each query execution.
+   */
+  querySourceStates: new ActionContextKey<WeakMap<IQuerySource, unknown>>(
+    '@comunica/bus-query-source-identify:querySourceStates',
   ),
   /**
    * If links may be traversed from this source.

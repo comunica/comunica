@@ -37,6 +37,7 @@ export class ActorContextPreprocessSetDefaults extends ActorContextPreprocess {
         .setDefault(KeysInitQuery.queryTimestamp, new Date())
         .setDefault(KeysInitQuery.queryTimestampHighResolution, performance.now())
         .setDefault(KeysQuerySourceIdentify.sourceIds, new Map())
+        .setDefault(KeysQuerySourceIdentify.querySourceStates, new WeakMap())
         .setDefault(KeysCore.log, this.logger)
         .setDefault(KeysInitQuery.functionArgumentsCache, this.defaultFunctionArgumentsCache)
         .setDefault(KeysInitQuery.dataFactory, new DataFactory());
