@@ -27,6 +27,7 @@ export class ActorQuerySourceIdentifyHypermedia extends ActorQuerySourceIdentify
   public readonly mediatorMergeBindingsContext: MediatorMergeBindingsContext;
   public readonly cacheSize: number;
   public readonly maxIterators: number;
+  public readonly acceptedSourceTypes: string[];
 
   public constructor(args: IActorQuerySourceIdentifyHypermediaArgs) {
     super(args);
@@ -37,11 +38,16 @@ export class ActorQuerySourceIdentifyHypermedia extends ActorQuerySourceIdentify
     this.mediatorMergeBindingsContext = args.mediatorMergeBindingsContext;
     this.cacheSize = args.cacheSize;
     this.maxIterators = args.maxIterators;
+    this.acceptedSourceTypes = args.acceptedSourceTypes ?? [ 'file', 'sparql', 'qpf', 'brtpf' ];
   }
 
   public async test(action: IActionQuerySourceIdentify): Promise<TestResult<IActorTest>> {
-    if (typeof action.querySourceUnidentified.value !== 'string') {
+    const { type, value } = action.querySourceUnidentified;
+    if (typeof value !== 'string') {
       return failTest(`${this.name} requires a single query source with a URL value to be present in the context.`);
+    }
+    if (type && !this.acceptedSourceTypes.includes(type)) {
+      return failTest(`Actor ${this.name} is not able to handle source type ${type}.`);
     }
     return passTestVoid();
   }
@@ -88,6 +94,14 @@ export interface IActorQuerySourceIdentifyHypermediaArgs extends IActorQuerySour
    * @default {64}
    */
   maxIterators: number;
+  /**
+   * The source types to accept; untyped sources are always accepted.
+   * @default {file}
+   * @default {sparql}
+   * @default {qpf}
+   * @default {brtpf}
+   */
+  acceptedSourceTypes?: string[];
   /**
    * The metadata accumulate mediator
    */

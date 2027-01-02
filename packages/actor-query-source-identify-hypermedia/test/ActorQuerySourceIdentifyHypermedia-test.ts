@@ -62,6 +62,7 @@ describe('ActorQuerySourceIdentifyHypermedia', () => {
           bus,
           cacheSize: 10,
           maxIterators: 64,
+          acceptedSourceTypes: [ 'file', 'sparql' ],
           mediatorMetadataAccumulate,
           mediatorQuerySourceDereferenceLink,
           mediatorRdfResolveHypermediaLinks,
@@ -78,6 +79,38 @@ describe('ActorQuerySourceIdentifyHypermedia', () => {
         it('should test', async() => {
           await expect(actor.test({
             querySourceUnidentified: { value: 'abc' },
+            context,
+          })).resolves.toPassTestVoid();
+        });
+
+        it('should test on an accepted type', async() => {
+          await expect(actor.test({
+            querySourceUnidentified: { type: 'sparql', value: 'abc' },
+            context,
+          })).resolves.toPassTestVoid();
+        });
+
+        it('should not test on a type that is not accepted', async() => {
+          await expect(actor.test({
+            querySourceUnidentified: { type: 'logicalSource', value: 'abc' },
+            context,
+          })).resolves.toFailTest(`Actor actor is not able to handle source type logicalSource.`);
+        });
+
+        it('should test on a default type when constructed without accepted types', async() => {
+          actor = new ActorQuerySourceIdentifyHypermedia({
+            bus,
+            cacheSize: 10,
+            maxIterators: 64,
+            mediatorMetadataAccumulate,
+            mediatorQuerySourceDereferenceLink,
+            mediatorRdfResolveHypermediaLinks,
+            mediatorRdfResolveHypermediaLinksQueue,
+            mediatorMergeBindingsContext,
+            name: 'actor',
+          });
+          await expect(actor.test({
+            querySourceUnidentified: { type: 'brtpf', value: 'abc' },
             context,
           })).resolves.toPassTestVoid();
         });
