@@ -174,6 +174,11 @@ IQueryOperationResultBindings
 
     describe('static helper methods', () => {
       describe('canBindWithOperation', () => {
+        it('should reject distinct terms, as these can not be bound', () => {
+          const operation = FACTORY.createDistinctTerms([ DF.variable('a') ], { a: 'subject' });
+          expect(ActorRdfJoinMultiBind.canBindWithOperation(operation)).toBe(false);
+        });
+
         describe('default without boundVariables', () => {
           it('should return true even with conflicting variables with LEFT_JOIN', () => {
             const leftPattern = FACTORY.createPattern(DF.variable('a'), DF.namedNode('p'), DF.namedNode('o'));

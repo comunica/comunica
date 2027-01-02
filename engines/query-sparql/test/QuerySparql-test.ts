@@ -4648,6 +4648,25 @@ CONSTRUCT {
   });
 
   describe('DistinctTerms optimization', () => {
+    it('should be joined with other patterns', async() => {
+      const store = RdfStore.createDefault();
+      store.addQuad(DF.quad(DF.namedNode('ex:x'), DF.namedNode('ex:p1'), DF.namedNode('ex:s0')));
+      // Enough quads for a bind join, if that is allowed
+      for (let i = 0; i < 1_000; i++) {
+        store.addQuad(DF.quad(DF.namedNode(`ex:s${i}`), DF.namedNode('ex:p2'), DF.namedNode('ex:o')));
+      }
+      const bindingsStream = await engine.queryBindings(
+        'SELECT * WHERE { ?x <ex:p1> ?s { SELECT DISTINCT ?s WHERE { ?s <ex:p2> ?o } } }',
+        { sources: [ store ]},
+      );
+      await expect(bindingsStream).toEqualBindingsStream([
+        BF.bindings([
+          [ DF.variable('x'), DF.namedNode('ex:x') ],
+          [ DF.variable('s'), DF.namedNode('ex:s0') ],
+        ]),
+      ]);
+    });
+
     it('should optimize SELECT DISTINCT with subject and graph variables', async() => {
       const store = RdfStore.createDefault();
       store.addQuad(DF.quad(
