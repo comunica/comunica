@@ -551,14 +551,36 @@ describe('ActorRdfParseJsonLd', () => {
           ]));
       });
 
-      it('should error on a JSON doc without a context link header', async() => {
+      it('should run for a JSON doc with its own context and without a context link header', async() => {
         const headers = new Headers({});
-        await expect(actor.run({
-          handle: { data: inputLinkHeader, metadata: { baseIRI: 'IRI' }, headers, context },
+        await actor.run({
+          handle: {
+            data: Readable.from([ `{
+              "@context": { "@vocab": "http://example.org/" },
+              "@id": "http://www.example.org/",
+              "term": "value"
+            }` ]),
+            metadata: { baseIRI: '' },
+            headers,
+            context,
+          },
           handleMediaType: 'application/json',
           context,
-        })).rejects
-          .toThrow(new Error('Missing context link header for media type application/json on IRI'));
+        })
+          .then(async(output: any) => await expect(arrayifyStream(output.handle.data)).resolves.toEqualRdfQuadArray([
+            quad('http://www.example.org/', 'http://example.org/term', '"value"'),
+          ]));
+      });
+
+      it('should produce no quads for a JSON doc without a context or a context link header', async() => {
+        const headers = new Headers({});
+        await actor.run({
+          handle: { data: inputLinkHeader, metadata: { baseIRI: '' }, headers, context },
+          handleMediaType: 'application/json',
+          context,
+        })
+          .then(async(output: any) => await expect(arrayifyStream(output.handle.data))
+            .resolves.toEqualRdfQuadArray([]));
       });
 
       it('should ignore a context link header on a valid JSON-LD document', async() => {

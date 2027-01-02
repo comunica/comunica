@@ -4644,10 +4644,10 @@ caniuse-lite@^1.0.30001759:
   resolved "https://registry.yarnpkg.com/caniuse-lite/-/caniuse-lite-1.0.30001764.tgz#03206c56469f236103b90f9ae10bcb8b9e1f6005"
   integrity sha512-9JGuzl2M+vPL+pz70gtMF9sHdMFbY9FJaQBi186cHKH3pSzDvzoUJUPV6fqiKIMyXbud9ZLg4F3Yza1vJ1+93g==
 
-canonicalize@^1.0.1:
-  version "1.0.8"
-  resolved "https://registry.yarnpkg.com/canonicalize/-/canonicalize-1.0.8.tgz#24d1f1a00ed202faafd9bf8e63352cd4450c6df1"
-  integrity sha512-0CNTVCLZggSh7bc5VkX5WWPWO+cyZbNd07IHIsSXLia/eAq+r836hgk+8BKoEh7949Mda87VUOitx5OddVj64A==
+canonicalize@^2.0.0:
+  version "2.1.0"
+  resolved "https://registry.yarnpkg.com/canonicalize/-/canonicalize-2.1.0.tgz#92a20ecfb94e96591badf4977dc2fb1bfbc31dc5"
+  integrity sha512-F705O3xrsUtgt98j7leetNhTWPe+5S72rlL5O4jA1pKqBVQ/dT1O1D6PFxmSXvc0SUOinWS57DKx0I3CHrXJHQ==
 
 caseless@~0.12.0:
   version "0.12.0"
@@ -9066,18 +9066,18 @@ jsonld-context-parser@^3.0.0, jsonld-context-parser@^3.1.0:
     http-link-header "^1.0.2"
     relative-to-absolute-iri "^1.0.5"
 
-jsonld-streaming-parser@^5.0.0:
-  version "5.0.0"
-  resolved "https://registry.yarnpkg.com/jsonld-streaming-parser/-/jsonld-streaming-parser-5.0.0.tgz#995bd347b32dc02f97f1c1a5dc90d32fe12ee0ba"
-  integrity sha512-Q6Bfbmig8fFpIbJgJTi4LLzco9dz0YuBM/mDvUYXzP8L/+me6P3pRy4exrhCpv49Bwv2oQFFIHM7wIwCKma2XA==
+jsonld-streaming-parser@^5.0.0, jsonld-streaming-parser@^5.0.5:
+  version "5.0.5"
+  resolved "https://registry.yarnpkg.com/jsonld-streaming-parser/-/jsonld-streaming-parser-5.0.5.tgz#67dfc69cdb94d09cd3c78bf16518bb4a8f5c95f6"
+  integrity sha512-0mhNJn4rhSXWBgNKtAAozvX0ewIdR1W/gqeuIOLC2rN1NvYg40dBZ2FbT0Y/eWKYCGLbhZcxTjUum2qBckohIw==
   dependencies:
     "@bergos/jsonparse" "^1.4.0"
     "@types/http-link-header" "^1.0.1"
     "@types/readable-stream" "^4.0.0"
     buffer "^6.0.3"
-    canonicalize "^1.0.1"
+    canonicalize "^2.0.0"
     http-link-header "^1.0.2"
-    jsonld-context-parser "^3.0.0"
+    jsonld-context-parser "^3.1.0"
     rdf-data-factory "^2.0.0"
     readable-stream "^4.0.0"
 
