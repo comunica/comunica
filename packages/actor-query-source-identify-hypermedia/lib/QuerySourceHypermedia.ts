@@ -359,7 +359,7 @@ export class QuerySourceHypermedia implements IQuerySource {
 }
 
 /**
- * What one query execution has seen of a hypermedia source.
+ * The view of one query execution of this hypermedia source.
  */
 export interface IQueryView {
   /**
