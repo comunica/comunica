@@ -2,7 +2,7 @@ import type { IActorQueryOperationTypedMediatedArgs } from '@comunica/bus-query-
 import {
   ActorQueryOperationTypedMediated,
 } from '@comunica/bus-query-operation';
-import { KeysQueryOperation } from '@comunica/context-entries';
+import { KeysQueryOperation, KeysQuerySourceIdentify } from '@comunica/context-entries';
 import type { IActorTest, TestResult } from '@comunica/core';
 import { failTest, passTestVoid } from '@comunica/core';
 import type {
@@ -293,6 +293,7 @@ export abstract class ActorAbstractPath extends ActorQueryOperationTypedMediated
       context,
       this.mediatorQueryOperation,
       emitFirstSubject,
+      context.get(KeysQuerySourceIdentify.traverse) ? Number.POSITIVE_INFINITY : undefined,
     );
 
     const bindingsStream = it.map<Bindings>(item => bindingsFactory.bindings([[ object, item ]]));
