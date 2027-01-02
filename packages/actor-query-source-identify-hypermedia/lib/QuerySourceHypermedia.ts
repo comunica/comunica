@@ -67,10 +67,6 @@ export class QuerySourceHypermedia implements IQuerySource {
 
   /**
    * What the query execution of the given context has seen of this source.
-   * This source can be shared by concurrent queries,
-   * which may each fetch a document again if its cache policy does not let them reuse it.
-   * A query must still see a single state per document,
-   * as the blank nodes of two fetches of the same document differ.
    * @param context The action context.
    */
   protected getQueryView(context: IActionContext): IQueryView {
